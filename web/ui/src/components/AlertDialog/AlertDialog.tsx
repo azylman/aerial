@@ -1,13 +1,20 @@
 import type { ComponentPropsWithRef } from 'react';
 import { AlertDialog as BaseAlertDialog } from '@base-ui/react/alert-dialog';
 import { cn } from '../../lib/cn';
+import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
 
-export type AlertDialogRootProps = BaseAlertDialog.Root.Props;
+export interface AlertDialogRootProps extends BaseAlertDialog.Root.Props {
+  animated?: boolean;
+}
 export type AlertDialogTriggerProps = BaseAlertDialog.Trigger.Props;
 export type AlertDialogPortalProps = BaseAlertDialog.Portal.Props;
-export type AlertDialogBackdropProps = BaseAlertDialog.Backdrop.Props;
-export type AlertDialogPopupProps = BaseAlertDialog.Popup.Props;
+export interface AlertDialogBackdropProps extends BaseAlertDialog.Backdrop.Props {
+  animated?: boolean;
+}
+export interface AlertDialogPopupProps extends BaseAlertDialog.Popup.Props {
+  animated?: boolean;
+}
 export type AlertDialogHeaderProps = ComponentPropsWithRef<'div'>;
 export type AlertDialogBodyProps = ComponentPropsWithRef<'div'>;
 export type AlertDialogFooterProps = ComponentPropsWithRef<'div'>;
@@ -16,10 +23,16 @@ export type AlertDialogDescriptionProps = BaseAlertDialog.Description.Props;
 export type AlertDialogCloseProps = BaseAlertDialog.Close.Props;
 
 const BACKDROP_CLASSES =
-  'fixed inset-0 z-40 bg-[rgb(var(--ae-canvas-rgb)/0.65)] backdrop-blur-sm transition-opacity duration-200 ease-out data-[open]:opacity-100 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[closed]:pointer-events-none data-[closed]:opacity-0 motion-reduce:transition-none';
+  'fixed inset-0 z-40 bg-[rgb(var(--ae-canvas-rgb)/0.65)] data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:opacity-0';
+
+const BACKDROP_ANIMATED_CLASSES =
+  'backdrop-blur-sm transition-opacity duration-200 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const POPUP_CLASSES =
-  'fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[min(460px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-surface bg-[image:var(--ae-surface-sheen)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain transition-[opacity,scale] duration-200 ease-out data-[open]:scale-100 data-[open]:opacity-100 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0 motion-reduce:transition-none';
+  'fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[min(460px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-surface bg-[image:var(--ae-surface-sheen)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain data-[open]:scale-100 data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0';
+
+const POPUP_ANIMATED_CLASSES =
+  'transition-[opacity,scale] duration-200 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const HEADER_CLASSES =
   'sticky top-0 z-10 flex shrink-0 items-start justify-between gap-4 border-b border-border bg-surface px-5 py-4';
@@ -59,8 +72,12 @@ function mergeClassName<S>(
   return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
 }
 
-function AlertDialogRoot(props: AlertDialogRootProps) {
-  return <BaseAlertDialog.Root {...props} />;
+function AlertDialogRoot({ animated = true, ...props }: AlertDialogRootProps) {
+  return (
+    <OverlayAnimatedProvider animated={animated}>
+      <BaseAlertDialog.Root {...props} />
+    </OverlayAnimatedProvider>
+  );
 }
 
 function AlertDialogTrigger(props: AlertDialogTriggerProps) {
@@ -77,17 +94,26 @@ function AlertDialogPortal({ container, ...props }: AlertDialogPortalProps) {
   );
 }
 
-function AlertDialogBackdrop({ className, ...props }: AlertDialogBackdropProps) {
+function AlertDialogBackdrop({ animated, className, ...props }: AlertDialogBackdropProps) {
+  const isAnimated = useOverlayAnimated(animated);
+  const baseClasses = cn(BACKDROP_CLASSES, isAnimated ? BACKDROP_ANIMATED_CLASSES : 'transition-none');
   return (
-    <BaseAlertDialog.Backdrop className={mergeClassName(BACKDROP_CLASSES, className)} {...props} />
+    <BaseAlertDialog.Backdrop
+      data-animated={isAnimated ? undefined : 'false'}
+      className={mergeClassName(baseClasses, className)}
+      {...props}
+    />
   );
 }
 
-function AlertDialogPopup({ className, ...props }: AlertDialogPopupProps) {
+function AlertDialogPopup({ animated, className, ...props }: AlertDialogPopupProps) {
+  const isAnimated = useOverlayAnimated(animated);
+  const baseClasses = cn(POPUP_CLASSES, isAnimated ? POPUP_ANIMATED_CLASSES : 'transition-none');
   return (
     <BaseAlertDialog.Popup
       data-prevent-screen-swipe="true"
-      className={mergeClassName(POPUP_CLASSES, className)}
+      data-animated={isAnimated ? undefined : 'false'}
+      className={mergeClassName(baseClasses, className)}
       {...props}
     />
   );

@@ -1,12 +1,17 @@
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { cn } from '../../lib/cn';
+import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
 
-export type PopoverRootProps = BasePopover.Root.Props;
+export interface PopoverRootProps extends BasePopover.Root.Props {
+  animated?: boolean;
+}
 export type PopoverTriggerProps = BasePopover.Trigger.Props;
 export type PopoverPortalProps = BasePopover.Portal.Props;
 export type PopoverPositionerProps = BasePopover.Positioner.Props;
-export type PopoverPopupProps = BasePopover.Popup.Props;
+export interface PopoverPopupProps extends BasePopover.Popup.Props {
+  animated?: boolean;
+}
 export type PopoverTitleProps = BasePopover.Title.Props;
 export type PopoverDescriptionProps = BasePopover.Description.Props;
 export type PopoverCloseProps = BasePopover.Close.Props;
@@ -18,7 +23,10 @@ const POSITIONER_CLASSES = 'z-50 outline-none';
 // to the content parent). Scrolling clips the arrow, so pass `max-h-none overflow-visible`
 // via className when using Popover.Arrow with short content.
 const POPUP_CLASSES =
-  'max-h-[var(--available-height)] overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-surface bg-[image:var(--ae-surface-sheen)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
+  'max-h-[var(--available-height)] overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-surface bg-[image:var(--ae-surface-sheen)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain';
+
+const POPUP_ANIMATED_CLASSES =
+  'transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const TITLE_CLASSES = 'text-base font-semibold leading-6 text-ink';
 
@@ -59,8 +67,12 @@ function mergeClassName<S>(
   return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
 }
 
-function PopoverRoot(props: PopoverRootProps) {
-  return <BasePopover.Root {...props} />;
+function PopoverRoot({ animated = true, ...props }: PopoverRootProps) {
+  return (
+    <OverlayAnimatedProvider animated={animated}>
+      <BasePopover.Root {...props} />
+    </OverlayAnimatedProvider>
+  );
 }
 
 function PopoverTrigger(props: PopoverTriggerProps) {
@@ -87,11 +99,14 @@ function PopoverPositioner({ className, sideOffset = 8, ...props }: PopoverPosit
   );
 }
 
-function PopoverPopup({ className, ...props }: PopoverPopupProps) {
+function PopoverPopup({ animated, className, ...props }: PopoverPopupProps) {
+  const isAnimated = useOverlayAnimated(animated);
+  const baseClasses = cn(POPUP_CLASSES, isAnimated ? POPUP_ANIMATED_CLASSES : 'transition-none');
   return (
     <BasePopover.Popup
       data-prevent-screen-swipe="true"
-      className={mergeClassName(POPUP_CLASSES, className)}
+      data-animated={isAnimated ? undefined : 'false'}
+      className={mergeClassName(baseClasses, className)}
       {...props}
     />
   );

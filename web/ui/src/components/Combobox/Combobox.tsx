@@ -1,6 +1,7 @@
 import { Children, createContext, isValidElement, useContext, type ReactNode } from 'react';
 import { Combobox as BaseCombobox } from '@base-ui/react/combobox';
 import { cn } from '../../lib/cn';
+import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
 
 export type ComboboxSize = 'sm' | 'md';
@@ -13,6 +14,7 @@ export interface ComboboxRootProps<
   Item = Value,
 > extends BaseCombobox.Root.Props<Value, Multiple, Item> {
   size?: ComboboxSize;
+  animated?: boolean;
 }
 export interface ComboboxInputProps extends Omit<BaseCombobox.Input.Props, 'size'> {
   size?: ComboboxSize;
@@ -23,7 +25,9 @@ export interface ComboboxTriggerProps extends BaseCombobox.Trigger.Props {
 export type ComboboxClearProps = BaseCombobox.Clear.Props;
 export type ComboboxPortalProps = BaseCombobox.Portal.Props;
 export type ComboboxPositionerProps = BaseCombobox.Positioner.Props;
-export type ComboboxPopupProps = BaseCombobox.Popup.Props;
+export interface ComboboxPopupProps extends BaseCombobox.Popup.Props {
+  animated?: boolean;
+}
 export type ComboboxListProps = BaseCombobox.List.Props;
 export interface ComboboxItemProps extends BaseCombobox.Item.Props {
   size?: ComboboxSize;
@@ -57,7 +61,10 @@ const CLEAR_CLASSES =
   'inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-ink-muted transition-[background-color,color,opacity] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const POPUP_CLASSES =
-  'flex max-h-[var(--available-height)] min-w-[var(--anchor-width)] flex-col overflow-hidden rounded-xl border border-[var(--ae-glass-hairline)] bg-surface-elevated bg-[image:var(--ae-surface-sheen)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none transition-[opacity,scale] duration-150 ease-out data-[open]:scale-100 data-[open]:opacity-100 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0 motion-reduce:transition-none';
+  'flex max-h-[var(--available-height)] min-w-[var(--anchor-width)] flex-col overflow-hidden rounded-xl border border-[var(--ae-glass-hairline)] bg-surface-elevated bg-[image:var(--ae-surface-sheen)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none data-[open]:scale-100 data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0';
+
+const POPUP_ANIMATED_CLASSES =
+  'transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const LIST_CLASSES = 'min-h-0 max-h-72 flex-1 overflow-y-auto overscroll-contain p-1 outline-none';
 
@@ -129,11 +136,13 @@ function ComboboxRoot<
   Value = unknown,
   Multiple extends boolean | undefined = false,
   Item = Value,
->({ size = 'md', ...props }: ComboboxRootProps<Value, Multiple, Item>) {
+>({ size = 'md', animated = true, ...props }: ComboboxRootProps<Value, Multiple, Item>) {
   return (
-    <ComboboxSizeContext.Provider value={size}>
-      <BaseCombobox.Root {...props} />
-    </ComboboxSizeContext.Provider>
+    <OverlayAnimatedProvider animated={animated}>
+      <ComboboxSizeContext.Provider value={size}>
+        <BaseCombobox.Root {...props} />
+      </ComboboxSizeContext.Provider>
+    </OverlayAnimatedProvider>
   );
 }
 
@@ -216,11 +225,14 @@ function ComboboxPositioner({ sideOffset = 6, className, ...props }: ComboboxPos
   );
 }
 
-function ComboboxPopup({ className, ...props }: ComboboxPopupProps) {
+function ComboboxPopup({ animated, className, ...props }: ComboboxPopupProps) {
+  const isAnimated = useOverlayAnimated(animated);
+  const baseClasses = cn(POPUP_CLASSES, isAnimated ? POPUP_ANIMATED_CLASSES : 'transition-none');
   return (
     <BaseCombobox.Popup
       data-prevent-screen-swipe="true"
-      className={mergeClassName(POPUP_CLASSES, className)}
+      data-animated={isAnimated ? undefined : 'false'}
+      className={mergeClassName(baseClasses, className)}
       {...props}
     />
   );

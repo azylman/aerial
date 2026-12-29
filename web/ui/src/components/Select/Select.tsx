@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import { Select as BaseSelect } from '@base-ui/react/select';
 import { cn } from '../../lib/cn';
+import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
 
 export type SelectSize = 'sm' | 'md' | 'touch';
@@ -12,6 +13,7 @@ export interface SelectRootProps<
   Multiple extends boolean | undefined = false,
 > extends BaseSelect.Root.Props<Value, Multiple> {
   size?: SelectSize;
+  animated?: boolean;
 }
 export interface SelectTriggerProps extends BaseSelect.Trigger.Props {
   size?: SelectSize;
@@ -19,7 +21,9 @@ export interface SelectTriggerProps extends BaseSelect.Trigger.Props {
 export type SelectValueProps = BaseSelect.Value.Props;
 export type SelectPortalProps = BaseSelect.Portal.Props;
 export type SelectPositionerProps = BaseSelect.Positioner.Props;
-export type SelectPopupProps = BaseSelect.Popup.Props;
+export interface SelectPopupProps extends BaseSelect.Popup.Props {
+  animated?: boolean;
+}
 export interface SelectItemProps extends BaseSelect.Item.Props {
   size?: SelectSize;
 }
@@ -34,7 +38,10 @@ const TRIGGER_SIZE_CLASSES: Record<SelectSize, string> = {
 };
 
 const POPUP_CLASSES =
-  'max-h-[var(--available-height)] min-w-[var(--anchor-width)] overflow-y-auto rounded-xl border border-border bg-surface-elevated bg-[image:var(--ae-surface-sheen)] p-1 text-ink shadow-[var(--ae-glass-shadow)] outline-none overscroll-contain transition-[opacity,scale] duration-150 ease-out data-[open]:scale-100 data-[open]:opacity-100 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0 motion-reduce:transition-none';
+  'max-h-[var(--available-height)] min-w-[var(--anchor-width)] overflow-y-auto rounded-xl border border-border bg-surface-elevated bg-[image:var(--ae-surface-sheen)] p-1 text-ink shadow-[var(--ae-glass-shadow)] outline-none overscroll-contain data-[open]:scale-100 data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0';
+
+const POPUP_ANIMATED_CLASSES =
+  'transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const ITEM_BASE_CLASSES =
   'relative flex cursor-pointer items-center justify-between gap-2 rounded-lg text-ink select-none outline-none transition-colors duration-100 data-[highlighted]:bg-accent/15 data-[highlighted]:text-ink data-[selected]:font-medium data-[selected]:text-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
@@ -78,12 +85,15 @@ function mergeClassName<S>(
 
 function SelectRoot<Value = unknown, Multiple extends boolean | undefined = false>({
   size = 'md',
+  animated = true,
   ...props
 }: SelectRootProps<Value, Multiple>) {
   return (
-    <SelectSizeContext.Provider value={size}>
-      <BaseSelect.Root {...props} />
-    </SelectSizeContext.Provider>
+    <OverlayAnimatedProvider animated={animated}>
+      <SelectSizeContext.Provider value={size}>
+        <BaseSelect.Root {...props} />
+      </SelectSizeContext.Provider>
+    </OverlayAnimatedProvider>
   );
 }
 
@@ -132,11 +142,14 @@ function SelectPositioner({ sideOffset = 6, className, ...props }: SelectPositio
   );
 }
 
-function SelectPopup({ className, ...props }: SelectPopupProps) {
+function SelectPopup({ animated, className, ...props }: SelectPopupProps) {
+  const isAnimated = useOverlayAnimated(animated);
+  const baseClasses = cn(POPUP_CLASSES, isAnimated ? POPUP_ANIMATED_CLASSES : 'transition-none');
   return (
     <BaseSelect.Popup
       data-prevent-screen-swipe="true"
-      className={mergeClassName(POPUP_CLASSES, className)}
+      data-animated={isAnimated ? undefined : 'false'}
+      className={mergeClassName(baseClasses, className)}
       {...props}
     />
   );

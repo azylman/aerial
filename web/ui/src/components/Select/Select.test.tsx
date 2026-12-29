@@ -102,4 +102,74 @@ describe('Select', () => {
       document.querySelector('.override-swipe-popup')?.getAttribute('data-prevent-screen-swipe'),
     ).toBe('false');
   });
+
+  it('preserves transitions by default and disables them via animated={false} on Root or Popup', () => {
+    const { unmount } = render(
+      <Select.Root defaultValue="one" open>
+        <Select.Trigger aria-label="Default select">
+          <Select.Value />
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner disableAnchorTracking>
+            <Select.Popup data-testid="select-default">
+              <Select.Item value="one">One</Select.Item>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>,
+    );
+    const defaultPopup = screen.getByTestId('select-default');
+    expect(defaultPopup.getAttribute('data-animated')).toBeNull();
+    expect(defaultPopup.className).toContain('transition-[opacity,scale]');
+    expect(defaultPopup.className).toContain('duration-150');
+    expect(defaultPopup.className).toContain('ease-out');
+    expect(defaultPopup.className).toContain('data-[starting-style]:');
+    expect(defaultPopup.className).toContain('data-[ending-style]:');
+    expect(defaultPopup.classList.contains('transition-none')).toBe(false);
+    unmount();
+
+    const { unmount: unmountInstant } = render(
+      <Select.Root defaultValue="one" open animated={false}>
+        <Select.Trigger aria-label="Instant select">
+          <Select.Value />
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner>
+            <Select.Popup data-testid="select-instant">
+              <Select.Item value="one">One</Select.Item>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>,
+    );
+    const instantPopup = screen.getByTestId('select-instant');
+    expect(instantPopup.getAttribute('data-animated')).toBe('false');
+    expect(instantPopup.getAttribute('data-prevent-screen-swipe')).toBe('true');
+    expect(instantPopup.classList.contains('transition-none')).toBe(true);
+    expect(instantPopup.className).not.toContain('transition-[');
+    expect(instantPopup.className).not.toContain('duration-');
+    expect(instantPopup.className).not.toContain('ease-');
+    expect(instantPopup.className).not.toContain('data-[starting-style]:');
+    expect(instantPopup.className).not.toContain('data-[ending-style]:');
+    unmountInstant();
+
+    render(
+      <Select.Root defaultValue="one" open>
+        <Select.Trigger aria-label="Override select">
+          <Select.Value />
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner>
+            <Select.Popup animated={false} data-testid="select-override">
+              <Select.Item value="one">One</Select.Item>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>,
+    );
+    const overridePopup = screen.getByTestId('select-override');
+    expect(overridePopup.getAttribute('data-animated')).toBe('false');
+    expect(overridePopup.classList.contains('transition-none')).toBe(true);
+    expect(overridePopup.className).not.toContain('transition-[');
+  });
 });
