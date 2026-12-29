@@ -7,4 +7,5 @@ packages:
   - web/site
   - apps/desktop/frontend
 
-allowBuilds: {}
+allowBuilds:
+  esbuild: false
