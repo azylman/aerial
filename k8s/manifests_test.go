@@ -231,6 +231,8 @@ func TestK8sManifests(t *testing.T) {
 	t.Run("hindsight_helmrelease_and_netpols", testHindsightHelmReleaseAndNetpols)
 
 	t.Run("flux_operator_and_instance", testFluxOperatorAndInstance)
+
+	t.Run("agentgateway_core_manifests", testAgentgatewayCoreManifests)
 }
 
 type k8sResourceKey struct {

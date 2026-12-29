@@ -1,0 +1,360 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agentgateway
+  namespace: default
+  labels:
+    app.kubernetes.io/name: agentgateway
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agentgateway-base-config
+  namespace: default
+  labels:
+    app.kubernetes.io/name: agentgateway
+  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled
+data:
+  config.yaml: |
+    config:
+      adminAddr: 127.0.0.1:15000
+      readinessAddr: 0.0.0.0:19001
+      statsAddr: 0.0.0.0:19002
+
+    frontendPolicies:
+      tracing:
+        host: otel-collector.aerial:4317
+        protocol: grpc
+        randomSampling: false
+        clientSampling: true
+
+    gateways:
+      mcp:
+        port: 3000
+        protocol: HTTP
+
+    mcp:
+      gateways:
+        - mcp
+      prefixMode: never
+      policies:
+        jwtAuth:
+          mode: strict
+          issuer: https://kubernetes.default.svc.cluster.local
+          audiences:
+            - https://kubernetes.default.svc.cluster.local
+            - k3s
+          jwks:
+            file: /var/run/agentgateway/jwks.json
+        backendAuth:
+          passthrough: {}
+        # Use `require` rules everywhere so endpoint policies AND together with
+        # shared policies (RuleSets::merge ORs `allow` rules across levels).
+        authorization:
+          rules:
+            - require: 'jwt.sub == "system:serviceaccount:default:eri-aerial"'
+        mcpAuthorization:
+          rules:
+            - require: 'jwt.sub == "system:serviceaccount:default:eri-aerial"'
+            - require: '!(has(mcp.tool) && mcp.tool.name in ["pods_run", "projects_list"])'
+      endpoints:
+        - path: /memory
+          targets:
+            - name: memory
+              mcp:
+                host: http://coven.aerial/mcp
+        - path: /scheduler
+          targets:
+            - name: scheduler
+              mcp:
+                host: http://haro.aerial/mcp
+        - path: /docket
+          targets:
+            - name: docket
+              mcp:
+                host: http://docket-mcp.aerial/mcp
+        - path: /github
+          targets:
+            - name: github
+              mcp:
+                host: http://egress-proxy.aerial:4029/internal/github-mcp/
+        - path: /kubernetes
+          targets:
+            - name: kubernetes
+              mcp:
+                host: http://kubernetes-mcp.aerial/mcp
+        - path: /infisical
+          targets:
+            - name: infisical
+              mcp:
+                host: http://infisical-mcp.aerial/mcp/
+        - path: /discord
+          targets:
+            - name: discord
+              mcp:
+                host: http://discord-mcp.aerial/mcp
+        - path: /kernel
+          targets:
+            - name: kernel
+              mcp:
+                host: http://kernel-mcp.aerial/mcp
+        - path: /vanadis
+          targets:
+            - name: vanadis
+              mcp:
+                host: http://vanadis.aerial/mcp
+        - path: /victoriametrics
+          targets:
+            - name: victoriametrics
+              mcp:
+                host: http://victoriametrics-mcp.aerial/mcp
+        - path: /victorialogs
+          targets:
+            - name: victorialogs
+              mcp:
+                host: http://victorialogs-mcp.aerial/mcp
+        - path: /victoriatraces
+          targets:
+            - name: victoriatraces
+              mcp:
+                host: http://victoriatraces-mcp.aerial/mcp
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentgateway
+  namespace: default
+  labels:
+    aerial.dev/hardened: "true"
+    aerial.dev/userns: "true"
+    app.kubernetes.io/name: agentgateway
+  annotations:
+    configmap.reloader.stakater.com/reload: "agentgateway-base-config,agentgateway-config-override"
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agentgateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agentgateway
+    spec:
+      serviceAccountName: agentgateway
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 65532
+      initContainers:
+        - name: fetch-jwks
+          image: curlimages/curl:8.24.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          command:
+            - /bin/sh
+            - -c
+          args:
+            - |
+              set -eu
+              rm -f /var/run/agentgateway/jwks.json /var/run/agentgateway/config.yaml
+              curl -fsSL \
+                --retry 5 \
+                --retry-delay 2 \
+                --retry-connrefused \
+                --cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt \
+                -H "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" \
+                https://kubernetes.default.svc/openid/v1/jwks \
+                -o /var/run/agentgateway/jwks.json
+              chmod 0444 /var/run/agentgateway/jwks.json
+              test -s /var/run/agentgateway/jwks.json
+              if [ -s /etc/agentgateway-override/config.yaml ]; then
+                cp /etc/agentgateway-override/config.yaml /var/run/agentgateway/config.yaml
+              else
+                cp /etc/agentgateway-base/config.yaml /var/run/agentgateway/config.yaml
+              fi
+              chmod 0444 /var/run/agentgateway/config.yaml
+              test -s /var/run/agentgateway/config.yaml
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          volumeMounts:
+            - name: jwks
+              mountPath: /var/run/agentgateway
+            - name: agentgateway-base-config
+              mountPath: /etc/agentgateway-base
+              readOnly: true
+            - name: agentgateway-config-override
+              mountPath: /etc/agentgateway-override
+              readOnly: true
+      containers:
+        - name: agentgateway
+          image: cr.agentgateway.dev/agentgateway:v1.8.1
+          args:
+            - -f
+            - /var/run/agentgateway/config.yaml
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+          env:
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: shared-secrets
+                  key: GEMINI_HARNESS_API_KEY
+                  optional: true
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: shared-secrets
+                  key: OPENAI_API_KEY
+                  optional: true
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: shared-secrets
+                  key: ANTHROPIC_API_KEY
+                  optional: true
+          ports:
+            - name: mcp
+              containerPort: 3000
+              protocol: TCP
+            - name: llm
+              containerPort: 3001
+              protocol: TCP
+            - name: readiness
+              containerPort: 19001
+              protocol: TCP
+            - name: stats
+              containerPort: 19002
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz/ready
+              port: 19001
+            initialDelaySeconds: 2
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz/ready
+              port: 19001
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: jwks
+              mountPath: /var/run/agentgateway
+              readOnly: true
+      volumes:
+        - name: agentgateway-base-config
+          configMap:
+            name: agentgateway-base-config
+        - name: agentgateway-config-override
+          configMap:
+            name: agentgateway-config-override
+            optional: true
+        - name: jwks
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentgateway
+  namespace: default
+  labels:
+    app.kubernetes.io/name: agentgateway
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "19002"
+    prometheus.io/path: "/metrics"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: agentgateway
+  ports:
+    - name: mcp
+      port: 3000
+      targetPort: 3000
+      protocol: TCP
+    - name: llm
+      port: 3001
+      targetPort: 3001
+      protocol: TCP
+    - name: readiness
+      port: 19001
+      targetPort: 19001
+      protocol: TCP
+    - name: stats
+      port: 19002
+      targetPort: 19002
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agentgateway-ingress-netpol
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agentgateway
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - eri
+                  - eri-restate
+      ports:
+        - port: 3000
+          protocol: TCP
+        - port: 3001
+          protocol: TCP
+        - port: 19001
+          protocol: TCP
+        - port: 19002
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - vmsingle
+                  - gatus
+      ports:
+        - port: 19001
+          protocol: TCP
+        - port: 19002
+          protocol: TCP
