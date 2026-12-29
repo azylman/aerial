@@ -196,4 +196,86 @@ describe('Combobox', () => {
       document.querySelector('.override-popup')?.getAttribute('data-prevent-screen-swipe'),
     ).toBe('false');
   });
+
+  it('preserves transitions by default and disables them via animated={false} on Root or Popup', () => {
+    const { unmount } = render(
+      <Combobox.Root items={SIMPLE_ITEMS} open>
+        <Combobox.Input aria-label="Default combo" />
+        <Combobox.Portal>
+          <Combobox.Positioner disableAnchorTracking>
+            <Combobox.Popup data-testid="combo-default">
+              <Combobox.List>
+                {(item: string) => (
+                  <Combobox.Item key={item} value={item}>
+                    {item}
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>,
+    );
+    const defaultPopup = screen.getByTestId('combo-default');
+    expect(defaultPopup.getAttribute('data-animated')).toBeNull();
+    expect(defaultPopup.className).toContain('transition-[opacity,scale]');
+    expect(defaultPopup.className).toContain('duration-150');
+    expect(defaultPopup.className).toContain('ease-out');
+    expect(defaultPopup.className).toContain('data-[starting-style]:');
+    expect(defaultPopup.className).toContain('data-[ending-style]:');
+    expect(defaultPopup.classList.contains('transition-none')).toBe(false);
+    unmount();
+
+    const { unmount: unmountInstant } = render(
+      <Combobox.Root items={SIMPLE_ITEMS} open animated={false}>
+        <Combobox.Input aria-label="Instant combo" />
+        <Combobox.Portal>
+          <Combobox.Positioner>
+            <Combobox.Popup data-testid="combo-instant">
+              <Combobox.List>
+                {(item: string) => (
+                  <Combobox.Item key={item} value={item}>
+                    {item}
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>,
+    );
+    const instantPopup = screen.getByTestId('combo-instant');
+    expect(instantPopup.getAttribute('data-animated')).toBe('false');
+    expect(instantPopup.getAttribute('data-prevent-screen-swipe')).toBe('true');
+    expect(instantPopup.classList.contains('transition-none')).toBe(true);
+    expect(instantPopup.className).not.toContain('transition-[');
+    expect(instantPopup.className).not.toContain('duration-');
+    expect(instantPopup.className).not.toContain('ease-');
+    expect(instantPopup.className).not.toContain('data-[starting-style]:');
+    expect(instantPopup.className).not.toContain('data-[ending-style]:');
+    unmountInstant();
+
+    render(
+      <Combobox.Root items={SIMPLE_ITEMS} open>
+        <Combobox.Input aria-label="Override combo" />
+        <Combobox.Portal>
+          <Combobox.Positioner>
+            <Combobox.Popup animated={false} data-testid="combo-override">
+              <Combobox.List>
+                {(item: string) => (
+                  <Combobox.Item key={item} value={item}>
+                    {item}
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>,
+    );
+    const overridePopup = screen.getByTestId('combo-override');
+    expect(overridePopup.getAttribute('data-animated')).toBe('false');
+    expect(overridePopup.classList.contains('transition-none')).toBe(true);
+    expect(overridePopup.className).not.toContain('transition-[');
+  });
 });

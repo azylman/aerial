@@ -83,4 +83,82 @@ describe('Dialog', () => {
       screen.getByRole('dialog', { name: 'Swipeable dialog' }).getAttribute('data-prevent-screen-swipe'),
     ).toBe('false');
   });
+
+  it('preserves transitions and backdrop blur by default and disables them via animated={false}', () => {
+    const { unmount } = render(
+      <Dialog.Root open>
+        <Dialog.Portal>
+          <Dialog.Backdrop data-testid="dialog-bd" />
+          <Dialog.Popup data-testid="dialog-popup">
+            <Dialog.Title>Animated dialog</Dialog.Title>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>,
+    );
+    const defaultBd = screen.getByTestId('dialog-bd');
+    expect(defaultBd.getAttribute('data-animated')).toBeNull();
+    expect(defaultBd.className).toContain('backdrop-blur-sm');
+    expect(defaultBd.className).toContain('transition-opacity');
+    expect(defaultBd.className).toContain('duration-200');
+    expect(defaultBd.className).toContain('ease-out');
+    expect(defaultBd.className).toContain('data-[starting-style]:');
+    expect(defaultBd.className).toContain('data-[ending-style]:');
+    expect(defaultBd.classList.contains('transition-none')).toBe(false);
+
+    const defaultPopup = screen.getByTestId('dialog-popup');
+    expect(defaultPopup.getAttribute('data-animated')).toBeNull();
+    expect(defaultPopup.className).toContain('transition-[opacity,scale]');
+    expect(defaultPopup.className).toContain('duration-200');
+    expect(defaultPopup.className).toContain('ease-out');
+    expect(defaultPopup.className).toContain('data-[starting-style]:');
+    expect(defaultPopup.className).toContain('data-[ending-style]:');
+    expect(defaultPopup.classList.contains('transition-none')).toBe(false);
+    unmount();
+
+    const { unmount: unmountInstant } = render(
+      <Dialog.Root open animated={false}>
+        <Dialog.Portal>
+          <Dialog.Backdrop data-testid="dialog-bd-instant" />
+          <Dialog.Popup data-testid="dialog-popup-instant">
+            <Dialog.Title>Instant dialog</Dialog.Title>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>,
+    );
+    const instantBd = screen.getByTestId('dialog-bd-instant');
+    expect(instantBd.getAttribute('data-animated')).toBe('false');
+    expect(instantBd.classList.contains('transition-none')).toBe(true);
+    expect(instantBd.className).not.toContain('backdrop-blur-sm');
+    expect(instantBd.className).not.toContain('transition-opacity');
+    expect(instantBd.className).not.toContain('duration-');
+    expect(instantBd.className).not.toContain('ease-');
+    expect(instantBd.className).not.toContain('data-[starting-style]:');
+    expect(instantBd.className).not.toContain('data-[ending-style]:');
+
+    const instantPopup = screen.getByTestId('dialog-popup-instant');
+    expect(instantPopup.getAttribute('data-animated')).toBe('false');
+    expect(instantPopup.getAttribute('data-prevent-screen-swipe')).toBe('true');
+    expect(instantPopup.classList.contains('transition-none')).toBe(true);
+    expect(instantPopup.className).not.toContain('transition-[');
+    expect(instantPopup.className).not.toContain('duration-');
+    expect(instantPopup.className).not.toContain('ease-');
+    expect(instantPopup.className).not.toContain('data-[starting-style]:');
+    expect(instantPopup.className).not.toContain('data-[ending-style]:');
+    unmountInstant();
+
+    render(
+      <Dialog.Root open>
+        <Dialog.Portal>
+          <Dialog.Backdrop animated={false} data-testid="dialog-bd-override" />
+          <Dialog.Popup animated={false} data-testid="dialog-popup-override">
+            <Dialog.Title>Override dialog</Dialog.Title>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>,
+    );
+    expect(screen.getByTestId('dialog-bd-override').getAttribute('data-animated')).toBe('false');
+    expect(screen.getByTestId('dialog-bd-override').className).not.toContain('backdrop-blur-sm');
+    expect(screen.getByTestId('dialog-popup-override').getAttribute('data-animated')).toBe('false');
+    expect(screen.getByTestId('dialog-popup-override').classList.contains('transition-none')).toBe(true);
+  });
 });
