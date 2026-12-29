@@ -40,7 +40,7 @@ type mentalModelFetchResult struct {
 func fetchHindsightMentalModel(ctx context.Context, client *http.Client, hindsightURL, bankID, modelID string) (hindsightMentalModelResponse, string, error) {
 	endpoint := strings.TrimRight(strings.TrimSpace(hindsightURL), "/") +
 		"/v1/default/banks/" + url.PathEscape(bankID) +
-		"/mental-models/" + url.PathEscape(modelID)
+		"/mental-models/" + url.PathEscape(modelID) + "?detail=content"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, http.NoBody)
 	if err != nil {
 		return hindsightMentalModelResponse{}, hindsightStatusClientError, oops.In(errDomain).
@@ -58,7 +58,7 @@ func fetchHindsightMentalModel(ctx context.Context, client *http.Client, hindsig
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMentalModelResponseBytes))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMentalModelResponseBytes+1))
 	if err != nil {
 		return hindsightMentalModelResponse{}, classifyHindsightErrorStatus(ctx, err), oops.In(errDomain).
 			With("bank_id", bankID).
@@ -78,6 +78,13 @@ func fetchHindsightMentalModel(ctx context.Context, client *http.Client, hindsig
 			With("model_id", modelID).
 			With("status_code", resp.StatusCode).
 			Errorf("hindsight mental model %q returned status %d: %s", modelID, resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	if len(body) > maxMentalModelResponseBytes {
+		return hindsightMentalModelResponse{}, hindsightStatusServerError, oops.In(errDomain).
+			With("bank_id", bankID).
+			With("model_id", modelID).
+			With("limit_bytes", maxMentalModelResponseBytes).
+			Errorf("hindsight mental model %q response exceeded size limit (%d bytes)", modelID, maxMentalModelResponseBytes)
 	}
 
 	var out hindsightMentalModelResponse
