@@ -116,6 +116,7 @@ func TestResolveMentalModelsPromptContext_SuccessConcurrencySanitizationAndSpan(
 			close(bothArrived)
 		}
 		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "content", r.URL.Query().Get("detail"))
 		// Arrival barrier proves both requests run concurrently (sequential fetch deadlocks).
 		// Waiting for secondConsumed ensures model/one only responds after model-two's body
 		// is fully consumed and closed, so completion-order assembly fails deterministically.
@@ -209,6 +210,7 @@ func TestFetchHindsightMentalModel_StatusClassification(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "content", r.URL.Query().Get("detail"))
 				w.WriteHeader(tc.statusCode)
 				_, err := w.Write([]byte(tc.body))
 				assert.NoError(t, err)
@@ -229,6 +231,25 @@ func TestFetchHindsightMentalModel_StatusClassification(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFetchHindsightMentalModel_OversizeResponse(t *testing.T) {
+	t.Parallel()
+
+	oversizeBody := `{"id":"m1","name":"TooBig","content":"` + strings.Repeat("a", maxMentalModelResponseBytes) + `"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "content", r.URL.Query().Get("detail"))
+		w.WriteHeader(http.StatusOK)
+		_, err := w.Write([]byte(oversizeBody))
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(srv.Close)
+
+	_, status, err := fetchHindsightMentalModel(context.Background(), srv.Client(), srv.URL, "test-bank", "m1")
+	assert.Equal(t, hindsightStatusServerError, status)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "exceeded size limit")
+	assert.NotContains(t, err.Error(), "unexpected end of JSON input")
 }
 
 func TestResolveMentalModelsPromptContext_FailClosed(t *testing.T) {
