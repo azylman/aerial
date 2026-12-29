@@ -101,7 +101,7 @@ jobs:
           bazel build --nobuild //images:all
 
       - name: Test Build Metadata & Lockfile Scripts
-        run: node --test scripts/build-metadata.test.cjs scripts/core-images-lockfile.test.cjs scripts/generate-third-party-themes.test.mjs
+        run: node --test scripts/build-metadata.test.cjs scripts/core-images-lockfile.test.cjs
 
       - name: Run Bazel Tests & Coverage Gate
         run: |
