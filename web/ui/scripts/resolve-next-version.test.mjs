@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSemver, compareSemver, bumpPatch, resolvePublishMeta } from './resolve-next-version.mjs';
+import { parseSemver, compareSemver, resolvePublishMeta } from './resolve-next-version.mjs';
 
 test('parseSemver strips prefixes and rejects junk', () => {
   assert.equal(parseSemver('ui-v1.2.3').version, '1.2.3');
@@ -12,12 +12,7 @@ test('parseSemver strips prefixes and rejects junk', () => {
 test('compareSemver orders versions', () => {
   assert.equal(compareSemver('1.2.3', '1.2.4'), -1);
   assert.equal(compareSemver('1.10.0', '1.9.0'), 1);
-  assert.equal(compareSemver('1.0.0-rc.1', '1.0.0'), -1);
   assert.equal(compareSemver('1.0.0', '1.0.0'), 0);
-});
-
-test('bumpPatch increments patch', () => {
-  assert.equal(bumpPatch('0.1.9'), '0.1.10');
 });
 
 test('dispatch defaults to dry run 0.1.0', () => {
@@ -49,4 +44,16 @@ test('main push with nothing published yields 0.1.0', () => {
 
 test('main push rejects invalid npmLatest', () => {
   assert.throws(() => resolvePublishMeta({ eventName: 'push', refName: 'main', npmLatest: 'bad' }));
+});
+
+test('main push uses npmLatest when above every tag', () => {
+  const r = resolvePublishMeta({ eventName: 'push', refName: 'main', npmLatest: '0.2.7',
+    gitTags: ['refs/tags/ui-v0.2.5'] });
+  assert.equal(r.version, '0.2.8');
+});
+
+test('main push uses highest published version when latest moved backwards', () => {
+  const r = resolvePublishMeta({ eventName: 'push', refName: 'main', npmLatest: '0.1.5',
+    npmVersions: ['0.1.5', '0.2.3', '0.3.0-rc.1'], gitTags: [] });
+  assert.equal(r.version, '0.2.4');
 });

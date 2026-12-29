@@ -77,18 +77,21 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "push" ] && [ "$REF_NAME" = "main" ]; then
-            STATUS=$(curl -sS -o npm-latest.json -w '%{http_code}' https://registry.npmjs.org/@azylman/aerial-ui/latest)
+            STATUS=$(curl -sS -o npm-packument.json -w '%{http_code}' https://registry.npmjs.org/@azylman/aerial-ui)
             if [ "$STATUS" = "200" ]; then
-              NPM_LATEST=$(node -p "require('./npm-latest.json').version")
+              NPM_LATEST=$(node -p "require('./npm-packument.json')['dist-tags'].latest || ''")
+              NPM_VERSIONS=$(node -p "Object.keys(require('./npm-packument.json').versions || {}).join(' ')")
             elif [ "$STATUS" = "404" ]; then
               NPM_LATEST=""
+              NPM_VERSIONS=""
             else
               echo "::error::npm registry returned HTTP $STATUS" >&2
               exit 1
             fi
-            rm -f npm-latest.json
-            export NPM_LATEST
-            GIT_TAGS=$(git ls-remote --tags origin 'ui-v*' | awk '{print $2}' | grep -v '\^{}$' | tr '\n' ' ' || true)
+            rm -f npm-packument.json
+            export NPM_LATEST NPM_VERSIONS
+            LS_REMOTE=$(git ls-remote --tags origin 'ui-v*')
+            GIT_TAGS=$(printf '%s\n' "$LS_REMOTE" | awk '{print $2}' | grep -v '\^{}$' | tr '\n' ' ' || true)
             export GIT_TAGS
           fi
           node web/ui/scripts/resolve-next-version.mjs >> "$GITHUB_OUTPUT"

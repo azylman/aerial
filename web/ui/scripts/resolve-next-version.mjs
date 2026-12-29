@@ -20,34 +20,13 @@ export function parseSemver(raw) {
   };
 }
 
-function comparePre(a, b) {
-  if (a === b) return 0;
-  if (a === null) return 1;
-  if (b === null) return -1;
-  const pa = a.split('.');
-  const pb = b.split('.');
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    if (pa[i] === undefined) return -1;
-    if (pb[i] === undefined) return 1;
-    const na = /^\d+$/.test(pa[i]);
-    const nb = /^\d+$/.test(pb[i]);
-    if (na && nb) {
-      const d = Number(pa[i]) - Number(pb[i]);
-      if (d !== 0) return d < 0 ? -1 : 1;
-    } else if (na) return -1;
-    else if (nb) return 1;
-    else if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
-  }
-  return 0;
-}
-
 export function compareSemver(a, b) {
   const x = typeof a === 'string' ? parseSemver(a) : a;
   const y = typeof b === 'string' ? parseSemver(b) : b;
   for (const k of ['major', 'minor', 'patch']) {
     if (x[k] !== y[k]) return x[k] < y[k] ? -1 : 1;
   }
-  return comparePre(x.prerelease, y.prerelease);
+  return 0;
 }
 
 export function bumpPatch(version) {
@@ -65,6 +44,7 @@ export function resolvePublishMeta({
   inputVersion,
   inputDryRun,
   npmLatest,
+  npmVersions,
   gitTags,
 } = {}) {
   if (eventName === 'workflow_dispatch') {
@@ -82,8 +62,11 @@ export function resolvePublishMeta({
   const ref = String(refName ?? '');
   if (ref === 'main' || ref === 'refs/heads/main') {
     const candidates = [];
-    if (npmLatest) {
-      const p = parseSemver(npmLatest);
+    // Highest published stable version wins, so a backport that moved the
+    // npm `latest` dist-tag backwards cannot lower the bump baseline.
+    for (const raw of [npmLatest, ...(npmVersions ?? [])]) {
+      if (!raw) continue;
+      const p = parseSemver(raw);
       if (!p.prerelease) candidates.push(p);
     }
     for (const tag of gitTags ?? []) {
@@ -108,6 +91,7 @@ function main() {
       inputVersion: e.INPUT_VERSION,
       inputDryRun: e.INPUT_DRY_RUN === '' ? undefined : e.INPUT_DRY_RUN,
       npmLatest: e.NPM_LATEST || undefined,
+      npmVersions: (e.NPM_VERSIONS ?? '').split(/\s+/).filter(Boolean),
       gitTags: (e.GIT_TAGS ?? '').split(/\s+/).filter(Boolean),
     });
     for (const [k, v] of Object.entries(meta)) console.log(`${k}=${v}`);
