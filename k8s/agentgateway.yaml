@@ -168,6 +168,7 @@ spec:
           args:
             - |
               set -eu
+              rm -f /var/run/agentgateway/jwks.json /var/run/agentgateway/config.yaml
               curl -fsSL \
                 --retry 5 \
                 --retry-delay 2 \
