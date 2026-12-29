@@ -35,12 +35,14 @@ const DESCRIPTION_CLASSES = 'text-sm leading-5 text-ink-muted';
 const ARROW_CLASSES =
   'flex size-4 items-center justify-center text-surface data-[side=top]:-bottom-[11px] data-[side=bottom]:-top-[11px] data-[side=bottom]:rotate-180 data-[side=left]:-right-[11px] data-[side=left]:-rotate-90 data-[side=right]:-left-[11px] data-[side=right]:rotate-90';
 
-const ARROW_ICON = (
-  <svg aria-hidden="true" width="16" height="8" viewBox="0 0 16 8" fill="none">
-    <path d="M0 0 L8 8 L16 0 Z" fill="currentColor" />
-    <path d="M0 0 L8 8 L16 0" stroke="var(--ae-glass-hairline)" strokeWidth="1" />
-  </svg>
-);
+function ArrowIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="8" viewBox="0 0 16 8" fill="none">
+      <path d="M0 0 L8 8 L16 0 Z" fill="currentColor" />
+      <path d="M0 0 L8 8 L16 0" stroke="var(--ae-glass-hairline)" strokeWidth="1" />
+    </svg>
+  );
+}
 
 const CLOSE_ICON_CLASSES =
   'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-ink-muted transition-[background-color,color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
@@ -48,17 +50,19 @@ const CLOSE_ICON_CLASSES =
 const CLOSE_TEXT_CLASSES =
   'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-border bg-surface-elevated px-4 text-sm font-medium text-ink transition-[background-color,border-color,opacity] duration-150 ease-out hover:border-accent/50 hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
-const CLOSE_ICON = (
-  <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none">
-    <path
-      d="m18 6-12 12M6 6l12 12"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+function CloseIcon() {
+  return (
+    <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none">
+      <path
+        d="m18 6-12 12M6 6l12 12"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 function mergeClassName<S>(
   base: string,
@@ -142,7 +146,7 @@ function PopoverClose({
       className={mergeClassName(baseClasses, className)}
       {...props}
     >
-      {isIconOnly ? CLOSE_ICON : children}
+      {isIconOnly ? <CloseIcon /> : children}
     </BasePopover.Close>
   );
 }
@@ -150,7 +154,7 @@ function PopoverClose({
 function PopoverArrow({ className, children, ...props }: PopoverArrowProps) {
   return (
     <BasePopover.Arrow className={mergeClassName(ARROW_CLASSES, className)} {...props}>
-      {children ?? ARROW_ICON}
+      {children ?? <ArrowIcon />}
     </BasePopover.Arrow>
   );
 }

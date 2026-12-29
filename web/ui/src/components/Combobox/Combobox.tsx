@@ -89,41 +89,47 @@ const STATUS_CLASSES = 'shrink-0 px-3 py-1.5 text-xs text-ink-muted';
 
 const ICON_CLASSES = 'inline-flex shrink-0 items-center justify-center text-ink-muted';
 
-const CHEVRON_ICON = (
-  <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
-    <path
-      d="m6 9 6 6 6-6"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+function ChevronIcon() {
+  return (
+    <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
+      <path
+        d="m6 9 6 6 6-6"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
-const CLEAR_ICON = (
-  <svg aria-hidden="true" className="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none">
-    <path
-      d="m18 6-12 12M6 6l12 12"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+function ClearIcon() {
+  return (
+    <svg aria-hidden="true" className="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none">
+      <path
+        d="m18 6-12 12M6 6l12 12"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
-const CHECK_ICON = (
-  <svg aria-hidden="true" className="size-3.5 shrink-0 text-accent" viewBox="0 0 24 24" fill="none">
-    <path
-      d="m5 12 4.5 4.5L19 7"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+function CheckIcon() {
+  return (
+    <svg aria-hidden="true" className="size-3.5 shrink-0 text-accent" viewBox="0 0 24 24" fill="none">
+      <path
+        d="m5 12 4.5 4.5L19 7"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 function mergeClassName<S>(
   base: string,
@@ -179,7 +185,7 @@ function ComboboxTrigger({
       className={mergeClassName(baseClasses, className)}
       {...props}
     >
-      {isDefaultIcon ? CHEVRON_ICON : children}
+      {isDefaultIcon ? <ChevronIcon /> : children}
     </BaseCombobox.Trigger>
   );
 }
@@ -200,7 +206,7 @@ function ComboboxClear({
       className={mergeClassName(baseClasses, className)}
       {...props}
     >
-      {isDefaultIcon ? CLEAR_ICON : children}
+      {isDefaultIcon ? <ClearIcon /> : children}
     </BaseCombobox.Clear>
   );
 }
@@ -274,7 +280,7 @@ function ComboboxItem({ size, className, children, ...props }: ComboboxItemProps
         indicators
       ) : (
         <BaseCombobox.ItemIndicator className={ITEM_INDICATOR_CLASSES}>
-          {CHECK_ICON}
+          <CheckIcon />
         </BaseCombobox.ItemIndicator>
       )}
     </BaseCombobox.Item>
@@ -294,7 +300,7 @@ function ComboboxItemIndicator({
       className={mergeClassName(ITEM_INDICATOR_CLASSES, className)}
       {...props}
     >
-      {isDefaultIcon ? CHECK_ICON : children}
+      {isDefaultIcon ? <CheckIcon /> : children}
     </BaseCombobox.ItemIndicator>
   );
 }
@@ -333,7 +339,7 @@ function ComboboxIcon({ className, children, render, ...props }: ComboboxIconPro
       className={mergeClassName(ICON_CLASSES, className)}
       {...props}
     >
-      {isDefaultIcon ? CHEVRON_ICON : children}
+      {isDefaultIcon ? <ChevronIcon /> : children}
     </BaseCombobox.Icon>
   );
 }

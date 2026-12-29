@@ -20,22 +20,24 @@ const TRIGGER_CLASSES =
 const PANEL_CLASSES =
   'overflow-hidden text-sm leading-6 text-ink-muted h-[var(--accordion-panel-height)] transition-[height,opacity] duration-200 ease-out data-[open]:opacity-100 data-[starting-style]:h-0 data-[starting-style]:opacity-0 data-[ending-style]:h-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
-const CHEVRON_ICON = (
-  <svg
-    aria-hidden="true"
-    className="size-4 shrink-0 text-ink-muted transition-transform duration-200 ease-out group-data-[panel-open]:rotate-180 motion-reduce:transition-none"
-    viewBox="0 0 24 24"
-    fill="none"
-  >
-    <path
-      d="m6 9 6 6 6-6"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+function ChevronIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-4 shrink-0 text-ink-muted transition-transform duration-200 ease-out group-data-[panel-open]:rotate-180 motion-reduce:transition-none"
+      viewBox="0 0 24 24"
+      fill="none"
+    >
+      <path
+        d="m6 9 6 6 6-6"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 function mergeClassName<S>(
   base: string,
@@ -60,7 +62,7 @@ function AccordionTrigger({ className, children, ...props }: AccordionTriggerPro
   return (
     <BaseAccordion.Trigger className={mergeClassName(TRIGGER_CLASSES, className)} {...props}>
       <span className="min-w-0 flex-1 text-left">{children}</span>
-      {CHEVRON_ICON}
+      <ChevronIcon />
     </BaseAccordion.Trigger>
   );
 }
