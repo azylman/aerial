@@ -17,7 +17,6 @@ export const HA_END_MARKER = '# END GENERATED: aerial-theme home-assistant';
 
 const DEFAULT_TOKENS_PATH = 'web/theme/aerial-tokens.css';
 const DEFAULT_FONTS_PATH = 'web/theme/aerial-fonts.css';
-const DEFAULT_YAML_INDENT = '    ';
 
 const SCALE_STOPS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95];
 
@@ -121,20 +120,64 @@ function classifySelector(selector) {
 }
 
 function resolveVarValue(rawValue, scope, stack = new Set()) {
-  return rawValue.replace(/var\(\s*(--[a-zA-Z0-9_-]+)(?:\s*,\s*([^)]+))?\s*\)/g, (_match, name, fallback) => {
+  let result = '';
+  let cursor = 0;
+
+  while (cursor < rawValue.length) {
+    const varIdx = rawValue.indexOf('var(', cursor);
+    if (varIdx === -1) {
+      result += rawValue.slice(cursor);
+      break;
+    }
+
+    if (varIdx > 0 && /[a-zA-Z0-9_-]/.test(rawValue[varIdx - 1])) {
+      result += rawValue.slice(cursor, varIdx + 4);
+      cursor = varIdx + 4;
+      continue;
+    }
+
+    result += rawValue.slice(cursor, varIdx);
+
+    let depth = 1;
+    let endIdx = varIdx + 4;
+    while (endIdx < rawValue.length && depth > 0) {
+      const ch = rawValue[endIdx];
+      if (ch === '(') depth += 1;
+      else if (ch === ')') depth -= 1;
+      endIdx += 1;
+    }
+    if (depth !== 0) {
+      throw new Error(`Malformed CSS var() expression: "${rawValue.slice(varIdx)}"`);
+    }
+
+    const inner = rawValue.slice(varIdx + 4, endIdx - 1);
+    const commaIdx = inner.indexOf(',');
+    const name = (commaIdx === -1 ? inner : inner.slice(0, commaIdx)).trim();
+    const fallback = commaIdx === -1 ? undefined : inner.slice(commaIdx + 1).trim();
+
+    if (!/^--[a-zA-Z0-9_-]+$/.test(name)) {
+      result += rawValue.slice(varIdx, endIdx);
+      cursor = endIdx;
+      continue;
+    }
+
     if (stack.has(name)) {
       throw new Error(`Circular CSS custom property reference detected: ${[...stack, name].join(' -> ')}`);
     }
     if (Object.prototype.hasOwnProperty.call(scope, name)) {
       const nextStack = new Set(stack);
       nextStack.add(name);
-      return resolveVarValue(scope[name], scope, nextStack);
+      result += resolveVarValue(scope[name], scope, nextStack);
+    } else if (fallback !== undefined) {
+      result += resolveVarValue(fallback, scope, stack);
+    } else {
+      throw new Error(`Unresolved CSS custom property reference: ${name}`);
     }
-    if (fallback !== undefined) {
-      return resolveVarValue(fallback.trim(), scope, stack);
-    }
-    throw new Error(`Unresolved CSS custom property reference: ${name}`);
-  });
+
+    cursor = endIdx;
+  }
+
+  return result;
 }
 
 function resolveScope(rawMap, baseMap = {}) {
@@ -425,7 +468,7 @@ function buildNeutralScale(palette, mode) {
   return interpolateStops([
     [5, palette.ink],
     [30, palette.inkMuted],
-    [80, palette.border],
+    [80, palette.borderHex],
     [90, palette.canvas],
     [95, palette.surfaceElevated],
   ]);
@@ -878,7 +921,6 @@ export function main(argv = process.argv.slice(2), io = {}) {
       job.beginMarker,
       job.endMarker,
       job.rendered,
-      DEFAULT_YAML_INDENT,
     );
     if (updated === current) continue;
 
