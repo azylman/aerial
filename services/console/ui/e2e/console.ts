@@ -423,7 +423,7 @@ const docketExpect = (texts: readonly string[], counts: readonly CountExpectatio
   counts: [
     { selector: '.view-tab-btn:visible', count: 6 },
     { selector: '#tab-docket-btn .tab-badge', count: 0 },
-    { selector: '.docket-pills .cat-pill.active', count: 1 },
+    { selector: '.docket-pills [aria-pressed="true"]', count: 1 },
     ...counts,
   ],
 });
@@ -677,7 +677,7 @@ export const CONSOLE_ROWS: readonly ConsoleRow[] = [
       { selector: '.docket-card', count: 21 },
       { selector: '.docket-card:first-child[data-task-id="228"]', count: 1 },
       { selector: '.docket-blocked', count: 3 },
-      { selector: '.docket-pills .cat-pill.active:has-text("OPEN")', count: 1 },
+      { selector: '.docket-pills [aria-pressed="true"]:has-text("OPEN")', count: 1 },
     ]),
   },
   {

@@ -138,7 +138,7 @@ function NativeWidgetBody({
       {rows.map((row, idx) => (
         <div key={`${row.label}-${idx}`} className="flex min-w-0 flex-col gap-0.5 rounded-md bg-[var(--ae-glass-inset)] px-2 py-1.5">
           <dt className="truncate text-[11px] font-medium text-ink-muted">{row.label}</dt>
-          <dd className={`truncate font-[family-name:var(--font-mono)] font-semibold tabular-nums ${rowValueClass(row.tone)}`}>
+          <dd className={`truncate font-mono font-semibold tabular-nums ${rowValueClass(row.tone)}`}>
             {row.value === '' ? '—' : row.value}
           </dd>
         </div>

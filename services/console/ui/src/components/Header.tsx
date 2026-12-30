@@ -48,9 +48,9 @@ export function useIsDesktop(): boolean {
 
 const TONE_COLOR: Readonly<Record<PermetTone, string | undefined>> = {
   idle: undefined,
-  optimal: 'var(--accent-emerald)',
-  stable: 'var(--accent-amber)',
-  warning: 'var(--accent-crimson)',
+  optimal: 'var(--ae-ok)',
+  stable: 'var(--ae-warn)',
+  warning: 'var(--ae-danger)',
 };
 
 const TONE_DOT_TONE: Readonly<Record<PermetTone, StatusDotTone>> = {
@@ -80,7 +80,7 @@ export const PermetGauge = memo(function PermetGauge({ compact = false, classNam
     <div
       title={score.label}
       className={cn(
-        'permet-gauge status-pill inline-flex items-center rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] font-[family-name:var(--font-mono)] text-[11px] font-semibold leading-none whitespace-nowrap text-ink',
+        'permet-gauge status-pill inline-flex items-center rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] font-mono text-[11px] font-semibold leading-none whitespace-nowrap text-ink',
         compact ? 'size-9 justify-center gap-0 p-0' : 'gap-1.5 px-2.5 py-1.5',
         className,
       )}
@@ -141,7 +141,7 @@ export const AgentSelector = memo(function AgentSelector() {
             variant="segmented-pill"
             size="sm"
             className={cn(
-              'agent-pill font-[family-name:var(--font-mono)] text-[11px] font-semibold leading-none',
+              'agent-pill font-mono text-[11px] font-semibold leading-none',
               isSelected && 'active',
             )}
             data-agent={agent}
@@ -159,7 +159,7 @@ const WorkspaceTitle = memo(function WorkspaceTitle() {
   const activeTab = useConsoleStore((s) => s.ui.activeTab);
   const title = TABS.find((t) => t.id === activeTab)?.label ?? 'Overview';
   return (
-    <h1 className="m-0 min-w-0 truncate font-[family-name:var(--font-heading)] text-[17px] font-bold tracking-[-0.015em] text-ink">
+    <h1 className="m-0 min-w-0 truncate font-sans text-[17px] font-bold tracking-[-0.015em] text-ink">
       {title}
     </h1>
   );
@@ -194,7 +194,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
           <BrandMark />
           <span
             className={cn(
-              'm-0 min-w-0 truncate whitespace-nowrap font-[family-name:var(--font-heading)] text-[14px] font-bold tracking-[-0.01em] text-ink',
+              'm-0 min-w-0 truncate whitespace-nowrap font-sans text-[14px] font-bold tracking-[-0.01em] text-ink',
               collapsed && 'sr-only',
             )}
           >
@@ -257,7 +257,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }:
         <div className="hud-header-inner flex w-full flex-wrap items-center justify-between gap-2">
           <div className="brand-block flex min-w-0 items-center gap-2.5">
             <BrandMark />
-            <h1 className="m-0 whitespace-nowrap font-[family-name:var(--font-heading)] text-[14px] font-bold tracking-[-0.01em] text-ink">
+            <h1 className="m-0 whitespace-nowrap font-sans text-[14px] font-bold tracking-[-0.01em] text-ink">
               Aerial Console
             </h1>
           </div>
