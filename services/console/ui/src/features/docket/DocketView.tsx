@@ -68,7 +68,7 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh,
         <Button
           variant="secondary"
           size="sm"
-          className="min-h-[36px] rounded-[8px] px-4 py-[0.55rem] font-mono text-[0.8rem] font-bold"
+          className="min-h-[36px] rounded-lg px-4 py-[0.55rem] font-mono text-[0.8rem] font-bold"
           title="Sync Docket tasks"
           onClick={onRefresh}
         >
