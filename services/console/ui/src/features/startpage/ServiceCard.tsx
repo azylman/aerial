@@ -58,7 +58,11 @@ function HealthDot({
         role="status"
         aria-label={label}
         title={label}
-        className={cn('size-2.5 shrink-0 rounded-full', healthDotClass(health.status), healthRingClass(healthy))}
+        className={cn(
+          'relative z-10 size-2.5 shrink-0 rounded-full',
+          healthDotClass(health.status),
+          healthRingClass(healthy),
+        )}
       />
     );
   }
@@ -71,7 +75,7 @@ function HealthDot({
       role="status"
       aria-label={unavailableLabel}
       title={unavailableLabel}
-      className={cn('size-2.5 shrink-0 rounded-full bg-danger', healthRingClass(false))}
+      className={cn('relative z-10 size-2.5 shrink-0 rounded-full bg-danger', healthRingClass(false))}
     />
   );
 }
@@ -183,13 +187,13 @@ export const ServiceCard = memo(function ServiceCard({
         interactive
         data-card-id={card.id}
         data-layout="tile"
-        className="h-full flex-row items-center justify-between gap-2.5 px-3 py-2.5 hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none"
+        className="group h-full flex-row items-center justify-between gap-2.5 px-3 py-2.5 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none"
       >
         <a
           href={card.href}
           target={external ? '_blank' : undefined}
           rel={external ? 'noopener noreferrer' : undefined}
-          className="flex min-w-0 flex-1 items-center gap-2.5 text-ink no-underline transition-colors duration-150 ease-out hover:text-accent motion-reduce:transition-none"
+          className="flex min-w-0 flex-1 items-center gap-2.5 text-ink no-underline transition-colors duration-150 ease-out after:absolute after:inset-0 after:content-[''] hover:text-accent group-hover:text-accent focus-visible:outline-none motion-reduce:transition-none"
         >
           <span
             className={cn(
@@ -220,14 +224,14 @@ export const ServiceCard = memo(function ServiceCard({
       interactive
       data-card-id={card.id}
       data-layout="widget"
-      className="h-full hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none"
+      className="group h-full focus-within:border-accent focus-within:ring-1 focus-within:ring-accent hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none"
     >
       <CardHeader size="sm" {...(hasBody ? {} : { className: 'border-b-0 pb-0' })}>
         <a
           href={card.href}
           target={external ? '_blank' : undefined}
           rel={external ? 'noopener noreferrer' : undefined}
-          className="flex min-w-0 flex-1 items-center gap-2.5 text-ink no-underline transition-colors duration-150 ease-out hover:text-accent motion-reduce:transition-none"
+          className="flex min-w-0 flex-1 items-center gap-2.5 text-ink no-underline transition-colors duration-150 ease-out after:absolute after:inset-0 after:content-[''] hover:text-accent group-hover:text-accent focus-visible:outline-none motion-reduce:transition-none"
         >
           <span
             className={cn(

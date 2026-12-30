@@ -542,6 +542,62 @@ describe('ServiceCard states', () => {
     expect(screen.getByRole('link', { name: 'Bare Tile' }).getAttribute('target')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
   });
+
+  it('stretches the card link hit area across the entire card in both widget and tile layouts while keeping health dot and nested glance links above it', () => {
+    const widgetCard: StartpageCard = {
+      id: 'stretch-widget',
+      name: 'Stretch Widget',
+      href: '/stretch/',
+      description: 'Full-card clickable widget',
+      has_health: true,
+      widget_type: 'glance_custom_api',
+    };
+    useConsoleStore.getState().setStartpageWidgets({
+      fetched_at: 't1',
+      health: { 'stretch-widget': { status: 'up', latency_ms: 8 } },
+      widgets: {
+        'stretch-widget': {
+          type: 'glance_custom_api',
+          status: 'ok',
+          html: '<a href="https://nested.test">Nested item</a>',
+        },
+      },
+    });
+
+    const { container, rerender } = render(<ServiceCard card={widgetCard} layout="widget" />);
+    const widgetRoot = container.querySelector('[data-card-id="stretch-widget"]');
+    expect(widgetRoot?.className).toContain('relative');
+    expect(widgetRoot?.className).toContain('group');
+    expect(widgetRoot?.className).toContain('focus-within:ring-accent');
+
+    const widgetLink = screen.getByRole('link', { name: 'Stretch Widget' });
+    expect(widgetLink.className).toContain('after:absolute');
+    expect(widgetLink.className).toContain('after:inset-0');
+    expect(widgetLink.className).toContain('group-hover:text-accent');
+
+    const widgetDot = screen.getByRole('status', { name: 'Stretch Widget: up (8ms)' });
+    expect(widgetDot.className).toContain('relative');
+    expect(widgetDot.className).toContain('z-10');
+
+    const glanceContainer = container.querySelector('.glance-shim');
+    expect(glanceContainer?.className).toContain('[&_a]:relative');
+    expect(glanceContainer?.className).toContain('[&_a]:z-10');
+
+    rerender(<ServiceCard card={widgetCard} layout="tile" />);
+    const tileRoot = container.querySelector('[data-card-id="stretch-widget"]');
+    expect(tileRoot?.className).toContain('relative');
+    expect(tileRoot?.className).toContain('group');
+    expect(tileRoot?.className).toContain('focus-within:ring-accent');
+
+    const tileLink = screen.getByRole('link', { name: /Stretch Widget/ });
+    expect(tileLink.className).toContain('after:absolute');
+    expect(tileLink.className).toContain('after:inset-0');
+    expect(tileLink.className).toContain('group-hover:text-accent');
+
+    const tileDot = screen.getByRole('status', { name: 'Stretch Widget: up (8ms)' });
+    expect(tileDot.className).toContain('relative');
+    expect(tileDot.className).toContain('z-10');
+  });
 });
 
 // Advance each test past syncResource's 2s freshness window so earlier tests never suppress fetches.

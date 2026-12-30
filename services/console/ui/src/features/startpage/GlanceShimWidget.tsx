@@ -30,5 +30,10 @@ export const GlanceShimWidget = memo(function GlanceShimWidget({ widget, loading
   if (html.trim() === '') {
     return <EmptyState variant="inline" size="sm" title="No widget output" />;
   }
-  return <div className="glance-shim min-w-0 text-xs leading-5 text-ink" dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <div
+      className="glance-shim min-w-0 text-xs leading-5 text-ink [&_a]:relative [&_a]:z-10"
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
 });
