@@ -100,6 +100,27 @@ describe('ToggleGroup', () => {
     expect(warnings.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('supports segmented-pill variant on ToggleGroup and propagated Toggle items', () => {
+    render(
+      <ToggleGroup aria-label="Theme mode" variant="segmented-pill" defaultValue={['dark']}>
+        <Toggle value="light">Light</Toggle>
+        <Toggle value="dark">Dark</Toggle>
+      </ToggleGroup>,
+    );
+
+    const group = screen.getByRole('group', { name: 'Theme mode' });
+    expect(group.getAttribute('data-variant')).toBe('segmented-pill');
+    expect(group.className).toContain('rounded-full');
+
+    const light = screen.getByRole('button', { name: 'Light' });
+    const dark = screen.getByRole('button', { name: 'Dark' });
+    expect(light.getAttribute('data-variant')).toBe('segmented-pill');
+    expect(light.className).toContain('rounded-full');
+    expect(dark.getAttribute('data-variant')).toBe('segmented-pill');
+    expect(dark.className).toContain('rounded-full');
+    expect(dark.getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('supports touch size tier standalone and propagated from ToggleGroup', () => {
     render(
       <>
