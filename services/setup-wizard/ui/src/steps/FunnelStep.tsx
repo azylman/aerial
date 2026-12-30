@@ -7,10 +7,12 @@ import { StatusBanner } from '../components/StatusBanner';
 import { WebhookSyncStatus } from '../components/WebhookSyncStatus';
 import { useWebhookSync } from '../hooks/useWebhookSync';
 import {
+  resolveActiveWebhookProvider,
   safeLocalStorageGet,
   safeLocalStorageRemove,
   safeLocalStorageSet,
   useWizardStore,
+  type WebhookProvider,
 } from '../store/wizardStore';
 
 type SubmitState =
@@ -23,8 +25,6 @@ type KeyValidation =
   | { kind: 'empty' }
   | { kind: 'valid' }
   | { kind: 'invalid'; message: string };
-
-type WebhookProvider = 'tailscale' | 'cloudflared';
 
 const TAILSCALE_AUTH_KEY_RE = /^tskey-auth-[A-Za-z0-9_-]{6,}-[A-Za-z0-9_-]{8,}$/;
 const CLOUDFLARED_FQDN_RE =
@@ -147,16 +147,18 @@ export default function FunnelStep() {
   const refreshStatus = useWizardStore((s) => s.refreshStatus);
   const setFunnelPrSkipped = useWizardStore((s) => s.setFunnelPrSkipped);
   const markFunnelSkipped = useWizardStore((s) => s.markFunnelSkipped);
+  const webhookProvider = useWizardStore((s) => s.webhookProvider);
+  const setWebhookProvider = useWizardStore((s) => s.setWebhookProvider);
 
   const isTailscaleConfiguredOnServer = Boolean(status?.configured_keys?.['TAILSCALE_AUTHKEY']);
   const isCloudflaredConfiguredOnServer = Boolean(
     status?.configured_keys?.['CLOUDFLARED_TUNNEL_TOKEN'],
   );
+  const activeWebhookProvider = resolveActiveWebhookProvider(status, webhookProvider);
 
-  const [provider, setProvider] = useState<WebhookProvider>(() =>
-    isCloudflaredConfiguredOnServer ? 'cloudflared' : 'tailscale',
+  const [provider, setProvider] = useState<WebhookProvider>(
+    () => activeWebhookProvider ?? 'tailscale',
   );
-  const [tailscaleSyncExplicit, setTailscaleSyncExplicit] = useState(false);
   const [authKey, setAuthKey] = useState('');
   const [tunnelToken, setTunnelToken] = useState('');
   const [tailscaleSavedLocally, setTailscaleSavedLocally] = useState(false);
@@ -181,14 +183,13 @@ export default function FunnelStep() {
   const cloudflaredHostnameValidation: KeyValidation =
     validateCloudflaredHostname(cloudflaredHostname);
   const effectiveHostname = hostname.trim() || DEFAULT_HOSTNAME;
-  // Do not auto-sync Tailscale webhooks when Cloudflare Tunnel is configured, unless the user
-  // explicitly saves Tailscale Funnel in this session to rewire the GitHub App webhook URL.
+  // Only auto-sync Tailscale webhooks when Tailscale Funnel is the active webhook provider.
   const webhookSync = useWebhookSync(
     apiClient,
     provider === 'tailscale' &&
       isCollapsedSaved &&
       !prSkipped &&
-      (!isCloudflaredConfigured || tailscaleSyncExplicit),
+      activeWebhookProvider === 'tailscale',
   );
   const shouldPollInfisical = status?.infisical_ready === false && !isConfigured;
 
@@ -296,7 +297,7 @@ export default function FunnelStep() {
       const response = await apiClient.configureAddon('cloudflared', req);
       safeLocalStorageSet(CLOUDFLARED_HOSTNAME_KEY, trimmedHost);
       webhookSync.cancel();
-      setTailscaleSyncExplicit(false);
+      setWebhookProvider('cloudflared');
       setTunnelToken('');
       setCloudflaredHostname(trimmedHost);
       setCloudflaredSavedLocally(true);
@@ -399,11 +400,9 @@ export default function FunnelStep() {
         response,
         message: successMessage,
       });
+      setWebhookProvider('tailscale');
       if (!response.pr_skipped) {
-        setTailscaleSyncExplicit(true);
         webhookSync.triggerSync();
-      } else {
-        setTailscaleSyncExplicit(false);
       }
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 503) {
@@ -944,10 +943,8 @@ export default function FunnelStep() {
                       } else {
                         safeLocalStorageRemove(CLOUDFLARED_HOSTNAME_KEY);
                       }
-                      if (isCloudflaredConfigured && !tailscaleSyncExplicit) {
-                        setProvider('cloudflared');
-                      } else if (isTailscaleConfigured && !isCloudflaredConfigured) {
-                        setProvider('tailscale');
+                      if (activeWebhookProvider) {
+                        setProvider(activeWebhookProvider);
                       }
                       setEditing(false);
                       setSubmitState({ kind: 'idle' });

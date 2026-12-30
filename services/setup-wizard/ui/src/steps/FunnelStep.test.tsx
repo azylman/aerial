@@ -93,6 +93,7 @@ describe('FunnelStep', () => {
       status: { mode: 'day2', configured_keys: {} },
       currentStep: 5,
       funnelPrSkipped: false,
+      webhookProvider: null,
     });
   });
 
@@ -824,6 +825,7 @@ describe('FunnelStep', () => {
     await waitFor(() => {
       expect(syncWebhooks).toHaveBeenCalledTimes(1);
     });
+    expect(useWizardStore.getState().webhookProvider).toBe('tailscale');
     expect(configureAddon).toHaveBeenCalledWith('tailscale-funnel', {
       secrets: { TAILSCALE_AUTHKEY: 'tskey-auth-abcdef1234-1234567890' },
       hostname: 'aerial-edge',

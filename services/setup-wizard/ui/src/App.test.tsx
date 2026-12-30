@@ -21,6 +21,7 @@ describe('App', () => {
       avatarUrl: null,
       selectedAddons: [],
       funnelPrSkipped: false,
+      webhookProvider: null,
       theme: 'dark',
       banner: null,
     });
@@ -614,5 +615,93 @@ describe('App', () => {
     });
     expect(getWebhookStatus).not.toHaveBeenCalled();
     expect(syncWebhooks).not.toHaveBeenCalled();
+  });
+
+  it('continues webhook sync on Step 6 after explicitly saving Tailscale while Cloudflare token remains configured', async () => {
+    window.history.replaceState(null, '', '/setup/?step=5');
+    const getWebhookStatus = vi.fn().mockResolvedValue({
+      status: 'waiting_for_funnel',
+      funnel_ready: true,
+      funnel_fqdn: 'aerial-edge.tail123.ts.net',
+      github_wired: false,
+      github_events_configured: true,
+    });
+    const syncWebhooks = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 'waiting_for_funnel',
+        funnel_ready: false,
+        github_wired: false,
+        github_events_configured: true,
+      })
+      .mockResolvedValueOnce({
+        status: 'wired',
+        funnel_ready: true,
+        funnel_fqdn: 'aerial-edge.tail123.ts.net',
+        webhook_url: 'https://aerial-edge.tail123.ts.net/webhooks/github',
+        github_wired: true,
+        github_events_configured: true,
+      });
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'tailscale-funnel',
+      mcp_servers: [],
+      callback_urls: [],
+      require_approval_tools: [],
+      pr: { direct_commit: true },
+    });
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes('/addons')) {
+          return new Response(JSON.stringify({ addons: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            mode: 'day2',
+            funnel_fqdn: 'aerial-edge.tail123.ts.net',
+            configured_keys: {
+              TAILSCALE_AUTHKEY: true,
+              CLOUDFLARED_TUNNEL_TOKEN: true,
+              GITHUB_APP_PRIVATE_KEY: true,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    });
+    client.configureAddon = configureAddon;
+    client.getWebhookStatus = getWebhookStatus;
+    client.syncWebhooks = syncWebhooks;
+    useWizardStore.getState().setApiClient(client);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Cloudflare Tunnel enabled')).toBeTruthy();
+    });
+    expect(getWebhookStatus).not.toHaveBeenCalled();
+    expect(syncWebhooks).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tailscale Funnel' }));
+    fireEvent.change(screen.getByLabelText('Tailscale Auth Key'), {
+      target: { value: 'tskey-auth-abcdef1234-1234567890' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Auth Key' }));
+
+    await waitFor(() => {
+      expect(syncWebhooks).toHaveBeenCalledTimes(1);
+    });
+    expect(useWizardStore.getState().webhookProvider).toBe('tailscale');
+
+    // Advancing to Step 6 while waiting_for_funnel keeps webhook sync running via App.tsx.
+    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Connect Your Apps' })).toBeTruthy();
+      expect(syncWebhooks).toHaveBeenCalledTimes(2);
+    });
   });
 });

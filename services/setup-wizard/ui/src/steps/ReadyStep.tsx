@@ -2,6 +2,7 @@ import { Badge, Button, Card } from '@aerial/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBanner } from '../components/StatusBanner';
 import {
+  resolveActiveWebhookProvider,
   safeLocalStorageGet,
   safeLocalStorageSet,
   useWizardStore,
@@ -126,6 +127,7 @@ export default function ReadyStep() {
   const discordChannelId = useWizardStore((s) => s.discordChannelId);
   const discordChannelName = useWizardStore((s) => s.discordChannelName);
   const savedAddons = useWizardStore((s) => s.savedAddons);
+  const webhookProvider = useWizardStore((s) => s.webhookProvider);
   const setStep = useWizardStore((s) => s.setStep);
   const refreshStatus = useWizardStore((s) => s.refreshStatus);
 
@@ -249,13 +251,10 @@ export default function ReadyStep() {
     ? `https://discord.com/channels/${guildId}/${targetChannel}`
     : 'https://discord.com/channels/@me';
 
-  const hasTailscaleFunnel = Boolean(
-    status?.funnel_fqdn || status?.configured_keys?.['TAILSCALE_AUTHKEY'],
-  );
-  const hasCloudflared = Boolean(status?.configured_keys?.['CLOUDFLARED_TUNNEL_TOKEN']);
-  const isFunnelActive = hasTailscaleFunnel || hasCloudflared;
+  const activeWebhookProvider = resolveActiveWebhookProvider(status, webhookProvider);
+  const isFunnelActive = activeWebhookProvider !== null;
   const publicWebhookLabel =
-    hasCloudflared && !hasTailscaleFunnel ? 'Cloudflare Tunnel' : 'Tailscale Funnel';
+    activeWebhookProvider === 'cloudflared' ? 'Cloudflare Tunnel' : 'Tailscale Funnel';
 
   const configuredKeys = status?.configured_keys ?? {};
   const storedEngineId = safeLocalStorageGet(SELECTED_ENGINE_KEY)?.trim() ?? '';
