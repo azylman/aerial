@@ -59,6 +59,36 @@
   --color-info: var(--ae-info);
   --color-warn: var(--ae-warn);
   --color-danger: var(--ae-danger);
+  --color-accent-soft: var(--ae-accent-soft);
+  --color-ok-soft: var(--ae-ok-soft);
+  --color-info-soft: var(--ae-info-soft);
+  --color-warn-soft: var(--ae-warn-soft);
+  --color-danger-soft: var(--ae-danger-soft);
+  --color-glass-card: var(--ae-glass-card);
+  --color-glass-hairline: var(--ae-glass-hairline);
+  --color-glass-inset: var(--ae-glass-inset);
+  --shadow-glass: var(--ae-glass-shadow);
+  --shadow-glass-sm: var(--ae-glass-shadow-sm);
+  --radius-sm: var(--ae-radius-sm);
+  --radius-md: var(--ae-radius-md);
+  --radius-lg: var(--ae-radius-lg);
+  --radius-xl: var(--ae-radius-xl);
+  --radius-full: var(--ae-radius-full);
+}
+
+@layer utilities {
+  .ae-ambient-backdrop {
+    background-image: var(--ae-ambient-backdrop);
+    background-attachment: fixed;
+  }
+
+  .safe-pb {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .safe-pt {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
 }
 
 @layer base {
@@ -66,7 +96,7 @@
     body {
         letter-spacing: var(--ae-tracking);
     }
-    body {
+    body:not([data-ambient="none"]) {
         background-image: var(--ae-ambient-backdrop);
         background-attachment: fixed;
     }
