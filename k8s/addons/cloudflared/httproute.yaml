@@ -1,0 +1,49 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: cloudflared-webhooks
+  namespace: default
+  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge-gateway
+      sectionName: http-edge
+  hostnames:
+    - "${CLOUDFLARED_HOSTNAME}"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /webhooks/github
+        - path:
+            type: PathPrefix
+            value: /api/webhooks/github
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: synapse
+          port: 4020
+          weight: 1
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oauth/
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: egress-proxy
+          port: 4032
+          weight: 1
+    - matches:
+        - path:
+            type: Exact
+            value: /oauth2callback
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: setup-wizard
+          port: 8090
+          weight: 1

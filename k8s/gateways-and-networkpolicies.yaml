@@ -483,39 +483,6 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: cloudflared-netpol
-  namespace: default
-spec:
-  egress:
-    - ports:
-        - port: 4021
-          protocol: TCP
-      to:
-        - podSelector:
-            matchLabels:
-              gateway.networking.k8s.io/gateway-name: edge-gateway
-    - ports:
-        - port: 443
-          protocol: TCP
-        - port: 7844
-          protocol: UDP
-        - port: 53
-          protocol: UDP
-        - port: 53
-          protocol: TCP
-      to:
-        - ipBlock:
-            cidr: 0.0.0.0/0
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: cloudflared
-  policyTypes:
-    - Ingress
-    - Egress
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
   name: eri-ingress-netpol
   namespace: default
 spec:
