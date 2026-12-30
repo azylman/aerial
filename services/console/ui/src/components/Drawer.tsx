@@ -48,7 +48,7 @@ export function drawerTitle(
 }
 
 const TITLE_CLASS =
-  'min-w-0 font-[family-name:var(--font-heading)] text-[1.2rem] font-bold tracking-normal text-ink';
+  'font-[family-name:var(--font-heading)] text-[1.2rem] font-bold tracking-normal';
 
 /** The header reads only the open target's detail slice, so only it re-renders when a poll lands. */
 function DrawerHeading({ drawer, id }: { readonly drawer: OpenDrawer; readonly id: string }) {
@@ -89,10 +89,10 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 const prefersReducedMotion = (): boolean => window.matchMedia?.(REDUCED_MOTION).matches === true;
 
 const BACKDROP_CLASS =
-  'drawer-overlay fixed inset-0 z-[200] bg-[rgba(20,20,19,0.4)] backdrop-blur-[4px] transition-opacity duration-300 ease-out motion-reduce:transition-none';
+  'drawer-overlay z-[200] transition-opacity duration-300';
 
 const POPUP_CLASS =
-  'diagnostic-drawer fixed inset-y-0 right-0 left-auto z-[201] flex w-[min(640px,92vw)] flex-col rounded-l-[var(--card-radius)] border-[0.5px] border-r-0 border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] backdrop-blur-[16px] overscroll-contain outline-none transition-[translate,opacity,visibility] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:h-auto max-md:max-h-[82vh] max-md:w-full max-md:max-w-full max-md:rounded-t-[18px] max-md:rounded-b-none max-md:border-r-[0.5px] max-md:data-[starting-style]:translate-x-0 max-md:data-[ending-style]:translate-x-0 max-md:data-[closed]:translate-x-0 max-md:data-[starting-style]:translate-y-6 max-md:data-[ending-style]:translate-y-6 max-md:data-[closed]:translate-y-6 max-md:data-[open]:translate-y-0 motion-reduce:transition-none';
+  'diagnostic-drawer z-[201] rounded-l-[var(--card-radius)] max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:h-auto max-md:max-h-[82vh] max-md:w-full max-md:max-w-full max-md:rounded-t-[18px] max-md:rounded-b-none max-md:border-r max-md:data-[starting-style]:translate-x-0 max-md:data-[ending-style]:translate-x-0 max-md:data-[closed]:translate-x-0 max-md:data-[starting-style]:translate-y-6 max-md:data-[ending-style]:translate-y-6 max-md:data-[closed]:translate-y-6 max-md:data-[open]:translate-y-0';
 
 function DrawerPanel({
   drawer,
@@ -190,7 +190,7 @@ function DrawerPanel({
             className="sheet-handle hidden max-md:mx-auto max-md:mt-[10px] max-md:mb-1 max-md:block max-md:h-1 max-md:w-[38px] max-md:shrink-0 max-md:rounded-full max-md:bg-[var(--card-border-hover)]"
             aria-hidden="true"
           />
-          <UiDrawer.Header className="drawer-header shrink-0 justify-between border-b-[0.5px] border-[var(--ae-glass-hairline)] px-6 py-5">
+          <UiDrawer.Header className="drawer-header px-6 py-5">
             <div className="drawer-title flex min-w-0 items-center gap-[0.8rem]">
               <span className="drawer-icon inline-flex text-accent">
                 <Icon name={drawer ? DRAWER_ICON[drawer.kind] : 'bolt'} size={16} />
@@ -203,13 +203,11 @@ function DrawerPanel({
             </div>
             <UiDrawer.Close
               aria-label="Close drawer"
-              className="drawer-close inline-flex cursor-pointer border-none bg-transparent text-[1.8rem] text-ink-muted transition-colors duration-200 hover:text-ink motion-reduce:transition-none"
+              className="drawer-close"
               onClick={closeDrawer}
-            >
-              <Icon name="x" size={22} />
-            </UiDrawer.Close>
+            />
           </UiDrawer.Header>
-          <UiDrawer.Body className="drawer-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5 text-[0.85rem] leading-[1.6] text-ink-muted">
+          <UiDrawer.Body className="drawer-body px-6 py-5 text-[0.85rem] leading-[1.6] text-ink-muted">
             {drawer && (
               <Suspense fallback={null}>
                 <DrawerBody drawer={drawer} panels={panels} />
