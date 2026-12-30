@@ -60,7 +60,7 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
   const isPending = !isLoaded && !hasFailed;
 
   return (
-    <div className="build-card-dag mt-[0.15rem] border-t border-[var(--card-border)] pt-[0.85rem]">
+    <div className="build-card-dag mt-[0.15rem] border-t border-[var(--ae-glass-hairline)] pt-[0.85rem]">
       {resolvedChunks.length > 0 ? (
         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
       ) : isPending ? (
@@ -167,11 +167,12 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
   return (
     <Card
       size="md"
+      interactive
       className={cn(
         'build-card relative min-w-0 cursor-pointer justify-between gap-[0.9rem] overflow-hidden p-5 transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
         expanded
           ? 'expanded border-[var(--accent-primary)] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] hover:translate-y-0 hover:border-[var(--accent-primary)]'
-          : 'hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:hover:translate-y-0',
+          : 'hover:-translate-y-0.5 motion-reduce:hover:translate-y-0',
       )}
       data-build-id={build.id || ''}
       onClick={onCardClick}
