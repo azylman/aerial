@@ -340,11 +340,11 @@ func TestPostgresVanadisStore_RecordPRCheckStatus_RecoveryAndSiblings(t *testing
 			wantChecks: map[string]string{"test": "passed"},
 		},
 		{
-			name:          "conflict pr chunk recovered to pr_opened on passed check",
+			name:          "conflict pr chunk stays conflict on passed check",
 			checkState:    "passed",
 			chunkStatus:   "conflict",
 			initialBanner: "Merge conflict detected",
-			wantStatus:    "pr_opened",
+			wantStatus:    "conflict",
 			wantChecks:    map[string]string{"test": "passed"},
 		},
 		{

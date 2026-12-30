@@ -471,14 +471,14 @@ SET ci_checks = jsonb_set(
         true
     ),
     status = CASE
-        WHEN c.status IN ('ci_failed', 'conflict', 'failed') AND COALESCE(c.ci_checks->>'_merge_sha', '') = '' AND $2 = 'passed' AND NOT EXISTS (
+        WHEN c.status IN ('ci_failed', 'failed') AND COALESCE(c.ci_checks->>'_merge_sha', '') = '' AND $2 = 'passed' AND NOT EXISTS (
             SELECT 1 FROM jsonb_each_text(jsonb_set(COALESCE(c.ci_checks, '{}'::jsonb), ARRAY[$1], to_jsonb($2::text), true))
             WHERE key NOT LIKE '\_%' AND value = 'failed'
         ) THEN 'pr_opened'
         ELSE c.status
     END,
     banner = CASE
-        WHEN c.status IN ('ci_failed', 'conflict', 'failed') AND COALESCE(c.ci_checks->>'_merge_sha', '') = '' AND $2 = 'passed' AND NOT EXISTS (
+        WHEN c.status IN ('ci_failed', 'failed') AND COALESCE(c.ci_checks->>'_merge_sha', '') = '' AND $2 = 'passed' AND NOT EXISTS (
             SELECT 1 FROM jsonb_each_text(jsonb_set(COALESCE(c.ci_checks, '{}'::jsonb), ARRAY[$1], to_jsonb($2::text), true))
             WHERE key NOT LIKE '\_%' AND value = 'failed'
         ) THEN ''
