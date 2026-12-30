@@ -25,8 +25,9 @@ const DIST_DIR = join(DIST_PKG_DIR, 'dist');
 const FONTS_DIST_DIR_PATH = join(DIST_DIR, 'fonts');
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const LIB_SUBPATH_EXPORTS = [
-  ['./cn', 'lib/cn'],
-  ['./portal-container', 'lib/PortalContainer'],
+  ['./cn', 'lib/cn', '.ts'],
+  ['./portal-container', 'lib/PortalContainer', '.tsx'],
+  ['./use-aerial-theme', 'lib/useAerialTheme', '.ts'],
 ];
 
 function pascalToKebab(name) {
@@ -60,8 +61,8 @@ function buildExpectedExports() {
   for (const name of componentNames) {
     entries.push([`./${pascalToKebab(name)}`, `components/${name}/${name}`, '.tsx']);
   }
-  for (const [subpath, relBase] of LIB_SUBPATH_EXPORTS) {
-    entries.push([subpath, relBase, relBase === 'lib/cn' ? '.ts' : '.tsx']);
+  for (const [subpath, relBase, ext] of LIB_SUBPATH_EXPORTS) {
+    entries.push([subpath, relBase, ext]);
   }
   entries.sort(([a], [b]) => a.localeCompare(b));
 
@@ -343,6 +344,13 @@ function verifyConsumerTypeResolution() {
         "import { Toggle } from '@azylman/aerial-ui/toggle';",
         "import { cn as subpathCn } from '@azylman/aerial-ui/cn';",
         "import { PortalContainerProvider } from '@azylman/aerial-ui/portal-container';",
+        "import { BrandMark } from '@azylman/aerial-ui/brand-mark';",
+        "import { IconBadge } from '@azylman/aerial-ui/icon-badge';",
+        "import { Kbd } from '@azylman/aerial-ui/kbd';",
+        "import { StatusDot } from '@azylman/aerial-ui/status-dot';",
+        "import { ThemeToggle } from '@azylman/aerial-ui/theme-toggle';",
+        "import { AERIAL_THEME_COLORS, useAerialTheme } from '@azylman/aerial-ui/use-aerial-theme';",
+        'export { AERIAL_THEME_COLORS, useAerialTheme };',
         'export const el = () => (',
         '  <PortalContainerProvider container={null}>',
         '    <Card className={cn("p-2", subpathCn("gap-2"))}>',
@@ -354,6 +362,10 @@ function verifyConsumerTypeResolution() {
         '      <Slider.Root defaultValue={50}><Slider.Control><Slider.Track><Slider.Indicator /><Slider.Thumb /></Slider.Track></Slider.Control></Slider.Root>',
         '      <Tabs.Root defaultValue="a"><Tabs.List><Tabs.Tab value="a">A</Tabs.Tab></Tabs.List><Tabs.Panel value="a">Panel</Tabs.Panel></Tabs.Root>',
         '      <Toggle>On</Toggle>',
+        '      <BrandMark size="sm" variant="flat" />',
+        '      <IconBadge tone="accent"><StatusDot tone="ok" pulse /></IconBadge>',
+        '      <Kbd size="sm">K</Kbd>',
+        '      <ThemeToggle variant="segmented" includeAuto />',
         '    </Card>',
         '  </PortalContainerProvider>',
         ');',

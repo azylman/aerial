@@ -1,5 +1,6 @@
 import type { ComponentPropsWithRef, ReactNode } from 'react';
 import { cn } from '../../lib/cn';
+import { StatusDot } from '../StatusDot/StatusDot';
 
 export type EmptyStateVariant = 'dashed' | 'inline';
 export type EmptyStateSize = 'sm' | 'md';
@@ -81,12 +82,7 @@ export function EmptyState({
 
   const indicatorNode = hasIndicator ? (
     <div aria-hidden="true" className="flex shrink-0 items-center gap-2 text-ink-muted">
-      {pulse ? (
-        <span
-          data-slot="pulse-dot"
-          className="size-2 shrink-0 animate-pulse rounded-full bg-accent motion-reduce:animate-none"
-        />
-      ) : null}
+      {pulse ? <StatusDot data-slot="pulse-dot" tone="accent" size="sm" pulse /> : null}
       {hasIcon ? <span className="inline-flex shrink-0">{icon}</span> : null}
     </div>
   ) : null;

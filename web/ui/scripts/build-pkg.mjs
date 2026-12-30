@@ -28,6 +28,7 @@ const RUNTIME_DEP_KEYS = ['@base-ui/react', 'clsx', 'tailwind-merge'];
 const LIB_SUBPATH_EXPORTS = [
   ['./cn', 'lib/cn'],
   ['./portal-container', 'lib/PortalContainer'],
+  ['./use-aerial-theme', 'lib/useAerialTheme'],
 ];
 
 function pascalToKebab(name) {
