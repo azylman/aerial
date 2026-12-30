@@ -32,7 +32,7 @@ export const GlanceShimWidget = memo(function GlanceShimWidget({ widget, loading
   }
   return (
     <div
-      className="glance-shim min-w-0 text-xs leading-5 text-ink [&_a]:relative [&_a]:z-10"
+      className="glance-shim min-w-0 text-xs leading-5 text-ink [&_a]:relative [&_a]:z-10 [&_[title]]:relative [&_[title]]:z-10 [&_pre]:relative [&_pre]:z-10"
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
