@@ -1,46 +1,10 @@
 import { Banner, Button, Card, Stepper, type StepperItem } from '@aerial/ui';
+import aerialOnboardingLogo from '../assets/aerial-onboarding-logo.svg';
 import { ProgressBanner } from '../components/ProgressBanner';
 import { useDesktopStore } from '../store/desktopStore';
 
 const ONBOARDING_LOGO = (
-  <svg width="56" height="56" viewBox="0 0 128 128" fill="none" aria-hidden="true">
-    <defs>
-      <clipPath id="aerial-ob-clip">
-        <rect x="2" y="2" width="124" height="124" rx="28" />
-      </clipPath>
-      <linearGradient id="aerial-ob-bg" x1="64" y1="2" x2="64" y2="126" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#252438" />
-        <stop offset="48%" stopColor="#181826" />
-        <stop offset="100%" stopColor="#0f0f19" />
-      </linearGradient>
-      <radialGradient id="aerial-ob-glow" cx="64" cy="66" r="56" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.52" />
-        <stop offset="45%" stopColor="#6346e8" stopOpacity="0.22" />
-        <stop offset="100%" stopColor="#181826" stopOpacity="0" />
-      </radialGradient>
-      <linearGradient id="aerial-ob-rim" x1="64" y1="2" x2="64" y2="126" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#9e7ce8" stopOpacity="0.82" />
-        <stop offset="48%" stopColor="#584688" stopOpacity="0.62" />
-        <stop offset="100%" stopColor="#2c2446" stopOpacity="0.9" />
-      </linearGradient>
-      <linearGradient id="aerial-ob-accent" x1="8" y1="0" x2="120" y2="0" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#b85cff" />
-        <stop offset="48%" stopColor="#7466ff" />
-        <stop offset="100%" stopColor="#369eff" />
-      </linearGradient>
-    </defs>
-    <g clipPath="url(#aerial-ob-clip)">
-      <rect x="2" y="2" width="124" height="124" rx="28" fill="url(#aerial-ob-bg)" />
-      <rect x="2" y="2" width="124" height="124" rx="28" fill="url(#aerial-ob-glow)" />
-    </g>
-    <rect x="2" y="2" width="124" height="124" rx="28" stroke="url(#aerial-ob-rim)" strokeWidth="2" />
-    <g transform="translate(6, 22) scale(0.90625)" fill="url(#aerial-ob-accent)">
-      <polygon points="8,17.5 32.5,30.5 39,41.5 39,48 56,74.5 42,67 39,62.5 32,72.5 8,82.5 30.5,50" />
-      <polygon points="120,17.5 95.5,30.5 89,41.5 89,48 72,74.5 86,67 89,62.5 96,72.5 120,82.5 97.5,50" />
-      <polygon points="42.5,25.5 64,62 85.5,25.5 85.5,45.5 64,80.5 42.5,45.5" />
-      <polygon points="49.5,31.5 64,41 78.5,31.5 64,55.5" />
-    </g>
-  </svg>
+  <img src={aerialOnboardingLogo} alt="" width={56} height={56} aria-hidden="true" />
 );
 
 export interface OnboardingViewProps {

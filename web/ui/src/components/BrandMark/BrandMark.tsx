@@ -58,8 +58,8 @@ export function BrandMark({
         <>
           <defs>
             <linearGradient id={bgId} x1="0" y1="0" x2="0" y2="128" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#181825" />
-              <stop offset="100%" stopColor="#1e1e2e" />
+              <stop offset="0%" stopColor="var(--ae-canvas)" />
+              <stop offset="100%" stopColor="var(--ae-surface-elevated)" />
             </linearGradient>
             <linearGradient
               id={accentId}
@@ -69,8 +69,8 @@ export function BrandMark({
               y2="0"
               gradientUnits="userSpaceOnUse"
             >
-              <stop offset="0%" stopColor="#cba6f7" />
-              <stop offset="100%" stopColor="#89b4fa" />
+              <stop offset="0%" stopColor="var(--ae-accent)" />
+              <stop offset="100%" stopColor="var(--ae-info)" />
             </linearGradient>
           </defs>
           <rect
@@ -80,7 +80,7 @@ export function BrandMark({
             height="124"
             rx="24"
             fill={`url(#${bgId})`}
-            stroke="#313244"
+            stroke="var(--ae-border)"
             strokeWidth="1.5"
           />
           <rect x="42" y="12" width="44" height="3.5" rx="1.75" fill={`url(#${accentId})`} />
