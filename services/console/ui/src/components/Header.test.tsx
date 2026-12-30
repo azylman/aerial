@@ -175,7 +175,7 @@ describe('Header', () => {
     });
     expect(badges()).toEqual({ Overview: null, Tasks: '2', Schedules: '40', Memory: '150', Builds: '5', Docket: null });
     const score = screen.getByText('3 / 4 Healthy');
-    expect(score.getAttribute('style')).toContain('var(--accent-amber)');
+    expect(score.getAttribute('style')).toContain('var(--ae-warn)');
   });
 
   it('clicking a tab navigates through the store', () => {

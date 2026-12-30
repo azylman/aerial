@@ -56,7 +56,7 @@ const UpCountIndicator = memo(function UpCountIndicator() {
       role="status"
       aria-label={label}
       title={label}
-      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2.5 py-1 font-[family-name:var(--font-mono)] text-[11px] font-semibold text-ink tabular-nums"
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2.5 py-1 font-mono text-[11px] font-semibold text-ink tabular-nums"
     >
       <StatusDot tone={dotTone} size="sm" className={ringClass} />
       <span>{summary} up</span>
@@ -106,7 +106,7 @@ export function StartpageApp() {
         <div className="flex w-full flex-wrap items-center justify-between gap-2.5 max-md:gap-2">
           <div className="flex min-w-0 shrink-0 items-center gap-2.5 max-md:order-1">
             <BrandMark size="sm" />
-            <h1 className="m-0 truncate font-[family-name:var(--font-heading)] text-[15px] font-bold tracking-[-0.01em] text-ink">
+            <h1 className="m-0 truncate font-sans text-[15px] font-bold tracking-[-0.01em] text-ink">
               {title}
             </h1>
           </div>

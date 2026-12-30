@@ -90,15 +90,15 @@ export const WeatherStrip = memo(function WeatherStrip() {
     >
       <span className="inline-flex items-center gap-1.5 font-semibold text-accent">
         <StartpageIcon name="sun" size={14} />
-        <span className="font-[family-name:var(--font-mono)] tabular-nums">
+        <span className="font-mono tabular-nums">
           {formatTemp(weather.temperature, weather.units)}
         </span>
       </span>
       <span className="text-ink-muted">{weather.condition}</span>
-      <span className="font-[family-name:var(--font-mono)] text-[11px] text-ink-muted tabular-nums">
+      <span className="font-mono text-[11px] text-ink-muted tabular-nums">
         H {formatTemp(weather.temp_high, weather.units)} · L {formatTemp(weather.temp_low, weather.units)}
       </span>
-      <span className="font-[family-name:var(--font-mono)] text-[11px] text-ink-muted tabular-nums max-sm:hidden">
+      <span className="font-mono text-[11px] text-ink-muted tabular-nums max-sm:hidden">
         Wind {formatWind(weather.wind_speed, weather.units)}
       </span>
     </div>
@@ -141,7 +141,7 @@ const LiveTelemetrySection = memo(function LiveTelemetrySection({
   return (
     <section className="flex flex-col gap-2.5" aria-label="Live telemetry">
       <div className="flex items-center justify-between gap-2 px-0.5">
-        <h3 className="m-0 font-[family-name:var(--font-heading)] text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
+        <h3 className="m-0 font-sans text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
           Live telemetry
         </h3>
         <Badge tone="neutral" size="sm">
@@ -174,7 +174,7 @@ const ServicesSection = memo(function ServicesSection({
   return (
     <section className="flex flex-col gap-2.5" aria-label="Services">
       <div className="flex items-center justify-between gap-2 px-0.5">
-        <h3 className="m-0 font-[family-name:var(--font-heading)] text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
+        <h3 className="m-0 font-sans text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
           Services
         </h3>
         <Badge tone="neutral" size="sm">
@@ -204,7 +204,7 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
       className="rounded-[14px] border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3.5 py-2.5 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h3 className="m-0 shrink-0 font-[family-name:var(--font-heading)] text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
+        <h3 className="m-0 shrink-0 font-sans text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
           External links
         </h3>
         {bookmarks.map((group) => (
@@ -225,7 +225,7 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
                       {item.icon !== undefined ? (
                         <StartpageIcon name={item.icon} size={13} className="shrink-0 text-accent" />
                       ) : item.abbr !== undefined ? (
-                        <span className="font-[family-name:var(--font-mono)] text-[10px] font-bold text-accent uppercase">
+                        <span className="font-mono text-[10px] font-bold text-accent uppercase">
                           {item.abbr}
                         </span>
                       ) : (
@@ -355,7 +355,7 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
     <div className="flex flex-col gap-5">
       {showHeader ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="m-0 font-[family-name:var(--font-heading)] text-lg font-bold tracking-tight text-ink">
+          <h2 className="m-0 font-sans text-lg font-bold tracking-tight text-ink">
             {config.title}
           </h2>
           <div className="flex flex-wrap items-center gap-2.5">

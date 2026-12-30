@@ -1,4 +1,4 @@
-import { Button, Card, cn, EmptyState, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Button, Card, EmptyState, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DocketScoredTaskDTO, DocketStatusFilter } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -68,11 +68,11 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh,
         <Button
           variant="secondary"
           size="sm"
-          className="cyber-btn-secondary min-h-[36px] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold"
+          className="min-h-[36px] rounded-[8px] px-4 py-[0.55rem] font-mono text-[0.8rem] font-bold"
           title="Sync Docket tasks"
           onClick={onRefresh}
         >
-          <span className="refresh-icon inline-flex items-center">
+          <span className="inline-flex items-center">
             <Icon name="refresh" />
           </span>{' '}
           Sync
@@ -99,7 +99,7 @@ const StatusPills = memo(function StatusPills({
         const value = next[0] as DocketStatusFilter | undefined;
         if (value !== undefined) onSelect(value);
       }}
-      className="category-pills-bar docket-pills mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+      className="docket-pills mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
       aria-label="Task status filter"
     >
       {STATUS_PILLS.map((pill) => (
@@ -108,10 +108,7 @@ const StatusPills = memo(function StatusPills({
           value={pill.filter}
           variant="pill"
           size="sm"
-          className={cn(
-            'cat-pill h-auto min-h-[44px] gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold',
-            pill.filter === filter && 'active',
-          )}
+          className="h-auto min-h-[44px] gap-[0.4rem] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-[0.85rem] py-[0.4rem] font-mono text-[0.75rem] font-bold text-ink-muted backdrop-blur-[16px] hover:border-accent/50 hover:text-ink data-[pressed]:border-accent-solid data-[pressed]:bg-accent-solid data-[pressed]:text-accent-fg"
         >
           {pill.label}
         </Toggle>
@@ -144,7 +141,7 @@ function TaskCards({
         description={
           <span className="text-[0.78rem] text-danger [overflow-wrap:anywhere]">Unable to reach Docket: {error}</span>
         }
-        className="docket-empty docket-error p-4 font-[family-name:var(--font-mono)] text-[0.78rem] text-danger [overflow-wrap:anywhere]"
+        className="docket-empty docket-error p-4 font-mono text-[0.78rem] text-danger [overflow-wrap:anywhere]"
       />
     );
   } else if (tasks.length === 0) {
@@ -153,9 +150,9 @@ function TaskCards({
         variant="dashed"
         size="sm"
         description={
-          <span className="text-[0.78rem] text-[var(--text-dim)]">{searching ? 'No matching tasks' : 'No tasks'}</span>
+          <span className="text-[0.78rem] text-ink-muted">{searching ? 'No matching tasks' : 'No tasks'}</span>
         }
-        className="docket-empty p-4 font-[family-name:var(--font-mono)] text-[0.78rem] text-[var(--text-dim)]"
+        className="docket-empty p-4 font-mono text-[0.78rem] text-ink-muted"
       />
     );
   } else {
@@ -163,7 +160,7 @@ function TaskCards({
   }
   return (
     <>
-      <div className="results-telemetry-bar mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)]">
+      <div className="mb-3 flex items-center justify-between px-1 font-mono text-[0.72rem] text-ink-muted">
         <span id="docket-results-count">{resultsLabel(tasks.length, searching)}</span>
         {loaded && error !== null ? (
           <span className="docket-error text-danger [overflow-wrap:anywhere]">Showing cached data — {error}</span>

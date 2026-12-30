@@ -48,7 +48,7 @@ export function drawerTitle(
 }
 
 const TITLE_CLASS =
-  'font-[family-name:var(--font-heading)] text-[1.2rem] font-bold tracking-normal';
+  'font-sans text-[1.2rem] font-bold tracking-normal';
 
 /** The header reads only the open target's detail slice, so only it re-renders when a poll lands. */
 function DrawerHeading({ drawer, id }: { readonly drawer: OpenDrawer; readonly id: string }) {
@@ -92,7 +92,7 @@ const BACKDROP_CLASS =
   'drawer-overlay z-[200] transition-opacity duration-300';
 
 const POPUP_CLASS =
-  'diagnostic-drawer z-[201] rounded-l-[var(--card-radius)] max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:h-auto max-md:max-h-[82vh] max-md:w-full max-md:max-w-full max-md:rounded-t-[18px] max-md:rounded-b-none max-md:border-r max-md:data-[starting-style]:translate-x-0 max-md:data-[ending-style]:translate-x-0 max-md:data-[closed]:translate-x-0 max-md:data-[starting-style]:translate-y-6 max-md:data-[ending-style]:translate-y-6 max-md:data-[closed]:translate-y-6 max-md:data-[open]:translate-y-0';
+  'diagnostic-drawer z-[201] rounded-l-xl max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:h-auto max-md:max-h-[82vh] max-md:w-full max-md:max-w-full max-md:rounded-t-[18px] max-md:rounded-b-none max-md:border-r max-md:data-[starting-style]:translate-x-0 max-md:data-[ending-style]:translate-x-0 max-md:data-[closed]:translate-x-0 max-md:data-[starting-style]:translate-y-6 max-md:data-[ending-style]:translate-y-6 max-md:data-[closed]:translate-y-6 max-md:data-[open]:translate-y-0';
 
 function DrawerPanel({
   drawer,

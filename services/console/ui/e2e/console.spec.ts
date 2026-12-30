@@ -23,7 +23,7 @@ async function runStep(page: Page, step: Step): Promise<void> {
       await page.getByPlaceholder(step.placeholder).fill(step.text);
       return;
     case 'pill':
-      await page.locator('.cat-pill, button[data-variant="pill"]', { hasText: step.label }).first().click();
+      await page.locator('.cat-pill, button[data-variant="pill"][aria-pressed]', { hasText: step.label }).first().click();
       return;
     case 'openDrawer':
       await page.getByText(step.text, { exact: true }).first().click();

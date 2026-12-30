@@ -69,7 +69,7 @@ const TabButton = memo(function TabButton({
       aria-controls={tabPanelId(tab.id)}
       {...(!mobile && collapsed ? { title: collapsedTitle } : {})}
       className={cn(
-        'view-tab-btn font-[family-name:var(--font-main)] no-underline',
+        'view-tab-btn font-sans no-underline',
         mobile
           ? 'min-h-12 min-w-0 flex-col gap-[3px] rounded-[6px] px-0.5 py-1 text-[0.65rem]'
           : collapsed
@@ -96,7 +96,7 @@ const TabButton = memo(function TabButton({
               <span
                 title={count >= 1000 ? String(count) : undefined}
                 className={cn(
-                  'tab-badge rounded-[4px] px-[3px] py-px font-[family-name:var(--font-mono)] text-[0.5625rem] font-semibold leading-[1.1] whitespace-nowrap tabular-nums',
+                  'tab-badge rounded-[4px] px-[3px] py-px font-mono text-[0.5625rem] font-semibold leading-[1.1] whitespace-nowrap tabular-nums',
                   active
                     ? 'bg-surface text-ink'
                     : 'bg-[var(--ae-glass-inset)] text-ink-muted',
@@ -120,7 +120,7 @@ const TabButton = memo(function TabButton({
                 'tab-badge',
                 collapsed
                   ? 'sr-only'
-                  : 'ml-auto shrink-0 rounded-[4px] px-[5px] py-[1px] font-[family-name:var(--font-mono)] text-[0.7rem] font-semibold tabular-nums',
+                  : 'ml-auto shrink-0 rounded-[4px] px-[5px] py-[1px] font-mono text-[0.7rem] font-semibold tabular-nums',
                 !collapsed &&
                   (active
                     ? 'bg-surface text-ink'

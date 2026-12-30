@@ -98,7 +98,7 @@ describe('DocketView list states', () => {
     render(<DocketView />);
     expect(cards()).toEqual(wantCards);
     expect(text('.docket-empty')).toBe(wantBody);
-    expect(text('.results-telemetry-bar')).toBe(wantCount);
+    expect(document.getElementById('docket-results-count')?.parentElement?.textContent ?? '').toBe(wantCount);
   });
 });
 
@@ -204,8 +204,8 @@ describe('DocketView interactions', () => {
     for (const step of steps) await runStep(step);
     expect(requests).toEqual(wantRequests);
     expect(cards()).toEqual(wantCards);
-    expect(text('.results-telemetry-bar')).toBe(wantCount);
-    expect(text('.cat-pill[aria-pressed="true"]')).toBe(wantPressed);
+    expect(document.getElementById('docket-results-count')?.parentElement?.textContent ?? '').toBe(wantCount);
+    expect(text('.docket-pills [aria-pressed="true"]')).toBe(wantPressed);
   });
 
   it('re-clicking the active status pill keeps it selected', async () => {
@@ -269,7 +269,7 @@ describe('DocketView interactions', () => {
     // Resolving the stale open-list response after abort must not overwrite the completed list.
     resolveSync(new Response(JSON.stringify({ status: 'ok', tasks: [node(3)] }), { status: 200 }));
     await settle();
-    expect(text('.cat-pill[aria-pressed="true"]')).toBe('COMPLETED');
+    expect(text('.docket-pills [aria-pressed="true"]')).toBe('COMPLETED');
     expect(cards()).toEqual(['4']);
   });
 });
