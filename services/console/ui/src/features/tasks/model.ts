@@ -31,11 +31,11 @@ export function queueBadge({ running, pending }: QueueCounts): BadgeModel {
     return {
       icon: 'bolt',
       text: `${running} RUNNING${pending > 0 ? ` (+${pending} QUEUED)` : ''}`,
-      className: 'section-badge active',
+      className: 'active',
     };
   }
-  if (pending > 0) return { icon: 'hourglass', text: `${pending} IN QUEUE`, className: 'section-badge building' };
-  return { icon: null, text: '0 IN PROGRESS', className: 'section-badge' };
+  if (pending > 0) return { icon: 'hourglass', text: `${pending} IN QUEUE`, className: 'building' };
+  return { icon: null, text: '0 IN PROGRESS', className: '' };
 }
 
 export interface QueueKpis {
@@ -49,7 +49,7 @@ export interface QueueKpis {
 export function queueKpis({ running, pending }: QueueCounts): QueueKpis {
   return {
     workers: `${running} / 4 WORKERS`,
-    workersClass: running > 0 ? 'summary-value text-cyan' : 'summary-value text-success',
+    workersClass: running > 0 ? 'text-accent' : 'text-ok',
     workersSub: running > 0 ? `${running} PROCESSING TURN${running > 1 ? 'S' : ''}` : 'REAL-TIME DISPATCH',
     queued: `${pending} TURN${pending === 1 ? '' : 'S'}`,
   };
