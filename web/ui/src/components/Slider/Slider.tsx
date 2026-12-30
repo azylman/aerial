@@ -52,11 +52,11 @@ const INDICATOR_CLASSES =
   'rounded-full bg-accent data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full data-[disabled]:bg-ink-muted/60';
 
 const THUMB_BASE_CLASSES =
-  'rounded-full border-2 border-accent bg-surface shadow-sm outline-none transition-[transform,box-shadow,border-color] duration-150 ease-out hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[dragging]:scale-110 data-[disabled]:pointer-events-none data-[disabled]:border-ink-muted data-[disabled]:bg-surface-elevated motion-reduce:transition-none';
+  'rounded-full border border-[var(--ae-control-slider-thumb-border)] bg-[var(--ae-control-slider-thumb-bg)] shadow-[var(--ae-control-slider-thumb-shadow)] backdrop-blur-[8px] backdrop-saturate-[180%] backdrop-brightness-110 outline-none transition-[scale,background-color,box-shadow,border-color] duration-250 ease-[var(--ae-ease-spring)] hover:scale-[1.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[dragging]:scale-[1.22] data-[dragging]:bg-[var(--ae-control-slider-thumb-bg-drag)] data-[dragging]:shadow-[var(--ae-control-slider-thumb-shadow-drag)] data-[disabled]:pointer-events-none data-[disabled]:border-ink-muted data-[disabled]:bg-surface-elevated data-[disabled]:shadow-none motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:data-[dragging]:scale-100';
 
 const THUMB_SIZE_CLASSES: Record<SliderSize, string> = {
-  md: 'size-4.5',
-  touch: 'size-7 [-webkit-tap-highlight-color:transparent]',
+  md: 'h-[18px] w-7',
+  touch: 'h-7 w-10 [-webkit-tap-highlight-color:transparent]',
 };
 
 function mergeClassName<S>(

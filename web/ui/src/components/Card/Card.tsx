@@ -29,8 +29,8 @@ export interface CardFooterProps extends ComponentPropsWithRef<'div'> {
 
 const VARIANT_CLASSES: Record<CardVariant, string> = {
   default:
-    'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)]',
-  recessed: 'border-border bg-canvas text-ink shadow-none',
+    'rounded-[24px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[14px]',
+  recessed: 'rounded-[16px] border-border bg-canvas text-ink shadow-none',
 };
 
 const SIZE_CLASSES: Record<CardSize, string> = {
@@ -76,7 +76,7 @@ export function Card({
         data-interactive={interactive ? 'true' : undefined}
         data-selected={selected ? 'true' : undefined}
         className={cn(
-          'relative flex min-w-0 flex-col overflow-hidden rounded-[14px] border',
+          'relative flex min-w-0 flex-col overflow-hidden border',
           VARIANT_CLASSES[variant],
           SIZE_CLASSES[size],
           TONE_CLASSES[tone],

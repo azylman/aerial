@@ -16,6 +16,7 @@ describe('Button', () => {
     expect(button.getAttribute('data-loading')).toBeNull();
     expect(button.hasAttribute('disabled')).toBe(false);
     expect(button.querySelector('svg')).toBeNull();
+    expect(button.className).toContain('scale]');
   });
 
   it('keeps focus while disabling interaction and showing spinner while loading', () => {

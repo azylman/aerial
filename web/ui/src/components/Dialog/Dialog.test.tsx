@@ -107,10 +107,11 @@ describe('Dialog', () => {
 
     const defaultPopup = screen.getByTestId('dialog-popup');
     expect(defaultPopup.getAttribute('data-animated')).toBeNull();
-    expect(defaultPopup.className).toContain('backdrop-blur-md');
+    expect(defaultPopup.className).toContain('bg-[image:var(--ae-glass-dialog-bg)]');
+    expect(defaultPopup.className).toContain('backdrop-blur-[26px]');
     expect(defaultPopup.className).toContain('transition-[opacity,scale]');
-    expect(defaultPopup.className).toContain('duration-200');
-    expect(defaultPopup.className).toContain('ease-out');
+    expect(defaultPopup.className).toContain('duration-250');
+    expect(defaultPopup.className).toContain('ease-[var(--ae-ease-spring)]');
     expect(defaultPopup.className).toContain('data-[starting-style]:');
     expect(defaultPopup.className).toContain('data-[ending-style]:');
     expect(defaultPopup.classList.contains('transition-none')).toBe(false);
@@ -140,7 +141,9 @@ describe('Dialog', () => {
     expect(instantPopup.getAttribute('data-animated')).toBe('false');
     expect(instantPopup.getAttribute('data-prevent-screen-swipe')).toBe('true');
     expect(instantPopup.classList.contains('transition-none')).toBe(true);
-    expect(instantPopup.className).not.toContain('backdrop-blur-md');
+    expect(instantPopup.classList.contains('bg-surface')).toBe(true);
+    expect(instantPopup.className).not.toContain('bg-[image:var(--ae-glass-dialog-bg)]');
+    expect(instantPopup.className).not.toContain('backdrop-blur-[26px]');
     expect(instantPopup.className).not.toContain('transition-[');
     expect(instantPopup.className).not.toContain('duration-');
     expect(instantPopup.className).not.toContain('ease-');
@@ -163,6 +166,6 @@ describe('Dialog', () => {
     const overridePopup = screen.getByTestId('dialog-popup-override');
     expect(overridePopup.getAttribute('data-animated')).toBe('false');
     expect(overridePopup.classList.contains('transition-none')).toBe(true);
-    expect(overridePopup.className).not.toContain('backdrop-blur-md');
+    expect(overridePopup.className).not.toContain('backdrop-blur-[26px]');
   });
 });
