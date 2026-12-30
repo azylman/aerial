@@ -419,10 +419,10 @@ export function UseCaseGallery() {
                 key={scenario.id}
                 value={scenario.id}
                 className={cn(
-                  'inline-flex h-auto items-center gap-2 rounded-full border px-[0.95rem] py-[0.55rem] text-sm font-semibold text-ink transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:border-accent hover:bg-surface-elevated',
+                  'inline-flex h-auto items-center gap-2 rounded-full border px-[0.95rem] py-[0.55rem] text-sm font-semibold transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:border-accent',
                   isSelected
-                    ? 'active border-accent bg-surface-elevated shadow-[0_0_0_1px_var(--ae-accent)]'
-                    : 'border-border bg-surface',
+                    ? 'active border-accent bg-accent/12 shadow-[0_0_0_1px_var(--ae-accent)]'
+                    : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)]',
                 )}
                 data-testid={`usecase-tab-${scenario.id}`}
               >
@@ -449,7 +449,7 @@ export function UseCaseGallery() {
             <Card
               variant="glass"
               size="md"
-              className="gap-0 overflow-hidden rounded-[0.875rem] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-0 backdrop-blur-md"
+              className="gap-0 p-0"
             >
               {/* (a) Thread header */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-elevated px-4 py-3 sm:px-[1.35rem] sm:py-[0.85rem]">
@@ -457,12 +457,7 @@ export function UseCaseGallery() {
                 <Badge
                   tone={scenario.kind === 'errand' ? 'ok' : 'accent'}
                   size="sm"
-                  className={cn(
-                    'px-[0.6rem] py-[0.2rem] font-mono text-[0.6875rem] font-bold uppercase tracking-[0.04em]',
-                    scenario.kind === 'errand'
-                      ? 'border-ok/32 bg-ok/14 text-ok dark:bg-ok/14'
-                      : 'border-accent/32 bg-accent/14 text-accent dark:bg-accent/14',
-                  )}
+                  className="px-[0.6rem] py-[0.2rem] font-bold uppercase tracking-[0.04em]"
                 >
                   {scenario.category}
                 </Badge>
@@ -485,14 +480,14 @@ export function UseCaseGallery() {
                           <Badge
                             tone="accent"
                             size="sm"
-                            className="rounded border-accent/32 bg-accent/16 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-accent dark:bg-accent/16"
+                            className="rounded px-[0.4rem] py-[0.1rem] text-[0.625rem] font-bold tracking-[0.05em]"
                           >
                             AGENT
                           </Badge>
                           <Badge
                             tone="ok"
                             size="sm"
-                            className="rounded border-ok/32 bg-ok/14 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-ok dark:bg-ok/14"
+                            className="rounded px-[0.4rem] py-[0.1rem] text-[0.625rem] font-bold tracking-[0.05em]"
                           >
                             {scenario.proactive.badge}
                           </Badge>
@@ -590,7 +585,7 @@ export function UseCaseGallery() {
                       <Badge
                         tone="accent"
                         size="sm"
-                        className="rounded border-accent/32 bg-accent/16 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-accent dark:bg-accent/16"
+                        className="rounded px-[0.4rem] py-[0.1rem] text-[0.625rem] font-bold tracking-[0.05em]"
                       >
                         AGENT
                       </Badge>
@@ -655,7 +650,7 @@ export function UseCaseGallery() {
                               key={idx}
                               tone="neutral"
                               size="sm"
-                              className="rounded-md border-border bg-surface-elevated px-2 py-[0.15rem] font-mono text-[0.6875rem] font-semibold text-ink-muted"
+                              className="rounded-md px-2 py-[0.15rem] font-semibold"
                             >
                               {badge}
                             </Badge>
@@ -680,7 +675,7 @@ export function UseCaseGallery() {
                       <Badge
                         tone="accent"
                         size="sm"
-                        className="rounded border-accent/32 bg-accent/16 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-accent dark:bg-accent/16"
+                        className="rounded px-[0.4rem] py-[0.1rem] text-[0.625rem] font-bold tracking-[0.05em]"
                       >
                         AGENT
                       </Badge>
