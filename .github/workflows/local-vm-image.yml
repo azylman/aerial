@@ -85,6 +85,8 @@ jobs:
         run: packer fmt -check -diff deploy/local/packer
 
       - name: Initialize & Validate Packer Template
+        env:
+          PACKER_GITHUB_API_TOKEN: ${{ github.token }}
         run: |
           packer init deploy/local/packer
           packer validate -syntax-only deploy/local/packer
