@@ -162,7 +162,7 @@ html.dark,
     --ae-control-segment-shadow: inset 0 1px 0 rgb(255 255 255 / 0.20), 0 2px 8px -2px rgb(10 8 18 / 0.40);
     --ae-control-switch-bg: rgb(255 255 255 / 0.09);
     --ae-control-switch-border: rgb(255 255 255 / 0.12);
-    --ae-control-switch-checked-bg: rgb(var(--ae-accent-solid-rgb) / 0.90);
+    --ae-control-switch-checked-bg: rgb(var(--ae-accent-solid-rgb) / 0.65);
     --ae-control-switch-checked-border: rgb(255 255 255 / 0.24);
     --ae-control-switch-checked-shadow: 0 0 14px -2px rgb(var(--ae-accent-solid-rgb) / 0.55);
     --ae-control-thumb-bg: #ffffff;
@@ -227,7 +227,7 @@ html.light,
     --ae-control-segment-bg: rgb(255 255 255 / 0.92);
     --ae-control-segment-border: rgb(42 35 56 / 0.08);
     --ae-control-segment-shadow: inset 0 1px 0 rgb(255 255 255 / 1), 0 2px 8px -2px rgb(42 35 56 / 0.12);
-    --ae-control-switch-bg: rgb(42 35 56 / 0.12);
+    --ae-control-switch-bg: rgb(42 35 56 / 0.54);
     --ae-control-switch-border: rgb(42 35 56 / 0.06);
     --ae-control-switch-checked-bg: rgb(var(--ae-accent-solid-rgb) / 0.92);
     --ae-control-switch-checked-border: rgb(255 255 255 / 0.24);

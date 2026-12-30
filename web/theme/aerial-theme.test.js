@@ -238,6 +238,79 @@ test('aerial-tokens.css text, status, and solid accent pairs meet WCAG AA 4.5:1 
   );
 });
 
+test('aerial-tokens.css switch thumb meets WCAG 1.4.11 3:1 contrast against track in all states and themes', () => {
+  const srgbToLin = (c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = ([r, g, b]) => 0.2126 * srgbToLin(r) + 0.7152 * srgbToLin(g) + 0.0722 * srgbToLin(b);
+  const contrastRatio = (a, b) => {
+    const la = lum(a);
+    const lb = lum(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  };
+  const blend = (fg, alpha, bg) => fg.map((v, i) => v * alpha + bg[i] * (1 - alpha));
+  const parseHex = (hex) => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const resolveHex = (name) => {
+    const m = new RegExp(`${name}:\\s*#([0-9a-f]{6});`, 'i').exec(TOKENS);
+    assert.ok(m, `${name} hex token is missing`);
+    return parseHex(m[1]);
+  };
+  const parseRgbColor = (expr, mode) => {
+    const hexMatch = /^#([0-9a-f]{6})$/i.exec(expr.trim());
+    if (hexMatch) return { rgb: parseHex(hexMatch[1]), alpha: 1 };
+    const rgbMatch = /^rgb\(\s*([^/]+?)\s*\/\s*([0-9.]+)\s*\)$/i.exec(expr.trim());
+    assert.ok(rgbMatch, `unsupported color expression: ${expr}`);
+    const ch = rgbMatch[1].trim();
+    const alpha = parseFloat(rgbMatch[2]);
+    const varMatch = /^var\(--ae-([a-z-]+)-rgb\)$/.exec(ch);
+    if (varMatch) {
+      const m = new RegExp(`--ae-${mode}-${varMatch[1]}-rgb:\\s*([0-9]+)\\s+([0-9]+)\\s+([0-9]+);`).exec(TOKENS);
+      assert.ok(m, `--ae-${mode}-${varMatch[1]}-rgb is missing`);
+      return { rgb: [Number(m[1]), Number(m[2]), Number(m[3])], alpha };
+    }
+    const nums = ch.split(/\s+/).map(Number);
+    assert.equal(nums.length, 3, `expected 3 RGB channels in ${expr}`);
+    return { rgb: nums, alpha };
+  };
+
+  const darkBlock = TOKENS.match(/:root,\s*:root\[data-theme="dark"\],\s*html\.dark,\s*\[data-theme="dark"\]\s*\{([^}]*)\}/);
+  const lightBlock = TOKENS.match(/:root\[data-theme="light"\],\s*html\.light,\s*\[data-theme="light"\]\s*\{([^}]*)\}/);
+  assert.ok(darkBlock && lightBlock, 'expected dark and light semantic blocks');
+
+  for (const [mode, block] of [
+    ['dark', darkBlock[1]],
+    ['light', lightBlock[1]],
+  ]) {
+    const readProp = (prop) => {
+      const m = new RegExp(`${prop}:\\s*([^;]+);`).exec(block);
+      assert.ok(m, `${prop} is missing from ${mode} semantic block`);
+      return m[1].trim();
+    };
+    const thumb = parseRgbColor(readProp('--ae-control-thumb-bg'), mode);
+    assert.equal(thumb.alpha, 1, `${mode} thumb colour must be opaque`);
+    const bgs = {
+      canvas: resolveHex(`--ae-${mode}-canvas`),
+      surface: resolveHex(`--ae-${mode}-surface`),
+      'surface-elevated': resolveHex(`--ae-${mode}-surface-elevated`),
+    };
+    for (const [state, prop] of [
+      ['unchecked', '--ae-control-switch-bg'],
+      ['checked', '--ae-control-switch-checked-bg'],
+    ]) {
+      const trackSpec = parseRgbColor(readProp(prop), mode);
+      for (const [bgName, bg] of Object.entries(bgs)) {
+        const track = blend(trackSpec.rgb, trackSpec.alpha, bg);
+        const ratio = contrastRatio(thumb.rgb, track);
+        assert.ok(
+          ratio >= 3.0,
+          `${mode} ${state} switch thumb on ${bgName} contrast ${ratio.toFixed(2)}:1 is below 3.0:1`,
+        );
+      }
+    }
+  }
+});
+
 // A minimal cookie jar: Domain cookies are rejected for public suffixes or foreign hosts, an
 // overwrite keeps the original position (Chrome keeps the creation time), and the getter lists
 // entries oldest first.

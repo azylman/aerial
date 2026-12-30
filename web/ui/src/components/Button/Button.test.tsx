@@ -16,6 +16,9 @@ describe('Button', () => {
     expect(button.getAttribute('data-loading')).toBeNull();
     expect(button.hasAttribute('disabled')).toBe(false);
     expect(button.querySelector('svg')).toBeNull();
+    expect(button.className).toContain('translate]');
+    expect(button.className).not.toContain('transform]');
+    expect(button.className).toContain('active:translate-y-[0.5px]');
   });
 
   it('keeps focus while disabling interaction and showing spinner while loading', () => {
