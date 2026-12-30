@@ -127,7 +127,7 @@ export const AgentSelector = memo(function AgentSelector() {
         const value = next[0];
         if (value !== undefined) setSelectedAgent(value);
       }}
-      className="agent-selector-bar inline-flex items-center gap-0.5 rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-0.5"
+      className="agent-selector-bar"
       aria-label="Agent Selector"
     >
       {agents.map((agent) => {
@@ -141,10 +141,8 @@ export const AgentSelector = memo(function AgentSelector() {
             variant="segmented"
             size="sm"
             className={cn(
-              'agent-pill h-auto min-h-6 cursor-pointer rounded-full border-none px-[9px] py-[3px] font-[family-name:var(--font-mono)] text-[11px] font-semibold leading-none whitespace-nowrap shadow-none transition-[background-color,color,box-shadow] duration-150 ease-out motion-reduce:transition-none',
-              isSelected
-                ? 'active bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_2px_rgba(0,0,0,0.08)] data-[pressed]:border-transparent data-[pressed]:bg-[var(--pill-active-bg)] data-[pressed]:text-[var(--pill-active-fg)]'
-                : 'bg-transparent text-ink-muted hover:bg-[var(--tab-hover-bg)] hover:text-ink',
+              'agent-pill font-[family-name:var(--font-mono)] text-[11px] font-semibold leading-none',
+              isSelected && 'active',
             )}
             data-agent={agent}
             {...(palette >= 0 ? { 'data-agent-palette': String(palette) } : {})}
