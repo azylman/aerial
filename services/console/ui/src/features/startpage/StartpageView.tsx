@@ -140,21 +140,12 @@ const ServicesSection = memo(function ServicesSection({
   readonly tiles: readonly PositionedCard[];
 }) {
   if (widgets.length === 0 && tiles.length === 0) return null;
-  const totalCount = widgets.length + tiles.length;
   const lgCols =
     tiles.length > 0 && tiles.length % 3 === 0 && tiles.length % 4 !== 0
       ? 'lg:grid-cols-3'
       : 'lg:grid-cols-4';
   return (
     <section className="flex flex-col gap-3.5" aria-label="Services">
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <h3 className="m-0 font-sans text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
-          Services
-        </h3>
-        <Badge tone="neutral" size="sm">
-          <span>{totalCount}</span>
-        </Badge>
-      </div>
       {widgets.length > 0 ? (
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-12">
           {widgets.map((item, idx) => (
