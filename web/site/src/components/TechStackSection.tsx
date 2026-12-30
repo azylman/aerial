@@ -128,7 +128,7 @@ export function TechStackSection() {
             size="md"
             role="article"
             className={cn(
-              'gap-3 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55',
+              'gap-3 rounded-xl p-5 transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55',
               layer.featured && 'col-span-full',
             )}
             data-testid={`tech-stack-card-${layer.id}`}
@@ -149,7 +149,7 @@ export function TechStackSection() {
                   <Badge
                     tone="accent"
                     size="sm"
-                    className="rounded-[0.4rem] border-accent/28 bg-accent/10 px-[0.52rem] py-[0.22rem] font-mono text-xs font-semibold leading-[1.3] text-ink dark:bg-accent/10"
+                    className="rounded-[0.4rem] px-[0.52rem] py-[0.22rem] text-xs font-semibold leading-[1.3]"
                   >
                     {item}
                   </Badge>

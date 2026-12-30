@@ -164,12 +164,9 @@ export function FactoryStepper() {
         <div className="mt-2 flex flex-wrap gap-4">
           <Button
             type="button"
-            variant="secondary"
+            variant={remediationMode ? 'primary' : 'secondary'}
             size="md"
-            className={cn(
-              'h-auto rounded-lg border border-border bg-surface px-6 py-3 text-base font-bold text-ink hover:border-accent hover:bg-surface-elevated hover:text-accent',
-              remediationMode && 'border-accent bg-accent/15 text-accent hover:bg-accent/15',
-            )}
+            className="h-auto px-6 py-3 text-base font-bold"
             onClick={() => setRemediationMode(!remediationMode)}
             data-testid="toggle-remediation"
             aria-pressed={remediationMode}
@@ -192,7 +189,7 @@ export function FactoryStepper() {
         <Card
           variant="glass"
           size="md"
-          className="flex-row gap-4 rounded-xl border-[0.5px] border-accent bg-[linear-gradient(135deg,rgb(var(--ae-accent-rgb)/0.1),rgb(var(--ae-info-rgb)/0.1))] p-4 backdrop-blur-md sm:px-6 sm:py-5"
+          className="flex-row gap-4 rounded-xl border-accent bg-[linear-gradient(135deg,rgb(var(--ae-accent-rgb)/0.1),rgb(var(--ae-info-rgb)/0.1))] p-4 sm:px-6 sm:py-5"
           data-testid="remediation-banner"
         >
           <div
@@ -208,23 +205,23 @@ export function FactoryStepper() {
               the branch, re-run checks, and roll out via Flux automatically.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Badge tone="danger" size="sm" className="rounded border-danger bg-danger/15 px-[0.6rem] py-1 font-mono text-xs font-bold text-danger dark:bg-danger/15">
+              <Badge tone="danger" size="sm" className="rounded px-[0.6rem] py-1 text-xs font-bold">
                 CI / Review Fails
               </Badge>
               <span className="text-ink-muted" aria-hidden="true">➔</span>
-              <Badge tone="info" size="sm" className="rounded border-info bg-info/15 px-[0.6rem] py-1 font-mono text-xs font-bold text-info dark:bg-info/15">
+              <Badge tone="info" size="sm" className="rounded px-[0.6rem] py-1 text-xs font-bold">
                 Webhook Wake
               </Badge>
               <span className="text-ink-muted" aria-hidden="true">➔</span>
-              <Badge tone="warn" size="sm" className="rounded border-warn bg-warn/15 px-[0.6rem] py-1 font-mono text-xs font-bold text-warn dark:bg-warn/15">
+              <Badge tone="warn" size="sm" className="rounded px-[0.6rem] py-1 text-xs font-bold">
                 Isolated Fix
               </Badge>
               <span className="text-ink-muted" aria-hidden="true">➔</span>
-              <Badge tone="accent" size="sm" className="rounded border-accent bg-accent/15 px-[0.6rem] py-1 font-mono text-xs font-bold text-accent dark:bg-accent/15">
+              <Badge tone="accent" size="sm" className="rounded px-[0.6rem] py-1 text-xs font-bold">
                 Auto Re-Verify
               </Badge>
               <span className="text-ink-muted" aria-hidden="true">➔</span>
-              <Badge tone="ok" size="sm" className="rounded border-ok bg-ok/15 px-[0.6rem] py-1 font-mono text-xs font-bold text-ok dark:bg-ok/15">
+              <Badge tone="ok" size="sm" className="rounded px-[0.6rem] py-1 text-xs font-bold">
                 Flux Rollout
               </Badge>
             </div>
@@ -252,9 +249,9 @@ export function FactoryStepper() {
                 key={stage.id}
                 value={String(stage.id)}
                 className={cn(
-                  'h-auto justify-start gap-3 whitespace-normal rounded-lg border-[0.5px] px-4 py-3 text-left shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:border-accent hover:bg-surface-elevated focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
+                  'h-auto justify-start gap-3 whitespace-normal rounded-lg border px-4 py-3 text-left shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:border-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
                   isActive
-                    ? 'active border-accent bg-surface-elevated shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                    ? 'active border-accent bg-accent/12 shadow-[inset_0_-2px_0_var(--ae-accent)]'
                     : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)]',
                 )}
                 data-testid={`stage-btn-${stage.id}`}
@@ -289,7 +286,7 @@ export function FactoryStepper() {
           <Card
             variant="glass"
             size="md"
-            className="gap-7 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md sm:p-8"
+            className="gap-7 rounded-xl p-5 sm:p-8"
           >
             <div className="flex flex-wrap items-start justify-between gap-6">
               <div className="flex items-center gap-4">
@@ -313,7 +310,7 @@ export function FactoryStepper() {
                   type="button"
                   variant="secondary"
                   size="md"
-                  className="h-auto rounded-lg border-border bg-surface px-6 py-3 font-bold text-ink hover:border-accent hover:bg-surface-elevated hover:text-accent"
+                  className="h-auto px-6 py-3 font-bold"
                   onClick={handlePrev}
                   disabled={activeStageId === 1}
                   aria-label="Previous Stage"
@@ -325,7 +322,7 @@ export function FactoryStepper() {
                   type="button"
                   variant="primary"
                   size="md"
-                  className="h-auto rounded-lg bg-accent px-6 py-3 font-bold text-canvas shadow-[0_4px_14px_rgba(0,0,0,0.15)] hover:opacity-[0.92]"
+                  className="h-auto px-6 py-3 font-bold"
                   onClick={handleNext}
                   disabled={activeStageId === FACTORY_STAGES.length}
                   aria-label="Next Stage"
