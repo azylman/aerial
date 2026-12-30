@@ -122,8 +122,10 @@ describe('AddonsPickerStep', () => {
     expect(screen.getAllByText('Configured')).toHaveLength(6);
 
     const xTile = screen.getByRole('button', { name: /X \(Twitter\)/ });
-    expect(xTile.querySelector('rect[fill="#000000"]')).not.toBeNull();
-    expect(xTile.querySelector('path[fill="#FFFFFF"]')).not.toBeNull();
+    const xImg = xTile.querySelector('img');
+    expect(xImg).not.toBeNull();
+    expect(xImg?.getAttribute('aria-hidden')).toBe('true');
+    expect(xImg?.getAttribute('src') ?? '').toMatch(/x\.svg|data:image\/svg\+xml/);
   });
 
   it('shows Configured badges for Bluesky and Twilio from savedAddons even when /api/status omits their keys', async () => {
