@@ -254,3 +254,58 @@ export {
   type SpinnerProps,
   type SpinnerSize,
 } from './components/Spinner/Spinner';
+export {
+  Checkbox,
+  CheckboxGroup,
+  type CheckboxGroupProps,
+  type CheckboxIndicatorProps,
+  type CheckboxRootProps,
+  type CheckboxSize,
+} from './components/Checkbox/Checkbox';
+export {
+  Menu,
+  type MenuCheckboxItemIndicatorProps,
+  type MenuCheckboxItemProps,
+  type MenuGroupLabelProps,
+  type MenuGroupProps,
+  type MenuItemProps,
+  type MenuPopupProps,
+  type MenuPortalProps,
+  type MenuPositionerProps,
+  type MenuRadioGroupProps,
+  type MenuRadioItemIndicatorProps,
+  type MenuRadioItemProps,
+  type MenuRootProps,
+  type MenuSeparatorProps,
+  type MenuTriggerProps,
+} from './components/Menu/Menu';
+export {
+  NumberField,
+  type NumberFieldDecrementProps,
+  type NumberFieldGroupProps,
+  type NumberFieldIncrementProps,
+  type NumberFieldInputProps,
+  type NumberFieldRootProps,
+  type NumberFieldScrubAreaCursorProps,
+  type NumberFieldScrubAreaProps,
+  type NumberFieldSize,
+} from './components/NumberField/NumberField';
+export {
+  Separator,
+  type SeparatorProps,
+} from './components/Separator/Separator';
+export {
+  Toast,
+  createToastManager,
+  useToastManager,
+  type ToastActionProps,
+  type ToastCloseProps,
+  type ToastContentProps,
+  type ToastDescriptionProps,
+  type ToastPortalProps,
+  type ToastProviderProps,
+  type ToastRootProps,
+  type ToastTitleProps,
+  type ToastTone,
+  type ToastViewportProps,
+} from './components/Toast/Toast';
