@@ -306,7 +306,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                       variant="recessed"
                       size="md"
                       tone={platform.id === 'gcp' ? 'accent' : 'default'}
-                      className="gap-[0.85rem] rounded-[0.625rem]"
+                      className="gap-[0.85rem] rounded-lg"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-[0.6rem]">

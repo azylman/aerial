@@ -57,10 +57,10 @@ export default function WelcomeStep() {
   return (
     <section aria-labelledby="step-welcome-heading">
       <Card
-        className="w-full gap-[1.125rem] rounded-[20px] px-[18px] py-6 text-center sm:rounded-[26px] sm:px-[38px] sm:pt-[50px] sm:pb-[38px]"
+        className="w-full gap-[1.125rem] rounded-2xl px-[18px] py-6 text-center sm:rounded-3xl sm:px-[38px] sm:pt-[50px] sm:pb-[38px]"
       >
         <div
-          className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-accent/14 text-accent"
+          className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent/14 text-accent"
           aria-hidden="true"
         >
           <BrandMark variant="monochrome" size="lg" />

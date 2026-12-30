@@ -191,7 +191,7 @@ export function IndexView() {
           {state.data.has_storybook ? (
             <a
               href="/preview/storybook/"
-              className="group block rounded-[14px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               <Card
                 size="md"
@@ -227,7 +227,7 @@ export function IndexView() {
                   <a
                     key={item.slug}
                     href={item.url}
-                    className="group block rounded-[14px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   >
                     <Card
                       size="sm"
