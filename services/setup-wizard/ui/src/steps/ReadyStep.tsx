@@ -41,10 +41,10 @@ const CARD_SHELL_CLASS =
   'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 text-center sm:rounded-[26px] sm:px-[38px] sm:pt-[50px] sm:pb-[38px]';
 
 const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+  "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 
 const PRIMARY_LINK_CLASS =
-  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),var(--ae-glass-shadow-sm)] transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),var(--ae-glass-shadow)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const SECONDARY_LINK_CLASS =
   'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/60 hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';

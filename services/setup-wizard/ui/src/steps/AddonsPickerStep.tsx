@@ -23,7 +23,7 @@ const CARD_SHELL_CLASS =
   'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
 
 const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+  "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 
 const TILE_BASE_CLASS =
   'group relative flex cursor-pointer appearance-none rounded-2xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] text-ink shadow-[var(--ae-glass-highlight)] transition-[border-color,background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/55 active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';

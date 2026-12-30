@@ -345,7 +345,7 @@ export function App() {
     <div className="flex min-h-screen flex-col" data-testid="site-shell">
       <a
         href="#main-content"
-        className="fixed -top-full left-3 z-[1000] rounded-md border-2 border-accent bg-surface px-4 py-2 text-sm font-bold text-ink no-underline shadow-[0_4px_14px_rgba(0,0,0,0.25)] focus-visible:top-3 focus-visible:no-underline"
+        className="fixed -top-full left-3 z-[1000] rounded-md border-2 border-accent bg-surface px-4 py-2 text-sm font-bold text-ink no-underline shadow-[var(--ae-glass-shadow)] focus-visible:top-3 focus-visible:no-underline"
         onClick={handleSkipToMain}
       >
         Skip to main content

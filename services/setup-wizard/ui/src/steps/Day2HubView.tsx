@@ -235,7 +235,7 @@ export function Day2HubView() {
     <section>
       <Card className={CARD_SHELL_CLASS}>
         <div className="flex flex-col gap-1.5">
-          <h1 className="m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]">
+          <h1 className="m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]">
             Settings &amp; Connections
           </h1>
           <p className="m-0 max-w-none text-[0.94rem] text-ink-muted">
