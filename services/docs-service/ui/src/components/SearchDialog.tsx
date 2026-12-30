@@ -1,4 +1,4 @@
-import { Dialog, EmptyState, Spinner, cn } from '@aerial/ui';
+import { Dialog, EmptyState, SearchInput, Spinner, cn } from '@aerial/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildSearchSnippet, extractSearchText } from '../markdown';
 import { fetchMarkdownFile, formatDocTitle, toDocHash, type SidebarDocLink } from '../sidebar';
@@ -24,13 +24,6 @@ interface SearchHit {
   readonly snippet: string;
   readonly score: number;
 }
-
-const SEARCH_ICON = (
-  <svg aria-hidden="true" className="size-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none">
-    <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.75" />
-    <path d="m20 20-3.5-3.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-  </svg>
-);
 
 export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialogProps) {
   const [query, setQuery] = useState('');
@@ -165,16 +158,14 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
         <Dialog.Popup aria-label="Search documentation" className="w-[min(600px,calc(100vw-2rem))]">
           <Dialog.Header className="items-center gap-3 py-3">
             <Dialog.Title className="sr-only">Search documentation</Dialog.Title>
-            {SEARCH_ICON}
-            <input
+            <SearchInput
               ref={inputRef}
-              type="search"
               autoFocus
               aria-label="Search docs"
               placeholder="Search documentation..."
               value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
+              onValueChange={(value) => {
+                setQuery(value);
                 setActiveIndex(0);
               }}
               onKeyDown={(event) => {
@@ -194,7 +185,7 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                   }
                 }
               }}
-              className="min-w-0 flex-1 bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
+              className="flex-1"
             />
             <Dialog.Close aria-label="Close search" />
           </Dialog.Header>

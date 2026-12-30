@@ -1,4 +1,4 @@
-import { Button, Drawer, cn } from '@aerial/ui';
+import { BrandMark, Button, Drawer, Kbd, cn } from '@aerial/ui';
 import type { SidebarNode } from '../sidebar';
 
 export interface SidebarProps {
@@ -9,18 +9,6 @@ export interface SidebarProps {
   readonly onOpenSearch: () => void;
   readonly onNavigate: (href: string) => void;
 }
-
-const BRAND_MARK = (
-  <svg aria-hidden="true" className="size-6 shrink-0" viewBox="0 0 64 64" fill="none">
-    <rect width="64" height="64" rx="14" className="fill-surface-elevated" />
-    <rect x="20" y="8" width="24" height="3" rx="1.5" className="fill-accent" />
-    <path
-      d="M8 24l14 7 4 6v4l10 14-8-4-2-3-4 6L8 58l12-18L8 24zm48 0l-14 7-4 6v4L28 55l8-4 2-3 4 6 14 4-12-18 12-16z"
-      className="fill-info"
-    />
-    <path d="M22 28l10 18 10-18v10L32 56 22 38V28z" className="fill-accent" />
-  </svg>
-);
 
 const SEARCH_ICON = (
   <svg aria-hidden="true" className="size-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none">
@@ -140,7 +128,7 @@ function SidebarContent({
           }}
           className="mb-3 flex items-center gap-2.5 rounded-lg px-2 py-1 text-base font-semibold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          {BRAND_MARK}
+          <BrandMark size="sm" />
           <span className="truncate">Aerial Docs</span>
         </a>
 
@@ -155,9 +143,7 @@ function SidebarContent({
             {SEARCH_ICON}
             <span>Search docs...</span>
           </span>
-          <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-muted">
-            {shortcut}
-          </kbd>
+          <Kbd size="sm">{shortcut}</Kbd>
         </Button>
       </div>
 
