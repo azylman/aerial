@@ -566,7 +566,7 @@ export function UseCaseGallery() {
                         AGENT
                       </Badge>
                     </div>
-                    <div className="flex w-full flex-col gap-[0.9rem] rounded-[0.625rem] border border-l-4 border-border border-l-[#2D8A5A] bg-canvas px-4 py-[0.9rem] sm:px-5 sm:py-[1.1rem]">
+                    <div className="flex w-full flex-col gap-[0.9rem] rounded-[0.625rem] border border-l-4 border-border border-l-ok bg-canvas px-4 py-[0.9rem] sm:px-5 sm:py-[1.1rem]">
                       <div className="flex flex-col gap-1 border-b border-border pb-[0.65rem]">
                         <div className="flex items-center gap-2">
                           <CircleCheckIcon className="size-4 shrink-0 text-ok" />
