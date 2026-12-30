@@ -222,7 +222,7 @@ export const ServiceCard = memo(function ServiceCard({
       data-layout="widget"
       className="h-full transition-[border-color,box-shadow] duration-150 ease-out hover:border-accent/45 hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none"
     >
-      <CardHeader size="sm" className={hasBody ? 'border-border/70' : 'border-b-0 pb-0'}>
+      <CardHeader size="sm" {...(hasBody ? {} : { className: 'border-b-0 pb-0' })}>
         <a
           href={card.href}
           target={external ? '_blank' : undefined}

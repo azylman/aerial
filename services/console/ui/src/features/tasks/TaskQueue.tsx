@@ -36,12 +36,12 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
       size="sm"
       className={cn(
         m.cardClass,
-        'relative gap-0 overflow-hidden rounded-[6px] border border-l-[3px] bg-[var(--card-elevated)] px-3 py-2.5 shadow-[var(--accent-glow)] transition-[border-color,box-shadow] duration-[250ms] ease-out hover:border-[var(--card-border-hover)] hover:shadow-[0_4px_12px_rgba(20,20,19,0.08)] motion-reduce:transition-none',
+        'gap-0 rounded-[6px] border-l-[3px] px-3 py-2.5 transition-[border-color,box-shadow] duration-[250ms] ease-out hover:border-accent/45 hover:shadow-[var(--ae-card-shadow-hover)] motion-reduce:transition-none',
         isProcessing
-          ? 'border-[var(--accent-primary)] border-l-[var(--accent-primary)] shadow-[0_0_0_1px_var(--accent-primary),0_4px_12px_rgb(var(--ae-accent-rgb)/0.08)]'
+          ? 'border-accent border-l-accent'
           : isPending
-            ? 'border-[var(--accent-amber)] border-l-[var(--accent-amber)] shadow-[0_0_0_1px_rgb(var(--ae-warn-rgb)/0.25)]'
-            : 'border-[var(--card-border)] border-l-[var(--accent-primary)]',
+            ? 'border-warn border-l-warn'
+            : 'border-l-accent',
       )}
     >
       <div className="task-card-header mb-3 flex flex-wrap items-center justify-between gap-3 max-md:flex-col max-md:items-start">
@@ -52,8 +52,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
             className={cn(
               'task-trigger-badge',
               trigger.css,
-              'rounded-[4px] px-2 py-0.5 text-[0.75rem] font-bold uppercase leading-normal tracking-[0.5px]',
-              trigger.css === 'discord' && 'border-[rgba(88,101,242,0.3)] bg-[rgba(88,101,242,0.1)] text-[#4752c4] dark:text-[#89b4fa]',
+              'rounded-[4px] font-bold uppercase tracking-[0.5px]',
             )}
             data-trigger={trigger.css}
           >
@@ -67,7 +66,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
             <Badge
               tone="danger"
               size="sm"
-              className="task-retry-badge rounded-[4px] px-2 py-0.5 text-[0.75rem] font-bold leading-normal"
+              className="task-retry-badge rounded-[4px] font-bold"
               title="Retry Attempt"
             >
               <Glyph name="refresh" /> RETRY #{m.retry}
@@ -81,8 +80,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
             size="sm"
             className={cn(
               m.pillClass,
-              'gap-1 rounded-[4px] px-2 py-[3px] text-[0.75rem] font-bold leading-normal tracking-[0.5px]',
-              m.processing && 'border-[var(--accent-primary)]',
+              'gap-1 rounded-[4px] font-bold tracking-[0.5px]',
             )}
           >
             <GlyphText icon={m.pillIcon} text={m.pillText} />
@@ -105,7 +103,7 @@ function TaskIdleCard() {
       icon={<span className="pulse-dot healthy" />}
       title={<span className="font-normal text-ok">ALL WORKERS IDLE // NO PENDING TURNS</span>}
       action={<div className="text-ink-muted">DISPATCH POLLING QUEUE (1s)</div>}
-      className="task-idle-card border-[var(--card-border)] p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"
+      className="task-idle-card p-6 text-[0.85rem] tracking-[0.5px] max-md:flex-col max-md:items-start max-md:gap-2"
     />
   );
 }
