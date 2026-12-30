@@ -81,11 +81,12 @@ export function HandbookSearchModal({
           className="z-[1200]"
         />
         <Dialog.Popup
+          flush
           initialFocus={inputRef}
           finalFocus={() => returnFocusEl}
           aria-label="Search docs"
           data-testid="handbook-search-dialog"
-          className="top-[1rem] z-[1201] max-h-[85vh] w-[min(680px,calc(100vw-1.3rem))] translate-y-0 overflow-hidden p-0 sm:top-[4.5rem] sm:max-h-[min(76vh,640px)] sm:w-[min(680px,calc(100vw-2rem))]"
+          className="top-[1rem] z-[1201] max-h-[85vh] w-[min(680px,calc(100vw-1.3rem))] translate-y-0 sm:top-[4.5rem] sm:max-h-[min(76vh,640px)] sm:w-[min(680px,calc(100vw-2rem))]"
         >
           <Combobox.Root<HandbookSearchHit, false>
             inline
@@ -124,12 +125,11 @@ export function HandbookSearchModal({
                 placeholder="Search Docs pages, commands, or concepts..."
                 aria-label="Search docs query"
                 data-testid="handbook-search-palette-input"
-                className="h-auto min-w-0 flex-1 rounded-none border-none bg-transparent px-0 text-base leading-[1.4] text-ink shadow-none outline-none placeholder:text-ink-muted hover:border-none focus-visible:border-none focus-visible:ring-0"
+                className="min-w-0 flex-1"
               />
               <Dialog.Close
                 aria-label="Close search"
                 data-testid="handbook-search-close"
-                className="h-auto px-2 py-0.5 font-mono text-xs font-normal text-ink-muted hover:text-ink"
               >
                 Esc
               </Dialog.Close>
@@ -152,10 +152,9 @@ export function HandbookSearchModal({
                   layout="vertical"
                   data-testid="handbook-search-initial"
                   description="Search across all 30 Docs pages by topic, command, config key, or service concept. Multi-word queries match sections containing every term."
-                  className="px-5 py-8 text-center"
                 />
               ) : (
-                <Combobox.Empty className="p-0">
+                <Combobox.Empty>
                   <EmptyState
                     variant="inline"
                     size="md"
@@ -163,7 +162,6 @@ export function HandbookSearchModal({
                     data-testid="handbook-search-empty"
                     title="No matching Docs sections found."
                     description="Try fewer keywords or a broader technical term."
-                    className="px-5 py-8 text-center"
                   />
                 </Combobox.Empty>
               )}
@@ -171,7 +169,7 @@ export function HandbookSearchModal({
                 aria-label="Docs search results"
                 data-testid={hasQuery && results.length > 0 ? 'handbook-search-results' : undefined}
                 className={cn(
-                  'flex max-h-none flex-col gap-1 overflow-visible p-0',
+                  'flex max-h-none flex-col gap-1 overflow-visible',
                   (!hasQuery || results.length === 0) && 'hidden',
                 )}
               >
@@ -182,7 +180,6 @@ export function HandbookSearchModal({
                       key={`${hit.categoryId}/${hit.pageId}#${hit.sectionId}`}
                       value={hit}
                       data-testid={`handbook-search-item-${idx}`}
-                      className="px-3 py-[0.65rem]"
                     >
                       <div className="flex flex-col gap-[0.2rem] whitespace-normal">
                         <span className="text-xs font-semibold text-accent">
