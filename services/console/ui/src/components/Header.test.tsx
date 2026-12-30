@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { Profiler, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BuildsAPIResponse, ClusterResponse, FactsAPIResponse, SchedulesAPIResponse } from '../api/types';
@@ -195,37 +195,12 @@ describe('Header', () => {
     Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
   });
 
-  it('initializes dark theme by default and toggles between dark and light', () => {
+  it('mounts the ThemeToggle pill in the header and toggles the root theme', () => {
     render(<Header />);
     const toggle = screen.getByRole('button', { name: 'Dark, switch to light theme' });
-    expect(toggle).toBeTruthy();
-    expect(toggle.getAttribute('title')).toBe('Switch to light theme');
-    expect(within(toggle).getByText('Dark')).toBeTruthy();
-    expect(document.documentElement.dataset.theme).toBe('dark');
-
+    expect(toggle.getAttribute('data-variant')).toBe('pill');
     act(() => toggle.click());
-    expect(toggle.getAttribute('aria-label')).toBe('Light, switch to dark theme');
-    expect(toggle.getAttribute('title')).toBe('Switch to dark theme');
-    expect(within(toggle).getByText('Light')).toBeTruthy();
     expect(document.documentElement.dataset.theme).toBe('light');
-    expect(window.localStorage.getItem('aerial-theme')).toBe('light');
-
-    act(() => toggle.click());
-    expect(toggle.getAttribute('aria-label')).toBe('Dark, switch to light theme');
-    expect(within(toggle).getByText('Dark')).toBeTruthy();
-    expect(document.documentElement.dataset.theme).toBe('dark');
-    expect(window.localStorage.getItem('aerial-theme')).toBe('dark');
-  });
-
-  it('ThemeToggle follows a theme change from another tab', () => {
-    render(<Header />);
-    const toggle = screen.getByRole('button', { name: 'Dark, switch to light theme' });
-
-    document.cookie = 'theme=light; path=/';
-    act(() => {
-      window.dispatchEvent(new StorageEvent('storage', { key: 'aerial-theme' }));
-    });
-    expect(toggle.getAttribute('aria-label')).toBe('Light, switch to dark theme');
   });
 
   it('renders agent selector pills and updates selectedAgent on click', () => {
