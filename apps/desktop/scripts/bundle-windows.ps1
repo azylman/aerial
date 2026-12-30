@@ -31,9 +31,9 @@ try {
             & pnpm --filter aerial-desktop-ui build
             if ($LASTEXITCODE -ne 0) { throw "pnpm build failed with exit code $LASTEXITCODE" }
         } else {
-            & npx --yes pnpm@10 install --frozen-lockfile --filter aerial-desktop-ui...
+            & npx --yes pnpm@latest-10 install --frozen-lockfile --filter aerial-desktop-ui...
             if ($LASTEXITCODE -ne 0) { throw "npx pnpm install failed with exit code $LASTEXITCODE" }
-            & npx --yes pnpm@10 --filter aerial-desktop-ui build
+            & npx --yes pnpm@latest-10 --filter aerial-desktop-ui build
             if ($LASTEXITCODE -ne 0) { throw "npx pnpm build failed with exit code $LASTEXITCODE" }
         }
     } finally {

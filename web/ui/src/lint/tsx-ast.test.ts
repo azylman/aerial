@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  classifyDisallowedUiOverride,
   createClassicTsSession,
   createTsParserSession,
   isAllowedStyleProp,
@@ -337,5 +338,355 @@ describe('lintTsxSource', () => {
     } finally {
       fallback.close();
     }
+  });
+
+  it('enforces tsx-ui-component-override across named, aliased, compound, namespace, and helper className patterns', () => {
+    const src = `
+      import {
+        Badge,
+        Card,
+        Field as AerialField,
+        Skeleton as Skel,
+        Accordion,
+        cn,
+        type ButtonProps,
+      } from '@aerial/ui';
+      import * as UI from '@azylman/aerial-ui';
+      import { Button } from '@azylman/aerial-ui/button';
+      import type { DialogProps } from '@aerial/ui/dialog';
+      import { LocalCard } from './LocalCard';
+
+      const BAD_CLS = 'bg-surface border rounded-xl shadow-md';
+      const OK_CLS = 'mt-2 w-full max-w-md flex flex-col gap-3';
+      const LOOKUP: Record<string, string> = {
+        a: 'px-2 py-1',
+        b: 'text-xs font-semibold leading-tight tracking-wide',
+      };
+      const STATIC_LOOKUP = {
+        picked: 'bg-accent',
+        unpicked: 'shadow-xl',
+      };
+      const shortCls = 'outline-dashed';
+      const SHORTHAND_LOOKUP = { shortCls };
+      const clsFn = (flag: boolean) => flag ? 'opacity-50' : 'h-8';
+      const conciseStr = () => 'bg-canvas';
+      const conciseHelper = (x: string) => cn('p-6', x);
+
+      export const Consumer = ({ active, keyName }: { active: boolean; keyName: string }) => {
+        void (null as unknown as ButtonProps | DialogProps);
+        const flag = 'rounded';
+        const memoBad = useMemo(() => 'bg-danger', []);
+        return (
+          <div className="bg-surface p-4 rounded-xl border text-xs">
+            <LocalCard className="bg-surface p-4 rounded-xl border text-xs" />
+            <Card className={OK_CLS} />
+            <Card className={cn(flag === 'rounded' && 'mt-2', 'w-full')} />
+            <Skel className="h-4 min-h-8 size-8 w-full" />
+            <UI.Skeleton className="h-10 w-24" />
+            <Badge className="p-2 px-1.5 py-0.5 pt-1 pr-1 pb-1 pl-1 ps-1 pe-1" />
+            <AerialField.Label className="text-xs text-ink font-semibold uppercase italic underline antialiased" />
+            <Accordion.Item className="divide-y ring ring-accent inset-ring inset-ring-accent outline outline-1 backdrop-blur-sm fill-current stroke-current drop-shadow" />
+            <UI.Card className="sm:bg-surface hover:!border-border focus-visible:rounded-md dark:shadow-lg" />
+            <Button className="h-8 h-auto size-8 min-h-10 [&_ol]:list-decimal [&>svg]:w-4" />
+            <Card className={BAD_CLS} />
+            <Card className={cn('mt-2', { 'from-surface': active, 'via-surface': false, 'to-surface': active })} />
+            <Card className={\`flex \${active ? 'inset-shadow' : 'normal-case'} lowercase capitalize not-italic line-through no-underline\`} />
+            <Card className={LOOKUP[keyName]} />
+            <Card className={STATIC_LOOKUP.picked} />
+            <Card className={SHORTHAND_LOOKUP.shortCls} />
+            <Card className={clsFn(active)} />
+            <Card className={conciseStr()} />
+            <Card className={conciseHelper('mt-2')} />
+            <Card className={['bg-warn', active && 'p-5'].filter(Boolean).join(' ')} />
+            <Card className={UI.cn('bg-info')} />
+            <Card className={memoBad} />
+          </div>
+        );
+      };
+    `;
+    const hits = lintTsxSource(session, 'services/console/ui/src/Consumer.tsx', src)
+      .filter((v) => v.rule === 'tsx-ui-component-override');
+
+    const msgs = hits.map((v) => v.message);
+    for (const expectedToken of [
+      '"p-2"',
+      '"px-1.5"',
+      '"py-0.5"',
+      '"pt-1"',
+      '"pr-1"',
+      '"pb-1"',
+      '"pl-1"',
+      '"ps-1"',
+      '"pe-1"',
+      '"text-xs"',
+      '"text-ink"',
+      '"font-semibold"',
+      '"uppercase"',
+      '"italic"',
+      '"underline"',
+      '"antialiased"',
+      '"divide-y"',
+      '"ring"',
+      '"ring-accent"',
+      '"inset-ring"',
+      '"inset-ring-accent"',
+      '"outline"',
+      '"outline-1"',
+      '"outline-dashed"',
+      '"backdrop-blur-sm"',
+      '"fill-current"',
+      '"stroke-current"',
+      '"drop-shadow"',
+      '"sm:bg-surface"',
+      '"hover:!border-border"',
+      '"focus-visible:rounded-md"',
+      '"dark:shadow-lg"',
+      '"h-8"',
+      '"h-auto"',
+      '"size-8"',
+      '"min-h-10"',
+      '"[&_ol]:list-decimal"',
+      '"[&>svg]:w-4"',
+      '"bg-surface"',
+      '"bg-accent"',
+      '"bg-canvas"',
+      '"bg-danger"',
+      '"bg-warn"',
+      '"bg-info"',
+      '"p-5"',
+      '"p-6"',
+      '"border"',
+      '"rounded-xl"',
+      '"shadow-md"',
+      '"from-surface"',
+      '"via-surface"',
+      '"to-surface"',
+      '"inset-shadow"',
+      '"normal-case"',
+      '"lowercase"',
+      '"capitalize"',
+      '"not-italic"',
+      '"line-through"',
+      '"no-underline"',
+      '"px-2"',
+      '"py-1"',
+      '"leading-tight"',
+      '"tracking-wide"',
+      '"opacity-50"',
+    ]) {
+      expect(msgs.some((m) => m.includes(expectedToken)), `expected violation for ${expectedToken}`).toBe(true);
+    }
+
+    // Must not flag Skeleton heights/sizes, unselected static keys, plain elements, LocalCard, or comparisons
+    for (const allowed of ['"h-4"', '"h-10"', '"min-h-8"', '"rounded"', '"shadow-xl"']) {
+      expect(msgs.some((m) => m.includes(allowed)), `unexpected violation for ${allowed}`).toBe(false);
+    }
+    expect(msgs.some((m) => m.includes('<LocalCard>'))).toBe(false);
+    expect(msgs.some((m) => m.includes('<div>'))).toBe(false);
+    expect(msgs.some((m) => m.includes('<Skel>'))).toBe(false);
+    expect(msgs.some((m) => m.includes('<UI.Skeleton>'))).toBe(false);
+    expect(msgs.some((m) => m.includes('<AerialField.Label>'))).toBe(true);
+    expect(msgs.some((m) => m.includes('<Accordion.Item>'))).toBe(true);
+    expect(msgs.some((m) => m.includes('<UI.Card>'))).toBe(true);
+
+    // Every allowed layout class on a @aerial/ui component must produce zero violations
+    const allowedLayoutSrc = `
+      import { Card } from '@aerial/ui';
+      export const LayoutOnly = () => (
+        <Card className="m-2 mx-auto mt-1 mb-3 w-full min-w-0 max-w-lg max-h-96 h-full size-full min-h-0 min-h-full min-h-screen flex inline-flex flex-1 grow shrink-0 basis-0 grid grid-cols-2 col-span-2 row-span-1 gap-2 space-y-2 items-center justify-between self-start place-items-center content-start order-1 relative absolute fixed sticky inset-0 top-0 right-0 bottom-0 left-0 z-10 overflow-hidden hidden block inline-block sr-only truncate align-middle pointer-events-none select-none cursor-pointer text-left text-center text-right text-start text-end data-[state=open]:mt-2" />
+      );
+    `;
+    expect(
+      lintTsxSource(session, 'services/console/ui/src/LayoutOnly.tsx', allowedLayoutSrc).filter(
+        (v) => v.rule === 'tsx-ui-component-override',
+      ),
+    ).toEqual([]);
+  });
+
+  it('skips tsx-ui-component-override inside web/ui/src/ and handles type-only imports, helper forms, scoping, and classifier edge cases', () => {
+    expect(classifyDisallowedUiOverride('!border', false)).toBe('visual skinning override');
+    expect(classifyDisallowedUiOverride('bg-surface!', false)).toBe('background override');
+    expect(classifyDisallowedUiOverride('data-[state=open]:!border-border', false)).toBe('border override');
+    expect(classifyDisallowedUiOverride('[&[data-open]_svg]:mt-2', false)).toBe('arbitrary child selector');
+    expect(classifyDisallowedUiOverride('[padding:0]', false)).toBe('arbitrary property override');
+    expect(classifyDisallowedUiOverride('[background:transparent]', false)).toBe('arbitrary property override');
+    expect(classifyDisallowedUiOverride('data-[state=open]:mt-2', false)).toBe(null);
+
+    const internalSrc = `
+      import { Card } from '@aerial/ui';
+      export const Internal = () => <Card className="bg-surface p-4 rounded-xl border text-xs" />;
+    `;
+    expect(lintTsxSource(session, 'web/ui/src/components/Demo.tsx', internalSrc)).toEqual([]);
+
+    const typeOnlySrc = `
+      import '@aerial/ui/styles.css';
+      import { type Card } from '@aerial/ui';
+      export const NonUi = (Card: any) => <Card className="bg-surface p-4" />;
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/NonUi.tsx', typeOnlySrc).filter(
+        (v) => v.rule === 'tsx-ui-component-override',
+      ),
+    ).toEqual([]);
+
+    const scopeSrc = `
+      import { Card } from '@aerial/ui';
+      import * as UI from '@aerial/ui';
+      const moduleBad = 'bg-danger';
+      const shadowedOuter = 'bg-warn';
+      const arrCls = 'bg-shadow-arr';
+      const uninitCls = 'bg-shadow-uninit';
+      const err = 'bg-shadow-catch';
+      const self = 'bg-shadow-self';
+      const loopCls = 'bg-loop-outer';
+      const shadowedFn = () => 'bg-info';
+      const shadowedStyle = { color: 'red' };
+      const shadowedObj = { a: 'bg-accent' };
+      const otherNs = { cn: (s: string) => s };
+      const fnSelf: any = () => fnSelf();
+      export const Producer = () => {
+        const cls = 'bg-surface';
+        return <div className={cls} />;
+      };
+      export const ShadowedParam = (cls: string) => <Card className={cls} />;
+      export const ShadowedCallAndStyle = (
+        shadowedFn: () => string,
+        shadowedStyle: object,
+        shadowedObj: { a: string },
+      ) => (
+        <div style={shadowedStyle}>
+          <Card className={shadowedFn()} />
+          <Card className={shadowedObj.a} />
+          <Card className={UI.notHelper('bg-canvas')} />
+          <Card className={otherNs.cn('bg-muted')} />
+          <Card className={fnSelf()} />
+        </div>
+      );
+      export const ShadowedLocal = (props: { shadowedOuter: string }, items: string[]) => {
+        const { shadowedOuter } = props;
+        const [, arrCls] = items;
+        let uninitCls: string | undefined;
+        const selfFn = function self() {
+          return <Card className={self as any} />;
+        };
+        void selfFn;
+        try {
+          for (const loopCls of items) {
+            void loopCls;
+          }
+          for (let loopCls = 0; loopCls < 1; loopCls += 1) {
+            void loopCls;
+          }
+          for (const loopCls in props) {
+            void loopCls;
+          }
+          return <Card className={loopCls} />;
+        } catch (err) {
+          return <Card className={err as any} />;
+        }
+        return (
+          <>
+            <Card className={shadowedOuter} />
+            <Card className={arrCls} />
+            <Card className={uninitCls} />
+          </>
+        );
+      };
+      export const UsesModule = () => {
+        const localBad = 'border';
+        const blockMemo = useMemo(() => { return 'bg-surface'; }, []);
+        return (
+          <>
+            <Card className={moduleBad} />
+            <Card className={localBad} />
+            <Card className={blockMemo} />
+          </>
+        );
+      };
+    `;
+    const scopeHits = lintTsxSource(session, 'app/src/Scope.tsx', scopeSrc);
+    expect(scopeHits.filter((v) => v.rule === 'tsx-inline-style-prop')).toEqual([]);
+    const scopeTokens = scopeHits
+      .filter((v) => v.rule === 'tsx-ui-component-override')
+      .map((v) => v.message.match(/"([^"]+)"/)?.[1]);
+    expect(scopeTokens).toEqual(['bg-loop-outer', 'bg-danger', 'border', 'bg-surface']);
+
+    const extraForms = `
+      import { Card, cn } from '@aerial/ui';
+      import * as UI from '@aerial/ui';
+      const arr = ['bg-elevated', 'mt-2'];
+      const circA: any = circB;
+      const circB: any = circA;
+      const extraMap = { 'shadow-sm': true };
+      const map = { a: 'rounded-lg', b: 'shadow-2xl', ...extraMap };
+      const spreadBase = { inherited: 'bg-canvas', skipped: 'shadow-xl' };
+      const spreadMap = { ...spreadBase };
+      const innerCard = { root: 'bg-accent', other: 'drop-shadow' };
+      const nestedStyles = { ...{ card: innerCard } };
+      const nestedShorthand = { innerCard };
+      const BAD_KEY = 'bg-surface';
+      const border = 'mt-2';
+      const nonObj = 42;
+      const getUnknown = () => 'unknown';
+      export const Forms = ({ a, b, c, flag }: { a?: string; b?: string; c?: boolean; flag?: boolean }) => (
+        <>
+          <Card id="no-cls" />
+          <Card className />
+          <Card className={arr.join(' ')} />
+          <Card className={cn(['border', 'gap-2'], { ...extraMap, b, [BAD_KEY]: !!c, [border]: !!flag, get ignored() { return 1; } })} />
+          <Card className={\`\${c ? 'opacity-50' : ''} \${a}\`} />
+          <Card className={\`font-bold\`} />
+          <Card className={a || 'p-3'} />
+          <Card className={b ?? 'tracking-wide'} />
+          <Card className={'mt-2 ' + 'px-3'} />
+          <Card className={map['a']} />
+          <Card className={map.missing} />
+          <Card className={spreadMap.inherited} />
+          <Card className={nestedStyles.card.root} />
+          <Card className={nestedShorthand.innerCard.root} />
+          <Card className="[padding:0] [background:transparent]" />
+          <Card className={nonObj.x} />
+          <Card className={{ 'bg-muted': true } as any} />
+          <Card className={circA} />
+          <Card className={getUnknown()} />
+          <Card className={unknownCall()} />
+          <Card className={missingIdent} />
+          <Card className={flag ? 'mt-2' : 'bg-surface'} />
+          <Card className={"  mt-2\\nleading-none  "} />
+          <Card className={''} />
+          <Card className={123 as any} />
+          <Card className={(a === 'bg-muted-compare') as any} />
+          <svg:rect />
+          <UI />
+          <UI.Field.Label className="text-sm" />
+          <Card className={\`mt-2 \${a} mid \${b} end\`} />
+          <div className="bg-surface" />
+        </>
+      );
+    `;
+    const tokens = lintTsxSource(session, 'app/src/Forms.tsx', extraForms)
+      .filter((v) => v.rule === 'tsx-ui-component-override')
+      .map((v) => v.message.match(/"([^"]+)"/)?.[1])
+      .sort();
+    expect(tokens).toEqual([
+      '[background:transparent]',
+      '[padding:0]',
+      'bg-accent',
+      'bg-accent',
+      'bg-canvas',
+      'bg-elevated',
+      'bg-surface',
+      'bg-surface',
+      'border',
+      'font-bold',
+      'leading-none',
+      'opacity-50',
+      'p-3',
+      'px-3',
+      'rounded-lg',
+      'shadow-sm',
+      'text-sm',
+      'tracking-wide',
+    ]);
   });
 });

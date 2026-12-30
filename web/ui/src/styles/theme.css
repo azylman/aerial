@@ -163,6 +163,10 @@
 @utility ae-progress-indeterminate {
     animation: ae-progress-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     will-change: transform;
+    &[data-paused="true"],
+    [data-paused="true"] & {
+        animation-play-state: paused;
+    }
     @media (prefers-reduced-motion: reduce) {
         animation: none;
         will-change: auto;
