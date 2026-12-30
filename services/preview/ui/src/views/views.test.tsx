@@ -315,7 +315,7 @@ describe('ShellView', () => {
       await waitFor(() => {
         expect(screen.getByText(tc.expected)).toBeTruthy();
       });
-      expect(screen.getByRole('button', { name: 'Back to Previews' }).getAttribute('href')).toBe('/preview/');
+      expect(screen.getByRole('link', { name: 'Back to Previews' }).getAttribute('href')).toBe('/preview/');
       cleanup();
     }
 

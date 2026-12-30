@@ -176,6 +176,7 @@ export function ShellView({ slug }: ShellViewProps) {
           variant="secondary"
           size="sm"
           nativeButton={false}
+          role="link"
           render={<a href="/preview/" />}
           className="shrink-0"
         >
@@ -235,7 +236,13 @@ export function ShellView({ slug }: ShellViewProps) {
                   Retry
                 </Button>
               ) : (
-                <Button variant="secondary" size="sm" nativeButton={false} render={<a href="/preview/" />}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  nativeButton={false}
+                  role="link"
+                  render={<a href="/preview/" />}
+                >
                   Back to Previews
                 </Button>
               )

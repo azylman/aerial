@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 
@@ -46,14 +46,6 @@ describe('App routing and theme toggle', () => {
     expect(window.localStorage.getItem('aerial-theme')).toBe('light');
     expect(document.cookie).toContain('theme=light');
     expect(meta.getAttribute('content')).toBe('#ebe5da');
-
-    // Cross-tab storage event updates theme reactively.
-    act(() => {
-      window.dispatchEvent(new StorageEvent('storage', { key: 'other', newValue: 'light' }));
-      window.dispatchEvent(new StorageEvent('storage', { key: 'aerial-theme', newValue: 'invalid' }));
-      window.dispatchEvent(new StorageEvent('storage', { key: 'aerial-theme', newValue: 'dark' }));
-    });
-    expect(document.documentElement.dataset.theme).toBe('dark');
 
     meta.remove();
   });

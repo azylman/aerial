@@ -61,7 +61,7 @@ function CodeBlock({
     <UiCodeBlock
       language={lang || 'text'}
       copyText={code}
-      className="my-5"
+      className="my-5 [tab-size:2]"
     >
       <span
         className={lang ? `hljs language-${lang}` : 'hljs'}

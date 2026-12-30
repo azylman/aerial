@@ -1,3 +1,4 @@
+import '@aerial-theme/aerial-theme.js';
 import { useAerialTheme } from '@aerial/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DocView, type DocViewState } from './components/DocView';
