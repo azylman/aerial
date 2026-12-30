@@ -362,30 +362,51 @@ describe('lintTsxSource', () => {
         a: 'px-2 py-1',
         b: 'text-xs font-semibold leading-tight tracking-wide',
       };
-      const clsFn = (flag: boolean) => (flag ? 'opacity-50' : 'h-8');
+      const STATIC_LOOKUP = {
+        picked: 'bg-accent',
+        unpicked: 'shadow-xl',
+      };
+      const shortCls = 'outline-dashed';
+      const SHORTHAND_LOOKUP = { shortCls };
+      const clsFn = (flag: boolean) => flag ? 'opacity-50' : 'h-8';
+      const conciseStr = () => 'bg-canvas';
+      const conciseHelper = (x: string) => cn('p-6', x);
+      const conciseOk = () => 'mt-2 flex';
 
       export const Consumer = ({ active, keyName }: { active: boolean; keyName: string }) => {
         void (null as unknown as ButtonProps | DialogProps);
         const flag = 'rounded';
+        const memoBad = useMemo(() => 'bg-danger', []);
+        const memoOk = useMemo(() => 'gap-2', []);
         return (
           <div className="bg-surface p-4 rounded-xl border text-xs">
             <LocalCard className="bg-surface p-4 rounded-xl border text-xs" />
-            <Card className="m-2 mx-auto mt-1 mb-3 w-full min-w-0 max-w-lg max-h-96 h-full min-h-0 min-h-full min-h-screen flex inline-flex flex-1 grow shrink-0 basis-0 grid grid-cols-2 col-span-2 row-span-1 gap-2 space-y-2 items-center justify-between self-start place-items-center content-start order-1 relative absolute fixed sticky inset-0 top-0 right-0 bottom-0 left-0 z-10 overflow-hidden hidden block inline-block sr-only truncate align-middle pointer-events-none select-none cursor-pointer text-left text-center text-right text-start text-end" />
+            <Card className="m-2 mx-auto mt-1 mb-3 w-full min-w-0 max-w-lg max-h-96 h-full size-full min-h-0 min-h-full min-h-screen flex inline-flex flex-1 grow shrink-0 basis-0 grid grid-cols-2 col-span-2 row-span-1 gap-2 space-y-2 items-center justify-between self-start place-items-center content-start order-1 relative absolute fixed sticky inset-0 top-0 right-0 bottom-0 left-0 z-10 overflow-hidden hidden block inline-block sr-only truncate align-middle pointer-events-none select-none cursor-pointer text-left text-center text-right text-start text-end" />
             <Card className={OK_CLS} />
+            <Card className={conciseOk()} />
+            <Card className={memoOk} />
             <Card className={cn(flag === 'rounded' && 'mt-2', 'w-full')} />
-            <Skel className="h-4 min-h-8 w-full" />
+            <Skel className="h-4 min-h-8 size-8 w-full" />
             <UI.Skeleton className="h-10 w-24" />
             <Badge className="p-2 px-1.5 py-0.5 pt-1 pr-1 pb-1 pl-1 ps-1 pe-1" />
             <AerialField.Label className="text-xs text-ink font-semibold uppercase italic underline antialiased" />
-            <Accordion.Item className="divide-y ring ring-accent outline outline-1 backdrop-blur-sm fill-current stroke-current drop-shadow" />
+            <Accordion.Item className="divide-y ring ring-accent inset-ring inset-ring-accent outline outline-1 backdrop-blur-sm fill-current stroke-current drop-shadow" />
             <UI.Card className="sm:bg-surface hover:!border-border focus-visible:rounded-md dark:shadow-lg" />
-            <Button className="h-8 h-auto min-h-10 [&_ol]:list-decimal [&>svg]:w-4" />
+            <Button className="h-8 h-auto size-8 min-h-10 [&_ol]:list-decimal [&>svg]:w-4" />
             <Card className={BAD_CLS} />
             <Card className={cn('mt-2', { 'from-surface': active, 'via-surface': false, 'to-surface': active })} />
             <Card className={\`flex \${active ? 'inset-shadow' : 'normal-case'} lowercase capitalize not-italic line-through no-underline\`} />
             <Card className={LOOKUP[keyName]} />
-            <Card className={LOOKUP.a} />
+            <Card className={STATIC_LOOKUP.picked} />
+            <Card className={SHORTHAND_LOOKUP.shortCls} />
             <Card className={clsFn(active)} />
+            <Card className={conciseStr()} />
+            <Card className={conciseHelper('mt-2')} />
+            <Card className={['bg-warn', active && 'p-5'].filter(Boolean).join(' ')} />
+            <Card className={['mt-2', active && 'gap-2'].filter(Boolean).join(' ')} />
+            <Card className={UI.cn('bg-info')} />
+            <Card className={UI.cn('flex gap-2')} />
+            <Card className={memoBad} />
           </div>
         );
       };
@@ -414,8 +435,11 @@ describe('lintTsxSource', () => {
       '"divide-y"',
       '"ring"',
       '"ring-accent"',
+      '"inset-ring"',
+      '"inset-ring-accent"',
       '"outline"',
       '"outline-1"',
+      '"outline-dashed"',
       '"backdrop-blur-sm"',
       '"fill-current"',
       '"stroke-current"',
@@ -426,10 +450,18 @@ describe('lintTsxSource', () => {
       '"dark:shadow-lg"',
       '"h-8"',
       '"h-auto"',
+      '"size-8"',
       '"min-h-10"',
       '"[&_ol]:list-decimal"',
       '"[&>svg]:w-4"',
       '"bg-surface"',
+      '"bg-accent"',
+      '"bg-canvas"',
+      '"bg-danger"',
+      '"bg-warn"',
+      '"bg-info"',
+      '"p-5"',
+      '"p-6"',
       '"border"',
       '"rounded-xl"',
       '"shadow-md"',
@@ -452,8 +484,8 @@ describe('lintTsxSource', () => {
       expect(msgs.some((m) => m.includes(expectedToken)), `expected violation for ${expectedToken}`).toBe(true);
     }
 
-    // Must not flag allowed layout tokens, Skeleton heights, plain elements, LocalCard, or comparisons
-    for (const allowed of ['"text-left"', '"text-center"', '"text-right"', '"text-start"', '"text-end"', '"h-full"', '"h-4"', '"h-10"', '"min-h-8"', '"min-h-0"', '"max-h-96"', '"rounded"']) {
+    // Must not flag allowed layout tokens, Skeleton heights/sizes, unselected static keys, plain elements, LocalCard, or comparisons
+    for (const allowed of ['"text-left"', '"text-center"', '"text-right"', '"text-start"', '"text-end"', '"h-full"', '"size-full"', '"h-4"', '"h-10"', '"min-h-8"', '"min-h-0"', '"max-h-96"', '"rounded"', '"shadow-xl"']) {
       expect(msgs.some((m) => m.includes(allowed)), `unexpected violation for ${allowed}`).toBe(false);
     }
     expect(msgs.some((m) => m.includes('<LocalCard>'))).toBe(false);
@@ -465,15 +497,11 @@ describe('lintTsxSource', () => {
     expect(msgs.some((m) => m.includes('<UI.Card>'))).toBe(true);
   });
 
-  it('skips tsx-ui-component-override inside web/ui/src/ and handles type-only imports, helper forms, and classifier edge cases', () => {
-    expect(classifyDisallowedUiOverride('', false)).toBeNull();
-    expect(classifyDisallowedUiOverride('!', false)).toBeNull();
-    expect(classifyDisallowedUiOverride('sm:', false)).toBeNull();
+  it('skips tsx-ui-component-override inside web/ui/src/ and handles type-only imports, helper forms, scoping, and classifier edge cases', () => {
     expect(classifyDisallowedUiOverride('!border', false)).toBe('visual skinning override');
     expect(classifyDisallowedUiOverride('bg-surface!', false)).toBe('background override');
     expect(classifyDisallowedUiOverride('data-[state=open]:!border-border', false)).toBe('border override');
     expect(classifyDisallowedUiOverride('[&[data-open]_svg]:mt-2', false)).toBe('arbitrary child selector');
-    expect(classifyDisallowedUiOverride('h-8', true)).toBeNull();
 
     const internalSrc = `
       import { Card } from '@aerial/ui';
@@ -492,15 +520,89 @@ describe('lintTsxSource', () => {
       ),
     ).toEqual([]);
 
+    const scopeSrc = `
+      import { Card } from '@aerial/ui';
+      import * as UI from '@aerial/ui';
+      const moduleBad = 'bg-danger';
+      const shadowedOuter = 'bg-warn';
+      const shadowedFn = () => 'bg-info';
+      const shadowedStyle = { color: 'red' };
+      const shadowedObj = { a: 'bg-accent' };
+      const otherNs = { cn: (s: string) => s };
+      const fnSelf: any = () => fnSelf();
+      export const Producer = () => {
+        const cls = 'bg-surface';
+        return <div className={cls} />;
+      };
+      export const ShadowedParam = (cls: string) => <Card className={cls} />;
+      export const ShadowedProp = ({ cls }: { cls: string }) => <Card className={cls} />;
+      export const ShadowedCallAndStyle = (
+        shadowedFn: () => string,
+        shadowedStyle: object,
+        shadowedObj: { a: string },
+      ) => (
+        <div style={shadowedStyle}>
+          <Card className={shadowedFn()} />
+          <Card className={shadowedObj.a} />
+          <Card className={UI.notHelper('bg-canvas')} />
+          <Card className={otherNs.cn('bg-muted')} />
+          <Card className={fnSelf()} />
+        </div>
+      );
+      export const ShadowedLocal = (props: { shadowedOuter: string }, items: string[]) => {
+        const { shadowedOuter } = props;
+        const [, arrCls] = items;
+        let uninitCls: string | undefined;
+        const selfFn = function self(shadowedOuter: string) {
+          return <Card className={shadowedOuter} />;
+        };
+        void selfFn;
+        try {
+          for (const shadowedOuter of items) {
+            void shadowedOuter;
+          }
+          for (let shadowedOuter = 0; shadowedOuter < 1; shadowedOuter += 1) {
+            void shadowedOuter;
+          }
+          for (const shadowedOuter in props) {
+            void shadowedOuter;
+          }
+        } catch (err) {
+          return <Card className={String(err)} />;
+        }
+        return (
+          <>
+            <Card className={shadowedOuter} />
+            <Card className={arrCls} />
+            <Card className={uninitCls} />
+          </>
+        );
+      };
+      export const UsesModule = () => {
+        const localBad = 'border';
+        const blockMemo = useMemo(() => { return 'bg-surface'; }, []);
+        return (
+          <>
+            <Card className={moduleBad} />
+            <Card className={localBad} />
+            <Card className={blockMemo} />
+          </>
+        );
+      };
+    `;
+    const scopeTokens = lintTsxSource(session, 'app/src/Scope.tsx', scopeSrc)
+      .filter((v) => v.rule === 'tsx-ui-component-override')
+      .map((v) => v.message.match(/"([^"]+)"/)?.[1]);
+    expect(scopeTokens).toEqual(['bg-danger', 'border', 'bg-surface']);
+
     const extraForms = `
       import { Card, cn } from '@aerial/ui';
       import * as UI from '@aerial/ui';
-      import { Skeleton } from '@aerial/ui/skeleton';
-      const arr = ['bg-surface', 'mt-2'];
+      const arr = ['bg-elevated', 'mt-2'];
       const circA: any = circB;
       const circB: any = circA;
-      const map = { a: 'rounded-lg', b: 'mt-2' };
       const extraMap = { 'shadow-sm': true };
+      const map = { a: 'rounded-lg', b: 'shadow-2xl', ...extraMap };
       const nonObj = 42;
       const getUnknown = () => 'unknown';
       export const Forms = ({ a, b, c, flag }: { a?: string; b?: string; c?: boolean; flag?: boolean }) => (
@@ -508,7 +610,7 @@ describe('lintTsxSource', () => {
           <Card id="no-cls" />
           <Card className />
           <Card className={arr.join(' ')} />
-          <Card className={cn(['border', 'gap-2'], { ...extraMap, b })} />
+          <Card className={cn(['border', 'gap-2'], { ...extraMap, b, get ignored() { return 1; } })} />
           <Card className={\`\${c ? 'opacity-50' : ''} \${a}\`} />
           <Card className={\`font-bold\`} />
           <Card className={a || 'p-3'} />
@@ -517,7 +619,7 @@ describe('lintTsxSource', () => {
           <Card className={map['a']} />
           <Card className={map.missing} />
           <Card className={nonObj.x} />
-          <Card className={{ ignored: true } as any} />
+          <Card className={{ 'bg-muted': true } as any} />
           <Card className={circA} />
           <Card className={getUnknown()} />
           <Card className={unknownCall()} />
@@ -526,22 +628,32 @@ describe('lintTsxSource', () => {
           <Card className={"  mt-2\\nleading-none  "} />
           <Card className={''} />
           <Card className={123 as any} />
+          <Card className={(a === 'x') as any} />
           <svg:rect />
           <UI />
           <UI.Field.Label className="text-sm" />
-          <Skeleton className="h-4 w-10" />
           <Card className={\`mt-2 \${a} mid \${b} end\`} />
-          <Card className={flag === 'a' && 'mt-2'} />
           <div className="bg-surface" />
         </>
       );
     `;
-    const hits = lintTsxSource(session, 'app/src/Forms.tsx', extraForms).filter(
-      (v) => v.rule === 'tsx-ui-component-override',
-    );
-    for (const tok of ['"bg-surface"', '"border"', '"shadow-sm"', '"opacity-50"', '"font-bold"', '"p-3"', '"tracking-wide"', '"px-3"', '"rounded-lg"', '"leading-none"', '"text-sm"']) {
-      expect(hits.some((v) => v.message.includes(tok)), `expected violation for ${tok}`).toBe(true);
-    }
-    expect(hits.some((v) => v.message.includes('"mt-2"') || v.message.includes('"gap-2"'))).toBe(false);
+    const tokens = lintTsxSource(session, 'app/src/Forms.tsx', extraForms)
+      .filter((v) => v.rule === 'tsx-ui-component-override')
+      .map((v) => v.message.match(/"([^"]+)"/)?.[1])
+      .sort();
+    expect(tokens).toEqual([
+      'bg-elevated',
+      'bg-surface',
+      'border',
+      'font-bold',
+      'leading-none',
+      'opacity-50',
+      'p-3',
+      'px-3',
+      'rounded-lg',
+      'shadow-sm',
+      'text-sm',
+      'tracking-wide',
+    ]);
   });
 });
