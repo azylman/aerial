@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, CopyButton, Drawer, EmptyState, Spinner, Toolbar } from '@aerial/ui';
-
-const TOOLBAR_SECONDARY_BTN_CLASSES =
-  'h-7 border-border bg-surface-elevated px-2.5 text-xs text-ink hover:border-accent/50 hover:bg-surface hover:text-ink data-[copied=true]:text-ok data-[copied=true]:hover:text-ok data-[failed=true]:text-danger data-[failed=true]:hover:text-danger';
 import { useDesktopStore } from '../store/desktopStore';
+
+const TOOLBAR_BTN_CLASSES = 'h-7 px-2.5 text-xs';
+const TOOLBAR_COPY_BTN_CLASSES =
+  'h-7 px-2.5 text-xs data-[copied=true]:text-ok data-[copied=true]:hover:text-ok data-[failed=true]:text-danger data-[failed=true]:hover:text-danger';
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 24;
 
@@ -109,18 +110,15 @@ export default function LogDrawer({
           </Drawer.Header>
 
           <Drawer.Body className="flex flex-col gap-2.5 px-4 py-3 text-xs leading-normal">
-            <Toolbar.Root
-              aria-label="Log actions"
-              className="flex-wrap gap-1.5 rounded-none border-0 bg-transparent p-0"
-            >
+            <Toolbar.Root aria-label="Log actions" className="flex-wrap gap-1.5">
               <Toolbar.Button
                 focusableWhenDisabled={false}
                 disabled={!canCopy}
-                className={TOOLBAR_SECONDARY_BTN_CLASSES}
+                className={TOOLBAR_COPY_BTN_CLASSES}
                 render={
                   <CopyButton
                     value={logText}
-                    variant="secondary"
+                    variant="ghost"
                     size="sm"
                     label="Copy Logs"
                     copiedLabel="Copied"
@@ -133,7 +131,7 @@ export default function LogDrawer({
               {onCopyDiagnostics ? (
                 <Toolbar.Button
                   focusableWhenDisabled={false}
-                  className={TOOLBAR_SECONDARY_BTN_CLASSES}
+                  className={TOOLBAR_BTN_CLASSES}
                   onClick={() => {
                     void handleCopyDiagnostics();
                   }}
@@ -144,7 +142,7 @@ export default function LogDrawer({
               {onOpenLogFolder ? (
                 <Toolbar.Button
                   focusableWhenDisabled={false}
-                  className={TOOLBAR_SECONDARY_BTN_CLASSES}
+                  className={TOOLBAR_BTN_CLASSES}
                   onClick={onOpenLogFolder}
                 >
                   Show in Finder
@@ -152,7 +150,7 @@ export default function LogDrawer({
               ) : null}
               <Toolbar.Button
                 focusableWhenDisabled={false}
-                className={TOOLBAR_SECONDARY_BTN_CLASSES}
+                className={TOOLBAR_BTN_CLASSES}
                 onClick={onRefresh}
               >
                 Refresh
@@ -170,7 +168,7 @@ export default function LogDrawer({
                 ref={logOutputRef}
                 role="log"
                 aria-label="Log output"
-                className="m-0 max-h-[200px] overflow-auto overscroll-contain rounded-md border-[0.5px] border-[var(--ae-glass-hairline)] bg-[rgb(var(--ae-canvas-rgb)/0.84)] p-2 font-mono text-[11px] leading-[1.4] break-words whitespace-pre-wrap tabular-nums"
+                className="m-0 max-h-[200px] overflow-auto overscroll-contain rounded-md border border-border bg-[rgb(var(--ae-canvas-rgb)/0.84)] p-2 font-mono text-[11px] leading-[1.4] break-words whitespace-pre-wrap tabular-nums"
                 onScroll={handleLogScroll}
               >
                 {logText}

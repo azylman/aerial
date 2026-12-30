@@ -281,11 +281,7 @@ export function ResourceSettingsSection({
   return (
     <section className="flex flex-col gap-1.5" aria-label="Performance">
       <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Performance</h2>
-      <Card
-        variant="glass"
-        size="sm"
-        className="gap-0 overflow-hidden rounded-[10px] border-[0.5px] p-0"
-      >
+      <Card variant="glass" size="sm" className="gap-0 p-0">
         {supportsResourceProfile ? (
           <div className="flex min-w-0 flex-col items-stretch gap-2.5 px-3.5 py-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -318,7 +314,7 @@ export function ResourceSettingsSection({
                     handleSelectTier(tier);
                   }
                 }}
-                className="shrink-0 rounded-[7px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-segmented-track)] p-0.5"
+                className="shrink-0"
               >
                 {RESOURCE_TIERS.map((tier) => {
                   const disabled =
@@ -332,7 +328,6 @@ export function ResourceSettingsSection({
                       key={tier.id}
                       value={tier.id}
                       disabled={disabled}
-                      className="h-auto rounded-[5px] border-0 px-2 py-1 text-[11px] leading-[1.2] font-medium text-ink-muted hover:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] hover:text-ink data-[pressed]:border-0 data-[pressed]:bg-[var(--ae-segmented-active-bg)] data-[pressed]:font-semibold data-[pressed]:text-ink data-[pressed]:shadow-[var(--ae-segmented-active-shadow)] motion-safe:active:not-disabled:scale-[0.97] data-[disabled]:opacity-42"
                     >
                       {tier.label}
                     </Toggle>
@@ -354,25 +349,25 @@ export function ResourceSettingsSection({
                 onValueCommitted={(nextValue) => {
                   handleCommitVMResources(nextValue, vmResources.memory_gib);
                 }}
-                className="gap-[5px] data-[disabled]:opacity-100"
+                className="gap-[5px]"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <Slider.Label className="text-xs font-medium text-ink data-[disabled]:opacity-100">
+                  <Slider.Label className="text-xs font-medium text-ink">
                     CPU cores
                   </Slider.Label>
-                  <Slider.Value className="shrink-0 text-xs font-semibold text-ink tabular-nums data-[disabled]:opacity-100">
+                  <Slider.Value className="shrink-0 text-xs font-semibold text-ink tabular-nums">
                     {(_, values) => {
                       const val = values[0] ?? activeCpus;
                       return `${val} ${val === 1 ? 'core' : 'cores'}`;
                     }}
                   </Slider.Value>
                 </div>
-                <Slider.Control className="h-[18px] py-0 data-[disabled]:opacity-45">
+                <Slider.Control className="h-[18px] py-0">
                   <Slider.Track
-                    className="h-1.5 border-[0.5px] border-[var(--ae-glass-hairline)] bg-transparent data-[disabled]:opacity-100"
+                    className="h-1.5"
                     style={{ background: cpuZoneBackground }}
                   >
-                    <Slider.Indicator className="rounded-l-full bg-[rgb(var(--ae-accent-rgb)/0.72)] data-[disabled]:bg-[rgb(var(--ae-accent-rgb)/0.72)]" />
+                    <Slider.Indicator className="rounded-l-full" />
                     {cpuPips.map((pip) => (
                       <span
                         key={pip.value}
@@ -384,7 +379,7 @@ export function ResourceSettingsSection({
                     <Slider.Thumb
                       id="vm-cpu-slider"
                       getAriaValueText={(_, value) => `${value} ${value === 1 ? 'core' : 'cores'}`}
-                      className="size-3.5 border-[1.5px] border-accent bg-surface shadow-[0_1px_3px_rgb(0_0_0/0.32)] dark:bg-ink"
+                      className="size-3.5"
                     />
                   </Slider.Track>
                 </Slider.Control>
@@ -421,22 +416,22 @@ export function ResourceSettingsSection({
                 onValueCommitted={(nextValue) => {
                   handleCommitVMResources(vmResources.cpus, nextValue);
                 }}
-                className="gap-[5px] data-[disabled]:opacity-100"
+                className="gap-[5px]"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <Slider.Label className="text-xs font-medium text-ink data-[disabled]:opacity-100">
+                  <Slider.Label className="text-xs font-medium text-ink">
                     Memory
                   </Slider.Label>
-                  <Slider.Value className="shrink-0 text-xs font-semibold text-ink tabular-nums data-[disabled]:opacity-100">
+                  <Slider.Value className="shrink-0 text-xs font-semibold text-ink tabular-nums">
                     {(_, values) => `${values[0] ?? activeMemoryGib} GB`}
                   </Slider.Value>
                 </div>
-                <Slider.Control className="h-[18px] py-0 data-[disabled]:opacity-45">
+                <Slider.Control className="h-[18px] py-0">
                   <Slider.Track
-                    className="h-1.5 border-[0.5px] border-[var(--ae-glass-hairline)] bg-transparent data-[disabled]:opacity-100"
+                    className="h-1.5"
                     style={{ background: memZoneBackground }}
                   >
-                    <Slider.Indicator className="rounded-l-full bg-[rgb(var(--ae-accent-rgb)/0.72)] data-[disabled]:bg-[rgb(var(--ae-accent-rgb)/0.72)]" />
+                    <Slider.Indicator className="rounded-l-full" />
                     {memPips.map((pip) => (
                       <span
                         key={pip.value}
@@ -448,7 +443,7 @@ export function ResourceSettingsSection({
                     <Slider.Thumb
                       id="vm-memory-slider"
                       getAriaValueText={(_, value) => `${value} GB`}
-                      className="size-3.5 border-[1.5px] border-accent bg-surface shadow-[0_1px_3px_rgb(0_0_0/0.32)] dark:bg-ink"
+                      className="size-3.5"
                     />
                   </Slider.Track>
                 </Slider.Control>
@@ -491,7 +486,7 @@ export function ResourceSettingsSection({
           disabled={concurrencyDisabled}
           className={cn(
             'flex min-w-0 flex-col items-stretch gap-2.5 px-3.5 py-2.5',
-            supportsResourceProfile && 'border-t-[0.5px] border-[var(--ae-glass-hairline)]',
+            supportsResourceProfile && 'border-t border-border',
           )}
         >
           <Slider.Root
@@ -506,7 +501,7 @@ export function ResourceSettingsSection({
             onValueCommitted={(nextValue) => {
               void handleCommitBuildConcurrency(nextValue);
             }}
-            className="gap-2.5 data-[disabled]:opacity-100"
+            className="gap-2.5"
           >
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <span
@@ -517,11 +512,11 @@ export function ResourceSettingsSection({
               </span>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <div className="flex items-center justify-between gap-2">
-                  <Slider.Label className="text-[13px] font-medium text-ink data-[disabled]:opacity-100">
+                  <Slider.Label className="text-[13px] font-medium text-ink">
                     Max parallel chunks per build
                   </Slider.Label>
                   {concurrencyState.kind === 'ready' ? (
-                    <Slider.Value className="shrink-0 text-xs font-semibold text-ink tabular-nums data-[disabled]:opacity-100">
+                    <Slider.Value className="shrink-0 text-xs font-semibold text-ink tabular-nums">
                       {(_, values) => {
                         const val = values[0] ?? concurrencyValue;
                         return `${val} ${val === 1 ? 'chunk' : 'chunks'}`;
@@ -543,13 +538,13 @@ export function ResourceSettingsSection({
               </div>
             </div>
 
-            <Slider.Control className="h-[18px] py-0 data-[disabled]:opacity-45">
-              <Slider.Track className="h-1.5 border-[0.5px] border-[var(--ae-glass-hairline)] bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] data-[disabled]:opacity-100">
-                <Slider.Indicator className="bg-accent data-[disabled]:bg-accent" />
+            <Slider.Control className="h-[18px] py-0">
+              <Slider.Track className="h-1.5">
+                <Slider.Indicator />
                 <Slider.Thumb
                   id="build-concurrency-slider"
                   getAriaValueText={(_, value) => `${value} ${value === 1 ? 'chunk' : 'chunks'}`}
-                  className="size-3.5 border-[1.5px] border-accent bg-surface shadow-[0_1px_3px_rgb(0_0_0/0.32)] dark:bg-ink"
+                  className="size-3.5"
                 />
               </Slider.Track>
             </Slider.Control>
