@@ -84,8 +84,7 @@ const CHECK_CIRCLE_ICON = (
   </svg>
 );
 
-const CARD_SHELL_CLASS =
-  'w-full gap-[1.125rem] rounded-2xl px-[18px] pt-6 pb-5 sm:rounded-3xl sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 const STEP_BADGE_BASE =
@@ -562,7 +561,7 @@ export default function EnginesStep() {
 
   return (
     <section aria-labelledby="step-engines-heading">
-      <Card className={CARD_SHELL_CLASS}>
+      <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           <div
             className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent/14 text-accent"
@@ -621,7 +620,7 @@ export default function EnginesStep() {
                   <Radio.Root
                     key={engine.id}
                     value={engine.id}
-                    className="group justify-between gap-2.5 rounded-2xl px-4 py-3.5 active:scale-[0.97] motion-reduce:active:scale-100"
+                    className="group justify-between gap-2.5"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <span
@@ -648,7 +647,7 @@ export default function EnginesStep() {
                       className="mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full border-2 border-border group-data-[checked]:border-accent"
                       aria-hidden="true"
                     >
-                      <Radio.Indicator className="size-2 rounded-full bg-accent" />
+                      <Radio.Indicator />
                     </span>
                   </Radio.Root>
                 );
@@ -769,7 +768,7 @@ export default function EnginesStep() {
                           size="sm"
                           role="status"
                           aria-live="polite"
-                          icon={<Spinner size="sm" className="size-3.5 text-accent" />}
+                          icon={<Spinner size="sm" />}
                         >
                           Preparing sign-in link…
                         </Banner>
@@ -781,7 +780,7 @@ export default function EnginesStep() {
                           size="sm"
                           role="status"
                           aria-live="polite"
-                          icon={<Spinner size="sm" className="size-3.5 text-accent" />}
+                          icon={<Spinner size="sm" />}
                         >
                           Verifying and saving credentials…
                         </Banner>
@@ -837,10 +836,7 @@ export default function EnginesStep() {
                                 onSubmit={(e) => void handleSubmitLoginCode(e, activeLogin.id)}
                               >
                                 <Field.Root className="gap-1.5">
-                                  <Field.Label
-                                    htmlFor={`code-${selectedEngine.id}`}
-                                    className="text-[0.85rem] font-semibold text-ink"
-                                  >
+                                  <Field.Label htmlFor={`code-${selectedEngine.id}`}>
                                     Authorization Code
                                   </Field.Label>
                                   <div className="flex items-stretch gap-2">
@@ -934,7 +930,7 @@ export default function EnginesStep() {
                                 size="sm"
                                 role="status"
                                 aria-live="polite"
-                                icon={<Spinner size="sm" className="size-3.5 text-accent" />}
+                                icon={<Spinner size="sm" />}
                               >
                                 Waiting for browser approval — updates automatically
                               </Banner>
@@ -968,7 +964,7 @@ export default function EnginesStep() {
                                 size="sm"
                                 role="status"
                                 aria-live="polite"
-                                icon={<Spinner size="sm" className="size-3.5 text-accent" />}
+                                icon={<Spinner size="sm" />}
                               >
                                 Waiting for browser approval — updates automatically
                               </Banner>
@@ -1010,10 +1006,7 @@ export default function EnginesStep() {
                         return (
                           <Field.Root key={key} className="gap-1.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <Field.Label
-                                htmlFor={`secret-${selectedEngine.id}-${key}`}
-                                className="text-[0.85rem] font-semibold text-ink"
-                              >
+                              <Field.Label htmlFor={`secret-${selectedEngine.id}-${key}`}>
                                 {label}
                               </Field.Label>
                               <span className="text-[0.74rem] text-ink-muted">

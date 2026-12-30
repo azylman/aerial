@@ -106,8 +106,7 @@ const CHECKLIST_PENDING_ICON = (
   </svg>
 );
 
-const CARD_SHELL_CLASS =
-  'w-full gap-[1.125rem] rounded-2xl px-[18px] pt-6 pb-5 sm:rounded-3xl sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 const STEP_SECTION_CLASS =
@@ -118,12 +117,8 @@ const STEP_DONE_BADGE_CLASS =
   'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok/45 bg-ok/16 text-[0.85rem] font-bold text-ok tabular-nums';
 const STEP_NUM_CLASS =
   'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/16 text-[0.78rem] font-bold text-accent tabular-nums';
-const STEP_INPUT_CLASS =
-  'h-auto flex-1 min-w-0 border-[var(--ae-glass-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
-const COMBOBOX_INPUT_CLASS =
-  'h-10 w-full min-w-0 rounded-lg border border-[var(--ae-glass-hairline)] bg-surface-elevated pr-9 pl-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
-const SECRET_GROUP_CLASS =
-  'h-auto flex-1 min-w-0 border-[var(--ae-glass-hairline)] bg-surface-elevated text-ink focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/45';
+const STEP_INPUT_CLASS = 'flex-1 min-w-0';
+const SECRET_GROUP_CLASS = 'flex-1 min-w-0';
 const LINK_BTN_SM_OK =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok no-underline transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const INVITE_CALLOUT_CLASS =
@@ -525,10 +520,7 @@ export default function DiscordStep() {
     >
       <Field.Root className="gap-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Field.Label
-            htmlFor="discord-token-input"
-            className="text-[0.85rem] font-semibold text-ink"
-          >
+          <Field.Label htmlFor="discord-token-input">
             Discord Bot Token
           </Field.Label>
           <div className="flex items-center gap-1.5">
@@ -545,7 +537,6 @@ export default function DiscordStep() {
             <PasswordField.Group className={SECRET_GROUP_CLASS}>
               <PasswordField.Input
                 id="discord-token-input"
-                className="px-[13px] py-[11px] text-[0.93rem] text-ink"
                 value={tokenInput}
                 onChange={(e) => {
                   lastAttemptedTokenRef.current = '';
@@ -561,7 +552,6 @@ export default function DiscordStep() {
           <Button
             type="submit"
             variant="secondary"
-            className="h-auto px-5"
             disabled={verifying}
           >
             {verifying ? 'Verifying…' : 'Verify'}
@@ -595,7 +585,6 @@ export default function DiscordStep() {
         </Field.Root>
         <Button
           variant="secondary"
-          className="h-auto px-5"
           disabled={!hasValidChannelId || savingChannel}
           onClick={() => void persistChannel(trimmedChannelId, isFirstBoot)}
         >
@@ -723,7 +712,6 @@ export default function DiscordStep() {
               <div className="relative flex min-w-0 flex-1 items-center">
                 <Combobox.Input
                   id="discord-channel-select"
-                  className={COMBOBOX_INPUT_CLASS}
                   placeholder="Select a channel…"
                 />
                 <Combobox.Trigger className="absolute right-1" />
@@ -752,7 +740,6 @@ export default function DiscordStep() {
             </Combobox.Root>
             <Button
               variant="secondary"
-              className="h-auto px-5"
               disabled={channelsLoading}
               onClick={() => setChannelsNonce((n) => n + 1)}
             >
@@ -859,7 +846,7 @@ export default function DiscordStep() {
 
   return (
     <section aria-labelledby="step-discord-heading">
-      <Card className={CARD_SHELL_CLASS}>
+      <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           <div
             className={`mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl ${
@@ -939,7 +926,6 @@ export default function DiscordStep() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="text-[0.78rem] text-ink-muted"
                       onClick={() => setChannelEditorOpen(true)}
                     >
                       Change
@@ -960,7 +946,6 @@ export default function DiscordStep() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="text-[0.78rem] text-ink-muted"
                           onClick={() => setChannelEditorOpen(false)}
                         >
                           Done
