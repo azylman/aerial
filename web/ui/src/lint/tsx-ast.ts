@@ -160,11 +160,14 @@ const TAILWIND_VAR_RE = new RegExp(
 const LEGACY_VAR_RE =
   /var\s*\(\s*(--bg-[a-zA-Z0-9_-]*|--text-[a-zA-Z0-9_-]*|--accent-[a-zA-Z0-9_-]*|--border-glow[a-zA-Z0-9_-]*|--card-elevated|--font-main|--font-heading|--pill-active-[a-zA-Z0-9_-]*|--nav-backdrop|--tab-track-[a-zA-Z0-9_-]*|--mm-[a-zA-Z0-9_-]*|--hud-[a-zA-Z0-9_-]*|--ae-inset-fill|--ae-subtle-ink|--ae-segmented-[a-zA-Z0-9_-]*)(?=[^a-zA-Z0-9_-]|$)/g;
 const ANY_CSS_VAR_RE = /var\s*\(\s*(--[a-zA-Z0-9_-]+)(?=[^a-zA-Z0-9_-]|$)/g;
+const TW_CSS_VAR_SHORTHAND_RE =
+  /(?:^|[^a-zA-Z0-9_-])[a-zA-Z][a-zA-Z0-9-]*-\((?:[a-zA-Z0-9_-]+:)?(--[a-zA-Z0-9_-]+)\)/g;
 const TAILWIND_FONT_SIZE_RE = /^(?:xs|sm|base|lg|xl|[2-9]xl)$/;
 const COLOR_OPACITY_PREFIX_RE =
-  /^(?:bg|text|border(?:-(?:t|r|b|l|x|y|s|e|bs|be))?|ring(?:-offset)?|inset-ring|outline|divide|fill|stroke|from|via|to|decoration|accent|caret|shadow|drop-shadow|inset-shadow|placeholder)-([a-zA-Z][a-zA-Z0-9_-]*|\[[^\]]+\])\/(\d+(?:\.\d+)?|\[[^\]]+\])$/;
+  /^(?:bg|text|border(?:-(?:t|r|b|l|x|y|s|e|bs|be))?|ring(?:-offset)?|inset-ring|outline|divide|fill|stroke|from|via|to|decoration|accent|caret|shadow|drop-shadow|inset-shadow|placeholder)-([a-zA-Z][a-zA-Z0-9_-]*|\[[^\]]+\]|\([^)]+\))\/(\d+(?:\.\d+)?|\[[^\]]+\])$/;
 const ARBITRARY_COLOR_INNER_RE =
   /^\[(?:#|(?:rgb|rgba|hsl|hsla|oklch|oklab|lch|lab)\s*\(|var\s*\(|color:)/i;
+const PAREN_COLOR_INNER_RE = /^\((?:color:)?--[a-zA-Z0-9_-]+\)$/i;
 const FONT_ARBITRARY_RE = /font-\[["']/g;
 const ARBITRARY_RADIUS_RE =
   /(^|[^a-zA-Z0-9_-])(rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?-\[([^\]]+)\])/g;
@@ -259,15 +262,20 @@ function stripImportant(token: string): string {
 function splitTailwindVariants(rawToken: string): { variants: string[]; base: string } {
   const token = stripImportant(rawToken);
   const variants: string[] = [];
-  let depth = 0;
+  let bracketDepth = 0;
+  let parenDepth = 0;
   let start = 0;
   for (let i = 0; i < token.length; i += 1) {
     const ch = token[i]!;
     if (ch === '[') {
-      depth += 1;
+      bracketDepth += 1;
     } else if (ch === ']') {
-      if (depth > 0) depth -= 1;
-    } else if (ch === ':' && depth === 0) {
+      if (bracketDepth > 0) bracketDepth -= 1;
+    } else if (ch === '(') {
+      parenDepth += 1;
+    } else if (ch === ')') {
+      if (parenDepth > 0) parenDepth -= 1;
+    } else if (ch === ':' && bracketDepth === 0 && parenDepth === 0) {
       variants.push(stripImportant(token.slice(start, i)));
       start = i + 1;
     }
@@ -282,6 +290,9 @@ export function isColorOpacityModifier(rawToken: string): boolean {
   const colorPart = match[1]!;
   if (base.startsWith('border-spacing-')) return false;
   if (colorPart.startsWith('[') && !ARBITRARY_COLOR_INNER_RE.test(colorPart)) {
+    return false;
+  }
+  if (colorPart.startsWith('(') && !PAREN_COLOR_INNER_RE.test(colorPart)) {
     return false;
   }
   if (base.startsWith('text-') && TAILWIND_FONT_SIZE_RE.test(colorPart)) {
@@ -465,7 +476,7 @@ function checkTextValue(
       file,
       line: baseLine + countNewlines(norm.slice(0, startIdx)),
       rule: 'tsx-color-fn',
-      message: `hardcoded color function "${fnCall}" is forbidden in TSX/TS (use Tailwind theme tokens or var(--ae-*-rgb))`,
+      message: `hardcoded color function "${fnCall}" is forbidden in TSX/TS (use canonical Tailwind theme classes or @aerial/ui components)`,
     });
   }
 
@@ -512,7 +523,7 @@ function checkTextValue(
       file,
       line: baseLine + countNewlines(rawText.slice(0, match.index)),
       rule: 'tsx-tailwind-palette-var',
-      message: `raw Tailwind palette CSS variable "var(${match[1]})" is forbidden in TSX/TS (use semantic --ae-* tokens)`,
+      message: `raw Tailwind palette CSS variable "var(${match[1]})" is forbidden in TSX/TS (use canonical Tailwind theme classes or @aerial/ui components)`,
     });
   }
 
@@ -522,7 +533,7 @@ function checkTextValue(
       file,
       line: baseLine + countNewlines(rawText.slice(0, match.index)),
       rule: 'tsx-legacy-var',
-      message: `legacy CSS variable reference "var(${match[1]})" is forbidden in TSX/TS (use canonical --ae-* tokens)`,
+      message: `legacy CSS variable reference "var(${match[1]})" is forbidden in TSX/TS (use canonical Tailwind theme classes or @aerial/ui components)`,
     });
   }
 
@@ -534,6 +545,16 @@ function checkTextValue(
         line: baseLine + countNewlines(rawText.slice(0, match.index)),
         rule: 'tsx-css-var',
         message: `CSS variable reference "var(${match[1]})" is forbidden outside @aerial/ui (use canonical Tailwind theme tokens or @aerial/ui components)`,
+      });
+    }
+
+    TW_CSS_VAR_SHORTHAND_RE.lastIndex = 0;
+    while ((match = TW_CSS_VAR_SHORTHAND_RE.exec(rawText)) !== null) {
+      out.push({
+        file,
+        line: baseLine + countNewlines(rawText.slice(0, match.index)),
+        rule: 'tsx-css-var',
+        message: `CSS variable shorthand "var(${match[1]})" is forbidden outside @aerial/ui (use canonical Tailwind theme tokens or @aerial/ui components)`,
       });
     }
   }

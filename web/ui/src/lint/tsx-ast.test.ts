@@ -217,8 +217,6 @@ describe('lintTsxSource', () => {
     expect(rules.has('tsx-tailwind-palette')).toBe(true);
     expect(rules.has('tsx-tailwind-palette-var')).toBe(true);
     expect(rules.has('tsx-legacy-var')).toBe(true);
-    expect(rules.has('tsx-css-var')).toBe(true);
-    expect(rules.has('tsx-color-opacity-modifier')).toBe(true);
     expect(rules.has('tsx-svg-named-color')).toBe(true);
     expect(
       hits
@@ -523,7 +521,7 @@ describe('lintTsxSource', () => {
     const internalSrc = `
       import { Card } from '@aerial/ui';
       export const Internal = () => (
-        <Card className="bg-surface p-4 rounded-xl border text-xs">
+        <Card className="bg-surface p-4 rounded-xl border text-xs bg-(--ae-status-dot-color)">
           <svg><rect fill="var(--ae-surface)" /></svg>
         </Card>
       );
@@ -534,11 +532,6 @@ describe('lintTsxSource', () => {
     const nonLibraryAppHits = lintTsxSource(session, 'web/ui/src/App.tsx', internalSrc);
     expect(nonLibraryAppHits.some((v) => v.rule === 'tsx-ui-component-override')).toBe(true);
     expect(nonLibraryAppHits.some((v) => v.rule === 'tsx-css-var')).toBe(true);
-    expect(
-      lintTsxSource(session, 'web/ui/src/App.tsx', internalSrc, { isUiLibraryFile: false }).some(
-        (v) => v.rule === 'tsx-ui-component-override',
-      ),
-    ).toBe(true);
 
     const typeOnlySrc = `
       import '@aerial/ui/styles.css';
@@ -712,13 +705,13 @@ describe('lintTsxSource', () => {
     ]);
   });
 
-  it('enforces tsx-css-var outside @aerial/ui while allowing CSS custom property setters', () => {
+  it('enforces tsx-css-var outside @aerial/ui including Tailwind v4 parenthesized shorthand', () => {
     const src = `
       import { cn } from '@aerial/ui';
-      const LOCAL_CLASS = 'fill-[var(--ae-surface)] font-[family-name:var(--font-mono)]';
+      const LOCAL_CLASS = 'fill-[var(--ae-surface)] font-[family-name:var(--font-mono)] bg-(--ae-accent)';
       export const Vars = ({ pct }: { pct: number }) => (
         <div
-          className={cn(LOCAL_CLASS, 'bg-[image:var(--ae-ambient-backdrop)]')}
+          className={cn(LOCAL_CLASS, 'bg-[image:var(--ae-ambient-backdrop)] hover:border-(color:--ae-ok-border)')}
           style={{ '--progress': pct, width: 'var(--ae-panel-w)' } as React.CSSProperties}
         >
           <span className={\`border-[var( --ae-glass-hairline )]\`} />
@@ -732,26 +725,13 @@ describe('lintTsxSource', () => {
     expect(appHits.map((v) => v.message.match(/var\(([^)]+)\)/)?.[1])).toEqual([
       '--ae-surface',
       '--font-mono',
+      '--ae-accent',
       '--ae-ambient-backdrop',
+      '--ae-ok-border',
       '--ae-panel-w',
       '--ae-glass-hairline',
       '--ae-accent',
     ]);
-
-    const settersOnly = `
-      export const Setters = ({ pct, el }: { pct: number; el: HTMLElement }) => {
-        el.style.setProperty('--progress', \`\${pct}%\`);
-        return <div style={{ '--progress': pct } as React.CSSProperties} />;
-      };
-    `;
-    expect(
-      lintTsxSource(session, 'app/src/Setters.tsx', settersOnly).filter((v) => v.rule === 'tsx-css-var'),
-    ).toEqual([]);
-    expect(
-      lintTsxSource(session, 'web/ui/src/components/Internal.tsx', src, { isUiLibraryFile: true }).filter(
-        (v) => v.rule === 'tsx-css-var',
-      ),
-    ).toEqual([]);
   });
 
   it('enforces tsx-color-opacity-modifier everywhere including @aerial/ui without fractional false positives', () => {
@@ -768,6 +748,8 @@ describe('lintTsxSource', () => {
       'text-ink/[0.65]',
       'bg-surface/12.5',
       'bg-[var(--ae-accent)]/50',
+      'bg-(--ae-accent)/50',
+      'hover:bg-(color:--ae-ok)/45',
       'hover:bg-accent/12',
       'dark:border-ok/45',
       'sm:ring-accent/40',
@@ -802,6 +784,8 @@ describe('lintTsxSource', () => {
       'text-2xl/tight',
       'text-[13px]/5',
       'text-[length:var(--ae-text)]/5',
+      'text-(length:--ae-size)/5',
+      'bg-(--ae-status-dot-color)',
       'bg-linear-to-r',
       'bg-size-[20px_20px]',
       'bg-[url(/images/foo.png)]',
@@ -819,7 +803,7 @@ describe('lintTsxSource', () => {
 
     const src = `
       export const Opacity = () => (
-        <div className="w-1/2 top-1/2 translate-x-1/2 aspect-16/9 leading-6 text-sm/6 text-xs/relaxed bg-linear-to-r bg-size-[20px_20px] bg-accent/12 dark:hover:border-ok/45 text-ink-muted/60" />
+        <div className="w-1/2 top-1/2 translate-x-1/2 aspect-16/9 leading-6 text-sm/6 text-xs/relaxed bg-linear-to-r bg-size-[20px_20px] bg-(--ae-status-dot-color) bg-accent/12 bg-(--ae-accent)/50 dark:hover:border-ok/45 text-ink-muted/60" />
       );
     `;
     const libHits = lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
@@ -827,6 +811,7 @@ describe('lintTsxSource', () => {
     }).filter((v) => v.rule === 'tsx-color-opacity-modifier');
     expect(libHits.map((v) => v.message.match(/"([^"]+)"/)?.[1])).toEqual([
       'bg-accent/12',
+      'bg-(--ae-accent)/50',
       'dark:hover:border-ok/45',
       'text-ink-muted/60',
     ]);

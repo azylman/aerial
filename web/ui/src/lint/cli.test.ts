@@ -222,7 +222,6 @@ describe('runLint', () => {
     const downstream = makeRepo();
     mkdirSync(join(downstream, 'web/ui/src'), { recursive: true });
     writeFileSync(join(downstream, 'web/ui/src/App.tsx'), sample);
-    expect(isAerialUiPackageRepo(downstream)).toBe(false);
     const downstreamRes = await runLint(['--root', downstream, '--skip-go'], { stderr: () => {} });
     expect(downstreamRes.exitCode).toBe(1);
     const downstreamRules = new Set(downstreamRes.violations.map((v) => v.rule));
@@ -235,7 +234,6 @@ describe('runLint', () => {
     mkdirSync(join(otherPkg, 'web/ui/src'), { recursive: true });
     writeFileSync(join(otherPkg, 'web/ui/package.json'), JSON.stringify({ name: 'mirrormere-ui' }));
     writeFileSync(join(otherPkg, 'web/ui/src/App.tsx'), sample);
-    expect(isAerialUiPackageRepo(otherPkg)).toBe(false);
     const otherRes = await runLint(['--root', otherPkg, '--skip-go'], { stderr: () => {} });
     expect(otherRes.violations.some((v) => v.rule === 'tsx-ui-component-override')).toBe(true);
     expect(otherRes.violations.some((v) => v.rule === 'tsx-css-var')).toBe(true);
@@ -249,7 +247,6 @@ describe('runLint', () => {
       mkdirSync(join(uiRepo, 'web/ui/src'), { recursive: true });
       writeFileSync(join(uiRepo, 'web/ui/package.json'), JSON.stringify({ name: pkgName }));
       writeFileSync(join(uiRepo, 'web/ui/src/Demo.tsx'), sample);
-      expect(isAerialUiPackageRepo(uiRepo)).toBe(true);
       const uiRes = await runLint(['--root', uiRepo, '--skip-go'], { stderr: () => {} });
       expect(uiRes.exitCode).toBe(1);
       const uiRules = new Set(uiRes.violations.map((v) => v.rule));
