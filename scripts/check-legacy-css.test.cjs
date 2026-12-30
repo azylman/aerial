@@ -278,3 +278,40 @@ test('fails with file:line on external fonts.googleapis.com <link> tags in app i
   assert.equal(res.status, 1);
   assert.match(res.stderr, new RegExp(`${rel}:6:.*fonts\\.googleapis\\.com`));
 });
+
+test('allows canonical Tailwind radii, rounded-[inherit], and layout arbitrary brackets', (t) => {
+  const { dir, scriptDst } = createFixture(t);
+  const rel = 'services/console/ui/src/ValidRadii.tsx';
+  fs.writeFileSync(
+    path.join(dir, rel),
+    [
+      'export const ValidRadii = () => (',
+      '  <div className="rounded-lg rounded-3xl rounded-[inherit] rounded-t-[inherit] min-h-[44px] grid-cols-[1fr_auto]" />',
+      ');',
+    ].join('\n'),
+  );
+  const res = runGuard(scriptDst);
+  assert.equal(res.status, 0, res.stderr);
+});
+
+test('fails with file:line on arbitrary rounded-[...] utilities including var(--ae-radius-*) in app TSX', (t) => {
+  const { dir, scriptDst } = createFixture(t);
+  const rel = 'services/console/ui/src/BadRadii.tsx';
+  fs.writeFileSync(
+    path.join(dir, rel),
+    [
+      'export const BadRadii = () => (',
+      '  <div className="rounded-[3px] lg:rounded-[10px]">',
+      '    <span className="rounded-t-[0.625rem]" />',
+      '    <span className="rounded-[var(--ae-radius-xl)]" />',
+      '  </div>',
+      ');',
+    ].join('\n'),
+  );
+  const res = runGuard(scriptDst);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, new RegExp(`${rel}:2:.*rounded-\\[3px\\]`));
+  assert.match(res.stderr, new RegExp(`${rel}:2:.*rounded-\\[10px\\]`));
+  assert.match(res.stderr, new RegExp(`${rel}:3:.*rounded-t-\\[0\\.625rem\\]`));
+  assert.match(res.stderr, new RegExp(`${rel}:4:.*rounded-\\[var\\(--ae-radius-xl\\)\\]`));
+});

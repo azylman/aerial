@@ -142,6 +142,27 @@ function check_font_arbitrary(text,    s, off, tok) {
     }
 }
 
+function check_arbitrary_radii(text,    s, off, tok, lead_len, open_pos, val) {
+    s = text
+    off = 0
+    while (match(s, /(^|[^a-zA-Z0-9_-])rounded(-(t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?-\[[^\]]+\]/)) {
+        tok = substr(s, RSTART, RLENGTH)
+        lead_len = 0
+        if (substr(tok, 1, 1) ~ /[^a-zA-Z0-9_-]/) {
+            lead_len = 1
+            tok = substr(tok, 2)
+        }
+        open_pos = index(tok, "[")
+        val = substr(tok, open_pos + 1, length(tok) - open_pos - 1)
+        if (val != "inherit") {
+            emit(1 + count_newlines(substr(text, 1, off + RSTART + lead_len - 1)),
+                "arbitrary border-radius utility \"" tok "\" is forbidden in app TSX/TS (use Tailwind rounded-* scale tokens or rounded-[inherit])")
+        }
+        off += RSTART + RLENGTH - 1
+        s = substr(s, RSTART + RLENGTH)
+    }
+}
+
 function check_legacy_vars(text,    s, off, tok) {
     s = text
     off = 0
@@ -426,6 +447,9 @@ END {
     errors = 0
     check_color_literals(clean, str_only)
     check_font_arbitrary(clean)
+    if (file !~ /^web\/ui\//) {
+        check_arbitrary_radii(clean)
+    }
     check_legacy_vars(clean)
     check_inline_styles(clean)
     exit (errors > 0 ? 1 : 0)
