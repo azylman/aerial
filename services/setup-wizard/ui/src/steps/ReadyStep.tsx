@@ -44,10 +44,10 @@ const HERO_TITLE_CLASS =
   "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 
 const PRIMARY_LINK_CLASS =
-  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas! no-underline! shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline! hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const SECONDARY_LINK_CLASS =
-  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink! no-underline! transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/60 hover:no-underline! active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/60 hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const ITEM_ICON_BASE =
   'mt-px inline-flex size-[22px] shrink-0 items-center justify-center rounded-full';
@@ -401,13 +401,13 @@ export default function ReadyStep() {
           <h1 id="step-ready-heading" className={HERO_TITLE_CLASS}>
             {assistantName} is live!
           </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
             {subtitleCopy}
           </p>
         </div>
 
         <div className="flex w-full flex-col items-center gap-2" role="group" aria-label="Try saying">
-          <span className="text-[0.78rem] font-semibold text-[var(--ae-subtle-ink)]">
+          <span className="text-[0.78rem] font-semibold text-ink-muted">
             Try saying in Discord
           </span>
           <div className="flex w-full flex-wrap justify-center gap-2">
@@ -418,7 +418,7 @@ export default function ReadyStep() {
                 className={`cursor-pointer appearance-none rounded-full border-[0.5px] px-3 py-1.5 text-[0.8rem] leading-[1.3] transition-[border-color,background-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:not-disabled:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${
                   copiedPrompt === prompt
                     ? 'border-ok/50 bg-ok/14 text-ok'
-                    : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] text-ink hover:border-accent/55'
+                    : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] text-ink hover:border-accent/55'
                 }`}
                 onClick={() => void handleCopyPrompt(prompt)}
               >
@@ -456,7 +456,7 @@ export default function ReadyStep() {
               href={discordWebHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[0.8rem] font-medium text-[var(--ae-subtle-ink)]! underline! underline-offset-2 transition-[opacity] duration-150 ease-out hover:text-ink! hover:opacity-90 motion-reduce:transition-none"
+              className="text-[0.8rem] font-medium text-ink-muted underline underline-offset-2 transition-[opacity] duration-150 ease-out hover:text-ink hover:opacity-90 motion-reduce:transition-none"
             >
               Open in browser
             </a>
@@ -477,7 +477,7 @@ export default function ReadyStep() {
           </div>
         ) : null}
 
-        <div className="flex w-full flex-col gap-3.5 rounded-2xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] px-[18px] py-4 text-left">
+        <div className="flex w-full flex-col gap-3.5 rounded-2xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-[18px] py-4 text-left">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <span className="text-[0.875rem] font-semibold tracking-[-0.015em] text-ink">
               What&apos;s Active
@@ -501,7 +501,7 @@ export default function ReadyStep() {
               </span>
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">Discord Bot</span>
-                <span className="break-words text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                <span className="break-words text-[0.78rem] leading-[1.35] text-ink-muted">
                   {discordStatusCopy}
                 </span>
               </div>
@@ -513,7 +513,7 @@ export default function ReadyStep() {
               </span>
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">AI Engine</span>
-                <span className="break-words text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                <span className="break-words text-[0.78rem] leading-[1.35] text-ink-muted">
                   {activeEngineName}
                 </span>
               </div>
@@ -527,7 +527,7 @@ export default function ReadyStep() {
                 <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">
                   Settings Repository
                 </span>
-                <span className="break-words text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                <span className="break-words text-[0.78rem] leading-[1.35] text-ink-muted">
                   Synced with GitHub
                 </span>
               </div>
@@ -548,7 +548,7 @@ export default function ReadyStep() {
                 <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">
                   Connected Apps
                 </span>
-                <span className="break-words text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                <span className="break-words text-[0.78rem] leading-[1.35] text-ink-muted">
                   {connectedApps.length > 0 ? connectedApps.join(', ') : 'Optional · Add anytime'}
                 </span>
               </div>
@@ -569,7 +569,7 @@ export default function ReadyStep() {
                 <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">
                   {publicWebhookLabel}
                 </span>
-                <span className="break-words text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                <span className="break-words text-[0.78rem] leading-[1.35] text-ink-muted">
                   {isFunnelActive ? 'HTTPS webhooks active' : 'Optional · Not configured'}
                 </span>
               </div>
@@ -590,7 +590,7 @@ export default function ReadyStep() {
                 <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">
                   Starter Routines
                 </span>
-                <span className="break-words text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                <span className="break-words text-[0.78rem] leading-[1.35] text-ink-muted">
                   {routinesStatusCopy}
                 </span>
               </div>
@@ -598,7 +598,7 @@ export default function ReadyStep() {
           </ul>
         </div>
 
-        <div className="ready-tip-bar flex w-full items-center gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-accent bg-accent/8 px-3.5 py-2.5 text-left text-[0.8125rem] leading-[1.4] text-[var(--ae-subtle-ink)]">
+        <div className="ready-tip-bar flex w-full items-center gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-accent bg-accent/8 px-3.5 py-2.5 text-left text-[0.8125rem] leading-[1.4] text-ink-muted">
           <span className="inline-flex shrink-0 items-center justify-center text-accent" aria-hidden="true">
             {TIP_INFO_ICON}
           </span>
@@ -607,7 +607,7 @@ export default function ReadyStep() {
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 text-[0.82rem] text-[var(--ae-subtle-ink)]">
+        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 text-[0.82rem] text-ink-muted">
           <button
             type="button"
             className={TEXT_LINK_BTN_CLASS}
