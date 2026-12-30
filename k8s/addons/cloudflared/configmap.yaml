@@ -3,11 +3,9 @@ kind: ConfigMap
 metadata:
   name: cloudflared-config
   namespace: default
-  annotations:
-    kustomize.toolkit.fluxcd.io/substitute: disabled
 data:
   config.yml: |
     ingress:
-      - hostname: "${CLOUDFLARED_HOSTNAME}"
+      - hostname: "${CLOUDFLARED_HOSTNAME:=cloudflared.invalid}"
         service: http://edge-gateway-nginx.default.svc.cluster.local:4021
       - service: http_status:404

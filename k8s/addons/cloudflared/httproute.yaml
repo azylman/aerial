@@ -3,8 +3,6 @@ kind: HTTPRoute
 metadata:
   name: cloudflared-webhooks
   namespace: default
-  annotations:
-    kustomize.toolkit.fluxcd.io/substitute: disabled
 spec:
   parentRefs:
     - group: gateway.networking.k8s.io
@@ -12,7 +10,7 @@ spec:
       name: edge-gateway
       sectionName: http-edge
   hostnames:
-    - "${CLOUDFLARED_HOSTNAME}"
+    - "${CLOUDFLARED_HOSTNAME:=cloudflared.invalid}"
   rules:
     - matches:
         - path:
