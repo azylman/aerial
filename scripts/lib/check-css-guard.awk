@@ -133,9 +133,77 @@ function check_prelude(text, base_line,    t, s, off, tok) {
     check_important(text, base_line, rm_depth)
 }
 
-function check_declaration(text, base_line,    t, s, off, tok, colon_pos, val, val_line, low, mstart, lead_len, fn_call, close_pos) {
+function check_color_literals(val, val_line,    low, s, off, mstart, lead_len, fn_call, close_pos) {
+    check_hex_colors(val, val_line)
+
+    low = tolower(val)
+    s = low
+    off = 0
+    while (match(s, /(^|[^a-z0-9_-])(rgb|rgba|hsl|hsla)[ \t\r\n]*\([ \t\r\n]*([0-9]|\.[0-9])/)) {
+        mstart = RSTART
+        fn_call = substr(s, RSTART, RLENGTH)
+        lead_len = 0
+        if (substr(fn_call, 1, 1) ~ /[^a-z]/) {
+            lead_len = 1
+            fn_call = substr(fn_call, 2)
+        }
+        close_pos = index(substr(val, off + mstart + lead_len), ")")
+        if (close_pos > 0) {
+            fn_call = substr(val, off + mstart + lead_len, close_pos)
+        } else {
+            fn_call = substr(val, off + mstart + lead_len, RLENGTH - lead_len) "..."
+        }
+        gsub(/[ \t\r\n]+/, " ", fn_call)
+        emit(val_line + count_newlines(substr(low, 1, off + mstart + lead_len - 1)),
+            "hardcoded color function \"" fn_call "\" is forbidden in app src/index.css (use var(--ae-*) or rgb(var(--ae-*-rgb) / alpha))")
+        off += RSTART + RLENGTH - 1
+        s = substr(s, RSTART + RLENGTH)
+    }
+}
+
+function check_apply(text, base_line,    low, body, body_line, s, off, tok, tok_line, base_tok) {
+    low = tolower(text)
+    if (!match(low, /^[ \t\r\n]*@apply[ \t\r\n]+/)) return
+    body = substr(text, RLENGTH + 1)
+    body_line = base_line + count_newlines(substr(text, 1, RLENGTH))
+
+    check_legacy_aliases(body, body_line)
+    check_color_literals(body, body_line)
+    check_important(body, body_line, rm_depth)
+
+    s = body
+    off = 0
+    while (match(s, /[^ \t\r\n]+/)) {
+        tok = substr(s, RSTART, RLENGTH)
+        tok_line = body_line + count_newlines(substr(body, 1, off + RSTART - 1))
+
+        base_tok = tok
+        sub(/^.*:/, "", base_tok)
+        gsub(/^!+|!+$/, "", base_tok)
+        if (base_tok ~ /^(cyber-input|cat-pill|summary-card)$/) {
+            emit(tok_line,
+                "legacy Console CSS class \"" base_tok "\" is forbidden in @apply (use Tailwind utilities and @aerial/ui)")
+        }
+
+        if (rm_depth == 0 && tolower(tok) != "!important") {
+            if (tok ~ /[a-zA-Z0-9_\]]!$/ || tok ~ /(^|:)![a-zA-Z0-9_\[]/) {
+                emit(tok_line,
+                    "Tailwind important modifier \"" tok "\" in @apply is forbidden outside @media (prefers-reduced-motion: reduce) blocks")
+            }
+        }
+
+        off += RSTART + RLENGTH - 1
+        s = substr(s, RSTART + RLENGTH)
+    }
+}
+
+function check_declaration(text, base_line,    t, s, off, tok, colon_pos, val, val_line) {
     t = trim(text)
-    if (t == "" || substr(t, 1, 1) == "@") return
+    if (t == "") return
+    if (substr(t, 1, 1) == "@") {
+        check_apply(text, base_line)
+        return
+    }
 
     s = text
     off = 0
@@ -157,31 +225,7 @@ function check_declaration(text, base_line,    t, s, off, tok, colon_pos, val, v
     if (colon_pos > 0) {
         val = substr(text, colon_pos + 1)
         val_line = base_line + count_newlines(substr(text, 1, colon_pos))
-        check_hex_colors(val, val_line)
-
-        low = tolower(val)
-        s = low
-        off = 0
-        while (match(s, /(^|[^a-z0-9_-])(rgb|rgba|hsl|hsla)[ \t\r\n]*\([ \t\r\n]*([0-9]|\.[0-9])/)) {
-            mstart = RSTART
-            fn_call = substr(s, RSTART, RLENGTH)
-            lead_len = 0
-            if (substr(fn_call, 1, 1) ~ /[^a-z]/) {
-                lead_len = 1
-                fn_call = substr(fn_call, 2)
-            }
-            close_pos = index(substr(val, off + mstart + lead_len), ")")
-            if (close_pos > 0) {
-                fn_call = substr(val, off + mstart + lead_len, close_pos)
-            } else {
-                fn_call = substr(val, off + mstart + lead_len, RLENGTH - lead_len) "..."
-            }
-            gsub(/[ \t\r\n]+/, " ", fn_call)
-            emit(val_line + count_newlines(substr(low, 1, off + mstart + lead_len - 1)),
-                "hardcoded color function \"" fn_call "\" is forbidden in app src/index.css (use var(--ae-*) or rgb(var(--ae-*-rgb) / alpha))")
-            off += RSTART + RLENGTH - 1
-            s = substr(s, RSTART + RLENGTH)
-        }
+        check_color_literals(val, val_line)
     }
 }
 

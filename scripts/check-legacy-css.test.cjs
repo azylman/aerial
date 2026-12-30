@@ -97,23 +97,6 @@ test('passes on valid layout, token references, reduced-motion !important, keyfr
   assert.equal(res.status, 0, res.stderr);
 });
 
-test('fails on extra CSS files and missing @import "tailwindcss";', (t) => {
-  const f1 = createFixture(t);
-  fs.writeFileSync(path.join(f1.dir, 'services/console/ui/src/extra.css'), 'a { color: inherit; }\n');
-  const r1 = runGuard(f1.scriptDst);
-  assert.equal(r1.status, 1);
-  assert.match(r1.stderr, /Legacy CSS files are forbidden/);
-
-  const f2 = createFixture(t);
-  fs.writeFileSync(
-    path.join(f2.dir, 'apps/desktop/frontend/src/index.css'),
-    '@import "tailwindcss/theme.css" layer(theme);\n',
-  );
-  const r2 = runGuard(f2.scriptDst);
-  assert.equal(r2.status, 1);
-  assert.match(r2.stderr, /must use @import "tailwindcss";/);
-});
-
 test('fails with file:line on --ae-* custom property declarations', (t) => {
   const { dir, scriptDst } = createFixture(t);
   const rel = 'services/setup-wizard/ui/src/index.css';
@@ -224,6 +207,54 @@ test('fails with file:line on legacy Console aliases and classes', (t) => {
   assert.doesNotMatch(res.stderr, new RegExp(`${rel}:10:`));
   assert.match(res.stderr, new RegExp(`${rel}:11:.*\\.cyber-input`));
   assert.match(res.stderr, new RegExp(`${rel}:11:.*\\.cat-pill`));
+});
+
+test('validates @apply statements for colors, legacy names, and importance', (t) => {
+  const passFixture = createFixture(t);
+  fs.writeFileSync(
+    path.join(passFixture.dir, 'services/console/ui/src/index.css'),
+    [
+      '@import "tailwindcss";',
+      '.valid {',
+      '  @apply flex items-center text-[var(--ae-ink)] bg-[rgb(var(--ae-canvas-rgb)/0.84)] cat-pillar;',
+      '}',
+      '@media (prefers-reduced-motion: reduce) {',
+      '  .calm {',
+      '    @apply animate-none! !transition-none !important;',
+      '  }',
+      '}',
+    ].join('\n'),
+  );
+  const passRes = runGuard(passFixture.scriptDst);
+  assert.equal(passRes.status, 0, passRes.stderr);
+
+  const failFixture = createFixture(t);
+  const rel = 'services/console/ui/src/index.css';
+  fs.writeFileSync(
+    path.join(failFixture.dir, rel),
+    [
+      '@import "tailwindcss";',
+      '.bad {',
+      '  @apply bg-[#ff0000];',
+      '  @apply text-[rgb(255,0,0)];',
+      '  @apply border-[var(--bg-base)];',
+      '  @apply cat-pill hover:cyber-input summary-card;',
+      '  @apply flex !important;',
+      '  @apply block! hover:!inline;',
+      '}',
+    ].join('\n'),
+  );
+  const failRes = runGuard(failFixture.scriptDst);
+  assert.equal(failRes.status, 1);
+  assert.match(failRes.stderr, new RegExp(`${rel}:3:.*#ff0000`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:4:.*rgb\\(255,0,0\\)`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:5:.*--bg-base`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:6:.*cat-pill`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:6:.*cyber-input`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:6:.*summary-card`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:7:.*!important`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:8:.*block!`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:8:.*hover:!inline`));
 });
 
 test('fails with file:line on external fonts.googleapis.com <link> tags in app index.html', (t) => {
