@@ -438,7 +438,7 @@ function applyThemeToDocument(theme: ThemeMode): void {
   document.documentElement.style.colorScheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', theme === 'light' ? '#ebe5da' : '#211c30');
+    meta.setAttribute('content', theme === 'light' ? '#ebe5da' : '#171324');
   }
   try {
     document.cookie = `theme=${theme}; path=/; max-age=31536000; samesite=lax`;

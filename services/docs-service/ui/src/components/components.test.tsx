@@ -61,7 +61,7 @@ describe('theme helpers & ThemeToggle', () => {
   it('reads, paints, updates meta tag, subscribes, and toggles themes', async () => {
     const meta = document.createElement('meta');
     meta.name = 'theme-color';
-    meta.content = '#211c30';
+    meta.content = '#171324';
     document.head.appendChild(meta);
 
     const listener = vi.fn();

@@ -4,8 +4,8 @@
   "start_url": "/console/",
   "scope": "/console/",
   "display": "standalone",
-  "background_color": "#211c30",
-  "theme_color": "#211c30",
+  "background_color": "#171324",
+  "theme_color": "#171324",
   "icons": [
     {
       "src": "/console/favicon.svg",
