@@ -226,7 +226,7 @@ function SchedulesSkeleton() {
     <div
       key={i}
       aria-busy="true"
-      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-glass-hairline bg-glass-card p-5 backdrop-blur-md"
+      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-glass-hairline bg-glass-card p-5 backdrop-blur-md after:absolute after:inset-0 after:-translate-x-full after:bg-[linear-gradient(90deg,transparent,rgb(var(--ae-ink-rgb)/0.06),transparent)] after:content-['']"
     >
       <Skeleton variant="line" className="h-[18px] w-[40%] rounded-[4px] bg-glass-inset" />
       <Skeleton variant="block" className="my-3 h-[60px] w-full rounded-[4px] bg-glass-inset" />

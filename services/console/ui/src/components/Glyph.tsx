@@ -6,7 +6,7 @@ import { Icon, type IconName } from './Icon';
  */
 export function Glyph({ name }: { readonly name: IconName }) {
   return (
-    <span className="glyph">
+    <span className="glyph inline-flex flex-none align-[-0.125em] [&>.icon]:h-[1em] [&>.icon]:w-[1em]">
       <Icon name={name} size={12} />
     </span>
   );

@@ -40,7 +40,7 @@ describe('Highlight', () => {
     expect(container.textContent).toBe(wantText);
     const marks = [...container.querySelectorAll('mark')];
     expect(marks.map((m) => m.textContent)).toEqual(wantMarks);
-    expect(marks.every((m) => m.className === 'cyber-highlight')).toBe(true);
+    expect(marks.every((m) => m.classList.contains('cyber-highlight'))).toBe(true);
     expect(container.querySelector('script')).toBeNull();
   });
 });
