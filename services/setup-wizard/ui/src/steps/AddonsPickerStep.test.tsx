@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SetupApiClient } from '../api/client';
+import xIcon from '../assets/icons/x.svg';
 import { useWizardStore } from '../store/wizardStore';
 import AddonsPickerStep, { isAddonConfigured } from './AddonsPickerStep';
 
@@ -125,7 +126,7 @@ describe('AddonsPickerStep', () => {
     const xImg = xTile.querySelector('img');
     expect(xImg).not.toBeNull();
     expect(xImg?.getAttribute('aria-hidden')).toBe('true');
-    expect(xImg?.getAttribute('src') ?? '').toMatch(/x\.svg|data:image\/svg\+xml/);
+    expect(xImg?.getAttribute('src')).toBe(xIcon);
   });
 
   it('shows Configured badges for Bluesky and Twilio from savedAddons even when /api/status omits their keys', async () => {
