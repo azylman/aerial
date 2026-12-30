@@ -1,3 +1,5 @@
+import '@aerial-theme/aerial-theme.js';
+import { useAerialTheme } from '@aerial/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DocView, type DocViewState } from './components/DocView';
 import { SearchDialog } from './components/SearchDialog';
@@ -11,7 +13,6 @@ import {
   type DocRoute,
   type SidebarNode,
 } from './sidebar';
-import { readStoredTheme, subscribeTheme, type ThemeMode } from './theme';
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -27,7 +28,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export function App() {
-  const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme());
+  const { resolvedTheme } = useAerialTheme();
   const [route, setRoute] = useState<DocRoute>(() => parseHashRoute(window.location.hash));
   const [sidebarNodes, setSidebarNodes] = useState<readonly SidebarNode[]>([]);
   const [docState, setDocState] = useState<DocViewState>(() => ({
@@ -39,8 +40,6 @@ export function App() {
   const [retryCount, setRetryCount] = useState(0);
 
   const searchDocs = useMemo(() => flattenDocLinks(sidebarNodes), [sidebarNodes]);
-
-  useEffect(() => subscribeTheme(setTheme), []);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -172,8 +171,7 @@ export function App() {
       <DocView
         state={docState}
         anchorId={route.anchorId}
-        theme={theme}
-        onThemeChange={setTheme}
+        theme={resolvedTheme}
         onOpenMobileMenu={() => setMobileMenuOpen(true)}
         onOpenSearch={() => setSearchOpen(true)}
         onNavigate={handleNavigate}

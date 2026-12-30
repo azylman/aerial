@@ -1,11 +1,10 @@
-import { Banner, Button, CopyButton, Dialog, Spinner } from '@aerial/ui';
+import { Banner, Button, CopyButton, Dialog, Spinner, type ResolvedAerialTheme } from '@aerial/ui';
 import DOMPurify from 'dompurify';
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ThemeMode } from '../theme';
 
 export interface MermaidBlockProps {
   readonly code: string;
-  readonly theme: ThemeMode;
+  readonly theme: ResolvedAerialTheme;
 }
 
 type RenderState =
