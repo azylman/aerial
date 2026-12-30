@@ -141,8 +141,12 @@ export function FactoryStepper() {
   useEffect(() => {
     const container = stepperScrollRef.current!;
     const activeStep = container.querySelector<HTMLElement>(`[data-step-id="${activeStageId}"]`)!;
-    const stepLeft = activeStep.offsetLeft;
-    const stepRight = stepLeft + activeStep.offsetWidth;
+    const containerRect = container.getBoundingClientRect();
+    const stepRect = activeStep.getBoundingClientRect();
+    // Derive container-relative offsets from bounding rects so page gutters and
+    // intermediate non-positioned wrappers cannot skew horizontal scrollLeft.
+    const stepLeft = stepRect.left - containerRect.left + container.scrollLeft;
+    const stepRight = stepLeft + stepRect.width;
     const viewLeft = container.scrollLeft;
     const viewRight = viewLeft + container.clientWidth;
     if (stepLeft < viewLeft) {

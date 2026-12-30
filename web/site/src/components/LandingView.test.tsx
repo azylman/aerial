@@ -187,37 +187,63 @@ describe('FactoryStepper Component', () => {
 
   it('scrolls the active stage into view inside the horizontal stepper container on narrow viewports', () => {
     const origClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
-    const origOffsetLeft = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetLeft');
-    const origOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+    const origGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
+    const pageGutter = 16;
+    const stepWidth = 160;
+    let scrollBoxRef: HTMLElement | null = null;
 
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 200 });
-    Object.defineProperty(HTMLElement.prototype, 'offsetLeft', {
-      configurable: true,
-      get(this: HTMLElement) {
-        const stepId = this.dataset.stepId;
-        return stepId ? (Number(stepId) - 1) * 160 : 0;
-      },
-    });
-    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 160 });
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement): DOMRect {
+      const scrollLeft = scrollBoxRef?.scrollLeft ?? 0;
+      const stepId = this.dataset.stepId;
+      if (stepId) {
+        const left = pageGutter + (Number(stepId) - 1) * stepWidth - scrollLeft;
+        return {
+          x: left,
+          y: 0,
+          left,
+          right: left + stepWidth,
+          top: 0,
+          bottom: 48,
+          width: stepWidth,
+          height: 48,
+          toJSON: () => ({}),
+        };
+      }
+      if (this.dataset.testid === 'factory-stepper-scroll') {
+        return {
+          x: pageGutter,
+          y: 0,
+          left: pageGutter,
+          right: pageGutter + 200,
+          top: 0,
+          bottom: 48,
+          width: 200,
+          height: 48,
+          toJSON: () => ({}),
+        };
+      }
+      return origGetBoundingClientRect.call(this);
+    };
 
     try {
       render(<FactoryStepper />);
       const scrollBox = screen.getByTestId('factory-stepper-scroll');
+      scrollBoxRef = scrollBox;
       scrollBox.scrollLeft = 0;
 
-      // Advance to Stage 3 (offsetLeft 320, right 480 > viewport right 200) -> scrolls right
+      // Advance to Stage 3 (container-relative 320..480 > viewport 0..200) -> scrolls right to 280
       fireEvent.click(screen.getByTestId('next-stage-btn'));
       fireEvent.click(screen.getByTestId('next-stage-btn'));
       expect(scrollBox.scrollLeft).toBe(280);
 
-      // Jump back to Stage 1 (offsetLeft 0 < scrollLeft 280) -> scrolls left
+      // Jump back to Stage 1 (container-relative 0 < scrollLeft 280) -> scrolls left to 0 (ignoring 16px gutter)
       fireEvent.click(screen.getByTestId('prev-stage-btn'));
       fireEvent.click(screen.getByTestId('prev-stage-btn'));
       expect(scrollBox.scrollLeft).toBe(0);
     } finally {
       if (origClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', origClientWidth);
-      if (origOffsetLeft) Object.defineProperty(HTMLElement.prototype, 'offsetLeft', origOffsetLeft);
-      if (origOffsetWidth) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', origOffsetWidth);
+      HTMLElement.prototype.getBoundingClientRect = origGetBoundingClientRect;
     }
   });
 });

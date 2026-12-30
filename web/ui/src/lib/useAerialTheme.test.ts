@@ -335,10 +335,12 @@ describe('useAerialTheme', () => {
     expect(window.localStorage.getItem('aerial-theme')).toBeNull();
 
     // Setting auto calls AerialTheme.set with internal sync guard so auto mode stays active.
+    aerialThemeMock.set.mockClear();
     act(() => {
       result.current.setTheme('auto');
     });
     expect(result.current.theme).toBe('auto');
+    expect(aerialThemeMock.set).toHaveBeenCalledTimes(1);
     expect(aerialThemeMock.set).toHaveBeenCalledWith('dark');
 
     // External opposite-theme update clears auto mode.
