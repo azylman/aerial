@@ -37,7 +37,7 @@ const KIND_ACCENT_COLOR: Readonly<Record<string, string>> = {
 };
 
 const ZOOM_BTN_CLASS =
-  'entity-graph-zoom-btn h-[30px] w-[30px] rounded-[6px] border border-border bg-surface-elevated p-0 text-ink transition-[opacity,transform,border-color,color] duration-150 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-surface-elevated hover:not-disabled:text-accent data-[disabled]:cursor-not-allowed data-[disabled]:opacity-[0.42] motion-reduce:transition-none';
+  'entity-graph-zoom-btn h-[30px] w-[30px] rounded-[6px] p-0 hover:not-disabled:text-accent data-[disabled]:cursor-not-allowed';
 
 function clampZoom(z: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
@@ -375,7 +375,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
       onPointerCancel={handlePointerUp}
     >
       <Toolbar.Root
-        className="entity-graph-zoom-toolbar absolute top-3 right-3 z-[2] inline-flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-[8px] border border-border bg-surface px-[0.4rem] py-1"
+        className="entity-graph-zoom-toolbar absolute top-3 right-3 z-[2] inline-flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-[8px] px-[0.4rem] py-1"
         aria-label="Graph zoom controls"
       >
         <Toolbar.Button
