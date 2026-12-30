@@ -132,62 +132,49 @@ const BentoWidgetSlot = memo(function BentoWidgetSlot({
   );
 });
 
-const LiveTelemetrySection = memo(function LiveTelemetrySection({
-  items,
-}: {
-  readonly items: readonly PositionedCard[];
-}) {
-  if (items.length === 0) return null;
-  return (
-    <section className="flex flex-col gap-2.5" aria-label="Live telemetry">
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <h3 className="m-0 font-sans text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
-          Live telemetry
-        </h3>
-        <Badge tone="neutral" size="sm">
-          <span>{items.length}</span>
-        </Badge>
-      </div>
-      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-12">
-        {items.map((item, idx) => (
-          <BentoWidgetSlot
-            key={item.card.id}
-            card={item.card}
-            accent={BENTO_ACCENTS[idx % BENTO_ACCENTS.length] ?? 'accent'}
-          />
-        ))}
-      </div>
-    </section>
-  );
-});
-
 const ServicesSection = memo(function ServicesSection({
-  items,
+  widgets,
+  tiles,
 }: {
-  readonly items: readonly PositionedCard[];
+  readonly widgets: readonly PositionedCard[];
+  readonly tiles: readonly PositionedCard[];
 }) {
-  if (items.length === 0) return null;
+  if (widgets.length === 0 && tiles.length === 0) return null;
+  const totalCount = widgets.length + tiles.length;
   const lgCols =
-    items.length > 0 && items.length % 3 === 0 && items.length % 4 !== 0
+    tiles.length > 0 && tiles.length % 3 === 0 && tiles.length % 4 !== 0
       ? 'lg:grid-cols-3'
       : 'lg:grid-cols-4';
   return (
-    <section className="flex flex-col gap-2.5" aria-label="Services">
+    <section className="flex flex-col gap-3" aria-label="Services">
       <div className="flex items-center justify-between gap-2 px-0.5">
         <h3 className="m-0 font-sans text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
           Services
         </h3>
         <Badge tone="neutral" size="sm">
-          <span>{items.length}</span>
+          <span>{totalCount}</span>
         </Badge>
       </div>
-      <div className="rounded-[16px] border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-3.5 shadow-[var(--ae-glass-highlight)] max-md:p-2.5">
-        <div className={`grid grid-cols-1 gap-2.5 sm:grid-cols-2 ${lgCols}`}>
-          {items.map((item) => (
-            <ServiceCard key={item.card.id} card={item.card} layout="tile" accentBar={item.accent} />
+      {widgets.length > 0 ? (
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-12">
+          {widgets.map((item, idx) => (
+            <BentoWidgetSlot
+              key={item.card.id}
+              card={item.card}
+              accent={BENTO_ACCENTS[idx % BENTO_ACCENTS.length] ?? 'accent'}
+            />
           ))}
         </div>
-      </div>
+      ) : null}
+      {tiles.length > 0 ? (
+        <div className="rounded-[16px] border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-3.5 shadow-[var(--ae-glass-highlight)] max-md:p-2.5">
+          <div className={`grid grid-cols-1 gap-2.5 sm:grid-cols-2 ${lgCols}`}>
+            {tiles.map((item) => (
+              <ServiceCard key={item.card.id} card={item.card} layout="tile" accentBar={item.accent} />
+            ))}
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 });
@@ -401,8 +388,7 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
         />
       ) : (
         <>
-          <LiveTelemetrySection items={partitioned.widgets} />
-          <ServicesSection items={partitioned.tiles} />
+          <ServicesSection widgets={partitioned.widgets} tiles={partitioned.tiles} />
           <ExternalLinksSection bookmarks={partitioned.bookmarks} />
         </>
       )}
