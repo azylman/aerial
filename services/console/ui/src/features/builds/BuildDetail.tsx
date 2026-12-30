@@ -3,7 +3,7 @@ import { memo, useMemo } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { Icon } from '../../components/Icon';
 import { usePollingSync } from '../../hooks/usePollingSync';
-import { computeBuildChunkStats } from '../../lib/builds';
+import { classifyBuildQueueState, computeBuildChunkStats } from '../../lib/builds';
 import { InlineMarkdown, Markdown } from '../../lib/markdown';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
 import { BuildStatusBadge, ChunkProgress } from './BuildCard';
@@ -355,6 +355,7 @@ export interface ContentProps {
 /** Build detail content: summary header, topological DAG graph, and chunk detail overlay. */
 export const BuildDetailContent = memo(function BuildDetailContent({ build, chunks, chunkId }: ContentProps) {
   const stats = computeBuildChunkStats({ ...build, chunks });
+  const running = classifyBuildQueueState({ ...build, chunks }) === 'running';
   const selectedIndex =
     chunkId !== undefined
       ? chunks.findIndex((c, i) => c.id === chunkId || String(chunkNumber(c, i)) === chunkId)
@@ -397,7 +398,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
           </div>
         ) : null}
         <div className="build-drawer-progress-bar mt-4 mb-6">
-          <ChunkProgress stats={stats} suffix="CHUNKS COMPLETED" />
+          <ChunkProgress stats={stats} suffix="CHUNKS COMPLETED" active={running} />
         </div>
       </div>
       <div className="build-drawer-chunks-section mt-6">

@@ -215,6 +215,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
         value={m.progress}
         size="md"
         tone="accent"
+        active={m.inFlight}
         aria-label={`Deployment progress for ${m.repo ?? m.commit}`}
         className="mb-[0.6rem] gap-0"
       >

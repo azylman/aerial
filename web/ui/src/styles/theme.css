@@ -208,6 +208,13 @@
         animation: ae-progress-shimmer 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
         will-change: transform;
     }
+    .ae-progress-active-pulse[data-paused="true"],
+    [data-paused="true"] .ae-progress-active-pulse,
+    [data-paused="true"] .ae-progress-pulse-halo,
+    [data-paused="true"] .ae-progress-pulse-sheen,
+    [data-paused="true"] .ae-progress-shimmer-beam {
+        animation-play-state: paused;
+    }
     @media (prefers-reduced-motion: reduce) {
         .ae-progress-active-pulse,
         .ae-progress-pulse-halo,

@@ -67,6 +67,43 @@ describe('Progress', () => {
     expect(indicator?.querySelector('.ae-progress-pulse-halo')).toBeNull();
   });
 
+  it('disables active pulse and shimmer when active={false} on a determinate bar', () => {
+    render(
+      <Progress.Root value={85} active={false}>
+        <Progress.Label>Degraded</Progress.Label>
+        <Progress.Track>
+          <Progress.Indicator className="prog-inactive" />
+        </Progress.Track>
+      </Progress.Root>,
+    );
+
+    const indicator = document.querySelector('.prog-inactive');
+    expect(indicator?.hasAttribute('data-active')).toBe(false);
+    expect(indicator?.className).not.toContain('ae-progress-active-pulse');
+    expect(indicator?.querySelector('.ae-progress-pulse-halo')).toBeNull();
+    expect(indicator?.querySelector('.ae-progress-pulse-sheen')).toBeNull();
+    expect(indicator?.querySelector('.ae-progress-shimmer-beam')).toBeNull();
+  });
+
+  it('pauses animated layers under [data-paused="true"] in theme.css', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const css = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/styles/theme.css'),
+      'utf8',
+    );
+    const pauseRule = css.match(/([^{}]*\[data-paused="true"\][^{}]*)\{([^}]*)\}/);
+    expect(pauseRule).not.toBeNull();
+    const selectors = pauseRule?.[1] ?? '';
+    const body = pauseRule?.[2] ?? '';
+    expect(selectors).toContain('.ae-progress-active-pulse[data-paused="true"]');
+    expect(selectors).toContain('[data-paused="true"] .ae-progress-active-pulse');
+    expect(selectors).toContain('[data-paused="true"] .ae-progress-pulse-halo');
+    expect(selectors).toContain('[data-paused="true"] .ae-progress-pulse-sheen');
+    expect(selectors).toContain('[data-paused="true"] .ae-progress-shimmer-beam');
+    expect(body).toContain('animation-play-state: paused;');
+  });
+
   it('supports indeterminate state', () => {
     render(
       <Progress.Root value={null} size="sm" tone="warn">

@@ -20,6 +20,8 @@ const ProgressContext = createContext<ProgressContextValue>({
 export interface ProgressRootProps extends BaseProgress.Root.Props {
   size?: ProgressSize;
   tone?: ProgressTone;
+  /** Enables the active pulse and shimmer on determinate in-progress bars. Defaults to true. */
+  active?: boolean;
 }
 export type ProgressLabelProps = BaseProgress.Label.Props;
 export interface ProgressTrackProps extends BaseProgress.Track.Props {
@@ -97,6 +99,7 @@ function mergeClassName<S>(
 function ProgressRoot({
   size = 'md',
   tone = 'accent',
+  active = true,
   value,
   min = 0,
   max = 100,
@@ -104,7 +107,7 @@ function ProgressRoot({
   ...props
 }: ProgressRootProps) {
   const isActive =
-    typeof value === 'number' && Number.isFinite(value) && value > min && value < max;
+    active && typeof value === 'number' && Number.isFinite(value) && value > min && value < max;
   return (
     <ProgressContext.Provider value={{ size, tone, isActive }}>
       <BaseProgress.Root
