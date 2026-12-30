@@ -14,7 +14,7 @@ const meta: Meta<typeof Banner> = {
   argTypes: {
     tone: {
       control: 'select',
-      options: ['info', 'ok', 'warn', 'danger'],
+      options: ['accent', 'info', 'ok', 'warn', 'danger'],
     },
     size: {
       control: 'select',
@@ -31,6 +31,9 @@ export const Info: Story = {};
 export const AllTones: Story = {
   render: () => (
     <div className="flex max-w-xl flex-col gap-3">
+      <Banner tone="accent" title="Accent">
+        New build pipeline is ready to preview.
+      </Banner>
       <Banner tone="info" title="Info">
         Background refresh is scheduled in 5 minutes.
       </Banner>

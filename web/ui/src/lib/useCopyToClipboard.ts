@@ -5,7 +5,7 @@ const DEFAULT_ID = 'default';
 export interface CopyToClipboardResult<T extends string | number = string> {
   readonly copiedId: T | null;
   readonly copyFailedId: T | null;
-  readonly copy: (text: string, id?: T) => Promise<boolean>;
+  readonly copy: (text: string | (() => string | Promise<string>), id?: T) => Promise<boolean>;
   readonly isCopied: (id?: T) => boolean;
   readonly isFailed: (id?: T) => boolean;
 }
@@ -38,15 +38,47 @@ export function useCopyToClipboard<T extends string | number = string>(
   }, []);
 
   const copy = useCallback(
-    async (text: string, id?: T): Promise<boolean> => {
+    async (text: string | (() => string | Promise<string>), id?: T): Promise<boolean> => {
       const targetId = (id ?? DEFAULT_ID) as T;
       const requestId = ++requestIdRef.current;
       clearPendingTimeout();
       try {
-        if (!navigator.clipboard?.writeText) {
-          throw new Error('Clipboard API not available');
+        if (typeof text === 'function') {
+          if (
+            typeof ClipboardItem !== 'undefined' &&
+            typeof navigator.clipboard?.write === 'function'
+          ) {
+            const blobPromise = Promise.resolve()
+              .then(() => text())
+              .then((resolved) => {
+                if (!mountedRef.current || requestId !== requestIdRef.current) {
+                  throw new Error('Stale copy request');
+                }
+                if (!resolved || resolved.length === 0) {
+                  throw new Error('Clipboard value is empty');
+                }
+                return new Blob([resolved], { type: 'text/plain' });
+              });
+            await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blobPromise })]);
+          } else {
+            const resolved = await text();
+            if (!mountedRef.current || requestId !== requestIdRef.current) {
+              return false;
+            }
+            if (!resolved || resolved.length === 0) {
+              throw new Error('Clipboard value is empty');
+            }
+            if (!navigator.clipboard?.writeText) {
+              throw new Error('Clipboard API not available');
+            }
+            await navigator.clipboard.writeText(resolved);
+          }
+        } else {
+          if (!navigator.clipboard?.writeText) {
+            throw new Error('Clipboard API not available');
+          }
+          await navigator.clipboard.writeText(text);
         }
-        await navigator.clipboard.writeText(text);
         if (!mountedRef.current || requestId !== requestIdRef.current) {
           return true;
         }

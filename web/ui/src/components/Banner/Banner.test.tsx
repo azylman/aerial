@@ -16,6 +16,7 @@ describe('Banner', () => {
   });
 
   it.each<[BannerTone, string]>([
+    ['accent', 'status'],
     ['info', 'status'],
     ['ok', 'status'],
     ['warn', 'alert'],
@@ -65,5 +66,26 @@ describe('Banner', () => {
       </Banner>,
     );
     expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeTruthy();
+  });
+
+  it('supports custom icon slot and icon={null} to hide the icon', () => {
+    const { rerender } = render(
+      <Banner tone="accent" icon={<span data-testid="custom-icon">*</span>}>
+        Working on it
+      </Banner>,
+    );
+    const banner = screen.getByRole('status');
+    expect(banner.getAttribute('data-tone')).toBe('accent');
+    expect(screen.getByTestId('custom-icon')).toBeTruthy();
+    expect(banner.querySelector('svg')).toBeNull();
+
+    rerender(
+      <Banner tone="info" icon={null}>
+        No icon
+      </Banner>,
+    );
+    const noIconBanner = screen.getByRole('status');
+    expect(noIconBanner.querySelector('svg')).toBeNull();
+    expect(screen.queryByTestId('custom-icon')).toBeNull();
   });
 });

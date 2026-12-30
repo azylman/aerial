@@ -9,7 +9,7 @@ export type CopyButtonSize = 'sm' | 'md';
 
 export interface CopyButtonProps
   extends Omit<ComponentPropsWithRef<'button'>, 'value' | 'children' | 'onCopy'> {
-  value: string;
+  value: string | (() => string | Promise<string>);
   variant?: CopyButtonVariant;
   size?: CopyButtonSize;
   label?: string;

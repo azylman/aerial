@@ -7,6 +7,7 @@ export type BadgeSize = 'sm' | 'md';
 export interface BadgeProps extends ComponentPropsWithRef<'span'> {
   tone?: BadgeTone;
   size?: BadgeSize;
+  dot?: boolean | 'pulse';
 }
 
 const BASE_CLASSES =
@@ -29,6 +30,7 @@ const SIZE_CLASSES: Record<BadgeSize, string> = {
 export function Badge({
   tone = 'neutral',
   size = 'md',
+  dot,
   className,
   children,
   ...props
@@ -40,6 +42,16 @@ export function Badge({
       className={cn(BASE_CLASSES, TONE_CLASSES[tone], SIZE_CLASSES[size], className)}
       {...props}
     >
+      {dot ? (
+        <span
+          aria-hidden="true"
+          data-dot={dot === 'pulse' ? 'pulse' : 'static'}
+          className={cn(
+            'size-1.5 shrink-0 rounded-full bg-current',
+            dot === 'pulse' && 'animate-pulse',
+          )}
+        />
+      ) : null}
       {children}
     </span>
   );
