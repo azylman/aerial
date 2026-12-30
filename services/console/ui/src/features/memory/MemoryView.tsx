@@ -43,7 +43,7 @@ const OVERSCAN_ROWS = 2;
 const IDLE_CATEGORIES: readonly FactCategory[] = ['ALL'];
 
 const SUMMARY_CARD_CLASS =
-  'summary-card gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+  'summary-card gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
 
 const SUMMARY_LABEL_CLASS = 'label mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
 const SUMMARY_VALUE_CLASS =
@@ -98,7 +98,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
   const metrics = memoryMetrics(data, index);
   return (
     <section className="summary-bar mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
-      <Card size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>TOTAL MEMORY NODES</span>{' '}
         <span className={SUMMARY_VALUE_CLASS} id="memory-total-count">
@@ -106,7 +106,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
         </span>{' '}
         <span className={SUMMARY_SUB_CLASS}>{metrics.reinforced}</span>
       </Card>
-      <Card size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>PERMET SYNAPSE STORE</span>{' '}
         <span className={failed ? `text-danger ${SUMMARY_VALUE_CLASS}` : `text-success ${SUMMARY_VALUE_CLASS}`}>
@@ -116,7 +116,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
           {data === null ? 'SYNCED' : `SYNCED ${new Date(syncedAt).toLocaleTimeString()}`}
         </span>
       </Card>
-      <Card size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>AVG REINFORCEMENTS</span>{' '}
         <span className={SUMMARY_VALUE_CLASS} id="memory-avg-importance">
@@ -124,7 +124,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
         </span>{' '}
         <span className={SUMMARY_SUB_CLASS}>EMPIRICAL ACTIVATION</span>
       </Card>
-      <Card size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>VECTOR EMBEDDING MODEL</span>{' '}
         <span className={SUMMARY_VALUE_CLASS}>SENSES</span>{' '}
@@ -238,7 +238,7 @@ function FactsSkeleton() {
         <div
           key={i}
           aria-busy="true"
-          className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
+          className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
         >
           <Skeleton variant="line" className="skeleton-box skeleton-node-title h-[18px] w-[32%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
           <Skeleton variant="block" className="skeleton-box skeleton-node-body my-3 h-[50px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
