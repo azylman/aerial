@@ -1,6 +1,6 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import aerialTileSvg from '@aerial-theme/aerial-tile.svg';
-import { Badge, Button, cn, Kbd, ThemeToggle, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, cn, Kbd, ThemeToggle, Toggle, ToggleGroup } from '@aerial/ui';
 import '@aerial-theme/aerial-theme.js';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
@@ -422,11 +422,9 @@ export function App() {
           </nav>
 
           <div className="flex shrink-0 items-center gap-1.5 max-[380px]:gap-1 sm:gap-2">
-            <Button
+            <button
               type="button"
-              variant="secondary"
-              size="sm"
-              className="justify-center sm:min-w-[12rem] sm:justify-start lg:min-w-[18rem]"
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border border-[var(--ae-control-secondary-border)] bg-[var(--ae-control-secondary-bg)] text-xs font-medium text-ink shadow-[var(--ae-control-secondary-shadow)] backdrop-blur-[10px] select-none transition-[background-color,border-color,box-shadow,color,opacity] duration-200 ease-[var(--ae-ease-spring)] hover:border-[var(--ae-control-secondary-border-hover)] hover:bg-[var(--ae-control-secondary-bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:w-auto sm:min-w-[12rem] sm:justify-start sm:px-3 lg:min-w-[18rem]"
               onClick={() => setIsSearchOpen(true)}
               aria-label="Search docs"
               data-testid="navbar-search-btn"
@@ -449,7 +447,7 @@ export function App() {
               <Kbd size="sm" className="ml-auto hidden sm:inline-flex" aria-hidden="true">
                 {isMac ? '⌘K' : 'Ctrl K'}
               </Kbd>
-            </Button>
+            </button>
             <a
               href="https://github.com/azylman/aerial"
               className="inline-flex size-8 items-center justify-center gap-1.5 rounded-md border border-border bg-surface text-[0.8125rem] font-semibold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline sm:h-8 sm:w-auto sm:px-[0.65rem] sm:py-[0.35rem]"
