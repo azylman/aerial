@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cloudflared-config
+  namespace: default
+data:
+  config.yml: |
+    ingress:
+      - hostname: "${CLOUDFLARED_HOSTNAME:=cloudflared.invalid}"
+        service: http://edge-gateway-nginx.default.svc.cluster.local:4021
+      - service: http_status:404
