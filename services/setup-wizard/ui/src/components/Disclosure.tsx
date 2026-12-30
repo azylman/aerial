@@ -41,11 +41,11 @@ export function Disclosure({
       {...(open !== undefined ? { open } : {})}
       {...(onOpenChange !== undefined ? { onOpenChange } : {})}
       className={cn(
-        'rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-3.5 py-[11px] shadow-[var(--ae-card-highlight)]',
+        'rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] px-3.5 py-[11px] shadow-[var(--ae-glass-highlight)]',
         className,
       )}
     >
-      <Collapsible.Trigger className="w-full justify-between rounded-md px-0 py-0 text-[0.85rem] font-semibold text-[var(--ae-subtle-ink)] hover:bg-transparent hover:text-ink">
+      <Collapsible.Trigger className="w-full">
         <span className="min-w-0 text-left">{summary}</span>
         {CHEVRON_ICON}
       </Collapsible.Trigger>

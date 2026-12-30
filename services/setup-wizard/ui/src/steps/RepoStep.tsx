@@ -65,8 +65,6 @@ const LINK_BTN_SM_SECONDARY =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 text-xs font-semibold text-ink! no-underline! transition-[border-color,background-color] duration-150 ease-out hover:border-accent/60 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const LINK_BTN_SM_OK =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok! no-underline! transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
-const COMBOBOX_INPUT_CLASS =
-  'h-10 w-full min-w-0 rounded-[10px] border border-[var(--ae-hairline)] bg-surface-elevated pr-9 pl-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 const STEP_SECTION_CLASS =
   'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-hairline)] first:border-t-0 first:pt-0';
 const STEP_DONE_ROW_CLASS =
@@ -605,7 +603,7 @@ export default function RepoStep() {
                     <div className="relative flex w-full min-w-0 items-center">
                       <Combobox.Input
                         id="repo-select"
-                        className={COMBOBOX_INPUT_CLASS}
+                        className="pr-9"
                         placeholder="Search repositories…"
                       />
                       <Combobox.Trigger className="absolute right-1" />
@@ -637,7 +635,6 @@ export default function RepoStep() {
                   <Field.Control
                     id="repo-url-input"
                     type="url"
-                    className="h-auto rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink"
                     value={repoUrl}
                     disabled={bootstrapState.kind !== 'idle'}
                     onChange={(e) => setRepoUrl(e.target.value)}
@@ -697,7 +694,7 @@ export default function RepoStep() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="rounded-full text-[0.78rem] text-[var(--ae-subtle-ink)]"
+                    className="rounded-full"
                     onClick={() => setManualUrlOpen(true)}
                   >
                     Enter URL manually
