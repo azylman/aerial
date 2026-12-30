@@ -110,7 +110,7 @@ function InstallPill({
       variant="glass"
       size="sm"
       className={cn(
-        'mx-auto mb-8 max-w-[760px] gap-[0.65rem] rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-[0.85rem] backdrop-blur-md transition-[border-color] duration-150 ease-out hover:border-accent sm:gap-[0.55rem] sm:rounded-[0.875rem] sm:px-[0.9rem] sm:py-[0.65rem]',
+        'mx-auto mb-8 max-w-[760px] gap-[0.65rem] rounded-xl p-[0.85rem] transition-[border-color] duration-150 ease-out hover:border-accent sm:gap-[0.55rem] sm:rounded-[0.875rem] sm:px-[0.9rem] sm:py-[0.65rem]',
         className,
       )}
       data-testid={pillTestId}
@@ -120,7 +120,7 @@ function InstallPill({
           <Badge
             tone="accent"
             size="sm"
-            className="self-start whitespace-nowrap border-border bg-surface-elevated px-[0.45rem] py-[0.15rem] font-mono text-[0.6875rem] font-bold uppercase text-accent dark:bg-surface-elevated"
+            className="self-start px-[0.45rem] py-[0.15rem] font-bold uppercase"
           >
             {badge}
           </Badge>
@@ -137,7 +137,7 @@ function InstallPill({
           }}
           aria-label="Select install platform"
           data-testid={`${pillTestId}-platforms`}
-          className="w-full flex-wrap justify-between gap-[0.2rem] rounded-lg border border-border bg-canvas p-[0.15rem] sm:w-auto sm:justify-start sm:rounded-full"
+          className="w-full justify-between sm:w-auto sm:justify-start"
         >
           {CLI_QUICKSTART_PLATFORMS.map((platform) => (
             <Toggle
@@ -146,7 +146,7 @@ function InstallPill({
               aria-label={platform.pillTitle}
               title={platform.pillTitle}
               data-testid={`${pillTestId}-platform-${platform.id}`}
-              className="h-auto flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-[0.3rem] text-xs font-semibold text-ink-muted hover:border-transparent hover:text-ink data-[pressed]:border-accent data-[pressed]:bg-accent data-[pressed]:text-canvas sm:flex-none sm:rounded-full sm:px-[0.6rem] sm:py-[0.2rem]"
+              className="flex-1 font-semibold sm:flex-none"
             >
               {platform.pillLabel}
             </Toggle>
@@ -177,7 +177,7 @@ function InstallPill({
             failedLabel="Copy failed"
             aria-label={`Copy ${activePlatform.label} install command`}
             data-testid={copyBtnTestId}
-            className="h-auto rounded-full border-border bg-surface-elevated px-3 py-[0.35rem] text-xs font-semibold text-ink hover:border-accent hover:text-accent data-[copied=true]:border-ok data-[copied=true]:bg-ok data-[copied=true]:text-canvas data-[copied=true]:hover:text-canvas data-[failed=true]:border-danger data-[failed=true]:text-danger"
+            className="rounded-full font-semibold"
           />
           {jumpHref && (
             <a
@@ -212,7 +212,7 @@ export function LandingView() {
         <Badge
           tone="accent"
           size="md"
-          className="mb-[1.1rem] flex-wrap justify-center gap-2 border-border bg-surface-elevated px-[0.7rem] py-[0.3rem] text-xs font-semibold text-accent dark:bg-surface-elevated sm:mb-6 sm:px-[0.85rem] sm:py-[0.35rem] sm:text-[0.8125rem]"
+          className="mb-[1.1rem] flex-wrap justify-center gap-2 px-[0.7rem] py-[0.3rem] font-semibold sm:mb-6 sm:px-[0.85rem] sm:py-[0.35rem] sm:text-[0.8125rem]"
         >
           <span>Apache-2.0 Open Source</span>
           <span>•</span>
@@ -269,7 +269,7 @@ export function LandingView() {
             key={pillar.id}
             variant="glass"
             size="md"
-            className="gap-0 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-[1.375rem] backdrop-blur-md transition-[border-color,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-accent"
+            className="gap-0 rounded-xl p-[1.375rem] transition-[border-color,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-accent"
             data-testid={`pillar-card-${pillar.id}`}
           >
             <div className="mb-3 flex items-center gap-3">
@@ -310,7 +310,7 @@ export function LandingView() {
       <Card
         variant="glass"
         size="sm"
-        className="mt-6 flex-col flex-wrap items-start justify-between gap-4 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-4 backdrop-blur-md sm:flex-row sm:items-center sm:gap-x-6 sm:gap-y-4 sm:px-5 sm:py-4"
+        className="mt-6 flex-col flex-wrap items-start justify-between gap-4 rounded-xl p-4 sm:flex-row sm:items-center sm:gap-x-6 sm:gap-y-4 sm:px-5 sm:py-4"
         data-testid="works-with-strip"
         role="group"
         aria-label="Supported harnesses, models, and runtime"
@@ -330,7 +330,7 @@ export function LandingView() {
                   key={item}
                   tone="neutral"
                   size="md"
-                  className="border-border bg-canvas px-[0.65rem] py-[0.2rem] text-[0.8125rem] font-semibold text-ink"
+                  className="px-[0.65rem] py-[0.2rem] text-[0.8125rem] font-semibold"
                 >
                   {item}
                 </Badge>
@@ -384,7 +384,7 @@ export function LandingView() {
       <Card
         variant="glass"
         size="md"
-        className="mt-14 items-center gap-5 rounded-2xl border-[0.5px] border-accent/35 bg-[var(--ae-glass-card)] px-5 py-8 text-center shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] backdrop-blur-md sm:mt-20 sm:px-8 sm:py-11"
+        className="mt-14 items-center gap-5 rounded-2xl border-accent/35 px-5 py-8 text-center shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] sm:mt-20 sm:px-8 sm:py-11"
         data-testid="bottom-cta"
       >
         <h2 className="text-[clamp(1.5rem,3vw,2rem)] font-extrabold leading-[1.2] text-ink">
