@@ -119,11 +119,11 @@ const STEP_DONE_BADGE_CLASS =
 const STEP_NUM_CLASS =
   'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/16 text-[0.78rem] font-bold text-accent tabular-nums';
 const STEP_INPUT_CLASS =
-  'h-auto flex-1 min-w-0 rounded-[10px] border-[var(--ae-glass-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
+  'h-auto flex-1 min-w-0 border-[var(--ae-glass-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
 const COMBOBOX_INPUT_CLASS =
-  'h-10 w-full min-w-0 rounded-[10px] border border-[var(--ae-glass-hairline)] bg-surface-elevated pr-9 pl-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'h-10 w-full min-w-0 rounded-lg border border-[var(--ae-glass-hairline)] bg-surface-elevated pr-9 pl-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 const SECRET_GROUP_CLASS =
-  'h-auto flex-1 min-w-0 rounded-[10px] border-[var(--ae-glass-hairline)] bg-surface-elevated text-ink focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/45';
+  'h-auto flex-1 min-w-0 border-[var(--ae-glass-hairline)] bg-surface-elevated text-ink focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/45';
 const LINK_BTN_SM_OK =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok! no-underline! transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const INVITE_CALLOUT_CLASS =
