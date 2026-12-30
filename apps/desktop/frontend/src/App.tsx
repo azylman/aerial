@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Banner, Button, Card, IconBadge, Kbd, Spinner, StatusDot, Stepper, Toolbar, cn, type StepperItem } from '@aerial/ui';
+import aerialLogoTile from './assets/aerial-logo-tile.svg';
 import { defaultDesktopBridge } from './bridge';
 import { ProgressBanner } from './components/ProgressBanner';
 import { useDesktopStore } from './store/desktopStore';
@@ -23,50 +24,7 @@ const STATE_LABELS: Readonly<Record<VMState, string>> = {
 };
 
 const LOGO_ICON = (
-  <svg width="24" height="24" viewBox="0 0 128 128" fill="none" aria-hidden="true">
-    <defs>
-      <clipPath id="aerial-tile-clip">
-        <rect x="2" y="2" width="124" height="124" rx="24" />
-      </clipPath>
-      <linearGradient id="aerial-tile-bg" x1="64" y1="2" x2="64" y2="126" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#252438" />
-        <stop offset="48%" stopColor="#181826" />
-        <stop offset="100%" stopColor="#0f0f19" />
-      </linearGradient>
-      <radialGradient id="aerial-jewel-glow" cx="64" cy="66" r="56" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.52" />
-        <stop offset="45%" stopColor="#6346e8" stopOpacity="0.22" />
-        <stop offset="100%" stopColor="#181826" stopOpacity="0" />
-      </radialGradient>
-      <linearGradient id="aerial-tile-rim" x1="64" y1="2" x2="64" y2="126" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#9e7ce8" stopOpacity="0.82" />
-        <stop offset="48%" stopColor="#584688" stopOpacity="0.62" />
-        <stop offset="100%" stopColor="#2c2446" stopOpacity="0.9" />
-      </linearGradient>
-      <linearGradient id="aerial-tile-accent" x1="8" y1="0" x2="120" y2="0" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#b85cff" />
-        <stop offset="48%" stopColor="#7466ff" />
-        <stop offset="100%" stopColor="#369eff" />
-      </linearGradient>
-      <linearGradient id="aerial-pill-accent" x1="42" y1="12" x2="86" y2="15.8" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#c26eff" />
-        <stop offset="50%" stopColor="#8276ff" />
-        <stop offset="100%" stopColor="#44a8ff" />
-      </linearGradient>
-    </defs>
-    <g clipPath="url(#aerial-tile-clip)">
-      <rect x="2" y="2" width="124" height="124" rx="24" fill="url(#aerial-tile-bg)" />
-      <rect x="2" y="2" width="124" height="124" rx="24" fill="url(#aerial-jewel-glow)" />
-    </g>
-    <rect x="2" y="2" width="124" height="124" rx="24" stroke="url(#aerial-tile-rim)" strokeWidth="2" />
-    <rect x="42" y="12" width="44" height="3.8" rx="1.9" fill="url(#aerial-pill-accent)" />
-    <g transform="translate(6, 24) scale(0.90625)" fill="url(#aerial-tile-accent)">
-      <polygon points="8,17.5 32.5,30.5 39,41.5 39,48 56,74.5 42,67 39,62.5 32,72.5 8,82.5 30.5,50" />
-      <polygon points="120,17.5 95.5,30.5 89,41.5 89,48 72,74.5 86,67 89,62.5 96,72.5 120,82.5 97.5,50" />
-      <polygon points="42.5,25.5 64,62 85.5,25.5 85.5,45.5 64,80.5 42.5,45.5" />
-      <polygon points="49.5,31.5 64,41 78.5,31.5 64,55.5" />
-    </g>
-  </svg>
+  <img src={aerialLogoTile} alt="" width={24} height={24} aria-hidden="true" className="shrink-0" />
 );
 
 const CONSOLE_GRID_ICON = (

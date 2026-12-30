@@ -1,82 +1,32 @@
 import type { ReactElement } from 'react';
+import agyIcon from '../assets/icons/agy.svg';
+import blueskyIcon from '../assets/icons/bluesky.svg';
+import claudeIcon from '../assets/icons/claude.svg';
+import cloudflareIcon from '../assets/icons/cloudflare.svg';
+import googleIcon from '../assets/icons/google.svg';
+import homeassistantIcon from '../assets/icons/homeassistant.svg';
+import museIcon from '../assets/icons/muse.svg';
+import twilioIcon from '../assets/icons/twilio.svg';
+import xIcon from '../assets/icons/x.svg';
 
 export const ADDON_LOGOS: Readonly<Record<string, ReactElement>> = {
   google: (
-    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="#4285F4"
-        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89Z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.02c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.12A11.99 11.99 0 0 0 12 24Z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.28 14.27a7.2 7.2 0 0 1 0-4.54V6.61H1.29a11.99 11.99 0 0 0 0 10.78l3.99-3.12Z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 4.77c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.69 1.29 6.61l3.99 3.12c.95-2.85 3.6-4.96 6.72-4.96Z"
-      />
-    </svg>
+    <img src={googleIcon} alt="" width={24} height={24} aria-hidden="true" className="shrink-0" />
   ),
   bluesky: (
-    <svg width="24" height="24" viewBox="0 0 600 530" aria-hidden="true">
-      <path
-        fill="#0085FF"
-        d="m135.72 44.03c66.496 49.921 138.02 151.14 164.28 205.46 26.262-54.316 97.782-155.54 164.28-205.46 47.98-36.021 125.72-63.892 125.72 24.795 0 17.712-10.155 148.79-16.111 170.07-20.703 73.984-96.144 92.854-163.25 81.433 117.3 19.964 147.14 86.092 82.697 152.22-122.39 125.59-175.91-31.511-189.63-71.766-2.514-7.3797-3.6904-10.832-3.7077-7.8964-0.0174-2.9357-1.1937 0.51669-3.7077 7.8964-13.714 40.255-67.233 197.36-189.63 71.766-64.444-66.128-34.605-132.26 82.697-152.22-67.108 11.421-142.55-7.4491-163.25-81.433-5.9562-21.282-16.111-152.36-16.111-170.07 0-88.687 77.742-60.816 125.72-24.795z"
-      />
-    </svg>
+    <img src={blueskyIcon} alt="" width={24} height={24} aria-hidden="true" className="shrink-0" />
   ),
   x: (
-    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-      <rect
-        x="0.5"
-        y="0.5"
-        width="23"
-        height="23"
-        rx="5.5"
-        fill="#000000"
-        stroke="rgba(255,255,255,0.16)"
-        strokeWidth="0.75"
-      />
-      <path
-        fill="#FFFFFF"
-        transform="translate(4.08 4.08) scale(0.66)"
-        d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"
-      />
-    </svg>
+    <img src={xIcon} alt="" width={24} height={24} aria-hidden="true" className="shrink-0" />
   ),
   homeassistant: (
-    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="#18BCF2"
-        d="M11.47 2.22a.75.75 0 0 1 1.06 0l9.25 9.25a.75.75 0 0 1-.53 1.28H19.5v7.5A1.75 1.75 0 0 1 17.75 22h-4.5v-4.63l2.44-2.44a1.5 1.5 0 1 0-1.06-1.06l-1.88 1.88V10.9a1.5 1.5 0 1 0-1.5 0v4.85l-1.88-1.88a1.5 1.5 0 1 0-1.06 1.06l2.44 2.44V22h-4.5A1.75 1.75 0 0 1 4.5 20.25v-7.5H2.75a.75.75 0 0 1-.53-1.28l9.25-9.25Z"
-      />
-    </svg>
+    <img src={homeassistantIcon} alt="" width={24} height={24} aria-hidden="true" className="shrink-0" />
   ),
   cloudflare: (
-    <svg width="26" height="24" viewBox="0 0 32 24" aria-hidden="true">
-      <path
-        fill="#F38020"
-        d="M22.7 19.5H7.2a4.6 4.6 0 0 1-.7-9.15A6.5 6.5 0 0 1 19 8.1a5.4 5.4 0 0 1 3.7 1.45 4.8 4.8 0 0 1 0 9.95Z"
-      />
-      <path
-        fill="#FAAE40"
-        d="M24.2 12.1a3.9 3.9 0 0 0-1.35.24 4.8 4.8 0 0 1-.15 7.16h3.2a3.7 3.7 0 0 0-1.7-7.4Z"
-      />
-    </svg>
+    <img src={cloudflareIcon} alt="" width={26} height={24} aria-hidden="true" className="shrink-0" />
   ),
   twilio: (
-    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="11" fill="#F22F46" />
-      <circle cx="12" cy="12" r="8.2" fill="none" stroke="#FFFFFF" strokeWidth="1.9" />
-      <circle cx="9.4" cy="9.4" r="1.7" fill="#FFFFFF" />
-      <circle cx="14.6" cy="9.4" r="1.7" fill="#FFFFFF" />
-      <circle cx="9.4" cy="14.6" r="1.7" fill="#FFFFFF" />
-      <circle cx="14.6" cy="14.6" r="1.7" fill="#FFFFFF" />
-    </svg>
+    <img src={twilioIcon} alt="" width={24} height={24} aria-hidden="true" className="shrink-0" />
   ),
   custom: (
     <svg
@@ -98,33 +48,10 @@ export const ADDON_LOGOS: Readonly<Record<string, ReactElement>> = {
 
 export const ENGINE_LOGOS: Readonly<Record<string, ReactElement>> = {
   agy: (
-    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-      <defs>
-        <linearGradient id="ae-gemini-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#4285F4" />
-          <stop offset="55%" stopColor="#9B72CB" />
-          <stop offset="100%" stopColor="#D96570" />
-        </linearGradient>
-      </defs>
-      <path
-        fill="url(#ae-gemini-grad)"
-        d="M12 1.5c.4 5.7 4.8 10.1 10.5 10.5-5.7.4-10.1 4.8-10.5 10.5-.4-5.7-4.8-10.1-10.5-10.5C7.2 11.6 11.6 7.2 12 1.5Z"
-      />
-    </svg>
+    <img src={agyIcon} alt="" width={20} height={20} aria-hidden="true" className="shrink-0" />
   ),
   claude: (
-    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-      <g stroke="#D97757" strokeWidth="2.1" strokeLinecap="round">
-        <line x1="12" y1="2.2" x2="12" y2="9.2" />
-        <line x1="12" y1="14.8" x2="12" y2="21.8" />
-        <line x1="2.2" y1="12" x2="9.2" y2="12" />
-        <line x1="14.8" y1="12" x2="21.8" y2="12" />
-        <line x1="5.1" y1="5.1" x2="9.9" y2="9.9" />
-        <line x1="14.1" y1="14.1" x2="18.9" y2="18.9" />
-        <line x1="18.9" y1="5.1" x2="14.1" y2="9.9" />
-        <line x1="9.9" y1="14.1" x2="5.1" y2="18.9" />
-      </g>
-    </svg>
+    <img src={claudeIcon} alt="" width={20} height={20} aria-hidden="true" className="shrink-0" />
   ),
   codex: (
     <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
@@ -135,15 +62,7 @@ export const ENGINE_LOGOS: Readonly<Record<string, ReactElement>> = {
     </svg>
   ),
   muse: (
-    <svg width="22" height="20" viewBox="0 0 28 18" fill="none" aria-hidden="true">
-      <path
-        d="M6.8 3.2c-2.8 0-4.8 2.5-4.8 5.8s2 5.8 4.8 5.8c2.6 0 4.5-2.1 7.2-5.8 2.7-3.7 4.6-5.8 7.2-5.8 2.8 0 4.8 2.5 4.8 5.8s-2 5.8-4.8 5.8c-2.6 0-4.5-2.1-7.2-5.8C11.3 5.3 9.4 3.2 6.8 3.2Z"
-        stroke="#0081FB"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <img src={museIcon} alt="" width={22} height={20} aria-hidden="true" className="shrink-0" />
   ),
 };
 
