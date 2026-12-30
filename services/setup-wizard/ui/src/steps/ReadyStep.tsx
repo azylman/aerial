@@ -47,7 +47,7 @@ const PRIMARY_LINK_CLASS =
   'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas! no-underline! shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline! hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const SECONDARY_LINK_CLASS =
-  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink! no-underline! transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/60 hover:no-underline! active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink! no-underline! transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/60 hover:no-underline! active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const ITEM_ICON_BASE =
   'mt-px inline-flex size-[22px] shrink-0 items-center justify-center rounded-full';
@@ -418,7 +418,7 @@ export default function ReadyStep() {
                 className={`cursor-pointer appearance-none rounded-full border-[0.5px] px-3 py-1.5 text-[0.8rem] leading-[1.3] transition-[border-color,background-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:not-disabled:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${
                   copiedPrompt === prompt
                     ? 'border-ok/50 bg-ok/14 text-ok'
-                    : 'border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] text-ink hover:border-accent/55'
+                    : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] text-ink hover:border-accent/55'
                 }`}
                 onClick={() => void handleCopyPrompt(prompt)}
               >
@@ -478,7 +478,7 @@ export default function ReadyStep() {
           </div>
         ) : null}
 
-        <div className="flex w-full flex-col gap-3.5 rounded-2xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-[18px] py-4 text-left">
+        <div className="flex w-full flex-col gap-3.5 rounded-2xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] px-[18px] py-4 text-left">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <span className="text-[0.875rem] font-semibold tracking-[-0.015em] text-ink">
               What&apos;s Active

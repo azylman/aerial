@@ -383,7 +383,7 @@ export function LandingView() {
       <Card
         size="md"
         tone="accent"
-        className="mt-14 items-center gap-5 rounded-2xl px-5 py-8 text-center shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] sm:mt-20 sm:px-8 sm:py-11"
+        className="mt-14 items-center gap-5 rounded-2xl px-5 py-8 text-center sm:mt-20 sm:px-8 sm:py-11"
         data-testid="bottom-cta"
       >
         <h2 className="text-[clamp(1.5rem,3vw,2rem)] font-extrabold leading-[1.2] text-ink">

@@ -518,20 +518,12 @@ const pageHTML = `<!doctype html>
   color-scheme: dark light;
   --ae-font-sans: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --ae-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --ae-card-bg: rgb(30 30 46 / 0.78);
-  --ae-hairline: rgb(255 255 255 / 0.10);
   --ae-inset-fill: rgb(255 255 255 / 0.04);
-  --ae-card-highlight: inset 0 1px 0 rgb(255 255 255 / 0.08);
-  --ae-shadow: 0 24px 64px rgb(0 0 0 / 0.42), 0 2px 8px rgb(0 0 0 / 0.24);
   --ae-subtle-ink: #b4bcd0;
 }
 
 :root[data-theme="light"] {
-  --ae-card-bg: rgb(255 255 255 / 0.82);
-  --ae-hairline: rgb(15 23 42 / 0.10);
   --ae-inset-fill: rgb(15 23 42 / 0.035);
-  --ae-card-highlight: inset 0 1px 0 rgb(255 255 255 / 0.9);
-  --ae-shadow: 0 20px 56px rgb(15 23 42 / 0.10), 0 2px 6px rgb(15 23 42 / 0.05);
   --ae-subtle-ink: #475569;
 }
 
@@ -572,11 +564,11 @@ body {
   right: max(16px, env(safe-area-inset-right));
   z-index: 10;
   appearance: none;
-  border: 0.5px solid var(--ae-hairline);
-  background-color: var(--ae-card-bg);
+  border: 0.5px solid var(--ae-glass-hairline);
+  background-color: var(--ae-glass-card);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
-  box-shadow: var(--ae-card-highlight);
+  box-shadow: var(--ae-glass-highlight);
   color: var(--ae-subtle-ink);
   width: 36px;
   height: 36px;
@@ -645,12 +637,12 @@ body {
 .card {
   width: 100%;
   max-width: 420px;
-  background-color: var(--ae-card-bg);
+  background-color: var(--ae-glass-card);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
-  border: 0.5px solid var(--ae-hairline);
+  border: 0.5px solid var(--ae-glass-hairline);
   border-radius: 24px;
-  box-shadow: var(--ae-card-highlight), var(--ae-shadow);
+  box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow);
   padding: 32px 28px 28px;
   display: flex;
   flex-direction: column;
@@ -682,9 +674,9 @@ body {
   align-items: center;
   justify-content: center;
   background-color: var(--ae-surface-elevated);
-  border: 0.5px solid var(--ae-hairline);
+  border: 0.5px solid var(--ae-glass-hairline);
   color: var(--ae-ink);
-  box-shadow: var(--ae-card-highlight);
+  box-shadow: var(--ae-glass-highlight);
 }
 
 .mark-badge .brand-mark {
@@ -767,7 +759,7 @@ h1 {
   font-weight: 500;
   font-family: var(--ae-font-mono);
   background-color: var(--ae-inset-fill);
-  border: 0.5px solid var(--ae-hairline);
+  border: 0.5px solid var(--ae-glass-hairline);
   color: var(--ae-subtle-ink);
 }
 
@@ -783,7 +775,7 @@ h1 {
   width: 100%;
   text-align: left;
   background-color: var(--ae-inset-fill);
-  border: 0.5px solid var(--ae-hairline);
+  border: 0.5px solid var(--ae-glass-hairline);
   border-radius: 16px;
   padding: 14px 16px;
   display: flex;
@@ -812,7 +804,7 @@ h1 {
   padding: 9px 0;
   font-size: 0.9rem;
   color: var(--ae-ink);
-  border-bottom: 0.5px solid var(--ae-hairline);
+  border-bottom: 0.5px solid var(--ae-glass-hairline);
 }
 
 .scope-row:last-child {
@@ -869,7 +861,7 @@ h1 {
   list-style: none;
   margin: 8px 0 0;
   padding: 8px 0 0;
-  border-top: 0.5px solid var(--ae-hairline);
+  border-top: 0.5px solid var(--ae-glass-hairline);
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
