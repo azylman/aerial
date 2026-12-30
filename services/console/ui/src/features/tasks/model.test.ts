@@ -32,10 +32,10 @@ describe('queueCounts', () => {
 
 describe('queueBadge', () => {
   it.each([
-    { running: 3, pending: 2, want: { icon: 'bolt', text: '3 RUNNING (+2 QUEUED)', className: 'section-badge active' } },
-    { running: 1, pending: 0, want: { icon: 'bolt', text: '1 RUNNING', className: 'section-badge active' } },
-    { running: 0, pending: 4, want: { icon: 'hourglass', text: '4 IN QUEUE', className: 'section-badge building' } },
-    { running: 0, pending: 0, want: { icon: null, text: '0 IN PROGRESS', className: 'section-badge' } },
+    { running: 3, pending: 2, want: { icon: 'bolt', text: '3 RUNNING (+2 QUEUED)', className: 'active' } },
+    { running: 1, pending: 0, want: { icon: 'bolt', text: '1 RUNNING', className: 'active' } },
+    { running: 0, pending: 4, want: { icon: 'hourglass', text: '4 IN QUEUE', className: 'building' } },
+    { running: 0, pending: 0, want: { icon: null, text: '0 IN PROGRESS', className: '' } },
   ])('$running running / $pending pending', ({ running, pending, want }) => {
     expect(queueBadge({ running, pending })).toEqual(want);
   });
@@ -46,17 +46,17 @@ describe('queueKpis', () => {
     {
       running: 0,
       pending: 0,
-      want: { workers: '0 / 4 WORKERS', workersClass: 'summary-value text-success', workersSub: 'REAL-TIME DISPATCH', queued: '0 TURNS' },
+      want: { workers: '0 / 4 WORKERS', workersClass: 'text-ok', workersSub: 'REAL-TIME DISPATCH', queued: '0 TURNS' },
     },
     {
       running: 1,
       pending: 1,
-      want: { workers: '1 / 4 WORKERS', workersClass: 'summary-value text-cyan', workersSub: '1 PROCESSING TURN', queued: '1 TURN' },
+      want: { workers: '1 / 4 WORKERS', workersClass: 'text-accent', workersSub: '1 PROCESSING TURN', queued: '1 TURN' },
     },
     {
       running: 3,
       pending: 2,
-      want: { workers: '3 / 4 WORKERS', workersClass: 'summary-value text-cyan', workersSub: '3 PROCESSING TURNS', queued: '2 TURNS' },
+      want: { workers: '3 / 4 WORKERS', workersClass: 'text-accent', workersSub: '3 PROCESSING TURNS', queued: '2 TURNS' },
     },
   ])('$running running / $pending pending', ({ running, pending, want }) => {
     expect(queueKpis({ running, pending })).toEqual(want);
