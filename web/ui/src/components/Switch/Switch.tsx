@@ -20,7 +20,7 @@ const ROOT_SIZE_CLASSES: Record<SwitchSize, string> = {
 };
 
 const THUMB_BASE_CLASSES =
-  'pointer-events-none block rounded-full bg-[var(--ae-control-thumb-bg)] shadow-[var(--ae-control-thumb-shadow)] transition-transform duration-150 ease-out motion-reduce:transition-none';
+  'pointer-events-none block rounded-full bg-[var(--ae-control-thumb-bg)] shadow-[var(--ae-control-thumb-shadow)] transition-[translate,box-shadow] duration-300 ease-[var(--ae-ease-spring)] motion-reduce:transition-none';
 
 const THUMB_SIZE_CLASSES: Record<SwitchSize, string> = {
   sm: 'size-3.5 data-[checked]:translate-x-4',

@@ -19,18 +19,18 @@ export type TabsPanelProps = BaseTabs.Panel.Props;
 const ROOT_CLASSES = 'flex min-w-0 flex-col gap-3 data-[orientation=vertical]:flex-row';
 
 const LIST_CLASSES =
-  'relative flex items-center gap-1 border-b border-border data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:border-r data-[orientation=vertical]:border-b-0';
+  'relative inline-flex w-fit items-center gap-1 rounded-full border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-1 backdrop-blur-[18px] backdrop-saturate-[160%] data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:rounded-2xl';
 
 const TAB_BASE_CLASSES =
-  'relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap font-medium text-ink-muted select-none transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset data-[active]:text-ink data-[selected]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'relative z-[1] inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full whitespace-nowrap font-medium text-ink-muted select-none transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset data-[active]:text-ink data-[selected]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const TAB_SIZE_CLASSES: Record<TabsSize, string> = {
-  md: 'h-9 px-3 text-sm',
+  md: 'h-9 px-3.5 text-sm',
   touch: 'h-12 px-4 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]',
 };
 
 const INDICATOR_CLASSES =
-  'pointer-events-none absolute bg-accent transition-[left,top,width,height,transform] duration-200 ease-out data-[orientation=horizontal]:bottom-0 data-[orientation=horizontal]:left-[var(--active-tab-left)] data-[orientation=horizontal]:h-0.5 data-[orientation=horizontal]:w-[var(--active-tab-width)] data-[orientation=vertical]:right-0 data-[orientation=vertical]:top-[var(--active-tab-top)] data-[orientation=vertical]:h-[var(--active-tab-height)] data-[orientation=vertical]:w-0.5 motion-reduce:transition-none';
+  'pointer-events-none absolute rounded-full border border-[var(--ae-control-segment-border)] bg-[var(--ae-control-segment-bg)] shadow-[var(--ae-control-segment-shadow)] transition-[left,top,width,height,transform] duration-300 ease-[var(--ae-ease-spring)] data-[orientation=horizontal]:top-1 data-[orientation=horizontal]:left-[var(--active-tab-left)] data-[orientation=horizontal]:h-[calc(100%-8px)] data-[orientation=horizontal]:w-[var(--active-tab-width)] data-[orientation=vertical]:left-1 data-[orientation=vertical]:top-[var(--active-tab-top)] data-[orientation=vertical]:h-[var(--active-tab-height)] data-[orientation=vertical]:w-[calc(100%-8px)] motion-reduce:transition-none';
 
 const PANEL_CLASSES =
   'min-w-0 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[hidden]:hidden';

@@ -13,6 +13,7 @@
  */
 :root {
     --ae-tracking: 0.04em;
+    --ae-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
     /* Sailor HG Fairyfloss (dark) */
     --ae-dark-canvas: #211c30;
     --ae-dark-surface: #36304c;
@@ -136,12 +137,19 @@ html.dark,
     --ae-warn-rgb: var(--ae-dark-warn-rgb);
     --ae-danger-rgb: var(--ae-dark-danger-rgb);
 
-    --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.86);
-    --ae-glass-hairline: rgb(255 255 255 / 0.13);
+    --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.78);
+    --ae-glass-hairline: rgb(255 255 255 / 0.14);
     --ae-glass-inset: rgb(255 255 255 / 0.05);
-    --ae-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.12);
+    --ae-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.14);
     --ae-glass-shadow: 0 20px 56px rgb(16 12 28 / 0.52), 0 2px 8px rgb(16 12 28 / 0.30);
     --ae-glass-shadow-sm: 0 10px 28px rgb(16 12 28 / 0.36), 0 1px 4px rgb(16 12 28 / 0.22);
+    --ae-glass-toolbar-bg: linear-gradient(135deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.05));
+    --ae-glass-toolbar-border: rgb(255 255 255 / 0.18);
+    --ae-glass-toolbar-shadow: inset 0 1px 0 rgb(255 255 255 / 0.36), inset 1px 0 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.10), 0 14px 36px -8px rgb(8 5 18 / 0.62), 0 2px 8px rgb(8 5 18 / 0.35);
+    --ae-glass-dialog-bg: linear-gradient(145deg, rgb(66 59 92 / 0.58), rgb(33 28 48 / 0.66));
+    --ae-glass-dialog-border: rgb(255 255 255 / 0.24);
+    --ae-glass-dialog-shadow: inset 0 1px 0 rgb(255 255 255 / 0.36), inset 1px 0 0 rgb(255 255 255 / 0.14), 0 24px 64px -12px rgb(6 4 14 / 0.72);
+    --ae-glass-specular-highlight: rgb(255 255 255 / 0.32);
     --ae-control-primary-bg: rgb(var(--ae-accent-solid-rgb) / 0.90);
     --ae-control-primary-bg-hover: rgb(var(--ae-accent-solid-hover-rgb) / 0.96);
     --ae-control-primary-border: rgb(255 255 255 / 0.30);
@@ -160,13 +168,18 @@ html.dark,
     --ae-control-segment-bg: rgb(255 255 255 / 0.13);
     --ae-control-segment-border: rgb(255 255 255 / 0.18);
     --ae-control-segment-shadow: inset 0 1px 0 rgb(255 255 255 / 0.20), 0 2px 8px -2px rgb(10 8 18 / 0.40);
-    --ae-control-switch-bg: rgb(255 255 255 / 0.09);
-    --ae-control-switch-border: rgb(255 255 255 / 0.12);
-    --ae-control-switch-checked-bg: rgb(var(--ae-accent-solid-rgb) / 0.65);
-    --ae-control-switch-checked-border: rgb(255 255 255 / 0.24);
+    --ae-control-switch-bg: rgb(255 255 255 / 0.10);
+    --ae-control-switch-border: rgb(255 255 255 / 0.14);
+    --ae-control-switch-checked-bg: rgb(130 88 224 / 0.92);
+    --ae-control-switch-checked-border: rgb(255 255 255 / 0.28);
     --ae-control-switch-checked-shadow: 0 0 14px -2px rgb(var(--ae-accent-solid-rgb) / 0.55);
     --ae-control-thumb-bg: #ffffff;
-    --ae-control-thumb-shadow: 0 2px 6px rgb(16 12 28 / 0.28), 0 0 0 0.5px rgb(255 255 255 / 0.50);
+    --ae-control-thumb-shadow: 0 2px 6px rgb(16 12 28 / 0.34), 0 0 0 1px rgb(255 255 255 / 0.45);
+    --ae-control-slider-thumb-bg: rgb(255 255 255 / 0.34);
+    --ae-control-slider-thumb-bg-drag: rgb(255 255 255 / 0.20);
+    --ae-control-slider-thumb-border: rgb(255 255 255 / 0.58);
+    --ae-control-slider-thumb-shadow: inset 0 1px 1px rgb(255 255 255 / 0.85), inset 0 -1px 1px rgb(16 12 28 / 0.14), 0 3px 10px rgb(16 12 28 / 0.32);
+    --ae-control-slider-thumb-shadow-drag: inset 0 1px 2px rgb(255 255 255 / 0.95), 0 6px 18px rgb(16 12 28 / 0.42);
     --ae-ambient-backdrop: radial-gradient(ellipse 85% 55% at 14% 6%, rgb(var(--ae-accent-rgb) / 0.24), transparent 58%), radial-gradient(ellipse 75% 50% at 90% 18%, rgb(var(--ae-danger-rgb) / 0.16), transparent 56%), radial-gradient(ellipse 80% 55% at 50% 94%, rgb(var(--ae-ok-rgb) / 0.10), transparent 60%);
 }
 
@@ -203,12 +216,19 @@ html.light,
     --ae-warn-rgb: var(--ae-light-warn-rgb);
     --ae-danger-rgb: var(--ae-light-danger-rgb);
 
-    --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.86);
-    --ae-glass-hairline: rgb(42 35 56 / 0.08);
+    --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.78);
+    --ae-glass-hairline: rgb(255 255 255 / 0.85);
     --ae-glass-inset: rgb(42 35 56 / 0.035);
     --ae-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.94);
     --ae-glass-shadow: 0 18px 48px rgb(42 35 56 / 0.10), 0 2px 6px rgb(42 35 56 / 0.05);
     --ae-glass-shadow-sm: 0 8px 22px rgb(42 35 56 / 0.07), 0 1px 3px rgb(42 35 56 / 0.04);
+    --ae-glass-toolbar-bg: linear-gradient(135deg, rgb(255 255 255 / 0.68), rgb(255 255 255 / 0.42));
+    --ae-glass-toolbar-border: rgb(255 255 255 / 0.86);
+    --ae-glass-toolbar-shadow: inset 0 1px 0 rgb(255 255 255 / 0.96), inset 1px 0 0 rgb(255 255 255 / 0.72), inset 0 -1px 0 rgb(42 35 56 / 0.08), 0 14px 32px -8px rgb(42 35 56 / 0.18), 0 2px 6px rgb(42 35 56 / 0.08);
+    --ae-glass-dialog-bg: linear-gradient(145deg, rgb(255 255 255 / 0.68), rgb(246 242 236 / 0.60));
+    --ae-glass-dialog-border: rgb(255 255 255 / 0.90);
+    --ae-glass-dialog-shadow: inset 0 1px 0 rgb(255 255 255 / 1), 0 24px 56px -12px rgb(42 35 56 / 0.22);
+    --ae-glass-specular-highlight: rgb(255 255 255 / 0.55);
     --ae-control-primary-bg: rgb(var(--ae-accent-solid-rgb) / 0.92);
     --ae-control-primary-bg-hover: rgb(var(--ae-accent-solid-hover-rgb) / 0.96);
     --ae-control-primary-border: rgb(255 255 255 / 0.28);
@@ -227,12 +247,17 @@ html.light,
     --ae-control-segment-bg: rgb(255 255 255 / 0.92);
     --ae-control-segment-border: rgb(42 35 56 / 0.08);
     --ae-control-segment-shadow: inset 0 1px 0 rgb(255 255 255 / 1), 0 2px 8px -2px rgb(42 35 56 / 0.12);
-    --ae-control-switch-bg: rgb(42 35 56 / 0.54);
-    --ae-control-switch-border: rgb(42 35 56 / 0.06);
+    --ae-control-switch-bg: rgb(42 35 56 / 0.50);
+    --ae-control-switch-border: rgb(42 35 56 / 0.16);
     --ae-control-switch-checked-bg: rgb(var(--ae-accent-solid-rgb) / 0.92);
     --ae-control-switch-checked-border: rgb(255 255 255 / 0.24);
     --ae-control-switch-checked-shadow: 0 0 12px -2px rgb(var(--ae-accent-solid-rgb) / 0.42);
     --ae-control-thumb-bg: #ffffff;
-    --ae-control-thumb-shadow: 0 2px 6px rgb(42 35 56 / 0.22), 0 0 0 0.5px rgb(42 35 56 / 0.08);
+    --ae-control-thumb-shadow: 0 2px 6px rgb(42 35 56 / 0.24), 0 0 0 1px rgb(42 35 56 / 0.20);
+    --ae-control-slider-thumb-bg: rgb(255 255 255 / 0.76);
+    --ae-control-slider-thumb-bg-drag: rgb(255 255 255 / 0.58);
+    --ae-control-slider-thumb-border: rgb(42 35 56 / 0.28);
+    --ae-control-slider-thumb-shadow: inset 0 1px 1px rgb(255 255 255 / 0.98), 0 3px 10px rgb(42 35 56 / 0.16);
+    --ae-control-slider-thumb-shadow-drag: inset 0 1px 2px rgb(255 255 255 / 1), 0 6px 16px rgb(42 35 56 / 0.22);
     --ae-ambient-backdrop: radial-gradient(ellipse 85% 55% at 15% 8%, rgb(255 138 118 / 0.22), transparent 60%), radial-gradient(ellipse 75% 50% at 88% 12%, rgb(var(--ae-accent-rgb) / 0.18), transparent 58%), radial-gradient(ellipse 80% 55% at 50% 92%, rgb(var(--ae-ok-rgb) / 0.14), transparent 62%);
 }

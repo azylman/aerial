@@ -71,3 +71,34 @@
         background-attachment: fixed;
     }
 }
+
+@layer components {
+    .ae-glass-specular {
+        position: relative;
+        overflow: hidden;
+    }
+    .ae-glass-specular::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        opacity: 0;
+        transition-property: opacity;
+        transition-duration: 220ms;
+        transition-timing-function: ease;
+        background: radial-gradient(
+            110px circle at var(--ae-mx, 50%) var(--ae-my, 50%),
+            var(--ae-glass-specular-highlight),
+            transparent 65%
+        );
+    }
+    .ae-glass-specular:hover:not([disabled]):not([data-disabled])::after {
+        opacity: 1;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .ae-glass-specular::after {
+            display: none;
+        }
+    }
+}

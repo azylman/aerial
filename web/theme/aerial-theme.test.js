@@ -136,6 +136,8 @@ test('aerial-tokens.css defines frosted glass and ambient backdrop tokens for da
   assert.ok(darkBlock, 'expected dark semantic block in aerial-tokens.css');
   assert.ok(lightBlock, 'expected light semantic block in aerial-tokens.css');
 
+  assert.match(TOKENS, /--ae-ease-spring:\s*cubic-bezier\([^)]+\);/, '--ae-ease-spring is missing');
+
   const requiredTokens = [
     '--ae-accent-solid',
     '--ae-accent-solid-hover',
@@ -146,6 +148,13 @@ test('aerial-tokens.css defines frosted glass and ambient backdrop tokens for da
     '--ae-glass-highlight',
     '--ae-glass-shadow',
     '--ae-glass-shadow-sm',
+    '--ae-glass-toolbar-bg',
+    '--ae-glass-toolbar-border',
+    '--ae-glass-toolbar-shadow',
+    '--ae-glass-dialog-bg',
+    '--ae-glass-dialog-border',
+    '--ae-glass-dialog-shadow',
+    '--ae-glass-specular-highlight',
     '--ae-control-primary-bg',
     '--ae-control-primary-bg-hover',
     '--ae-control-primary-border',
@@ -171,6 +180,11 @@ test('aerial-tokens.css defines frosted glass and ambient backdrop tokens for da
     '--ae-control-switch-checked-shadow',
     '--ae-control-thumb-bg',
     '--ae-control-thumb-shadow',
+    '--ae-control-slider-thumb-bg',
+    '--ae-control-slider-thumb-bg-drag',
+    '--ae-control-slider-thumb-border',
+    '--ae-control-slider-thumb-shadow',
+    '--ae-control-slider-thumb-shadow-drag',
     '--ae-ambient-backdrop',
   ];
 
