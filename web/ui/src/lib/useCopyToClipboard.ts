@@ -43,14 +43,42 @@ export function useCopyToClipboard<T extends string | number = string>(
       const requestId = ++requestIdRef.current;
       clearPendingTimeout();
       try {
-        const resolved = typeof text === 'function' ? await text() : text;
-        if (typeof text === 'function' && (!resolved || resolved.length === 0)) {
-          throw new Error('Clipboard value is empty');
+        if (typeof text === 'function') {
+          if (
+            typeof ClipboardItem !== 'undefined' &&
+            typeof navigator.clipboard?.write === 'function'
+          ) {
+            const blobPromise = Promise.resolve()
+              .then(() => text())
+              .then((resolved) => {
+                if (!mountedRef.current || requestId !== requestIdRef.current) {
+                  throw new Error('Stale copy request');
+                }
+                if (!resolved || resolved.length === 0) {
+                  throw new Error('Clipboard value is empty');
+                }
+                return new Blob([resolved], { type: 'text/plain' });
+              });
+            await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blobPromise })]);
+          } else {
+            const resolved = await text();
+            if (!mountedRef.current || requestId !== requestIdRef.current) {
+              return false;
+            }
+            if (!resolved || resolved.length === 0) {
+              throw new Error('Clipboard value is empty');
+            }
+            if (!navigator.clipboard?.writeText) {
+              throw new Error('Clipboard API not available');
+            }
+            await navigator.clipboard.writeText(resolved);
+          }
+        } else {
+          if (!navigator.clipboard?.writeText) {
+            throw new Error('Clipboard API not available');
+          }
+          await navigator.clipboard.writeText(text);
         }
-        if (!navigator.clipboard?.writeText) {
-          throw new Error('Clipboard API not available');
-        }
-        await navigator.clipboard.writeText(resolved);
         if (!mountedRef.current || requestId !== requestIdRef.current) {
           return true;
         }

@@ -225,8 +225,10 @@ describe('CopyButton', () => {
       await Promise.resolve();
     });
     expect(writeText).toHaveBeenCalledWith('sync value');
+    expect(onCopy).toHaveBeenCalledTimes(1);
     expect(onCopy).toHaveBeenLastCalledWith(true);
 
+    onCopy.mockClear();
     rerender(
       <CopyButton
         value={async () => 'async value'}
@@ -239,9 +241,11 @@ describe('CopyButton', () => {
       await Promise.resolve();
     });
     expect(writeText).toHaveBeenCalledWith('async value');
+    expect(onCopy).toHaveBeenCalledTimes(1);
     expect(onCopy).toHaveBeenLastCalledWith(true);
 
     writeText.mockClear();
+    onCopy.mockClear();
     rerender(
       <CopyButton value={async () => ''} onCopy={onCopy} resetDelay={1000} />,
     );
@@ -251,8 +255,14 @@ describe('CopyButton', () => {
     });
     expect(writeText).not.toHaveBeenCalled();
     expect(button.getAttribute('data-failed')).toBe('true');
+    expect(onCopy).toHaveBeenCalledTimes(1);
     expect(onCopy).toHaveBeenLastCalledWith(false);
 
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(button.getAttribute('data-failed')).toBeNull();
+    onCopy.mockClear();
     rerender(
       <CopyButton
         value={async () => {
@@ -268,6 +278,82 @@ describe('CopyButton', () => {
     });
     expect(writeText).not.toHaveBeenCalled();
     expect(button.getAttribute('data-failed')).toBe('true');
+    expect(onCopy).toHaveBeenCalledTimes(1);
     expect(onCopy).toHaveBeenLastCalledWith(false);
+  });
+
+  it('ignores stale deferred getter results after a newer copy', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+      writable: true,
+    });
+
+    let resolveFirst!: (value: string) => void;
+    const firstPromise = new Promise<string>((resolve) => {
+      resolveFirst = resolve;
+    });
+
+    const { rerender } = render(<CopyButton value={() => firstPromise} />);
+    const button = screen.getByRole('button', { name: 'Copy to clipboard' });
+
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+
+    rerender(<CopyButton value="second value" />);
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      resolveFirst('stale first value');
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith('second value');
+  });
+
+  it('uses ClipboardItem with navigator.clipboard.write for function values when available', async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const origClipboardItem = globalThis.ClipboardItem;
+    class MockClipboardItem {
+      constructor(public readonly items: Record<string, Blob | Promise<Blob>>) {}
+    }
+    Object.defineProperty(globalThis, 'ClipboardItem', {
+      value: MockClipboardItem,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { write, writeText },
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      render(<CopyButton value={async () => 'safari safe'} />);
+      const button = screen.getByRole('button', { name: 'Copy to clipboard' });
+
+      await act(async () => {
+        fireEvent.click(button);
+        await Promise.resolve();
+      });
+
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(writeText).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(globalThis, 'ClipboardItem', {
+        value: origClipboardItem,
+        configurable: true,
+        writable: true,
+      });
+    }
   });
 });
