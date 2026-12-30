@@ -6,9 +6,10 @@ description: >-
   TypeScript UI, console, operations feed, management UI, real-time operations
   or live telemetry dashboard, SSE/WebSocket streaming UI, legacy imperative
   DOM/OOP JavaScript UI rewrite, media/HUD control panel, kiosk display,
-  analytics workbench, or interactive web UI or live React/SVG dashboard — load
-  this skill before writing code even if you have already started exploring the
-  workspace.
+  analytics workbench, interactive web UI or live React/SVG dashboard, or
+  when pitching visual mockups, UI/layout/palette/theme proposals, redesigns,
+  or interactive preview comparisons — load this skill before writing code even
+  if you have already started exploring the workspace.
 ---
 
 # React-First Frontend Design, Preview Server & Visual Verification
@@ -86,7 +87,7 @@ python3 scripts/preview_server.py stop --all
 python3 scripts/preview_server.py selftest
 ```
 
-**Gate**: No visible UI change is complete until screenshotted over live HTTP, inspected via vision (`read_file` / `view_file`), and attached in Discord (and PR body when applicable).
+**Gate**: No visible UI change is complete until screenshotted over live HTTP, inspected via vision (`read_file` / `view_file`), and attached in Discord (and PR body when applicable). When proposing UI, layout, palette, or theme options, visual redesigns, or interactive mockups for user review, also build and publish a live single-file interactive preview from the real components (Section 2.1) and share its verified HTTP 200 OK `https://<public-host>/preview/<slug>/` link alongside the Discord screenshots by default—not only when asked.
 
 1. **Serve Over HTTP**: Point Playwright (`PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome`), raw CDP, or browser tools at `preview_server.py serve`—never `file://`. Pair built `dist/` with a local mock HTTP/SSE fixture server when the backend is absent.
 2. **Crop to Target**: Shoot at target viewport/DPR and crop (`locator.screenshot()` or CDP `clip`); save under `/tmp/` or `scratch/`.
@@ -95,13 +96,15 @@ python3 scripts/preview_server.py selftest
 
 ### 2.1 Publish Clickable Mockups
 
+When proposing UI, layout, palette, or theme options, visual redesigns, or interactive mockups for user review, **build and publish a single-file interactive preview from the real production/Storybook components** (never hand-built standalone HTML from grepped content) and include its live link alongside Discord screenshots by default—not only when asked.
+
 Mockups render in an opaque-origin sandboxed iframe, so subresource requests carry no cookies and fail behind Cloudflare Access. Build a single self-contained file (e.g. `vite-plugin-singlefile`, JS and CSS inlined, `base: './'`), then publish it (idempotent: republishing the same slug atomically swaps the version and live-reloads open viewers):
 
 ```bash
 npm run build && tar -czf - -C dist . | curl -fsS -X PUT --data-binary @- "http://preview.aerial/api/v1/previews/<slug>?title=<url-encoded-title>"
 ```
 
-Share the deployment's own live `https://<public-host>/preview/<slug>/` link (host supplied by the deployment config) alongside the Discord screenshots. Multi-file bundles are only reliable on the LAN. The iframe has no `allow-same-origin`, so mockups cannot reach cookies or `/console/` APIs.
+Verify HTTP 200 OK on `http://preview.aerial/api/v1/previews/<slug>` / `https://<public-host>/preview/<slug>/` after publishing (note that `/data/previews` is an ephemeral `emptyDir` wiped on pod rollout, so republish if a link stops serving). Share the deployment's own live `https://<public-host>/preview/<slug>/` link (host supplied by the deployment config) alongside the Discord screenshots. Multi-file bundles are only reliable on the LAN. The iframe has no `allow-same-origin`, so mockups cannot reach cookies or `/console/` APIs.
 
 ## 3. Chart & Dashboard Design Method
 
@@ -122,7 +125,7 @@ Re-verify after the final edit:
 3. Live HTTP cold boot: zero errors/404s, zero eager secondary-route data fetches, Tier 1 adjacent panes paint immediately after idle warming, Tier 2 modals/editors load deferred `.js` chunks only on open (`1.2`, `1.4`).
 4. Resilience & scale: Postel's Law parsers, domain empty copy, boundary timers, strictly windowed large tables (never full-DOM `content-visibility: auto`), and dense SVG topologies verified in live DOM for compound-`<path>` background edges (`O(N)` overview shapes), unmounted zoomed-out node/edge `<text>` labels, per-`<path>` foreground highlight + dimmed background computed styles, and modeless inspectors (`1.1`–`1.5`, `2`).
 5. Interaction & a11y: rAF swipe drags with release cleanup & Pointer/Touch dedup, `<dialog>`/portal modals, `prefers-reduced-motion: reduce`, labeled controls, composited WCAG AA (`1.4`, `1.5`).
-6. Vision self-read of cropped HTTP screenshots (incl. 4x throttled transitions) inspected and attached (`2`).
+6. Vision self-read of cropped HTTP screenshots (incl. 4x throttled transitions) inspected and attached (`2`). For UI, layout, palette, or theme proposals, redesigns, and mockups, also verify the published `/preview/<slug>/` link returns HTTP 200 OK and include it alongside the screenshots (`2.1`).
 
 ## 5. High-Risk Traps to Avoid
 
