@@ -855,14 +855,20 @@ describe('StartpageView', () => {
 
     render(<StartpageView showHeader={false} />);
 
-    // Live telemetry bento: ordered by group.order, auto-spanned wide vs compact with semantic accents.
-    const liveSection = screen.getByRole('region', { name: 'Live telemetry' });
-    const liveCards = Array.from(liveSection.querySelectorAll('[data-card-id]')).map((el) => el.getAttribute('data-card-id'));
+    // Unified Services section: bento widgets above compact tiles with combined count badge.
+    expect(screen.queryByRole('region', { name: 'Live telemetry' })).toBeNull();
+    const servicesSection = screen.getByRole('region', { name: 'Services' });
+    expect(within(servicesSection).getByText('5')).toBeTruthy();
+
+    const bentoSlots = Array.from(servicesSection.querySelectorAll('[data-bento-span]'));
+    expect(bentoSlots).toHaveLength(3);
+    const liveCards = bentoSlots
+      .map((slot) => slot.querySelector('[data-card-id]')?.getAttribute('data-card-id'));
     expect(liveCards).toEqual(['widget-ha', 'widget-dense', 'widget-compact']);
 
-    const haSlot = liveSection.querySelector('[data-card-id="widget-ha"]')?.parentElement;
-    const denseSlot = liveSection.querySelector('[data-card-id="widget-dense"]')?.parentElement;
-    const compactSlot = liveSection.querySelector('[data-card-id="widget-compact"]')?.parentElement;
+    const haSlot = servicesSection.querySelector('[data-card-id="widget-ha"]')?.parentElement;
+    const denseSlot = servicesSection.querySelector('[data-card-id="widget-dense"]')?.parentElement;
+    const compactSlot = servicesSection.querySelector('[data-card-id="widget-compact"]')?.parentElement;
     expect(haSlot?.getAttribute('data-bento-span')).toBe('wide');
     expect(haSlot?.className).toContain('lg:col-span-6');
     expect(denseSlot?.getAttribute('data-bento-span')).toBe('wide');
@@ -872,11 +878,9 @@ describe('StartpageView', () => {
     expect(compactSlot?.className).toContain('lg:col-span-3');
     expect(compactSlot?.querySelector('dl')?.className).not.toContain('sm:grid-cols-3');
 
-    // Services dock: non-widget cards sorted by group.order with tile layout.
-    const dockSection = screen.getByRole('region', { name: 'Services' });
-    const dockCards = Array.from(dockSection.querySelectorAll('[data-card-id]'));
+    // Compact tiles sorted by group.order inside the same Services section.
+    const dockCards = Array.from(servicesSection.querySelectorAll('[data-layout="tile"]'));
     expect(dockCards.map((el) => el.getAttribute('data-card-id'))).toEqual(['tile-a', 'tile-b']);
-    expect(dockCards.every((el) => el.getAttribute('data-layout') === 'tile')).toBe(true);
 
     // External links ribbon: ordered by group.order with external rel protection.
     const bookmarksSection = screen.getByRole('region', { name: 'External links' });
@@ -893,7 +897,7 @@ describe('StartpageView', () => {
     const { rerender } = render(<StartpageView showHeader={false} searchQuery="plain" />);
     expect(screen.getByRole('region', { name: 'External links' })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Plain Link/ })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Live telemetry' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Services' })).toBeNull();
 
     // Matches card by description.
     rerender(<StartpageView showHeader={false} searchQuery="smart home" />);
@@ -908,7 +912,6 @@ describe('StartpageView', () => {
     // Matches nothing -> shows domain empty-search fallback.
     rerender(<StartpageView showHeader={false} searchQuery="zzznomatch" />);
     expect(screen.getByText('No matches for "zzznomatch"')).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Live telemetry' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Services' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'External links' })).toBeNull();
   });

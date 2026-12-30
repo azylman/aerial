@@ -32,6 +32,17 @@
   isolation: isolate;
 }
 
+@layer components {
+  .resource-zone-track {
+    background-image: linear-gradient(
+      to right,
+      rgb(var(--ae-ok-rgb) / 0.24) 0% var(--zone-warn-pct),
+      rgb(var(--ae-accent-rgb) / 0.24) var(--zone-warn-pct) var(--zone-danger-pct),
+      rgb(var(--ae-info-rgb) / 0.24) var(--zone-danger-pct) 100%
+    );
+  }
+}
+
 @keyframes ae-indeterminate-slide {
   0% {
     transform: translateX(-100%) scaleX(0.8);
