@@ -177,7 +177,7 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
   return (
     <section
       aria-label="External links"
-      className="rounded-[14px] border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3.5 py-2.5 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md"
+      className="rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3.5 py-2.5 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h3 className="m-0 shrink-0 font-sans text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">

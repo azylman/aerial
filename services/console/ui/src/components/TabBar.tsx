@@ -71,10 +71,10 @@ const TabButton = memo(function TabButton({
       className={cn(
         'view-tab-btn font-sans no-underline',
         mobile
-          ? 'min-h-12 min-w-0 flex-col gap-[3px] rounded-[6px] px-0.5 py-1 text-[0.65rem]'
+          ? 'min-h-12 min-w-0 flex-col gap-[3px] rounded-md px-0.5 py-1 text-[0.65rem]'
           : collapsed
-            ? 'h-10 w-full gap-0 rounded-[8px] px-0 py-0 text-[0.8125rem]'
-            : 'h-auto min-h-9 w-full justify-start gap-2.5 rounded-[8px] px-2.5 py-2 text-[0.8125rem]',
+            ? 'h-10 w-full gap-0 rounded-lg px-0 py-0 text-[0.8125rem]'
+            : 'h-auto min-h-9 w-full justify-start gap-2.5 rounded-lg px-2.5 py-2 text-[0.8125rem]',
         active
           ? mobile
             ? 'active bg-surface-elevated text-ink'
@@ -96,7 +96,7 @@ const TabButton = memo(function TabButton({
               <span
                 title={count >= 1000 ? String(count) : undefined}
                 className={cn(
-                  'tab-badge rounded-[4px] px-[3px] py-px font-mono text-[0.5625rem] font-semibold leading-[1.1] whitespace-nowrap tabular-nums',
+                  'tab-badge rounded-sm px-[3px] py-px font-mono text-[0.5625rem] font-semibold leading-[1.1] whitespace-nowrap tabular-nums',
                   active
                     ? 'bg-surface text-ink'
                     : 'bg-[var(--ae-glass-inset)] text-ink-muted',
@@ -120,7 +120,7 @@ const TabButton = memo(function TabButton({
                 'tab-badge',
                 collapsed
                   ? 'sr-only'
-                  : 'ml-auto shrink-0 rounded-[4px] px-[5px] py-[1px] font-mono text-[0.7rem] font-semibold tabular-nums',
+                  : 'ml-auto shrink-0 rounded-sm px-[5px] py-[1px] font-mono text-[0.7rem] font-semibold tabular-nums',
                 !collapsed &&
                   (active
                     ? 'bg-surface text-ink'

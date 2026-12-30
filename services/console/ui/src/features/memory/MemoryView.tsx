@@ -209,7 +209,7 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
           <span
             data-slot="pill-count"
             className={cn(
-              'rounded-[10px] px-1.5 py-px text-[0.65rem] tabular-nums',
+              'rounded-lg px-1.5 py-px text-[0.65rem] tabular-nums',
               cat === category ? 'bg-white/20 text-inherit' : 'bg-[var(--ae-glass-inset)] text-inherit',
             )}
           >
@@ -231,9 +231,9 @@ function FactsSkeleton() {
           data-slot="fact-skeleton"
           className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
         >
-          <Skeleton variant="line" className="h-[18px] w-[32%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
-          <Skeleton variant="block" className="my-3 h-[50px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
-          <Skeleton variant="line" className="h-[14px] w-[48%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+          <Skeleton variant="line" className="h-[18px] w-[32%] rounded-sm bg-[var(--ae-glass-inset)]" />
+          <Skeleton variant="block" className="my-3 h-[50px] w-full rounded-sm bg-[var(--ae-glass-inset)]" />
+          <Skeleton variant="line" className="h-[14px] w-[48%] rounded-sm bg-[var(--ae-glass-inset)]" />
         </div>
       ))}
     </div>

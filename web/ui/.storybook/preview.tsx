@@ -72,7 +72,7 @@ const preview: Preview = {
       storySort: {
         order: [
           'Overview',
-          ['Design System', ['Kitchen Sink', 'Tokens & Surfaces', '*'], '*'],
+          ['Design System', ['Bento Snapshot', 'Kitchen Sink', 'Tokens & Surfaces', '*'], '*'],
           'Compositions',
           ['Pages', ['Settings Panel', 'Operations Dashboard', '*'], '*'],
           'Primitives',

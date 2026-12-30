@@ -22,7 +22,7 @@ function createFixture(t) {
   const scriptDst = path.join(dir, 'scripts', 'check-legacy-css.sh');
   fs.copyFileSync(SCRIPT_SRC, scriptDst);
   fs.chmodSync(scriptDst, 0o755);
-  for (const lib of ['check-css-guard.awk', 'check-html-guard.awk']) {
+  for (const lib of ['check-css-guard.awk', 'check-html-guard.awk', 'check-tsx-style-guard.awk']) {
     fs.copyFileSync(path.join(__dirname, 'lib', lib), path.join(dir, 'scripts', 'lib', lib));
   }
   for (const app of APPS) {
@@ -40,7 +40,7 @@ function runGuard(scriptDst) {
   return spawnSync(scriptDst, [], { encoding: 'utf8' });
 }
 
-test('passes on valid layout, token references, reduced-motion !important, keyframes, and anti-FOUC style', (t) => {
+test('passes on valid layout, token references, keyframes, and anti-FOUC style', (t) => {
   const { dir, scriptDst } = createFixture(t);
   const css = [
     '@import "tailwindcss";',
@@ -62,19 +62,6 @@ test('passes on valid layout, token references, reduced-motion !important, keyfr
     '    color: var(--ae-ink);',
     '    border-color: rgba(var(--ae-accent-rgb), 0.45);',
     '    content: "#ff0000 rgb(0,0,0) !important";',
-    '  }',
-    '',
-    '  @media (prefers-reduced-motion: reduce) {',
-    '    *, *::before, *::after {',
-    '      animation: none !important;',
-    '      transition: none !important;',
-    '    }',
-    '  }',
-    '}',
-    '',
-    '@media (prefers-reduced-motion: reduce) {',
-    '  .step-stage {',
-    '    animation: none !important;',
     '  }',
     '}',
     '',
@@ -148,7 +135,7 @@ test('fails with file:line on hardcoded hex, rgb, rgba, hsl, and hsla literals',
   assert.match(res.stderr, new RegExp(`${rel}:8:.*hsla\\(200`));
 });
 
-test('fails on !important outside reduced-motion and on negated or mixed reduced-motion media queries', (t) => {
+test('fails unconditionally on !important including inside prefers-reduced-motion media queries', (t) => {
   const { dir, scriptDst } = createFixture(t);
   const rel = 'web/site/src/index.css';
   fs.writeFileSync(
@@ -173,7 +160,7 @@ test('fails on !important outside reduced-motion and on negated or mixed reduced
   assert.match(res.stderr, new RegExp(`${rel}:2:.*!important`));
   assert.match(res.stderr, new RegExp(`${rel}:4:.*!important`));
   assert.match(res.stderr, new RegExp(`${rel}:7:.*!important`));
-  assert.doesNotMatch(res.stderr, new RegExp(`${rel}:10:`));
+  assert.match(res.stderr, new RegExp(`${rel}:10:.*!important`));
   assert.match(res.stderr, new RegExp(`${rel}:12:.*!important`));
 });
 
@@ -218,11 +205,6 @@ test('validates @apply statements for colors, legacy names, and importance', (t)
       '.valid {',
       '  @apply flex items-center text-[var(--ae-ink)] bg-[rgb(var(--ae-canvas-rgb)/0.84)] cat-pillar;',
       '}',
-      '@media (prefers-reduced-motion: reduce) {',
-      '  .calm {',
-      '    @apply animate-none! !transition-none bg-(--ae-canvas)! !-mt-2 !important;',
-      '  }',
-      '}',
     ].join('\n'),
   );
   const passRes = runGuard(passFixture.scriptDst);
@@ -246,6 +228,11 @@ test('validates @apply statements for colors, legacy names, and importance', (t)
       '  @apply bg-[linear-gradient(#fff_0%,#000_100%)];',
       '  @apply bg-(--ae-canvas)! !-mt-2;',
       '}',
+      '@media (prefers-reduced-motion: reduce) {',
+      '  .calm {',
+      '    @apply animate-none! !transition-none;',
+      '  }',
+      '}',
     ].join('\n'),
   );
   const failRes = runGuard(failFixture.scriptDst);
@@ -265,6 +252,8 @@ test('validates @apply statements for colors, legacy names, and importance', (t)
   assert.match(failRes.stderr, new RegExp(`${rel}:11:.*#000`));
   assert.match(failRes.stderr, new RegExp(`${rel}:12:.*bg-\\(--ae-canvas\\)!`));
   assert.match(failRes.stderr, new RegExp(`${rel}:12:.*!-mt-2`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:16:.*animate-none!`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:16:.*!transition-none`));
 });
 
 test('fails with file:line on external fonts.googleapis.com <link> tags in app index.html', (t) => {
