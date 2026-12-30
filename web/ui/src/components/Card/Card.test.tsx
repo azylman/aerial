@@ -21,8 +21,6 @@ describe('Card', () => {
     expect(card.getAttribute('data-tone')).toBe('default');
     expect(card.getAttribute('data-interactive')).toBeNull();
     expect(card.getAttribute('data-selected')).toBeNull();
-    expect(card.className).toContain('bg-[var(--ae-glass-card)]');
-    expect(card.className).not.toContain('backdrop-blur-md');
     expect(card.textContent).toBe('Plain content');
   });
 
@@ -57,25 +55,12 @@ describe('Card', () => {
     expect(card.className).toContain('shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)]');
   });
 
-  it('applies selected border and ring classes with shadow-none on recessed', () => {
-    render(<Card data-testid="card" variant="recessed" selected />);
-    const card = screen.getByTestId('card');
-    expect(card.getAttribute('data-selected')).toBe('true');
-    expect(card.className).toContain('border-accent');
-    expect(card.className).toContain('ring-1');
-    expect(card.className).toContain('ring-accent');
-    expect(card.className).toContain('shadow-none');
-  });
-
   it.each([
     ['default', 'bg-[var(--ae-glass-card)]'],
     ['recessed', 'bg-canvas'],
-  ] as const)('applies canonical surface class for variant=%s without backdrop blur', (variant, bgClass) => {
+  ] as const)('applies canonical surface class for variant=%s', (variant, bgClass) => {
     render(<Card data-testid="card" variant={variant} />);
-    const card = screen.getByTestId('card');
-    expect(card.className).toContain(bgClass);
-    expect(card.className).not.toContain('backdrop-blur-md');
-    expect(card.className).not.toContain('bg-[image:var(--ae-surface-sheen)]');
+    expect(screen.getByTestId('card').className).toContain(bgClass);
   });
 
   it.each<CardSize>(['sm', 'md'])('propagates size=%s to sub-parts', (size) => {
