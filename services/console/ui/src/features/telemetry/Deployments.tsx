@@ -219,11 +219,11 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
       >
         <Progress.Track
           size="md"
-          className="deploy-progress-bg h-2 rounded-[4px] border border-[var(--card-border)] bg-surface-elevated"
+          className="deploy-progress-bg"
         >
           <Progress.Indicator
             tone="accent"
-            className="deploy-progress-fill rounded-[4px] bg-[var(--accent-primary)] transition-[width] duration-400 ease-out motion-reduce:transition-none"
+            className="deploy-progress-fill"
           />
         </Progress.Track>
       </Progress.Root>
@@ -276,9 +276,9 @@ export const Deployments = memo(function Deployments() {
           layout="horizontal"
           size="md"
           icon={<span className="pulse-dot healthy" />}
-          title={<span className="font-normal text-[var(--accent-emerald)]">ALL SERVICES IN SYNC // NO PENDING DEPLOYS</span>}
+          title={<span className="font-normal text-ok">ALL SERVICES IN SYNC // NO PENDING DEPLOYS</span>}
           action={<div className="text-ink-muted">FLUX RECONCILING</div>}
-          className="deploy-idle-card border-[var(--card-border)] px-6 py-5 text-[0.85rem] text-ink-muted"
+          className="deploy-idle-card px-6 py-5 text-[0.85rem]"
         />
       ) : (
         deploys.map((dep, i) =>

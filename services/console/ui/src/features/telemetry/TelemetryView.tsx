@@ -28,7 +28,7 @@ const EMPTY_CRONS: readonly CronSchedule[] = Object.freeze([]);
 const EMPTY_ONE_SHOTS: readonly OneShotSchedule[] = Object.freeze([]);
 
 const BENTO_CELL_CLASS =
-  'mb-0 box-border flex min-w-0 flex-col gap-0 p-5 transition-[border-color] duration-200 ease-out hover:border-[var(--card-border-hover)] motion-reduce:transition-none';
+  'mb-0 box-border gap-0 transition-[border-color] duration-200 ease-out hover:border-accent/45 motion-reduce:transition-none';
 
 const SECTION_HEADER_CLASS =
   'section-title-bar section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b-[0.5px] border-[var(--ae-glass-hairline)] pb-2';
@@ -38,7 +38,7 @@ const SECTION_HEADING_CLASS = 'font-[family-name:var(--font-heading)] text-[1.1r
 const SECTION_ACTIONS_CLASS = 'section-actions section-header-actions flex shrink-0 items-center gap-2';
 
 const EXPAND_BTN_CLASS =
-  'task-inspect-btn expand-tasks-btn h-auto min-h-0 shrink-0 cursor-pointer gap-[0.35rem] rounded-[6px] border border-[var(--border-glow)] bg-surface-elevated px-[10px] py-1 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold text-ink hover:border-[var(--card-border-hover)] hover:bg-surface';
+  'task-inspect-btn expand-tasks-btn h-auto min-h-0 gap-[0.35rem] rounded-[6px] px-[10px] py-1 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold';
 
 const OVERVIEW_STATUS_TONE: Readonly<Record<string, BadgeTone>> = {
   running: 'warn',
@@ -48,25 +48,17 @@ const OVERVIEW_STATUS_TONE: Readonly<Record<string, BadgeTone>> = {
   cancelled: 'neutral',
 };
 
-const OVERVIEW_STATUS_CLASS: Readonly<Record<string, string>> = {
-  running: 'border-[rgb(var(--ae-warn-rgb)/0.3)] bg-[rgb(var(--ae-warn-rgb)/0.12)] text-[var(--accent-amber)]',
-  queued: 'border-[var(--card-border)] bg-surface-elevated text-[var(--text-dim)]',
-  completed: 'border-[rgb(var(--ae-ok-rgb)/0.3)] bg-[rgb(var(--ae-ok-rgb)/0.12)] text-[var(--accent-emerald)]',
-  failed: 'border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-[var(--accent-crimson)]',
-  cancelled: 'border-[var(--card-border)] bg-surface-elevated text-ink-muted',
-};
-
 const OVERVIEW_LOADING_CLASS =
-  'overview-build-loading box-border flex items-center justify-center gap-2 rounded-[6px] border border-dashed border-[var(--card-border)] bg-surface-elevated px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-[var(--text-dim)]';
+  'overview-build-loading box-border flex items-center justify-center gap-2 rounded-[6px] border border-dashed border-border bg-surface-elevated px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-[var(--text-dim)]';
 
 const OVERVIEW_EMPTY_CLASS =
-  'overview-build-empty box-border rounded-[6px] border border-dashed border-[var(--card-border)] bg-surface-elevated px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-ink-muted';
+  'overview-build-empty px-4 py-[0.85rem] font-[family-name:var(--font-mono)] text-[0.8rem] text-ink-muted';
 
 const OVERVIEW_ERROR_CLASS =
   'overview-build-error box-border rounded-[6px] border border-dashed border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.05)] px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-[var(--accent-crimson)]';
 
 const OVERVIEW_IDLE_CLASS =
-  'overview-idle-row rounded-[10px] border border-dashed border-border bg-surface-elevated p-4 text-center text-[0.85rem] text-ink-muted';
+  'overview-idle-row p-4 text-[0.85rem] text-ink-muted';
 
 interface KpiCardProps {
   readonly kpiId: string;
@@ -83,7 +75,7 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconClassName }: KpiCard
       variant="surface"
       size="sm"
       data-kpi={kpiId}
-      className="overview-kpi-card gap-2.5 p-4 transition-[border-color] duration-200 ease-out hover:border-[var(--card-border-hover)] motion-reduce:transition-none"
+      className="overview-kpi-card gap-2.5 p-4 transition-[border-color] duration-200 ease-out hover:border-accent/45 motion-reduce:transition-none"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate font-[family-name:var(--font-mono)] text-[0.7rem] font-semibold uppercase tracking-[0.06em] text-ink-muted">
@@ -284,7 +276,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
               setExpandedId(next[0] ?? null);
               setFailed(null);
             }}
-            className="flex flex-col gap-[0.6rem] divide-y-0 rounded-none border-0 bg-transparent"
+            className="gap-[0.6rem] divide-y-0 rounded-none border-0 bg-transparent"
           >
             {topBuilds.map((build, i) => {
               const stats = computeBuildChunkStats(build);
@@ -302,13 +294,13 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                   key={build.id}
                   value={build.id}
                   className={cn(
-                    'overview-build-row box-border flex w-full cursor-default flex-col items-stretch rounded-[10px] border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-[var(--card-border-hover)] hover:bg-surface hover:shadow-[var(--ae-glass-highlight),0_4px_12px_rgb(0_0_0/0.12)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
-                    i === 0 && 'dag-box border-l-[3px] border-l-[var(--accent-primary)]',
-                    expanded && 'expanded border-[var(--accent-primary)] hover:border-[var(--accent-primary)]',
+                    'overview-build-row box-border flex w-full cursor-default flex-col items-stretch rounded-[10px] border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/45 hover:bg-surface hover:shadow-[var(--ae-card-shadow-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    i === 0 && 'dag-box border-l-[3px] border-l-accent',
+                    expanded && 'expanded border-accent hover:border-accent',
                   )}
                 >
                   <Accordion.Header>
-                    <Accordion.Trigger className="overview-build-header gap-2 rounded-[8px] px-4 py-3 font-[inherit] text-inherit hover:bg-transparent">
+                    <Accordion.Trigger className="overview-build-header gap-2 rounded-[8px] font-[inherit] text-inherit hover:bg-transparent">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                         <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
                           <span className="overview-row-title truncate font-[family-name:var(--font-heading)] text-[0.85rem] font-bold text-ink">
@@ -319,10 +311,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                           <Badge
                             tone={OVERVIEW_STATUS_TONE[badge.tone] ?? 'neutral'}
                             size="sm"
-                            className={`overview-status-pill status-${badge.tone} ${cn(
-                              'rounded-[4px] border px-[7px] py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] font-bold uppercase leading-normal tracking-[0.5px]',
-                              OVERVIEW_STATUS_CLASS[badge.tone],
-                            )}`}
+                            className={`overview-status-pill status-${badge.tone} rounded-[4px] px-[7px] font-[family-name:var(--font-mono)] text-[0.68rem] font-bold uppercase tracking-[0.5px]`}
                           >
                             {badge.label}
                           </Badge>
@@ -334,7 +323,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                     </Accordion.Trigger>
                   </Accordion.Header>
                   <Accordion.Panel className="h-auto overflow-visible text-inherit transition-none">
-                    <div className="overview-build-dag mt-1 w-full border-t border-dashed border-[var(--card-border)] pt-3">
+                    <div className="overview-build-dag mt-1 w-full border-t border-dashed border-border pt-3">
                       {resolvedChunks.length > 0 ? (
                         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
                       ) : isPending ? (
@@ -444,7 +433,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
           <Accordion.Root
             value={expandedId === null ? [] : [expandedId]}
             onValueChange={(next) => setExpandedId(next[0] ?? null)}
-            className="flex flex-col gap-[0.6rem] divide-y-0 rounded-none border-0 bg-transparent"
+            className="gap-[0.6rem] divide-y-0 rounded-none border-0 bg-transparent"
           >
             {upcoming.map((item) => {
               const expanded = expandedId === item.id;
@@ -453,12 +442,12 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                   key={item.id}
                   value={item.id}
                   className={cn(
-                    'overview-schedule-row box-border flex w-full flex-col items-stretch rounded-[10px] border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-[var(--card-border-hover)] hover:bg-surface hover:shadow-[var(--ae-glass-highlight),0_4px_12px_rgb(0_0_0/0.12)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
-                    expanded && 'expanded border-[var(--accent-primary)] hover:border-[var(--accent-primary)]',
+                    'overview-schedule-row box-border flex w-full flex-col items-stretch rounded-[10px] border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/45 hover:bg-surface hover:shadow-[var(--ae-card-shadow-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    expanded && 'expanded border-accent hover:border-accent',
                   )}
                 >
                   <Accordion.Header>
-                    <Accordion.Trigger className="overview-schedule-header gap-2 rounded-[8px] px-4 py-3 font-[inherit] text-inherit hover:bg-transparent">
+                    <Accordion.Trigger className="overview-schedule-header gap-2 rounded-[8px] font-[inherit] text-inherit hover:bg-transparent">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                         <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
                           <span className="overview-row-title truncate font-[family-name:var(--font-heading)] text-[0.85rem] font-bold text-ink">

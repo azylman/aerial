@@ -18,7 +18,7 @@ export const ThemeToggle = memo(function ThemeToggle({ className }: ThemeToggleP
       variant="secondary"
       size="sm"
       className={cn(
-        'theme-toggle-btn h-auto min-h-7 gap-1.5 rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2.5 py-1 font-[family-name:var(--font-mono)] text-[11px] font-semibold leading-none text-ink transition-[background-color,border-color,color] duration-150 ease-out hover:border-[var(--card-border-hover)] hover:bg-surface hover:text-ink motion-reduce:transition-none',
+        'theme-toggle-btn gap-1.5 rounded-full px-2.5 font-[family-name:var(--font-mono)] text-[11px] font-semibold leading-none',
         className,
       )}
       aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
