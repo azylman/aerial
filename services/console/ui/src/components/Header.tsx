@@ -225,7 +225,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
       >
         <PermetGauge
           compact={collapsed}
-          {...(collapsed ? {} : { className: 'w-full justify-start rounded-[8px] px-2.5 py-2' })}
+          {...(collapsed ? {} : { className: 'w-full justify-start rounded-lg px-2.5 py-2' })}
         />
         <ThemeToggle
           variant={collapsed ? 'icon' : 'pill'}
