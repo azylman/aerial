@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 import { Card, Field, IconBadge, Slider, Spinner, Toggle, ToggleGroup, cn } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 import type { BuildConcurrencySettings, ResourceLimits } from '../types';
@@ -70,10 +70,18 @@ function buildSliderTicks(
   return ticks;
 }
 
-function buildZoneGradient(min: number, max: number, lightDevStop: number, heavyStop: number): string {
-  const z1 = clampPct(lightDevStop, min, max).toFixed(2);
-  const z2 = clampPct(heavyStop, min, max).toFixed(2);
-  return `linear-gradient(to right, rgb(var(--ae-ok-rgb) / 0.24) 0% ${z1}%, rgb(var(--ae-accent-rgb) / 0.24) ${z1}% ${z2}%, rgb(var(--ae-info-rgb) / 0.24) ${z2}% 100%)`;
+function buildZoneTrackStyle(
+  min: number,
+  max: number,
+  lightDevStop: number,
+  heavyStop: number,
+): CSSProperties {
+  const z1 = `${clampPct(lightDevStop, min, max).toFixed(2)}%`;
+  const z2 = `${clampPct(heavyStop, min, max).toFixed(2)}%`;
+  return {
+    '--zone-warn-pct': z1,
+    '--zone-danger-pct': z2,
+  } as CSSProperties;
 }
 
 const PERFORMANCE_ICON = (
@@ -176,8 +184,8 @@ export function ResourceSettingsSection({
   const cpuSliderMax = Math.max(limits.min_cpus + 1, limits.max_cpus);
   const memSliderMax = Math.max(limits.min_memory_gib + 1, limits.max_memory_gib);
 
-  const cpuZoneBackground = buildZoneGradient(limits.min_cpus, limits.max_cpus, 4, 8);
-  const memZoneBackground = buildZoneGradient(limits.min_memory_gib, limits.max_memory_gib, 12, 24);
+  const cpuZoneStyle = buildZoneTrackStyle(limits.min_cpus, limits.max_cpus, 4, 8);
+  const memZoneStyle = buildZoneTrackStyle(limits.min_memory_gib, limits.max_memory_gib, 12, 24);
 
   const cpuTicks = buildSliderTicks(limits.min_cpus, limits.max_cpus, CPU_TIER_STOPS, (v) => `${v}`);
   const memTicks = buildSliderTicks(
@@ -361,8 +369,8 @@ export function ResourceSettingsSection({
                 </div>
                 <Slider.Control className="h-[18px] py-0">
                   <Slider.Track
-                    className="h-1.5"
-                    style={{ background: cpuZoneBackground }}
+                    className="resource-zone-track h-1.5 bg-transparent"
+                    style={cpuZoneStyle}
                   >
                     <Slider.Indicator className="rounded-l-full" />
                     {cpuPips.map((pip) => (
@@ -425,8 +433,8 @@ export function ResourceSettingsSection({
                 </div>
                 <Slider.Control className="h-[18px] py-0">
                   <Slider.Track
-                    className="h-1.5"
-                    style={{ background: memZoneBackground }}
+                    className="resource-zone-track h-1.5 bg-transparent"
+                    style={memZoneStyle}
                   >
                     <Slider.Indicator className="rounded-l-full" />
                     {memPips.map((pip) => (
