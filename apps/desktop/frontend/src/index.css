@@ -6,16 +6,6 @@
   color-scheme: light dark;
   font-family: var(--font-sans);
   font-optical-sizing: auto;
-  --ae-segmented-track: rgb(0 0 0 / 0.28);
-  --ae-segmented-active-bg: rgb(var(--ae-ink-muted-rgb) / 0.3);
-  --ae-segmented-active-shadow: 0 1px 2px rgb(0 0 0 / 0.32), inset 0 1px 0 rgb(255 255 255 / 0.14);
-}
-
-:root[data-theme='light'],
-html.light {
-  --ae-segmented-track: rgb(0 0 0 / 0.06);
-  --ae-segmented-active-bg: rgb(var(--ae-surface-rgb) / 0.94);
-  --ae-segmented-active-shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 0.5px rgb(0 0 0 / 0.06);
 }
 
 @layer base {
@@ -30,13 +20,6 @@ html.light {
   body {
     font-size: 13px;
     line-height: 1.4;
-  }
-
-  html,
-  body {
-    background:
-      radial-gradient(280px 180px at 50% 0%, rgb(var(--ae-accent-rgb) / 0.14), transparent 72%),
-      rgb(var(--ae-canvas-rgb) / 0.84);
   }
 }
 
