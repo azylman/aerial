@@ -73,7 +73,7 @@ export const PermetGauge = memo(function PermetGauge({ compact = false, classNam
     <div
       title={score.label}
       className={cn(
-        'permet-gauge status-pill inline-flex items-center rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] font-mono text-[11px] font-semibold leading-none whitespace-nowrap text-ink',
+        'permet-gauge status-pill inline-flex items-center rounded-full border-[0.5px] border-glass-hairline bg-glass-inset font-mono text-[11px] font-semibold leading-none whitespace-nowrap text-ink',
         compact ? 'size-9 justify-center gap-0 p-0' : 'gap-1.5 px-2.5 py-1.5',
         className,
       )}
@@ -166,13 +166,13 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
       aria-label="Command Rail"
       data-collapsed={collapsed ? 'true' : 'false'}
       className={cn(
-        'command-rail sticky top-0 z-[100] flex h-dvh shrink-0 flex-col border-0 border-r-[0.5px] border-solid border-r-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[16px] transition-[width] duration-200 ease-out [contain:layout_style] motion-reduce:transition-none',
+        'command-rail sticky top-0 z-[100] flex h-dvh shrink-0 flex-col border-0 border-r-[0.5px] border-solid border-r-glass-hairline bg-glass-card shadow-glass-sm backdrop-blur-[16px] transition-[width] duration-200 ease-out [contain:layout_style] motion-reduce:transition-none',
         collapsed ? 'w-[68px]' : 'w-[236px]',
       )}
     >
       <div
         className={cn(
-          'flex shrink-0 border-0 border-b-[0.5px] border-solid border-b-[var(--ae-glass-hairline)]',
+          'flex shrink-0 border-0 border-b-[0.5px] border-solid border-b-glass-hairline',
           collapsed ? 'flex-col items-center gap-2 px-2 py-3' : 'h-[54px] items-center justify-between gap-2 px-3.5',
         )}
       >
@@ -217,7 +217,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
 
       <div
         className={cn(
-          'rail-footer flex shrink-0 flex-col gap-2 border-0 border-t-[0.5px] border-solid border-t-[var(--ae-glass-hairline)]',
+          'rail-footer flex shrink-0 flex-col gap-2 border-0 border-t-[0.5px] border-solid border-t-glass-hairline',
           collapsed ? 'items-center px-2 py-3' : 'p-3',
         )}
       >
@@ -242,7 +242,7 @@ export interface WorkspaceHeaderProps {
 export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }: WorkspaceHeaderProps) {
   if (mobile) {
     return (
-      <header className="hud-header workspace-utility-bar sticky top-0 z-[100] mb-0 min-h-0 w-full shrink-0 rounded-none border-0 border-b-[0.5px] border-solid border-b-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3 py-2 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[16px] [contain:layout_style]">
+      <header className="hud-header workspace-utility-bar sticky top-0 z-[100] mb-0 min-h-0 w-full shrink-0 rounded-none border-0 border-b-[0.5px] border-solid border-b-glass-hairline bg-glass-card px-3 py-2 shadow-glass-sm backdrop-blur-[16px] [contain:layout_style]">
         <div className="hud-header-inner flex w-full flex-wrap items-center justify-between gap-2">
           <div className="brand-block flex min-w-0 items-center gap-2.5">
             <BrandMark />
@@ -260,7 +260,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }:
     );
   }
   return (
-    <header className="hud-header workspace-utility-bar sticky top-0 z-[90] mb-0 flex h-[54px] w-full shrink-0 items-center justify-between gap-4 rounded-none border-0 border-b-[0.5px] border-solid border-b-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-5 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[16px] [contain:layout_style]">
+    <header className="hud-header workspace-utility-bar sticky top-0 z-[90] mb-0 flex h-[54px] w-full shrink-0 items-center justify-between gap-4 rounded-none border-0 border-b-[0.5px] border-solid border-b-glass-hairline bg-glass-card px-5 shadow-glass-sm backdrop-blur-[16px] [contain:layout_style]">
       <WorkspaceTitle />
       <AgentSelector />
     </header>

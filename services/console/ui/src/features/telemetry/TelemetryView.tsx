@@ -31,7 +31,7 @@ const EMPTY_ONE_SHOTS: readonly OneShotSchedule[] = Object.freeze([]);
 const BENTO_CELL_CLASS = 'mb-0 box-border gap-0 motion-reduce:transition-none';
 
 const SECTION_HEADER_CLASS =
-  'section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b-[0.5px] border-[var(--ae-glass-hairline)] pb-2';
+  'section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b-[0.5px] border-glass-hairline pb-2';
 
 const SECTION_TITLE_CLASS = 'flex min-w-0 items-center gap-[0.6rem]';
 const SECTION_HEADING_CLASS = 'font-sans text-[1.1rem] font-bold tracking-[0.5px] text-ink';
@@ -48,12 +48,12 @@ const OVERVIEW_STATUS_TONE: Readonly<Record<string, BadgeTone>> = {
 };
 
 const OVERVIEW_LOADING_CLASS =
-  'overview-build-loading box-border flex items-center justify-center gap-2 rounded-md border border-dashed border-border bg-surface-elevated px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-ink-muted';
+  'overview-build-loading box-border flex items-center justify-center gap-2 rounded-md border border-dashed border-border bg-surface-elevated px-4 py-[0.85rem] text-center font-mono text-[0.8rem] text-ink-muted';
 
 const OVERVIEW_EMPTY_CLASS = 'overview-build-empty';
 
 const OVERVIEW_ERROR_CLASS =
-  'overview-build-error box-border rounded-md border border-dashed border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.05)] px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-danger';
+  'overview-build-error box-border rounded-md border border-dashed border-danger-border bg-danger-soft px-4 py-[0.85rem] text-center font-mono text-[0.8rem] text-danger';
 
 const OVERVIEW_IDLE_CLASS = 'overview-idle-row';
 
@@ -75,7 +75,7 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconClassName }: KpiCard
       className="overview-kpi-card gap-2.5 motion-reduce:transition-none"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="min-w-0 truncate font-[family-name:var(--font-mono)] text-[0.7rem] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+        <span className="min-w-0 truncate font-mono text-[0.7rem] font-semibold uppercase tracking-[0.06em] text-ink-muted">
           {label}
         </span>
         <span
@@ -87,10 +87,10 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconClassName }: KpiCard
           <Icon name={icon} size={13} />
         </span>
       </div>
-      <div className="overview-kpi-value font-[family-name:var(--font-mono)] text-[1.75rem] font-bold leading-none text-ink tabular-nums">
+      <div className="overview-kpi-value font-mono text-[1.75rem] font-bold leading-none text-ink tabular-nums">
         {value}
       </div>
-      <div className="overview-kpi-sub truncate font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted tabular-nums">
+      <div className="overview-kpi-sub truncate font-mono text-[0.72rem] text-ink-muted tabular-nums">
         {sublabel}
       </div>
     </Card>
@@ -313,7 +313,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                           >
                             {badge.label}
                           </Badge>
-                          <span className="overview-chunk-progress whitespace-nowrap font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted tabular-nums">
+                          <span className="overview-chunk-progress whitespace-nowrap font-mono text-[0.72rem] text-ink-muted tabular-nums">
                             {stats.completed}/{stats.total} done{stats.running > 0 ? ` · ${stats.running} active` : ''}
                           </span>
                         </div>
@@ -454,7 +454,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                           </span>
                         </div>
                         <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-                          <span className="overview-cron-expr whitespace-nowrap rounded-sm border border-[rgb(var(--ae-info-rgb)/0.2)] bg-[rgb(var(--ae-info-rgb)/0.08)] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.75rem] text-info">
+                          <span className="overview-cron-expr whitespace-nowrap rounded-sm border border-info-border bg-info-soft px-1.5 py-0.5 font-mono text-[0.75rem] text-info">
                             {item.expr}
                           </span>
                           {item.desc ? (
@@ -467,11 +467,11 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                     </Accordion.Trigger>
                   </Accordion.Header>
                   <Accordion.Panel className="overflow-visible transition-none">
-                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-md border border-[var(--ae-glass-hairline)] border-l-[3px] border-l-accent bg-surface-elevated px-[0.85rem] py-[0.65rem]">
-                      <span className="overview-schedule-prompt-label font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-ink-muted">
+                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-md border border-glass-hairline border-l-[3px] border-l-accent bg-surface-elevated px-[0.85rem] py-[0.65rem]">
+                      <span className="overview-schedule-prompt-label font-mono text-[0.65rem] font-bold tracking-[0.5px] text-ink-muted">
                         PROMPT DIRECTIVE
                       </span>
-                      <div className="overview-schedule-prompt-body break-words whitespace-pre-wrap font-[family-name:var(--font-mono)] text-[0.8rem] leading-[1.45] text-ink">
+                      <div className="overview-schedule-prompt-body break-words whitespace-pre-wrap font-mono text-[0.8rem] leading-[1.45] text-ink">
                         {item.prompt}
                       </div>
                     </div>

@@ -171,7 +171,7 @@ export default function EntityGraphView() {
               data-slot="pill-count"
               className={cn(
                 'rounded-lg px-1.5 py-px text-[0.65rem] tabular-nums',
-                kind === kindFilter ? 'bg-white/20 text-inherit' : 'bg-[var(--ae-glass-inset)] text-inherit',
+                kind === kindFilter ? 'bg-glass-inset text-inherit' : 'bg-surface-muted text-inherit',
               )}
             >
               {counts[kind]}
@@ -180,7 +180,7 @@ export default function EntityGraphView() {
         ))}
       </ToggleGroup>
 
-      <div className="mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted tabular-nums max-[900px]:flex-wrap max-[900px]:gap-x-3 max-[900px]:gap-y-[0.35rem]">
+      <div className="mb-3 flex items-center justify-between px-1 font-mono text-[0.72rem] text-ink-muted tabular-nums max-[900px]:flex-wrap max-[900px]:gap-x-3 max-[900px]:gap-y-[0.35rem]">
         <span aria-live="polite">
           SHOWING {filtered.entities.length} / {allEntities.length} ENTITIES · {filtered.edges.length} EDGES
         </span>
@@ -211,7 +211,7 @@ export default function EntityGraphView() {
 
       {phase === 'error' ? (
         <div
-          className="col-span-full rounded-xl border border-danger bg-[rgb(var(--ae-danger-rgb)/0.06)] px-6 py-10 text-center"
+          className="col-span-full rounded-xl border border-danger bg-danger-soft px-6 py-10 text-center"
           role="alert"
         >
           <h3 className="mb-2 font-sans text-[1.25rem] font-bold tracking-[0.5px] text-danger">

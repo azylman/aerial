@@ -17,10 +17,10 @@ const SERVICE_DOT_TONE: Readonly<Record<string, StatusDotTone>> = {
   unhealthy: 'danger',
 };
 const SERVICE_BADGE_CLASS: Readonly<Record<string, string>> = {
-  healthy: 'border border-[rgb(var(--ae-ok-rgb)/0.3)] bg-[rgb(var(--ae-ok-rgb)/0.12)] text-ok',
-  degraded: 'border border-[rgb(var(--ae-warn-rgb)/0.3)] bg-[rgb(var(--ae-warn-rgb)/0.12)] text-warn',
-  down: 'border border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-danger',
-  unhealthy: 'border border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-danger',
+  healthy: 'border border-ok-border bg-ok-soft text-ok',
+  degraded: 'border border-warn-border bg-warn-soft text-warn',
+  down: 'border border-danger-border bg-danger-soft text-danger',
+  unhealthy: 'border border-danger-border bg-danger-soft text-danger',
 };
 
 /** Enter/Space activate a `role="button"` element, matching native button semantics. */
@@ -40,7 +40,7 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
   const open = (): void => openDrawerFor(svc.name);
   return (
     <div
-      className="service-card relative box-border flex cursor-pointer flex-row items-center justify-between gap-2 rounded-lg border border-border bg-surface-elevated px-2.5 py-2 transition-[background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-accent/50 hover:bg-surface hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none"
+      className="service-card relative box-border flex cursor-pointer flex-row items-center justify-between gap-2 rounded-lg border border-border bg-surface-elevated px-2.5 py-2 transition-[background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-accent-border hover:bg-surface hover:shadow-glass motion-reduce:transition-none"
       role="button"
       tabIndex={0}
       aria-label={`${svc.name} diagnostics`}
@@ -51,7 +51,7 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
         {svc.name}
       </span>
       <div className="flex shrink-0 items-center gap-1.5">
-        <span className="service-uptime whitespace-nowrap font-[family-name:var(--font-mono)] text-[0.7rem] text-ink-muted tabular-nums">
+        <span className="service-uptime whitespace-nowrap font-mono text-[0.7rem] text-ink-muted tabular-nums">
           {formatUptime(svc.uptime_seconds)}
         </span>
         <StatusDot

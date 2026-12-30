@@ -60,19 +60,19 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
   const isPending = !isLoaded && !hasFailed;
 
   return (
-    <div className="build-card-dag mt-[0.15rem] border-t border-[var(--ae-glass-hairline)] pt-[0.85rem]">
+    <div className="build-card-dag mt-[0.15rem] border-t border-glass-hairline pt-[0.85rem]">
       {resolvedChunks.length > 0 ? (
         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
       ) : isPending ? (
-        <div className="overview-build-loading flex items-center gap-2 py-2 font-[family-name:var(--font-mono)] text-xs text-ink-muted">
+        <div className="overview-build-loading flex items-center gap-2 py-2 font-mono text-xs text-ink-muted">
           <StatusDot tone="ok" size="sm" /> LOADING BUILD CHUNKS...
         </div>
       ) : hasFailed ? (
-        <div className="overview-build-error py-2 font-[family-name:var(--font-mono)] text-xs text-danger">
+        <div className="overview-build-error py-2 font-mono text-xs text-danger">
           FAILED TO LOAD BUILD CHUNKS // {failed}
         </div>
       ) : (
-        <div className="overview-build-empty py-2 font-[family-name:var(--font-mono)] text-xs text-ink-muted">
+        <div className="overview-build-empty py-2 font-mono text-xs text-ink-muted">
           NO CHUNKS REGISTERED
         </div>
       )}
@@ -106,7 +106,7 @@ export function ChunkProgress({
 }) {
   return (
     <Progress.Root value={stats.percent} size="sm" tone="accent" active={active} className="gap-[5px]">
-      <div className="build-chunk-progress-header flex justify-between font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted tabular-nums">
+      <div className="build-chunk-progress-header flex justify-between font-mono text-[0.72rem] text-ink-muted tabular-nums">
         <Progress.Label className="build-chunk-progress-label">
           {stats.completed} / {stats.total} {suffix}
         </Progress.Label>
@@ -201,7 +201,7 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
             <h3 className="build-title min-w-0 text-[0.95rem] font-bold leading-[1.3] text-ink">
               {build.title || build.id || 'Untitled Build'}
             </h3>
-            <div className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5 font-[family-name:var(--font-mono)] text-[0.74rem] text-ink-muted tabular-nums">
+            <div className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5 font-mono text-[0.74rem] text-ink-muted tabular-nums">
               <span className="build-time-item">
                 <strong className="font-bold tracking-[0.4px] text-ink-muted">START:</strong> {timing.startText}
               </span>

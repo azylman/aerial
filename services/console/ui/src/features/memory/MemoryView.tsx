@@ -210,7 +210,7 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
             data-slot="pill-count"
             className={cn(
               'rounded-lg px-1.5 py-px text-[0.65rem] tabular-nums',
-              cat === category ? 'bg-white/20 text-inherit' : 'bg-[var(--ae-glass-inset)] text-inherit',
+              cat === category ? 'bg-glass-inset text-inherit' : 'bg-surface-muted text-inherit',
             )}
           >
             {counts[cat]}
@@ -229,7 +229,7 @@ function FactsSkeleton() {
           key={i}
           aria-busy="true"
           data-slot="fact-skeleton"
-          className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
+          className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-glass-hairline bg-glass-card p-5 backdrop-blur-md"
         >
           <Skeleton variant="line" className="h-[18px] w-[32%]" />
           <Skeleton variant="block" className="my-3 h-[50px] w-full" />
@@ -245,7 +245,7 @@ function MemoryError({ message, onRetry }: { readonly message: string; readonly 
     <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
       <div
         role="alert"
-        className="col-span-full rounded-xl border border-danger bg-[rgb(var(--ae-danger-rgb)/0.06)] px-6 py-10 text-center"
+        className="col-span-full rounded-xl border border-danger bg-danger-soft px-6 py-10 text-center"
       >
         <h3 className="mb-2 font-sans text-[1.25rem] font-bold tracking-[0.5px] text-danger">
           <Glyph name="bolt" /> Unable to reach memory store
@@ -392,7 +392,7 @@ export default function MemoryView() {
 
           <CategoryPills index={index} loaded={data !== null} category={category} onSelect={setCategory} />
 
-          <div className="mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted tabular-nums">
+          <div className="mb-3 flex items-center justify-between px-1 font-mono text-[0.72rem] text-ink-muted tabular-nums">
             <span id="memory-results-count" aria-live="polite">{resultsLabel(visible.length, index.length)}</span>
             <span className="opacity-70">Press Esc to clear search</span>
           </div>

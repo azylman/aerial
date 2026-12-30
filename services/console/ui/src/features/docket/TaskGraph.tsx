@@ -13,7 +13,7 @@ const GROUP_AREA: Readonly<Record<GraphGroup['key'], string>> = {
 };
 
 const NODE_BASE =
-  'docket-node flex min-h-[44px] w-full flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-[var(--ae-glass-hairline)] bg-surface-elevated px-3 py-2 text-left font-[inherit] text-[0.8rem] text-ink';
+  'docket-node flex min-h-[44px] w-full flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-glass-hairline bg-surface-elevated px-3 py-2 text-left font-[inherit] text-[0.8rem] text-ink';
 
 function GraphNode({ node, isRelated }: { readonly node: DocketTaskSummaryDTO; readonly isRelated: boolean }) {
   return (
@@ -21,7 +21,7 @@ function GraphNode({ node, isRelated }: { readonly node: DocketTaskSummaryDTO; r
       type="button"
       className={cn(
         NODE_BASE,
-        'cursor-pointer hover:border-accent/50 focus-visible:border-accent/50 focus-visible:outline-none',
+        'cursor-pointer hover:border-accent-border focus-visible:border-accent-border focus-visible:outline-none',
         isRelated && 'min-[720px]:w-auto',
       )}
       data-task-id={node.id}
@@ -53,7 +53,7 @@ export function TaskGraph({ task }: { readonly task: DocketTaskDTO }) {
         <span
           className={cn(
             NODE_BASE,
-            'docket-node-current border-info shadow-[0_0_0_1px_var(--ae-info)]',
+            'docket-node-current border-info ring-1 ring-info',
           )}
           aria-current="true"
         >

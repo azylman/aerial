@@ -28,7 +28,7 @@ const SECTION_TITLE_CLASS =
   'entity-inspector-section-title m-0 text-[0.74rem] font-extrabold uppercase tracking-[0.05em] text-ink-muted tabular-nums';
 
 const NEIGHBOR_BTN_CLASS =
-  'entity-neighbor-btn cursor-pointer appearance-none rounded-md border border-[rgb(var(--ae-accent-rgb)/0.35)] bg-[rgb(var(--ae-accent-rgb)/0.12)] px-[0.55rem] py-[0.18rem] text-[0.78rem] font-bold text-ink transition-[opacity,transform,border-color] duration-150 ease-out hover:border-accent motion-reduce:transition-none';
+  'entity-neighbor-btn cursor-pointer appearance-none rounded-md border border-accent-border bg-accent-soft px-[0.55rem] py-[0.18rem] text-[0.78rem] font-bold text-ink transition-[opacity,transform,border-color] duration-150 ease-out hover:border-accent motion-reduce:transition-none';
 
 export const EntityInspector = memo(function EntityInspector({
   entity,

@@ -37,11 +37,11 @@ const SECTION_BADGE_BASE =
 
 /** Canonical Tailwind class strings for Telemetry section status badges. */
 export const SECTION_BADGE_CLASS = {
-  neutral: `${SECTION_BADGE_BASE} border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] text-ink`,
-  live: `${SECTION_BADGE_BASE} border-[rgb(var(--ae-ok-rgb)/0.3)] bg-[rgb(var(--ae-ok-rgb)/0.12)] text-ok`,
-  active: `${SECTION_BADGE_BASE} border-[rgb(var(--ae-accent-rgb)/0.3)] bg-[rgb(var(--ae-accent-rgb)/0.12)] text-accent`,
-  failed: `${SECTION_BADGE_BASE} border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-danger`,
-  swapping: `${SECTION_BADGE_BASE} border-[rgb(var(--ae-info-rgb)/0.3)] bg-[rgb(var(--ae-info-rgb)/0.12)] text-info`,
+  neutral: `${SECTION_BADGE_BASE} border-glass-hairline bg-glass-inset text-ink`,
+  live: `${SECTION_BADGE_BASE} border-ok-border bg-ok-soft text-ok`,
+  active: `${SECTION_BADGE_BASE} border-accent-border bg-accent-soft text-accent`,
+  failed: `${SECTION_BADGE_BASE} border-danger-border bg-danger-soft text-danger`,
+  swapping: `${SECTION_BADGE_BASE} border-info-border bg-info-soft text-info`,
 } as const;
 
 /** Header badge for DEPLOYMENT PIPELINE: the first matching rule wins. */

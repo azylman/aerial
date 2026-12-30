@@ -68,7 +68,7 @@ export const WeatherStrip = memo(function WeatherStrip() {
 
   if (loading && weather === null) {
     return (
-      <div className="flex items-center gap-2 rounded-full border border-border bg-[var(--ae-glass-card)] px-3 py-1.5 backdrop-blur-md">
+      <div className="flex items-center gap-2 rounded-full border border-border bg-glass-card px-3 py-1.5 backdrop-blur-md">
         <Spinner size="xs" label="Loading weather" />
         <Skeleton variant="line" className="h-3 w-24" />
       </div>
@@ -86,7 +86,7 @@ export const WeatherStrip = memo(function WeatherStrip() {
   return (
     <div
       aria-label="Current weather"
-      className="flex flex-wrap items-center gap-2.5 rounded-full border border-border bg-[var(--ae-glass-card)] px-3.5 py-1.5 text-xs text-ink backdrop-blur-md"
+      className="flex flex-wrap items-center gap-2.5 rounded-full border border-border bg-glass-card px-3.5 py-1.5 text-xs text-ink backdrop-blur-md"
     >
       <span className="inline-flex items-center gap-1.5 font-semibold text-accent">
         <StartpageIcon name="sun" size={14} />
@@ -177,10 +177,10 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
   return (
     <section
       aria-label="External links"
-      className="rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3.5 py-2.5 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md"
+      className="rounded-xl border border-glass-hairline bg-glass-card px-3.5 py-2.5 shadow-glass-sm backdrop-blur-md"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h3 className="m-0 shrink-0 font-sans text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
+        <h3 className="m-0 shrink-0 font-sans text-[11px] font-semibold tracking-[0.04em] text-ink-muted uppercase">
           External links
         </h3>
         {bookmarks.map((group) => (
@@ -196,7 +196,7 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
                       target={external ? '_blank' : undefined}
                       rel={external ? 'noopener noreferrer' : undefined}
                       title={item.description}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-2.5 py-1 text-xs font-medium text-ink no-underline transition-[border-color,color,background-color] duration-150 ease-out hover:border-accent/50 hover:text-accent motion-reduce:transition-none"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-2.5 py-1 text-xs font-medium text-ink no-underline transition-[border-color,color,background-color] duration-150 ease-out hover:border-accent-border hover:text-accent motion-reduce:transition-none"
                     >
                       {item.icon !== undefined ? (
                         <StartpageIcon name={item.icon} size={13} className="shrink-0 text-accent" />

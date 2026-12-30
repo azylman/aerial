@@ -215,7 +215,7 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
             data-slot="pill-count"
             className={cn(
               'rounded-lg px-1.5 py-px text-[0.65rem] tabular-nums',
-              pill === filter ? 'bg-white/20 text-inherit' : 'bg-[var(--ae-glass-inset)] text-inherit',
+              pill === filter ? 'bg-glass-inset text-inherit' : 'bg-surface-muted text-inherit',
             )}
           >
             {counts[pill]}
@@ -232,7 +232,7 @@ function BuildsSkeleton() {
       key={i}
       aria-busy="true"
       data-slot="build-skeleton"
-      className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
+      className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-glass-hairline bg-glass-card p-5 backdrop-blur-md"
     >
       <Skeleton variant="line" className="h-[18px] w-[40%]" />
       <Skeleton variant="block" className="my-3 h-[60px] w-full" />
@@ -335,7 +335,7 @@ export default function BuildsView() {
 
       <BuildsPills index={index} filter={filter} onSelect={setFilter} />
 
-      <div className="mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted">
+      <div className="mb-3 flex items-center justify-between px-1 font-mono text-[0.72rem] text-ink-muted">
         <span id="builds-results-count">{resultsLabel(visible.length, index.length)}</span>
         <span className="opacity-70">Press Esc to clear search</span>
       </div>

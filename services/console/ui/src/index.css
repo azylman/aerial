@@ -503,4 +503,9 @@ html.motion-ready .step-panel.step-active {
   .glance-shim .whitespace-nowrap {
     white-space: nowrap;
   }
+
+  .build-dag-viewport {
+    background-image: radial-gradient(var(--ae-border) 1px, transparent 1px);
+    background-size: 16px 16px;
+  }
 }
