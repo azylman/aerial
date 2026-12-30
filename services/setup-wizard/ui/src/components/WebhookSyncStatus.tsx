@@ -6,7 +6,7 @@ export interface WebhookSyncStatusProps {
   onRetry: () => void;
 }
 
-const SYNC_BANNER_CLASS = 'mt-2 border-0 border-l-[3.5px] rounded-xl text-[0.82rem] leading-[1.45]';
+const SYNC_BANNER_CLASS = 'mt-2';
 
 export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
   if (state.kind === 'idle') {
@@ -20,8 +20,8 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         size="sm"
         role="status"
         aria-live="polite"
-        icon={<Spinner size="sm" className="size-3.5 text-accent" />}
-        className={`${SYNC_BANNER_CLASS} border-l-info`}
+        icon={<Spinner size="sm" />}
+        className={SYNC_BANNER_CLASS}
       >
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <p className="m-0 min-w-0">
@@ -42,7 +42,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         size="sm"
         role="status"
         aria-live="polite"
-        className={`${SYNC_BANNER_CLASS} border-l-ok`}
+        className={SYNC_BANNER_CLASS}
       >
         <div className="flex min-w-0 flex-col gap-1.5">
           <p className="m-0 min-w-0">
@@ -68,7 +68,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         size="sm"
         role="status"
         aria-live="polite"
-        className={`${SYNC_BANNER_CLASS} border-l-warn`}
+        className={SYNC_BANNER_CLASS}
       >
         <div className="flex min-w-0 flex-col gap-1.5">
           <p className="m-0 min-w-0">
@@ -94,7 +94,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         size="sm"
         role="status"
         aria-live="polite"
-        className={`${SYNC_BANNER_CLASS} border-l-info`}
+        className={SYNC_BANNER_CLASS}
       >
         <p className="m-0 min-w-0">
           {state.funnelFqdn
@@ -112,7 +112,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         size="sm"
         role="status"
         aria-live="polite"
-        className={`${SYNC_BANNER_CLASS} border-l-warn`}
+        className={SYNC_BANNER_CLASS}
       >
         <div className="flex min-w-0 flex-col gap-1.5">
           <p className="m-0 min-w-0">
@@ -136,7 +136,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         tone="danger"
         size="sm"
         role="alert"
-        className={`${SYNC_BANNER_CLASS} border-l-danger`}
+        className={SYNC_BANNER_CLASS}
       >
         <div className="flex min-w-0 flex-col gap-1.5">
           <p className="m-0 min-w-0 text-danger">{state.message}</p>
@@ -197,7 +197,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
       tone="danger"
       size="sm"
       role="alert"
-      className={`${SYNC_BANNER_CLASS} border-l-danger`}
+      className={SYNC_BANNER_CLASS}
     >
       <div className="flex min-w-0 flex-col gap-1.5">
         <p className="m-0 min-w-0 text-danger">{state.message}</p>
