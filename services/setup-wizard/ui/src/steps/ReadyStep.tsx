@@ -1,4 +1,4 @@
-import { Badge, Button, Card } from '@aerial/ui';
+import { Button, Card } from '@aerial/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBanner } from '../components/StatusBanner';
 import {
@@ -347,12 +347,11 @@ export default function ReadyStep() {
   }
   const combinedError = errorParts.join(' · ');
   const hasActivationError = introState.kind === 'error' || routinesState.kind === 'error';
-  const summaryBadgeTone = isServicesStarting ? 'info' : hasActivationError ? 'warn' : 'ok';
   const summaryBadgeClass = isServicesStarting
-    ? 'badge-info border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-info'
+    ? 'badge-info inline-flex items-center text-[0.74rem] font-semibold text-info'
     : hasActivationError
-      ? 'badge-warn border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-warn'
-      : "badge-ok gap-[5px] border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
+      ? 'badge-warn inline-flex items-center text-[0.74rem] font-semibold text-warn'
+      : "badge-ok inline-flex items-center gap-[5px] text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
   const summaryBadgeLabel = isServicesStarting
     ? 'Services starting'
     : hasActivationError
@@ -470,7 +469,7 @@ export default function ReadyStep() {
             <Button
               variant="secondary"
               size="sm"
-              className="rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-3.5 text-[0.8rem] font-semibold text-ink hover:border-accent/60"
+              className="rounded-full"
               onClick={handleRetry}
               disabled={introState.kind === 'pending' || routinesState.kind === 'pending'}
             >
@@ -484,9 +483,9 @@ export default function ReadyStep() {
             <span className="text-[0.875rem] font-semibold tracking-[-0.015em] text-ink">
               What&apos;s Active
             </span>
-            <Badge tone={summaryBadgeTone} size="sm" className={summaryBadgeClass}>
+            <span className={summaryBadgeClass}>
               {summaryBadgeLabel}
-            </Badge>
+            </span>
           </div>
 
           <ul className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-3 p-0 sm:grid-cols-2">

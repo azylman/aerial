@@ -95,7 +95,7 @@ export default function WelcomeStep() {
               <Field.Control
                 id="assistant-name-input"
                 type="text"
-                className="h-auto rounded-[14px] border-[var(--ae-hairline)] bg-surface-elevated px-[18px] py-3.5 text-center text-[1.4rem] font-semibold text-ink focus-visible:border-accent focus-visible:ring-accent/45"
+                className="h-auto rounded-[14px] px-[18px] py-3.5 text-center text-[1.4rem] font-semibold"
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
                 placeholder="Aerial"
@@ -135,7 +135,7 @@ export default function WelcomeStep() {
                   >
                     <Combobox.Input
                       id="welcome-timezone-input"
-                      className="h-9 w-full border-[var(--ae-hairline)] bg-surface-elevated pr-8 text-ink"
+                      className="pr-8"
                       placeholder="America/Los_Angeles"
                       autoComplete="off"
                     />
@@ -192,7 +192,8 @@ export default function WelcomeStep() {
             <Button
               type="submit"
               variant="primary"
-              className="h-auto rounded-full px-7 py-[13px] text-[0.96rem] font-semibold shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)]"
+              size="touch"
+              className="rounded-full px-7"
               disabled={saving}
             >
               {saving ? 'Saving…' : 'Get Started →'}

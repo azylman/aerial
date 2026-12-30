@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Field, PasswordField } from '@aerial/ui';
+import { Button, Card, Field, PasswordField } from '@aerial/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import type { ConfigureAddonRequest, ConfigureAddonResponse } from '../api/schemas';
@@ -36,12 +36,6 @@ const CARD_SHELL_CLASS =
 
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
-
-const STEP_INPUT_BASE =
-  'h-auto rounded-[10px] border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
-
-const SECRET_GROUP_BASE =
-  'h-auto rounded-[10px] border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated text-ink focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/40';
 
 const COMPARE_CARD_CLASS =
   'flex min-w-0 flex-col gap-2 rounded-[14px] border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-4 py-3.5 shadow-[var(--ae-card-highlight)]';
@@ -230,24 +224,24 @@ export default function FunnelStep() {
 
   const groupClassName =
     keyValidation.kind === 'invalid'
-      ? `${SECRET_GROUP_BASE} border-danger/55 bg-danger/8 focus-within:border-danger focus-within:ring-danger/40`
+      ? 'border-danger/55 bg-danger/8 focus-within:border-danger focus-within:ring-danger/40'
       : keyValidation.kind === 'valid'
-        ? `${SECRET_GROUP_BASE} border-ok/55 bg-ok/10 focus-within:border-ok focus-within:ring-ok/40`
-        : SECRET_GROUP_BASE;
+        ? 'border-ok/55 bg-ok/10 focus-within:border-ok focus-within:ring-ok/40'
+        : undefined;
 
   const inputClassName =
     keyValidation.kind === 'invalid'
-      ? 'form-input-danger px-[13px] py-[11px] text-[0.93rem] text-ink'
+      ? 'form-input-danger'
       : keyValidation.kind === 'valid'
-        ? 'form-input-ok px-[13px] py-[11px] text-[0.93rem] text-ink'
-        : 'px-[13px] py-[11px] text-[0.93rem] text-ink';
+        ? 'form-input-ok'
+        : undefined;
 
   const cloudflaredHostInputClassName =
     cloudflaredHostnameValidation.kind === 'invalid'
-      ? `${STEP_INPUT_BASE} border-danger/55 bg-danger/8 focus-visible:border-danger focus-visible:ring-danger/40`
+      ? 'border-danger/55 bg-danger/8 focus-visible:border-danger focus-visible:ring-danger/40'
       : cloudflaredHostnameValidation.kind === 'valid'
-        ? `${STEP_INPUT_BASE} border-ok/55 bg-ok/10 focus-visible:border-ok focus-visible:ring-ok/40`
-        : STEP_INPUT_BASE;
+        ? 'border-ok/55 bg-ok/10 focus-visible:border-ok focus-visible:ring-ok/40'
+        : undefined;
 
   function handleSelectProvider(next: WebhookProvider): void {
     if (next === provider) return;
@@ -423,13 +417,9 @@ export default function FunnelStep() {
       <Card variant="glass" className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           {!isConfigured ? (
-            <Badge
-              tone="info"
-              size="sm"
-              className="border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-info"
-            >
+            <span className="text-[0.74rem] font-semibold text-info">
               Optional · Recommended
-            </Badge>
+            </span>
           ) : null}
           <div
             className={`mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] ${
@@ -561,7 +551,7 @@ export default function FunnelStep() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="rounded-full text-[0.78rem] font-semibold text-ink-muted hover:bg-transparent hover:text-accent"
+                  className="rounded-full"
                   onClick={() => {
                     webhookSync.cancel();
                     setAuthKey('');
@@ -644,10 +634,9 @@ export default function FunnelStep() {
                   Cloudflare Tunnel Token
                 </Field.Label>
                 <PasswordField.Root>
-                  <PasswordField.Group className={SECRET_GROUP_BASE}>
+                  <PasswordField.Group>
                     <PasswordField.Input
                       id="cloudflared-tunnel-token"
-                      className="px-[13px] py-[11px] text-[0.93rem] text-ink"
                       value={tunnelToken}
                       onChange={(e) => {
                         setTunnelToken(e.target.value);
@@ -672,14 +661,10 @@ export default function FunnelStep() {
                     Public Webhook Hostname
                   </Field.Label>
                   {cloudflaredHostnameValidation.kind === 'valid' ? (
-                    <Badge
-                      tone="ok"
-                      size="sm"
-                      className="gap-[5px] border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']"
-                    >
+                    <span className="inline-flex items-center gap-[5px] text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']">
                       {CHECK_ICON}
                       Valid hostname
-                    </Badge>
+                    </span>
                   ) : null}
                 </div>
                 <Field.Control
@@ -748,14 +733,10 @@ export default function FunnelStep() {
                     Tailscale Auth Key
                   </Field.Label>
                   {keyValidation.kind === 'valid' ? (
-                    <Badge
-                      tone="ok"
-                      size="sm"
-                      className="gap-[5px] border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']"
-                    >
+                    <span className="inline-flex items-center gap-[5px] text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']">
                       {CHECK_ICON}
                       Valid format
-                    </Badge>
+                    </span>
                   ) : null}
                 </div>
                 <PasswordField.Root>
@@ -859,7 +840,6 @@ export default function FunnelStep() {
                     <Field.Control
                       id="tailscale-hostname"
                       type="text"
-                      className={STEP_INPUT_BASE}
                       value={hostname}
                       onChange={(e) => {
                         const next = e.target.value;
@@ -883,7 +863,7 @@ export default function FunnelStep() {
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
             <Button
               variant="ghost"
-              className="h-auto rounded-full px-5 py-2.5 text-[0.9rem] font-semibold text-ink-muted hover:border-[var(--ae-hairline)] hover:bg-transparent hover:text-ink"
+              className="rounded-full"
               onClick={() => setStep(4)}
             >
               ← Back
@@ -892,7 +872,7 @@ export default function FunnelStep() {
               {isCollapsedSaved ? (
                 <Button
                   variant="primary"
-                  className="h-auto rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-94 hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)]"
+                  className="rounded-full"
                   onClick={() => setStep(6)}
                 >
                   Continue →
@@ -903,7 +883,7 @@ export default function FunnelStep() {
                   : authKey.trim() === '') ? (
                   <Button
                     variant="secondary"
-                    className="h-auto rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink hover:border-accent/60"
+                    className="rounded-full"
                     onClick={handleSkip}
                   >
                     Skip for now →
@@ -912,7 +892,7 @@ export default function FunnelStep() {
                   <Button
                     type="submit"
                     variant="primary"
-                    className="h-auto rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-94 hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)]"
+                    className="rounded-full"
                     disabled={
                       submitState.kind === 'submitting' ||
                       (provider === 'cloudflared'
@@ -931,7 +911,7 @@ export default function FunnelStep() {
                 <>
                   <Button
                     variant="ghost"
-                    className="h-auto rounded-full px-5 py-2.5 text-[0.9rem] font-semibold text-ink-muted hover:border-[var(--ae-hairline)] hover:bg-transparent hover:text-ink"
+                    className="rounded-full"
                     onClick={() => {
                       setAuthKey('');
                       setTunnelToken('');
@@ -955,7 +935,7 @@ export default function FunnelStep() {
                   <Button
                     type="submit"
                     variant="primary"
-                    className="h-auto rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-94 hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)]"
+                    className="rounded-full"
                     disabled={
                       submitState.kind === 'submitting' ||
                       (provider === 'cloudflared'
