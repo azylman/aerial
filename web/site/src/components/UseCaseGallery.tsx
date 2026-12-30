@@ -347,8 +347,8 @@ function CircleCheckIcon({
   tone?: 'ok' | 'warn';
 }) {
   const gradId = useId();
-  const topStop = tone === 'warn' ? '#E59D2C' : '#33A46B';
-  const bottomStop = tone === 'warn' ? '#995A0E' : '#1A5C3A';
+  const topStop = tone === 'warn' ? 'var(--ae-warn)' : 'var(--ae-ok)';
+  const bottomStop = tone === 'warn' ? 'rgb(var(--ae-warn-rgb) / 0.78)' : 'rgb(var(--ae-ok-rgb) / 0.78)';
 
   return (
     <svg
@@ -366,10 +366,10 @@ function CircleCheckIcon({
         </linearGradient>
       </defs>
       <circle cx="8" cy="8" r="7" fill={`url(#${gradId})`} />
-      <circle cx="8" cy="8" r="6.5" stroke="rgba(255, 255, 255, 0.22)" strokeWidth="0.75" />
+      <circle cx="8" cy="8" r="6.5" stroke="var(--ae-accent-fg)" strokeOpacity="0.22" strokeWidth="0.75" />
       <path
         d="M5 8.2L7 10.2L11.2 6"
-        stroke="#F7FAFC"
+        stroke="var(--ae-accent-fg)"
         strokeWidth="1.75"
         strokeLinecap="round"
         strokeLinejoin="round"

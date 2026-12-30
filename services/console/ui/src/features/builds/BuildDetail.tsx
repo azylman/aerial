@@ -18,11 +18,18 @@ const selectDetailError = (s: ConsoleState): string | null => s.builds.detail.er
 
 const EDGE_TONES = ['completed', 'active', 'failed', 'pending'] as const;
 
-const EDGE_STROKE: Readonly<Record<DagEdgeTone, string>> = {
-  completed: 'var(--ae-ok)',
-  active: 'var(--ae-accent)',
-  failed: 'var(--ae-danger)',
-  pending: 'var(--ae-ink-muted)',
+const EDGE_ARROW_FILL_CLASS: Readonly<Record<DagEdgeTone, string>> = {
+  completed: 'fill-ok',
+  active: 'fill-accent',
+  failed: 'fill-danger',
+  pending: 'fill-ink-muted',
+};
+
+const EDGE_PATH_CLASS: Readonly<Record<DagEdgeTone, string>> = {
+  completed: 'stroke-ok stroke-2',
+  active: 'stroke-accent stroke-2',
+  failed: 'stroke-danger stroke-2',
+  pending: 'stroke-ink-muted stroke-[1.85px]',
 };
 
 const NODE_DONE = {
@@ -137,8 +144,7 @@ export function BuildDagGraph({
                 >
                   <path
                     d="M 0 1.5 L 8 5 L 0 8.5 z"
-                    className={`build-dag-arrow arrow-${tone}`}
-                    style={{ fill: EDGE_STROKE[tone] }}
+                    className={cn(`build-dag-arrow arrow-${tone}`, EDGE_ARROW_FILL_CLASS[tone])}
                   />
                 </marker>
               ))}
@@ -146,18 +152,13 @@ export function BuildDagGraph({
             {dag.edges.map((edge) => (
               <path
                 key={`${edge.fromId}->${edge.toId}`}
-                className={`build-dag-edge edge-${edge.tone}`}
+                className={cn(`build-dag-edge edge-${edge.tone}`, 'fill-none', EDGE_PATH_CLASS[edge.tone])}
                 d={edge.path}
                 vectorEffect="non-scaling-stroke"
                 markerEnd={`url(#dag-arrow-${edge.tone})`}
-                style={{
-                  fill: 'none',
-                  stroke: EDGE_STROKE[edge.tone],
-                  strokeWidth: edge.tone === 'pending' ? '1.85px' : '2px',
-                  strokeLinecap: 'round',
-                  strokeLinejoin: 'round',
-                  ...(edge.tone === 'pending' ? { strokeDasharray: '4 3' } : {}),
-                }}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeDasharray={edge.tone === 'pending' ? '4 3' : undefined}
               />
             ))}
           </svg>
