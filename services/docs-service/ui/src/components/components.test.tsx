@@ -2,12 +2,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseMarkdownDocument } from '../markdown';
 import type { SidebarNode } from '../sidebar';
-import { applyTheme, nextTheme, paintTheme, readDomTheme, readStoredTheme, subscribeTheme } from '../theme';
 import { DocView } from './DocView';
 import { MermaidBlock } from './MermaidBlock';
 import { SearchDialog } from './SearchDialog';
 import { Sidebar } from './Sidebar';
-import { ThemeToggle } from './ThemeToggle';
 
 const mermaidInitMock = vi.fn();
 const mermaidRenderMock = vi.fn();
@@ -55,59 +53,6 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-});
-
-describe('theme helpers & ThemeToggle', () => {
-  it('reads, paints, updates meta tag, subscribes, and toggles themes', async () => {
-    const meta = document.createElement('meta');
-    meta.name = 'theme-color';
-    meta.content = '#171324';
-    document.head.appendChild(meta);
-
-    const listener = vi.fn();
-    const unsub = subscribeTheme(listener);
-
-    paintTheme('light');
-    expect(meta.content).toBe('#ebe5da');
-    expect(readDomTheme()).toBe('light');
-    expect(nextTheme('light')).toBe('dark');
-    expect(nextTheme('dark')).toBe('light');
-
-    applyTheme('dark');
-    expect(readStoredTheme()).toBe('dark');
-    expect(listener).toHaveBeenCalledWith('dark');
-
-    // Storage failures must not prevent applyTheme or ThemeToggle from switching themes.
-    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new DOMException('quota exceeded', 'QuotaExceededError');
-    });
-    const onThemeChange = vi.fn();
-    const { rerender } = render(<ThemeToggle theme="dark" onThemeChange={onThemeChange} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to light theme' }));
-    expect(onThemeChange).toHaveBeenCalledWith('light');
-    expect(document.documentElement.dataset.theme).toBe('light');
-    setItemSpy.mockRestore();
-
-    rerender(<ThemeToggle theme="light" onThemeChange={onThemeChange} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to dark theme' }));
-    expect(onThemeChange).toHaveBeenCalledWith('dark');
-    expect(readDomTheme()).toBe('dark');
-    expect(localStorage.getItem('aerial-theme')).toBe('dark');
-    expect(document.cookie).toContain('theme=dark');
-
-    unsub();
-    listener.mockClear();
-    act(() => {
-      document.documentElement.dataset.theme = 'light';
-    });
-    await Promise.resolve();
-    expect(listener).not.toHaveBeenCalled();
-
-    meta.remove();
-    // Covers paintTheme when no meta[name="theme-color"] tag exists.
-    paintTheme('light');
-    expect(readDomTheme()).toBe('light');
-  });
 });
 
 describe('MermaidBlock', () => {
@@ -562,7 +507,6 @@ describe('DocView', () => {
         state={{ status: 'loading', filePath: 'README.md' }}
         anchorId={null}
         theme="dark"
-        onThemeChange={vi.fn()}
         onOpenMobileMenu={onOpenMobileMenu}
         onOpenSearch={onOpenSearch}
         onNavigate={onNavigate}
@@ -581,7 +525,6 @@ describe('DocView', () => {
         state={{ status: 'error', filePath: 'README.md', message: 'Boom' }}
         anchorId={null}
         theme="dark"
-        onThemeChange={vi.fn()}
         onOpenMobileMenu={onOpenMobileMenu}
         onOpenSearch={onOpenSearch}
         onNavigate={onNavigate}
@@ -601,7 +544,6 @@ describe('DocView', () => {
         state={{ status: 'ready', filePath: 'missing.md', doc, notFound: true }}
         anchorId="beta"
         theme="dark"
-        onThemeChange={vi.fn()}
         onOpenMobileMenu={onOpenMobileMenu}
         onOpenSearch={onOpenSearch}
         onNavigate={onNavigate}
@@ -610,8 +552,8 @@ describe('DocView', () => {
     );
 
     expect(screen.getByText('404')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Copy go snippet' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Copy code snippet' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy go code' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy text code' })).toBeTruthy();
     await waitFor(() => {
       expect(screen.getByRole('img', { name: 'Mermaid diagram' })).toBeTruthy();
     });
@@ -665,7 +607,6 @@ describe('DocView', () => {
         state={{ status: 'ready', filePath: 'README.md', doc, notFound: false }}
         anchorId="does-not-exist"
         theme="dark"
-        onThemeChange={vi.fn()}
         onOpenMobileMenu={onOpenMobileMenu}
         onOpenSearch={onOpenSearch}
         onNavigate={onNavigate}
@@ -705,7 +646,6 @@ describe('DocView', () => {
         state={{ status: 'ready', filePath: 'guide/index.md', doc, notFound: false }}
         anchorId={null}
         theme="dark"
-        onThemeChange={vi.fn()}
         onOpenMobileMenu={vi.fn()}
         onOpenSearch={vi.fn()}
         onNavigate={vi.fn()}
@@ -722,7 +662,7 @@ describe('DocView', () => {
     expect(checkbox.disabled).toBe(true);
     const details = screen.getByText('More').closest('details') as HTMLDetailsElement;
     expect(details.open).toBe(true);
-    const copyBtn = screen.getByRole('button', { name: 'Copy ts snippet' });
+    const copyBtn = screen.getByRole('button', { name: 'Copy ts code' });
     expect(copyBtn.closest('li')).toBeTruthy();
     const fallback = screen.getByText('plain fallback');
     expect(fallback.getAttribute('data-doc-embed')).toBeNull();

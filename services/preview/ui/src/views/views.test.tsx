@@ -81,8 +81,7 @@ describe('IndexView', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const onToggleTheme = vi.fn();
-    render(<IndexView theme="dark" onToggleTheme={onToggleTheme} />);
+    render(<IndexView />);
     expect(screen.getByText('Loading previews')).toBeTruthy();
 
     await act(async () => {
@@ -121,9 +120,6 @@ describe('IndexView', () => {
     });
     expect(screen.getByText('8m ago')).toBeTruthy();
     expect(screen.getByText('1h 56m left')).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to light theme' }));
-    expect(onToggleTheme).toHaveBeenCalledTimes(1);
   });
 
   it('shows error banner on failure and retries successfully', async () => {
@@ -133,7 +129,7 @@ describe('IndexView', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ has_storybook: false, items: [] }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<IndexView theme="light" onToggleTheme={vi.fn()} />);
+    render(<IndexView />);
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeTruthy();
     });
@@ -148,7 +144,7 @@ describe('IndexView', () => {
 
   it('handles non-Error rejection message', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce('string boom'));
-    render(<IndexView theme="dark" onToggleTheme={vi.fn()} />);
+    render(<IndexView />);
     await waitFor(() => {
       expect(screen.getByText('Failed to load previews')).toBeTruthy();
     });
@@ -167,7 +163,7 @@ describe('IndexView', () => {
         ),
       ),
     );
-    render(<IndexView theme="dark" onToggleTheme={vi.fn()} />);
+    render(<IndexView />);
     await waitFor(() => {
       expect(screen.getByText('unknown')).toBeTruthy();
       expect(screen.getByText('active')).toBeTruthy();
@@ -195,7 +191,7 @@ describe('ShellView', () => {
       .mockRejectedValueOnce(new Error('offline'));
     vi.stubGlobal('fetch', fetchMock);
 
-    const { unmount } = render(<ShellView slug="demo" theme="dark" onToggleTheme={vi.fn()} />);
+    const { unmount } = render(<ShellView slug="demo" />);
     expect(screen.getByText('Loading preview...')).toBeTruthy();
 
     await waitFor(() => {
@@ -315,11 +311,11 @@ describe('ShellView', () => {
         'fetch',
         vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ error: 'nope' }), { status: tc.status })),
       );
-      render(<ShellView slug="missing" theme="dark" onToggleTheme={vi.fn()} />);
+      render(<ShellView slug="missing" />);
       await waitFor(() => {
         expect(screen.getByText(tc.expected)).toBeTruthy();
       });
-      expect(screen.getByRole('link', { name: 'Back to Previews' }).getAttribute('href')).toBe('/preview/');
+      expect(screen.getByRole('button', { name: 'Back to Previews' }).getAttribute('href')).toBe('/preview/');
       cleanup();
     }
 
@@ -329,7 +325,7 @@ describe('ShellView', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'server err' }), { status: 500 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ ...detailPayload, expires_at: '' }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
-    render(<ShellView slug="demo" theme="dark" onToggleTheme={vi.fn()} />);
+    render(<ShellView slug="demo" />);
     await waitFor(() => {
       expect(screen.getByText('server err')).toBeTruthy();
     });
@@ -353,7 +349,7 @@ describe('ShellView', () => {
         ),
       );
     vi.stubGlobal('fetch', fetchMock);
-    render(<ShellView slug="demo" theme="dark" onToggleTheme={vi.fn()} />);
+    render(<ShellView slug="demo" />);
     await waitFor(() => {
       expect(screen.getByText('load failed')).toBeTruthy();
     });
@@ -380,7 +376,7 @@ describe('ShellView', () => {
       }),
     );
 
-    const { unmount } = render(<ShellView slug="demo" theme="light" onToggleTheme={vi.fn()} />);
+    const { unmount } = render(<ShellView slug="demo" />);
     unmount();
     expect(capturedSignal?.aborted).toBe(true);
     await act(async () => {
@@ -397,7 +393,7 @@ describe('ShellView', () => {
         ),
       ),
     );
-    render(<ShellView slug="demo" theme="light" onToggleTheme={vi.fn()} />);
+    render(<ShellView slug="demo" />);
     await waitFor(() => {
       expect(screen.getByText('expired')).toBeTruthy();
     });
