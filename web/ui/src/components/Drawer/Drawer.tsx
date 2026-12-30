@@ -26,13 +26,13 @@ export type DrawerBodyProps = ComponentPropsWithRef<'div'>;
 export type DrawerCloseProps = BaseDialog.Close.Props;
 
 const BACKDROP_CLASSES =
-  'fixed inset-0 z-40 bg-[rgb(var(--ae-canvas-rgb)/0.6)] data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:opacity-0';
+  'fixed inset-0 z-[var(--ae-z-drawer)] bg-[rgb(var(--ae-canvas-rgb)/0.6)] data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:opacity-0';
 
 const BACKDROP_ANIMATED_CLASSES =
   'backdrop-blur-sm transition-opacity duration-200 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const POPUP_BASE_CLASSES =
-  'fixed z-50 flex flex-col border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain data-[open]:opacity-100 data-[open]:visible data-[open]:translate-x-0 data-[open]:translate-y-0 data-[closed]:pointer-events-none data-[closed]:opacity-0 data-[closed]:invisible';
+  'fixed z-[var(--ae-z-drawer)] flex flex-col border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain data-[open]:opacity-100 data-[open]:visible data-[open]:translate-x-0 data-[open]:translate-y-0 data-[closed]:pointer-events-none data-[closed]:opacity-0 data-[closed]:invisible';
 
 const POPUP_BASE_ANIMATED_CLASSES =
   'backdrop-blur-md transition-[translate,opacity,visibility] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';

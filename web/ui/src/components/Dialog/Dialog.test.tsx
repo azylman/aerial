@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Button } from '../Button/Button';
-import { Dialog } from './Dialog';
+import { Dialog, type DialogSize } from './Dialog';
 
 afterEach(cleanup);
 
@@ -23,6 +23,9 @@ describe('Dialog', () => {
               <Dialog.Close />
             </Dialog.Header>
             <Dialog.Body className="custom-body">Rollout details</Dialog.Body>
+            <Dialog.Footer className="custom-footer">
+              <Dialog.Close render={<Button variant="secondary">Cancel</Button>} />
+            </Dialog.Footer>
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>,
@@ -32,8 +35,10 @@ describe('Dialog', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Confirm deploy' });
     expect(dialog.getAttribute('data-prevent-screen-swipe')).toBe('true');
+    expect(dialog.getAttribute('data-size')).toBe('md');
     expect(dialog.className).toContain('popup-open');
     expect(dialog.querySelector('.custom-header')).not.toBeNull();
+    expect(dialog.querySelector('.custom-footer')).not.toBeNull();
     expect(screen.getByText('Rollout details').className).toContain('custom-body');
     expect(screen.getByText('This rolls out the latest image to the cluster.').className).toContain(
       'custom-desc',
@@ -42,6 +47,46 @@ describe('Dialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each<[DialogSize, string]>([
+    ['sm', 'w-[min(420px,calc(100vw-2rem))]'],
+    ['md', 'w-[min(520px,calc(100vw-2rem))]'],
+    ['lg', 'w-[min(760px,calc(100vw-2rem))]'],
+    ['fullscreen', 'h-[100dvh]'],
+  ])('applies size=%s classes and data-size on Dialog.Popup', (size, expectedClass) => {
+    render(
+      <Dialog.Root open>
+        <Dialog.Portal>
+          <Dialog.Backdrop />
+          <Dialog.Popup size={size} data-testid="sized-dialog">
+            <Dialog.Title>Sized dialog</Dialog.Title>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>,
+    );
+
+    const popup = screen.getByTestId('sized-dialog');
+    expect(popup.getAttribute('data-size')).toBe(size);
+    expect(popup.className).toContain(expectedClass);
+  });
+
+  it('applies flush padding reset when flush={true} on Dialog.Popup', () => {
+    render(
+      <Dialog.Root open>
+        <Dialog.Portal>
+          <Dialog.Backdrop />
+          <Dialog.Popup flush data-testid="flush-dialog">
+            <Dialog.Title>Media preview</Dialog.Title>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>,
+    );
+
+    const popup = screen.getByTestId('flush-dialog');
+    expect(popup.getAttribute('data-flush')).toBe('true');
+    expect(popup.className).toContain('overflow-hidden');
+    expect(popup.className).toContain('p-0');
   });
 
   it('preserves accessible name and sizing for custom close children and render prop buttons', () => {

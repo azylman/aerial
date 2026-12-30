@@ -3,6 +3,7 @@ import { cn } from '../../lib/cn';
 
 export type CardVariant = 'default' | 'recessed';
 export type CardSize = 'sm' | 'md';
+export type CardPadding = 'none' | 'sm' | 'md';
 export type CardTone = 'default' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
 
 const CardSizeContext = createContext<CardSize>('md');
@@ -10,6 +11,7 @@ const CardSizeContext = createContext<CardSize>('md');
 export interface CardProps extends ComponentPropsWithRef<'div'> {
   variant?: CardVariant;
   size?: CardSize;
+  padding?: CardPadding;
   tone?: CardTone;
   interactive?: boolean;
   selected?: boolean;
@@ -29,13 +31,19 @@ export interface CardFooterProps extends ComponentPropsWithRef<'div'> {
 
 const VARIANT_CLASSES: Record<CardVariant, string> = {
   default:
-    'rounded-[24px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[14px]',
-  recessed: 'rounded-[16px] border-border bg-canvas text-ink shadow-none',
+    'rounded-[var(--ae-radius-xl)] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[14px]',
+  recessed: 'rounded-[var(--ae-radius-xl)] border-border bg-canvas text-ink shadow-none',
 };
 
-const SIZE_CLASSES: Record<CardSize, string> = {
-  sm: 'gap-3 p-3.5 text-xs',
-  md: 'gap-4 p-5 text-sm',
+const SIZE_TEXT_CLASSES: Record<CardSize, string> = {
+  sm: 'text-xs',
+  md: 'text-sm',
+};
+
+const PADDING_CLASSES: Record<CardPadding, string> = {
+  none: 'gap-0 p-0',
+  sm: 'gap-3 p-3.5',
+  md: 'gap-4 p-5',
 };
 
 const TONE_CLASSES: Record<CardTone, string> = {
@@ -60,6 +68,7 @@ const FOOTER_SIZE_CLASSES: Record<CardSize, string> = {
 export function Card({
   variant = 'default',
   size = 'md',
+  padding,
   tone = 'default',
   interactive = false,
   selected = false,
@@ -67,18 +76,22 @@ export function Card({
   children,
   ...props
 }: CardProps) {
+  const resolvedPadding = padding ?? size;
+
   return (
     <CardSizeContext.Provider value={size}>
       <div
         data-variant={variant}
         data-size={size}
+        data-padding={resolvedPadding}
         data-tone={tone}
         data-interactive={interactive ? 'true' : undefined}
         data-selected={selected ? 'true' : undefined}
         className={cn(
           'relative flex min-w-0 flex-col overflow-hidden border',
           VARIANT_CLASSES[variant],
-          SIZE_CLASSES[size],
+          SIZE_TEXT_CLASSES[size],
+          PADDING_CLASSES[resolvedPadding],
           TONE_CLASSES[tone],
           interactive && 'transition-[border-color,box-shadow] duration-150 ease-out hover:border-accent/50',
           selected && 'border-accent ring-1 ring-accent',

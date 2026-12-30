@@ -6,6 +6,7 @@ import {
   CardBody,
   CardFooter,
   CardHeader,
+  type CardPadding,
   type CardSize,
   type CardTone,
 } from './Card';
@@ -61,6 +62,17 @@ describe('Card', () => {
   ] as const)('applies canonical surface class for variant=%s', (variant, bgClass) => {
     render(<Card data-testid="card" variant={variant} />);
     expect(screen.getByTestId('card').className).toContain(bgClass);
+  });
+
+  it.each<[CardPadding, string]>([
+    ['none', 'gap-0 p-0'],
+    ['sm', 'gap-3 p-3.5'],
+    ['md', 'gap-4 p-5'],
+  ])('applies padding classes and data-padding for padding=%s', (padding, paddingClasses) => {
+    render(<Card data-testid="card" padding={padding} />);
+    const card = screen.getByTestId('card');
+    expect(card.getAttribute('data-padding')).toBe(padding);
+    expect(card.className).toContain(paddingClasses);
   });
 
   it.each<CardSize>(['sm', 'md'])('propagates size=%s to sub-parts', (size) => {

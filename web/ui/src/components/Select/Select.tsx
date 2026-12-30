@@ -140,7 +140,7 @@ function SelectPositioner({ sideOffset = 6, className, ...props }: SelectPositio
   return (
     <BaseSelect.Positioner
       sideOffset={sideOffset}
-      className={mergeClassName('z-50 outline-none', className)}
+      className={mergeClassName('z-[var(--ae-z-popover)] outline-none', className)}
       {...props}
     />
   );

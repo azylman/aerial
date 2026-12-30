@@ -57,7 +57,7 @@ function TooltipPositioner({ sideOffset = 6, className, ...props }: TooltipPosit
   return (
     <BaseTooltip.Positioner
       sideOffset={sideOffset}
-      className={mergeClassName('z-50 outline-none', className)}
+      className={mergeClassName('z-[var(--ae-z-tooltip)] outline-none', className)}
       {...props}
     />
   );
