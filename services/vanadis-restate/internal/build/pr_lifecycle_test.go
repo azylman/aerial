@@ -725,10 +725,8 @@ func TestBuildObject_OnDispatchOutcome_ConflictTurnEnded(t *testing.T) {
 func TestBuildObject_PassingCheckDuringConflictPreservesTurnEndedRecovery(t *testing.T) {
 	t.Parallel()
 	const (
-		head      = "abcdef1234567"
-		openPR    = `{"state":"open","merged":false,"head":{"sha":"abcdef1234567","ref":"feat/aerial-pr-c1"}}`
-		pauseMsg  = "🛑 [aerial#42] Conflict remediation turn ended without pushing a new commit or calling fail_chunk. Chunk paused for a decision."
-		buildWake = "[VANADIS BUILD FAILED]\nBuild encountered failures.\nChunk 1 failed: conflict_remediation_no_outcome [c1]"
+		head   = "abcdef1234567"
+		openPR = `{"state":"open","merged":false,"head":{"sha":"abcdef1234567","ref":"feat/aerial-pr-c1"}}`
 	)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/repos/example-owner/aerial/pulls/42", r.URL.Path)
@@ -750,17 +748,10 @@ func TestBuildObject_PassingCheckDuringConflictPreservesTurnEndedRecovery(t *tes
 		Title:    "Chunk 1",
 	}
 	pgStore := seededStoreOnly(t, []model.VanadisBuild{bld}, []model.VanadisChunk{chunk})
-	st := &faultStore{VanadisStore: pgStore}
-	var prompts []string
-	eri := &mockEriClient{
-		promptFn: func(_ context.Context, _, prompt string) error {
-			prompts = append(prompts, prompt)
-			return nil
-		},
-	}
+	eri := &mockEriClient{}
 	exec := executor.NewExecutor("", eri, &deploymentEventRecorder{}, "token", "example-owner", api.Client())
 	exec.GitHubAPIURL = api.URL
-	bo := NewBuildObject("", nil).WithAuthority(st, exec)
+	bo := NewBuildObject("", nil).WithAuthority(pgStore, exec)
 	bo.runtimeFactory = func(restate.ObjectContext) objectRuntime { return newFakeObjectRuntime("b1") }
 
 	// An in-flight passing CI check on the same head SHA must record the check
@@ -794,17 +785,40 @@ func TestBuildObject_PassingCheckDuringConflictPreservesTurnEndedRecovery(t *tes
 	assert.Equal(t, resumeID, eri.LastDispatch.ID)
 	assert.False(t, eri.LastDispatch.SkipIfActive)
 
-	// When the resumed conflict worker also exits on the unchanged head, it
-	// must pause the chunk and alert the thread.
+	// Pause the chunk via a second verdictless conflict turn on the unchanged head.
 	err = bo.OnDispatchOutcome(makeObjectMockContext(t, "b1"), pubsub.DispatchOutcomeEvent{
 		VanadisChunkID: "c1",
 		DispatchID:     resumeID,
 		Status:         "completed",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, "conflict_remediation_no_outcome", strings.Join(pickCalls(st.snapshotCalls(), "FailChunk", "", 1), ""))
-	assert.Equal(t, pauseMsg, eri.LastMsgCont)
-	assert.Equal(t, []string{buildWake}, prompts)
+	pausedBuild, pausedChunks := loadBuild(t, pgStore, "b1")
+	require.Len(t, pausedChunks, 1)
+	assert.Equal(t, statusFailed, pausedChunks[0].Status)
+	assert.Equal(t, "Chunk 1 failed: conflict_remediation_no_outcome", pausedChunks[0].Banner)
+	assert.Equal(t, statusFailed, pausedBuild.Status)
+	pausedAt := pausedChunks[0].CompletedAt
+	require.False(t, pausedAt.IsZero())
+
+	// A passing check arriving after the conflict pause on the same head SHA
+	// must record the check without clearing failed status, banner, timestamp,
+	// or reopening the failed build.
+	err = bo.OnPREvent(makeObjectMockContext(t, "b1"), prwire.PRLifecycleEvent{
+		Event:      "check_updated",
+		Repo:       "aerial",
+		PRNumber:   42,
+		HeadSHA:    head,
+		CheckName:  "Lint",
+		CheckState: "passed",
+	})
+	require.NoError(t, err)
+	afterBuild, afterChunks := loadBuild(t, pgStore, "b1")
+	require.Len(t, afterChunks, 1)
+	assert.Equal(t, statusFailed, afterChunks[0].Status)
+	assert.Equal(t, "Chunk 1 failed: conflict_remediation_no_outcome", afterChunks[0].Banner)
+	assert.True(t, afterChunks[0].CompletedAt.Equal(pausedAt), "completed_at changed from %v to %v", pausedAt, afterChunks[0].CompletedAt)
+	assert.Equal(t, map[string]string{"CI Gate": "passed", "Lint": "passed"}, afterChunks[0].CIChecks)
+	assert.Equal(t, statusFailed, afterBuild.Status)
 }
 
 func TestBuildObject_ActionRepairDeploy_BumpsGenerationAndRetriesDispatch(t *testing.T) {

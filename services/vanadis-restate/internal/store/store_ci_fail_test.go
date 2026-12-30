@@ -348,6 +348,13 @@ func TestPostgresVanadisStore_RecordPRCheckStatus_RecoveryAndSiblings(t *testing
 			wantChecks:    map[string]string{"test": "passed"},
 		},
 		{
+			name:       "conflict-paused pr chunk stays failed and keeps build failed on passed check",
+			checkState: "passed", chunkStatus: "failed", buildStatus: "failed",
+			initialBanner: "Chunk 1 failed: conflict_remediation_no_outcome", initialFailCount: 1,
+			wantStatus: "failed", wantBuildStatus: "failed",
+			wantChecks: map[string]string{"test": "passed"},
+		},
+		{
 			name:          "failed action chunk rejected",
 			checkState:    "passed",
 			chunkStatus:   "failed",
