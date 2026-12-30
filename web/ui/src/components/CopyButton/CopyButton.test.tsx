@@ -320,8 +320,25 @@ describe('CopyButton', () => {
   });
 
   it('uses ClipboardItem with navigator.clipboard.write for function values when available', async () => {
-    const write = vi.fn().mockResolvedValue(undefined);
+    const readBlobText = (blob: Blob) =>
+      typeof blob.text === 'function'
+        ? blob.text()
+        : new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsText(blob);
+          });
+
+    const write = vi.fn().mockImplementation(async (items: MockClipboardItem[]) => {
+      const blob = await items[0]?.items['text/plain'];
+      if (!blob) {
+        throw new Error('Missing text/plain entry');
+      }
+      return blob;
+    });
     const writeText = vi.fn().mockResolvedValue(undefined);
+    const onCopy = vi.fn();
     const origClipboardItem = globalThis.ClipboardItem;
     class MockClipboardItem {
       constructor(public readonly items: Record<string, Blob | Promise<Blob>>) {}
@@ -338,16 +355,92 @@ describe('CopyButton', () => {
     });
 
     try {
-      render(<CopyButton value={async () => 'safari safe'} />);
+      const { rerender } = render(
+        <CopyButton value={async () => 'safari safe'} onCopy={onCopy} resetDelay={1000} />,
+      );
       const button = screen.getByRole('button', { name: 'Copy to clipboard' });
 
       await act(async () => {
         fireEvent.click(button);
         await Promise.resolve();
+        await Promise.resolve();
       });
 
       expect(write).toHaveBeenCalledTimes(1);
       expect(writeText).not.toHaveBeenCalled();
+      const successBlob = (await write.mock.results[0]?.value) as Blob;
+      expect(successBlob.type).toBe('text/plain');
+      expect(await readBlobText(successBlob)).toBe('safari safe');
+      expect(onCopy).toHaveBeenCalledTimes(1);
+      expect(onCopy).toHaveBeenLastCalledWith(true);
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      onCopy.mockClear();
+      write.mockClear();
+      rerender(<CopyButton value={async () => ''} onCopy={onCopy} resetDelay={1000} />);
+      await act(async () => {
+        fireEvent.click(button);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(button.getAttribute('data-failed')).toBe('true');
+      expect(onCopy).toHaveBeenCalledTimes(1);
+      expect(onCopy).toHaveBeenLastCalledWith(false);
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      onCopy.mockClear();
+      write.mockClear();
+      rerender(
+        <CopyButton
+          value={async () => {
+            throw new Error('boom');
+          }}
+          onCopy={onCopy}
+          resetDelay={1000}
+        />,
+      );
+      await act(async () => {
+        fireEvent.click(button);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(button.getAttribute('data-failed')).toBe('true');
+      expect(onCopy).toHaveBeenCalledTimes(1);
+      expect(onCopy).toHaveBeenLastCalledWith(false);
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      onCopy.mockClear();
+      write.mockClear();
+      let resolveFirst!: (value: string) => void;
+      const firstPromise = new Promise<string>((resolve) => {
+        resolveFirst = resolve;
+      });
+      rerender(<CopyButton value={() => firstPromise} onCopy={onCopy} resetDelay={1000} />);
+      await act(async () => {
+        fireEvent.click(button);
+        await Promise.resolve();
+      });
+
+      rerender(<CopyButton value="newer value" onCopy={onCopy} resetDelay={1000} />);
+      await act(async () => {
+        fireEvent.click(button);
+        await Promise.resolve();
+      });
+
+      await act(async () => {
+        resolveFirst('stale value');
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      await expect(write.mock.results[0]?.value).rejects.toThrow('Stale copy request');
+      expect(writeText).toHaveBeenCalledWith('newer value');
     } finally {
       Object.defineProperty(globalThis, 'ClipboardItem', {
         value: origClipboardItem,
