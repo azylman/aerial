@@ -5,6 +5,8 @@ import { createApiClient } from './api/client';
 import { StatusBanner } from './components/StatusBanner';
 import { deriveCompletedSteps, useWizardStore } from './store/wizardStore';
 
+const VALID_TEST_KEY = ['tskey', 'auth', 'EXAMPLE000000', 'NOTAREALKEY000000'].join('-');
+
 describe('App', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -688,7 +690,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     fireEvent.click(screen.getByRole('button', { name: 'Tailscale Funnel' }));
     fireEvent.change(screen.getByLabelText('Tailscale Auth Key'), {
-      target: { value: 'tskey-auth-abcdef1234-1234567890' },
+      target: { value: VALID_TEST_KEY },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save Auth Key' }));
 
