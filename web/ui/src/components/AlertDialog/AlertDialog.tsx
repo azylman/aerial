@@ -23,13 +23,13 @@ export type AlertDialogDescriptionProps = BaseAlertDialog.Description.Props;
 export type AlertDialogCloseProps = BaseAlertDialog.Close.Props;
 
 const BACKDROP_CLASSES =
-  'fixed inset-0 z-40 bg-[rgb(var(--ae-canvas-rgb)/0.65)] data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:opacity-0';
+  'fixed inset-0 z-[var(--ae-z-dialog)] bg-[rgb(var(--ae-canvas-rgb)/0.65)] data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:opacity-0';
 
 const BACKDROP_ANIMATED_CLASSES =
   'backdrop-blur-sm transition-opacity duration-200 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const POPUP_CLASSES =
-  'fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[min(460px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain data-[open]:scale-100 data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0';
+  'fixed top-1/2 left-1/2 z-[var(--ae-z-dialog)] flex max-h-[85vh] w-[min(460px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain data-[open]:scale-100 data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0';
 
 const POPUP_ANIMATED_CLASSES =
   'backdrop-blur-md transition-[opacity,scale] duration-200 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';

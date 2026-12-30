@@ -23,9 +23,9 @@
     /* Z-index scale */
     --ae-z-sticky: 20;
     --ae-z-header: 40;
-    --ae-z-popover: 60;
-    --ae-z-drawer: 80;
-    --ae-z-dialog: 100;
+    --ae-z-drawer: 60;
+    --ae-z-dialog: 80;
+    --ae-z-popover: 100;
     --ae-z-toast: 120;
     --ae-z-tooltip: 140;
     /* Sailor HG Fairyfloss (dark) */

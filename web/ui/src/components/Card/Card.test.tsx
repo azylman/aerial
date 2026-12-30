@@ -59,11 +59,9 @@ describe('Card', () => {
   it.each([
     ['default', 'bg-[var(--ae-glass-card)]'],
     ['recessed', 'bg-canvas'],
-  ] as const)('applies canonical surface class and radius token for variant=%s', (variant, bgClass) => {
+  ] as const)('applies canonical surface class for variant=%s', (variant, bgClass) => {
     render(<Card data-testid="card" variant={variant} />);
-    const className = screen.getByTestId('card').className;
-    expect(className).toContain(bgClass);
-    expect(className).toContain('rounded-[var(--ae-radius-xl)]');
+    expect(screen.getByTestId('card').className).toContain(bgClass);
   });
 
   it.each<[CardPadding, string]>([

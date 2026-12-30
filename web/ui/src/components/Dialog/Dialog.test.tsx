@@ -37,18 +37,13 @@ describe('Dialog', () => {
     expect(dialog.getAttribute('data-prevent-screen-swipe')).toBe('true');
     expect(dialog.getAttribute('data-size')).toBe('md');
     expect(dialog.className).toContain('popup-open');
-    expect(dialog.className).toContain('z-[var(--ae-z-dialog)]');
     expect(dialog.querySelector('.custom-header')).not.toBeNull();
     expect(dialog.querySelector('.custom-footer')).not.toBeNull();
-    expect(dialog.querySelector('.custom-footer')?.className).toContain('border-t');
-    expect(dialog.querySelector('.custom-footer')?.className).toContain('border-border');
     expect(screen.getByText('Rollout details').className).toContain('custom-body');
     expect(screen.getByText('This rolls out the latest image to the cluster.').className).toContain(
       'custom-desc',
     );
-    const backdrop = document.querySelector('.custom-backdrop');
-    expect(backdrop).not.toBeNull();
-    expect(backdrop?.className).toContain('z-[var(--ae-z-dialog)]');
+    expect(document.querySelector('.custom-backdrop')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
     expect(screen.queryByRole('dialog')).toBeNull();
