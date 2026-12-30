@@ -92,7 +92,7 @@ export function TopChrome() {
           <Button
             variant="secondary"
             size="sm"
-            className="rounded-full border-[var(--ae-hairline)] bg-[var(--ae-card-bg)] px-3.5 text-[0.84rem] font-semibold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-xl hover:border-accent/60 hover:bg-accent/12"
+            className="rounded-full"
             onClick={openHub}
           >
             ← Overview
@@ -162,7 +162,7 @@ export function TopChrome() {
           <Badge
             tone="ok"
             size="sm"
-            className="status-pill gap-1.5 border-ok/35 bg-ok/10 px-2.5 py-1 text-[0.76rem] font-semibold text-ok"
+            className="status-pill"
             data-state="connected"
             aria-live="polite"
           >
@@ -173,7 +173,7 @@ export function TopChrome() {
         <IconButton
           variant="secondary"
           size="sm"
-          className="size-[34px] rounded-full border-[var(--ae-hairline)] bg-[var(--ae-card-bg)] text-ink-muted shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-xl hover:border-accent/55 hover:text-ink"
+          className="rounded-full"
           aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
           title="Toggle color theme"
           onClick={toggleTheme}

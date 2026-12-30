@@ -1,4 +1,4 @@
-import { Badge, Button, Card, cn } from '@aerial/ui';
+import { Button, Card, cn } from '@aerial/ui';
 import { useEffect, useState } from 'react';
 import { isRecord, type AddonCatalogEntry, type StatusResponse } from '../api/schemas';
 import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
@@ -237,13 +237,9 @@ export default function AddonsPickerStep() {
                     </span>
                     <span className="text-[0.75rem] text-[var(--ae-subtle-ink)]">{sub}</span>
                     {configured ? (
-                      <Badge
-                        tone="ok"
-                        size="sm"
-                        className="gap-[5px] border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']"
-                      >
+                      <span className="inline-flex items-center gap-[5px] text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']">
                         Configured
-                      </Badge>
+                      </span>
                     ) : null}
                   </button>
                 );
@@ -288,7 +284,7 @@ export default function AddonsPickerStep() {
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
           <Button
             variant="ghost"
-            className="h-auto rounded-full px-5 py-2.5 text-[0.9rem] font-semibold text-ink-muted hover:border-[var(--ae-hairline)] hover:bg-transparent hover:text-ink"
+            className="rounded-full"
             onClick={() => setStep(5)}
           >
             ← Back
@@ -296,11 +292,7 @@ export default function AddonsPickerStep() {
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant={selectedCount === 0 ? 'secondary' : 'primary'}
-              className={
-                selectedCount === 0
-                  ? 'h-auto rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink hover:border-accent/60'
-                  : 'h-auto rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-94 hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)]'
-              }
+              className="rounded-full"
               onClick={handlePrimaryAction}
             >
               {primaryActionLabel}

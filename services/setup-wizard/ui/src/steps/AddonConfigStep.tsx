@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Field, PasswordField, Progress, Spinner, Switch } from '@aerial/ui';
+import { Button, Card, Field, PasswordField, Progress, Spinner, Switch } from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import {
@@ -22,37 +22,17 @@ const CARD_SHELL_CENTERED_CLASS =
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 
-const STEP_INPUT_CLASS =
-  'h-auto rounded-[10px] border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
-
-const SECRET_GROUP_CLASS =
-  'h-auto rounded-[10px] border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated text-ink focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/40';
-
-const SECRET_INPUT_CLASS = 'px-[13px] py-[11px] text-[0.93rem] text-ink';
-
 const HELP_STEPS_CLASS =
   'mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-[var(--ae-subtle-ink)]';
 
-const CONFIGURED_BADGE_CLASS =
-  "gap-[5px] border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
-
-const BTN_PRIMARY_CLASS =
-  'h-auto rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-94 hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)]';
-
-const BTN_SECONDARY_CLASS =
-  'h-auto rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink hover:border-accent/60';
-
-const BTN_SECONDARY_SM_CLASS =
-  'h-auto rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-3.5 py-1.5 text-[0.8rem] font-semibold text-ink hover:border-accent/60';
+const CONFIGURED_STATUS_CLASS =
+  "inline-flex items-center gap-[5px] text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
 
 const LINK_PRIMARY_SM_CLASS =
   'btn-primary inline-flex items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent/85 bg-accent px-3.5 py-1.5 text-[0.8rem] font-semibold text-canvas! no-underline! shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline! active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const LINK_SECONDARY_SM_CLASS =
   'inline-flex items-center justify-center gap-1.5 rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-3.5 py-1.5 text-[0.8rem] font-semibold text-ink! no-underline! transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/60 hover:no-underline! active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
-
-const BTN_GHOST_CLASS =
-  'h-auto rounded-full px-5 py-2.5 text-[0.9rem] font-semibold text-ink-muted hover:border-[var(--ae-hairline)] hover:bg-transparent hover:text-ink';
 
 const SUBSTEP_BASE_CLASS =
   'inline-flex min-w-0 cursor-pointer appearance-none items-center gap-1.5 rounded-full border-[0.5px] px-2.5 py-[5px] text-[0.78rem] leading-[1.2] font-semibold transition-[background-color,border-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/55 hover:text-ink active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
@@ -745,10 +725,10 @@ export default function AddonConfigStep() {
             </p>
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 pt-1.5">
-            <Button variant="secondary" className={BTN_SECONDARY_CLASS} onClick={() => setStep(6)}>
+            <Button variant="secondary" className="rounded-full" onClick={() => setStep(6)}>
               Choose Add-ons
             </Button>
-            <Button variant="primary" className={BTN_PRIMARY_CLASS} onClick={() => setStep(8)}>
+            <Button variant="primary" className="rounded-full" onClick={() => setStep(8)}>
               Continue to Finish →
             </Button>
           </div>
@@ -1175,7 +1155,6 @@ export default function AddonConfigStep() {
                   <Field.Control
                     id="google-client-id"
                     type="text"
-                    className={STEP_INPUT_CLASS}
                     value={googleClientId}
                     onChange={(e) => {
                       setGoogleClientId(e.target.value);
@@ -1195,16 +1174,15 @@ export default function AddonConfigStep() {
                       Google OAuth Client Secret
                     </Field.Label>
                     {configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET'] ? (
-                      <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                      <span className={CONFIGURED_STATUS_CLASS}>
                         Configured
-                      </Badge>
+                      </span>
                     ) : null}
                   </div>
                   <PasswordField.Root>
-                    <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                    <PasswordField.Group>
                       <PasswordField.Input
                         id="google-client-secret"
-                        className={SECRET_INPUT_CLASS}
                         value={googleClientSecret}
                         onChange={(e) => {
                           setGoogleClientSecret(e.target.value);
@@ -1282,7 +1260,7 @@ export default function AddonConfigStep() {
                       <Button
                         variant="secondary"
                         size="sm"
-                        className={BTN_SECONDARY_SM_CLASS}
+                        className="rounded-full"
                         onClick={() => void copyToClipboard(googleRedirectUri, setGoogleCopyState)}
                       >
                         {googleCopyState === 'copied'
@@ -1306,7 +1284,6 @@ export default function AddonConfigStep() {
                   <Field.Control
                     id="google-primary-email"
                     type="email"
-                    className={STEP_INPUT_CLASS}
                     value={primaryEmail}
                     onChange={(e) => {
                       setPrimaryEmail(e.target.value);
@@ -1326,7 +1303,6 @@ export default function AddonConfigStep() {
                   <Field.Control
                     id="google-assistant-email"
                     type="email"
-                    className={STEP_INPUT_CLASS}
                     value={assistantEmail}
                     onChange={(e) => {
                       setAssistantEmail(e.target.value);
@@ -1368,14 +1344,14 @@ export default function AddonConfigStep() {
                     {submitState.kind === 'success' || googleOAuthConnected ? (
                       <div className="inline-flex flex-wrap items-center gap-1.5">
                         {submitState.kind === 'success' ? (
-                          <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                          <span className={CONFIGURED_STATUS_CLASS}>
                             Config saved
-                          </Badge>
+                          </span>
                         ) : null}
                         {googleOAuthConnected ? (
-                          <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                          <span className={CONFIGURED_STATUS_CLASS}>
                             Connected
-                          </Badge>
+                          </span>
                         ) : null}
                       </div>
                     ) : null}
@@ -1394,7 +1370,6 @@ export default function AddonConfigStep() {
                       <Field.Control
                         id="google-auth-email"
                         type="email"
-                        className={STEP_INPUT_CLASS}
                         value={googleAuthEmail}
                         onChange={(e) => {
                           setGoogleAuthEmail(e.target.value);
@@ -1448,7 +1423,7 @@ export default function AddonConfigStep() {
                         <Button
                           variant="secondary"
                           size="sm"
-                          className={BTN_SECONDARY_SM_CLASS}
+                          className="rounded-full"
                           disabled={!resolvedGoogleEmail || submitState.kind === 'submitting'}
                           onClick={() => void handleStartGoogleAuth()}
                         >
@@ -1477,7 +1452,7 @@ export default function AddonConfigStep() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  className={BTN_SECONDARY_SM_CLASS}
+                  className="rounded-full"
                   onClick={addBskyAccount}
                 >
                   + Add Bluesky Account
@@ -1493,7 +1468,7 @@ export default function AddonConfigStep() {
                       <Button
                         variant="secondary"
                         size="sm"
-                        className={BTN_SECONDARY_SM_CLASS}
+                        className="rounded-full"
                         onClick={() => setBskyAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
                       >
                         Remove
@@ -1511,7 +1486,6 @@ export default function AddonConfigStep() {
                       <Field.Control
                         id={`bsky-alias-${acct.id}`}
                         type="text"
-                        className={STEP_INPUT_CLASS}
                         value={acct.alias}
                         onChange={(e) =>
                           setBskyAccounts((prev) =>
@@ -1537,7 +1511,6 @@ export default function AddonConfigStep() {
                       <Field.Control
                         id={`bsky-handle-${acct.id}`}
                         type="text"
-                        className={STEP_INPUT_CLASS}
                         value={acct.handle}
                         onChange={(e) =>
                           setBskyAccounts((prev) =>
@@ -1558,16 +1531,15 @@ export default function AddonConfigStep() {
                         </Field.Label>
                         {toEnvSegment(acct.alias) &&
                         configuredKeys[`BSKY_${toEnvSegment(acct.alias)}_APP_PASSWORD`] ? (
-                          <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                          <span className={CONFIGURED_STATUS_CLASS}>
                             Configured
-                          </Badge>
+                          </span>
                         ) : null}
                       </div>
                       <PasswordField.Root>
-                        <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                        <PasswordField.Group>
                           <PasswordField.Input
                             id={`bsky-pw-${acct.id}`}
-                            className={SECRET_INPUT_CLASS}
                             value={acct.appPassword}
                             onChange={(e) =>
                               setBskyAccounts((prev) =>
@@ -1649,7 +1621,6 @@ export default function AddonConfigStep() {
                   <Field.Control
                     id="x-client-id"
                     type="text"
-                    className={STEP_INPUT_CLASS}
                     value={xClientId}
                     onChange={(e) => setXClientId(e.target.value)}
                     placeholder="Client ID"
@@ -1665,16 +1636,15 @@ export default function AddonConfigStep() {
                       X OAuth Client Secret
                     </Field.Label>
                     {configuredKeys['X_OAUTH_CLIENT_SECRET'] ? (
-                      <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                      <span className={CONFIGURED_STATUS_CLASS}>
                         Configured
-                      </Badge>
+                      </span>
                     ) : null}
                   </div>
                   <PasswordField.Root>
-                    <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                    <PasswordField.Group>
                       <PasswordField.Input
                         id="x-client-secret"
-                        className={SECRET_INPUT_CLASS}
                         value={xClientSecret}
                         onChange={(e) => setXClientSecret(e.target.value)}
                         placeholder="Paste secret"
@@ -1720,7 +1690,6 @@ export default function AddonConfigStep() {
                     <Field.Control
                       id="x-callback-base"
                       type="url"
-                      className={STEP_INPUT_CLASS}
                       value={xCallbackBaseUrl}
                       onChange={(e) => {
                         setXCallbackTouched(true);
@@ -1741,7 +1710,7 @@ export default function AddonConfigStep() {
                       <Button
                         variant="secondary"
                         size="sm"
-                        className={BTN_SECONDARY_SM_CLASS}
+                        className="rounded-full"
                         onClick={() => void copyToClipboard(xCallbackFullUrl, setXCopyState)}
                       >
                         {xCopyState === 'copied'
@@ -1784,7 +1753,7 @@ export default function AddonConfigStep() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    className={BTN_SECONDARY_SM_CLASS}
+                    className="rounded-full"
                     onClick={addXAccount}
                   >
                     + Add X Account
@@ -1800,7 +1769,7 @@ export default function AddonConfigStep() {
                         <Button
                           variant="secondary"
                           size="sm"
-                          className={BTN_SECONDARY_SM_CLASS}
+                          className="rounded-full"
                           onClick={() => setXAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
                         >
                           Remove
@@ -1818,7 +1787,6 @@ export default function AddonConfigStep() {
                         <Field.Control
                           id={`x-alias-${acct.id}`}
                           type="text"
-                          className={STEP_INPUT_CLASS}
                           value={acct.alias}
                           onChange={(e) =>
                             setXAccounts((prev) =>
@@ -1890,16 +1858,15 @@ export default function AddonConfigStep() {
                     Home Assistant Connection URL
                   </Field.Label>
                   {configuredKeys['HA_TOKEN'] ? (
-                    <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                    <span className={CONFIGURED_STATUS_CLASS}>
                       Configured
-                    </Badge>
+                    </span>
                   ) : null}
                 </div>
                 <PasswordField.Root>
-                  <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                  <PasswordField.Group>
                     <PasswordField.Input
                       id="ha-token"
-                      className={SECRET_INPUT_CLASS}
                       value={haToken}
                       onChange={(e) => setHaToken(e.target.value)}
                       placeholder="http://homeassistant.local:8086/..."
@@ -1943,16 +1910,15 @@ export default function AddonConfigStep() {
                     Cloudflare API Token
                   </Field.Label>
                   {configuredKeys['CLOUDFLARE_MCP_TOKEN'] ? (
-                    <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                    <span className={CONFIGURED_STATUS_CLASS}>
                       Configured
-                    </Badge>
+                    </span>
                   ) : null}
                 </div>
                 <PasswordField.Root>
-                  <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                  <PasswordField.Group>
                     <PasswordField.Input
                       id="cf-token"
-                      className={SECRET_INPUT_CLASS}
                       value={cfToken}
                       onChange={(e) => setCfToken(e.target.value)}
                       placeholder="Paste token"
@@ -2008,7 +1974,6 @@ export default function AddonConfigStep() {
                   <Field.Control
                     id="twilio-account-sid"
                     type="text"
-                    className={STEP_INPUT_CLASS}
                     value={twilioAccountSid}
                     onChange={(e) => setTwilioAccountSid(e.target.value)}
                     placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
@@ -2024,16 +1989,15 @@ export default function AddonConfigStep() {
                       Twilio Auth Token
                     </Field.Label>
                     {configuredKeys['TWILIO_AUTH_TOKEN'] ? (
-                      <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                      <span className={CONFIGURED_STATUS_CLASS}>
                         Configured
-                      </Badge>
+                      </span>
                     ) : null}
                   </div>
                   <PasswordField.Root>
-                    <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                    <PasswordField.Group>
                       <PasswordField.Input
                         id="twilio-auth-token"
-                        className={SECRET_INPUT_CLASS}
                         value={twilioAuthToken}
                         onChange={(e) => setTwilioAuthToken(e.target.value)}
                         placeholder="Paste auth token"
@@ -2056,7 +2020,6 @@ export default function AddonConfigStep() {
                   <Field.Control
                     id="twilio-from-number"
                     type="tel"
-                    className={STEP_INPUT_CLASS}
                     value={twilioFromNumber}
                     onChange={(e) => setTwilioFromNumber(e.target.value)}
                     placeholder="+15551234567"
@@ -2074,7 +2037,6 @@ export default function AddonConfigStep() {
                     <Field.Control
                       id="twilio-webhook-url"
                       type="url"
-                      className={STEP_INPUT_CLASS}
                       value={twilioWebhookBaseUrl}
                       onChange={(e) => {
                         setTwilioWebhookTouched(true);
@@ -2096,16 +2058,15 @@ export default function AddonConfigStep() {
                       Gemini API Key
                     </Field.Label>
                     {configuredKeys['GEMINI_HARNESS_API_KEY'] ? (
-                      <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                      <span className={CONFIGURED_STATUS_CLASS}>
                         Configured
-                      </Badge>
+                      </span>
                     ) : null}
                   </div>
                   <PasswordField.Root>
-                    <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                    <PasswordField.Group>
                       <PasswordField.Input
                         id="twilio-gemini-key"
-                        className={SECRET_INPUT_CLASS}
                         value={twilioGeminiApiKey}
                         onChange={(e) => setTwilioGeminiApiKey(e.target.value)}
                         placeholder="Paste Gemini API key"
@@ -2126,7 +2087,6 @@ export default function AddonConfigStep() {
                   <Field.Control
                     id="twilio-sms-allowlist"
                     type="text"
-                    className={STEP_INPUT_CLASS}
                     value={twilioSmsAllowlist}
                     onChange={(e) => setTwilioSmsAllowlist(e.target.value)}
                     placeholder="+15559876543, +15551112222"
@@ -2179,13 +2139,9 @@ export default function AddonConfigStep() {
             <div className="flex flex-col gap-2.5 rounded-[14px] border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-4 py-3.5 text-left shadow-[var(--ae-card-highlight)]">
               <div className="flex items-center justify-between gap-2 text-[0.92rem]">
                 <strong>Ask {assistantName} to add it</strong>
-                <Badge
-                  tone="info"
-                  size="sm"
-                  className="border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-info"
-                >
+                <span className="text-[0.74rem] font-semibold text-info">
                   Self-configuring
-                </Badge>
+                </span>
               </div>
               <p className="m-0 text-[0.86rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
                 Once setup finishes, send a message like this in Discord and {assistantName} will
@@ -2198,7 +2154,7 @@ export default function AddonConfigStep() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  className={BTN_SECONDARY_SM_CLASS}
+                  className="rounded-full"
                   onClick={() => void copyToClipboard(customPrompt, setCopyState)}
                 >
                   {copyState === 'copied'
@@ -2241,9 +2197,9 @@ export default function AddonConfigStep() {
                 <div className={OAUTH_PANEL_CLASS}>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <strong>Authorize X Accounts</strong>
-                    <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                    <span className={CONFIGURED_STATUS_CLASS}>
                       Config saved
-                    </Badge>
+                    </span>
                   </div>
                   {hasUnregisteredXAccount ? (
                     <div className="flex flex-col gap-2.5 pt-2" role="status" aria-live="polite">
@@ -2282,9 +2238,9 @@ export default function AddonConfigStep() {
                               Authorize @{alias} on X ↗
                             </a>
                             {connected ? (
-                              <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                              <span className={CONFIGURED_STATUS_CLASS}>
                                 Connected
-                              </Badge>
+                              </span>
                             ) : null}
                           </div>
                         );
@@ -2317,30 +2273,30 @@ export default function AddonConfigStep() {
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
             <div>
-              <Button variant="ghost" className={BTN_GHOST_CLASS} onClick={handleBack}>
+              <Button variant="ghost" className="rounded-full" onClick={handleBack}>
                 ← Back
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {currentAddon === 'custom' ? (
-                <Button variant="primary" className={BTN_PRIMARY_CLASS} onClick={moveNext}>
+                <Button variant="primary" className="rounded-full" onClick={moveNext}>
                   {isLastInQueue ? 'Finish Setup →' : 'Continue →'}
                 </Button>
               ) : submitState.kind === 'success' ? (
                 <>
                   {submitState.response.twilio_webhooks_status === 'error' ? (
-                    <Button type="submit" variant="secondary" className={BTN_SECONDARY_CLASS}>
+                    <Button type="submit" variant="secondary" className="rounded-full">
                       Retry Save
                     </Button>
                   ) : null}
                   {progressionBlocker !== null ? (
-                    <Button variant="ghost" className={BTN_GHOST_CLASS} onClick={moveNext}>
+                    <Button variant="ghost" className="rounded-full" onClick={moveNext}>
                       {isLastInQueue ? 'Skip to Finish' : 'Skip App'}
                     </Button>
                   ) : null}
                   <Button
                     variant="primary"
-                    className={BTN_PRIMARY_CLASS}
+                    className="rounded-full"
                     disabled={progressionBlocker !== null}
                     onClick={moveNext}
                   >
@@ -2349,13 +2305,13 @@ export default function AddonConfigStep() {
                 </>
               ) : (
                 <>
-                  <Button variant="ghost" className={BTN_GHOST_CLASS} onClick={moveNext}>
+                  <Button variant="ghost" className="rounded-full" onClick={moveNext}>
                     {isLastInQueue ? 'Skip to Finish' : 'Skip App'}
                   </Button>
                   <Button
                     type="submit"
                     variant="primary"
-                    className={BTN_PRIMARY_CLASS}
+                    className="rounded-full"
                     disabled={submitState.kind === 'submitting' || progressionBlocker !== null}
                   >
                     {submitState.kind === 'submitting'
