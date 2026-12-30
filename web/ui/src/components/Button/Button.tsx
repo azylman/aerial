@@ -11,16 +11,17 @@ export interface ButtonProps extends BaseButton.Props {
 }
 
 const BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border font-medium whitespace-nowrap select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border font-medium whitespace-nowrap select-none transition-[background-color,border-color,box-shadow,color,opacity,transform] duration-150 ease-out active:translate-y-[0.5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[disabled]:active:translate-y-0 motion-reduce:transition-none';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'border-black/10 bg-[var(--ae-accent-solid)] text-[var(--ae-accent-fg)] hover:bg-[var(--ae-accent-solid-hover)] active:opacity-90 dark:border-white/15',
+    'border-[var(--ae-control-primary-border)] bg-[var(--ae-control-primary-bg)] text-[var(--ae-accent-fg)] shadow-[var(--ae-control-primary-shadow)] hover:bg-[var(--ae-control-primary-bg-hover)] hover:shadow-[var(--ae-control-primary-shadow-hover)] active:opacity-90 data-[disabled]:border-transparent data-[disabled]:bg-[var(--ae-accent-solid)] data-[disabled]:shadow-none',
   secondary:
-    'border-border bg-surface-elevated text-ink hover:border-accent/50 hover:bg-surface active:opacity-90',
+    'border-[var(--ae-control-secondary-border)] bg-[var(--ae-control-secondary-bg)] text-ink shadow-[var(--ae-control-secondary-shadow)] backdrop-blur-[10px] hover:border-[var(--ae-control-secondary-border-hover)] hover:bg-[var(--ae-control-secondary-bg-hover)] active:opacity-90 data-[disabled]:shadow-none',
   ghost:
     'border-transparent bg-transparent text-ink-muted hover:bg-surface-elevated hover:text-ink active:opacity-90',
-  danger: 'border-transparent bg-danger text-canvas hover:opacity-90 active:opacity-85',
+  danger:
+    'border-[var(--ae-control-danger-border)] bg-[var(--ae-control-danger-bg)] text-canvas shadow-[var(--ae-control-danger-shadow)] hover:opacity-95 active:opacity-85 data-[disabled]:border-transparent data-[disabled]:bg-danger data-[disabled]:shadow-none',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
