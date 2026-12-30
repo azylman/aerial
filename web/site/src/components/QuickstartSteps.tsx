@@ -339,7 +339,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                         <div className="mt-auto pt-1">
                           <a
                             href={platform.ctaUrl}
-                            className="inline-flex items-center gap-[0.4rem] rounded-lg bg-accent px-6 py-3 font-bold text-canvas no-underline shadow-[var(--ae-glass-shadow-sm)] transition-[transform,opacity] duration-150 ease-out hover:-translate-y-px hover:text-canvas hover:no-underline hover:opacity-[0.92]"
+                            className="inline-flex items-center gap-[0.4rem] rounded-lg bg-accent px-6 py-3 font-bold text-canvas no-underline shadow-glass-sm transition-[transform,opacity] duration-150 ease-out hover:-translate-y-px hover:text-canvas hover:no-underline hover:opacity-[0.92]"
                             target="_blank"
                             rel="noopener noreferrer"
                             data-testid="quickstart-gcp-cta"
@@ -351,7 +351,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
 
                       {platform.id !== 'gcp' && (
                         <div className="terminal-code-block overflow-hidden rounded-lg border border-border bg-canvas">
-                          <div className="terminal-shell-bar flex items-center justify-between border-b border-border bg-[rgb(var(--ae-surface-elevated-rgb)/0.5)] px-[0.85rem] py-[0.4rem] font-mono text-xs text-ink-muted">
+                          <div className="terminal-shell-bar flex items-center justify-between border-b border-border bg-surface-muted px-[0.85rem] py-[0.4rem] font-mono text-xs text-ink-muted">
                             <span>{platform.shell}</span>
                             <span>terminal</span>
                           </div>
