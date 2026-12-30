@@ -225,7 +225,7 @@ export function SkillEvalSection() {
       {/* Featured Engineering Skills Catalog */}
       <Card
         size="md"
-        className="gap-5 p-6"
+        padding="lg"
         data-testid="skill-eval-catalog"
       >
         <Tabs.Root
@@ -296,9 +296,10 @@ export function SkillEvalSection() {
                     key={skill.id}
                     variant="recessed"
                     size="sm"
+                    padding="md"
                     interactive
                     role="article"
-                    className="gap-[0.65rem] rounded-lg px-5 py-[1.15rem]"
+                    className="gap-[0.65rem]"
                     data-testid={`skill-card-${skill.id}`}
                   >
                     <div className="flex items-start justify-between gap-3">
@@ -371,9 +372,10 @@ export function SkillEvalSection() {
             <Card
               key={stage.id}
               size="md"
+              padding="lg"
               interactive
               role="article"
-              className="gap-[0.9rem] p-6"
+              className="gap-[0.9rem]"
               data-testid={`skill-eval-stage-${stage.id}`}
             >
               <div className="flex items-center gap-[0.85rem]">

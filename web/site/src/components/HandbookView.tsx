@@ -43,14 +43,7 @@ const CALLOUT_TONE_MAP: Record<ChapterCallout['type'], BannerTone> = {
   note: 'info',
   tip: 'ok',
   warning: 'warn',
-  important: 'info',
-};
-
-const CALLOUT_VARIANT_CLASSES: Record<ChapterCallout['type'], string> = {
-  note: 'border-l-info',
-  tip: 'border-l-ok',
-  warning: 'border-l-warn',
-  important: 'border-l-accent [&_svg]:text-accent',
+  important: 'accent',
 };
 
 function renderCallout(sectionId: string, callout: ChapterCallout) {
@@ -59,10 +52,7 @@ function renderCallout(sectionId: string, callout: ChapterCallout) {
       tone={CALLOUT_TONE_MAP[callout.type]}
       role="note"
       title={callout.title}
-      className={cn(
-        'my-6 border-l-4 px-5 py-4',
-        CALLOUT_VARIANT_CLASSES[callout.type]
-      )}
+      className="my-6"
       data-testid={`callout-${sectionId}`}
     >
       <div className="text-sm leading-[1.55] text-ink-muted">
@@ -382,7 +372,7 @@ export function HandbookView({
                           Expected Result
                         </span>
                       }
-                      className="my-5 mb-6 border-l-4 border-l-ok px-5 py-4"
+                      className="my-5 mb-6"
                       data-testid={`checkpoint-${sec.id}`}
                     >
                       <div className="text-sm leading-[1.55] text-ink">

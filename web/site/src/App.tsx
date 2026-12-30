@@ -374,7 +374,7 @@ export function App() {
               />
             </span>
             <span className="hidden font-mono font-bold min-[440px]:inline">AERIAL</span>
-            <Badge tone="neutral" size="sm" className="hidden font-medium tracking-normal sm:inline-flex">
+            <Badge tone="neutral" size="sm" className="hidden sm:inline-flex">
               v2.0
             </Badge>
           </a>
@@ -426,7 +426,7 @@ export function App() {
               type="button"
               variant="secondary"
               size="sm"
-              className="h-8 w-8 justify-center p-0 text-[0.8125rem] font-semibold sm:w-auto sm:min-w-[12rem] sm:justify-start sm:gap-2 sm:px-3 sm:py-[0.4rem] lg:min-w-[18rem]"
+              className="justify-center sm:min-w-[12rem] sm:justify-start lg:min-w-[18rem]"
               onClick={() => setIsSearchOpen(true)}
               aria-label="Search docs"
               data-testid="navbar-search-btn"
@@ -529,7 +529,7 @@ export function App() {
                     key={item.id}
                     value={item.id}
                     data-testid={`subbar-changelog-${item.id}`}
-                    className="subbar-tab font-semibold"
+                    className="subbar-tab"
                   >
                     {item.label}
                   </Toggle>

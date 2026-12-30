@@ -85,8 +85,8 @@ export function ComparisonMatrix() {
           <Card
             key={cat.id}
             size="md"
+            padding="none"
             role="article"
-            className="gap-0 rounded-xl p-0"
             data-testid={`comparison-category-${cat.id}`}
           >
             <header className="border-b border-border bg-surface-elevated px-5 pt-5 pb-4 text-center">
@@ -132,7 +132,7 @@ export function ComparisonMatrix() {
               </div>
 
               <div className="mt-auto flex min-w-0 items-center gap-2.5 bg-surface-elevated px-[1.125rem] py-[0.875rem]">
-                <Badge tone="neutral" size="sm" className="shrink-0 px-2 py-[0.15rem] text-xs font-semibold">
+                <Badge tone="neutral" size="sm" className="shrink-0">
                   Keep if:
                 </Badge>
                 <span className="min-w-0 text-[0.8125rem] leading-[1.4] text-ink-muted">{cat.keepIf}</span>
@@ -157,15 +157,14 @@ export function ComparisonMatrix() {
 
       <Card
         size="md"
+        padding="none"
         tone="accent"
-        className="gap-0 rounded-xl p-0"
         data-testid="comparison-aerial-loop"
       >
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border bg-accent/[0.09] px-[1.125rem] py-[1.125rem] min-[601px]:px-6">
           <Badge
             tone="accent"
             size="md"
-            className="px-[0.7rem] py-1 font-bold tracking-[0.04em]"
           >
             AERIAL · CLOSED-LOOP
           </Badge>
