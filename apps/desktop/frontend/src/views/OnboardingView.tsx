@@ -100,7 +100,7 @@ export default function OnboardingView({
 
         <Card
           size="sm"
-          className="w-full gap-0 overflow-hidden rounded-[10px] border-[0.5px] p-0 text-left"
+          className="w-full gap-0 overflow-hidden rounded-[10px] p-0 text-left"
         >
           <ol className="m-0 list-none p-0" aria-label="Setup checklist">
             <li
