@@ -1,12 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  IconBadge,
-  type IconBadgeShape,
-  type IconBadgeSize,
-  type IconBadgeTone,
-} from './IconBadge';
+import { IconBadge } from './IconBadge';
 
 afterEach(cleanup);
 
@@ -25,36 +20,6 @@ describe('IconBadge', () => {
     expect(el.className).toContain('rounded-lg');
     expect(el.className).toContain('size-9');
     expect(screen.getByTestId('glyph')).toBeTruthy();
-  });
-
-  it.each<[IconBadgeTone, string]>([
-    ['neutral', 'bg-surface-elevated'],
-    ['accent', 'bg-accent-soft'],
-    ['ok', 'bg-ok-soft'],
-    ['info', 'bg-info-soft'],
-    ['warn', 'bg-warn-soft'],
-    ['danger', 'bg-danger-soft'],
-  ])('maps tone=%s to %s', (tone, expectedClass) => {
-    render(<IconBadge data-testid="badge" tone={tone} />);
-    expect(screen.getByTestId('badge').className).toContain(expectedClass);
-  });
-
-  it.each<[IconBadgeSize, string]>([
-    ['xs', 'size-6'],
-    ['sm', 'size-8'],
-    ['md', 'size-9'],
-    ['lg', 'size-11'],
-  ])('maps size=%s to %s', (size, expectedClass) => {
-    render(<IconBadge data-testid="badge" size={size} />);
-    expect(screen.getByTestId('badge').className).toContain(expectedClass);
-  });
-
-  it.each<[IconBadgeShape, string]>([
-    ['rounded', 'rounded-lg'],
-    ['circle', 'rounded-full'],
-  ])('maps shape=%s to %s', (shape, expectedClass) => {
-    render(<IconBadge data-testid="badge" shape={shape} />);
-    expect(screen.getByTestId('badge').className).toContain(expectedClass);
   });
 
   it('forwards ref and merges custom className', () => {

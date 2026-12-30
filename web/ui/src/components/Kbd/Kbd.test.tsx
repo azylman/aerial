@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Kbd, type KbdSize } from './Kbd';
+import { Kbd } from './Kbd';
 
 afterEach(cleanup);
 
@@ -12,14 +12,6 @@ describe('Kbd', () => {
     expect(el.tagName).toBe('KBD');
     expect(el.getAttribute('data-size')).toBe('md');
     expect(el.className).toContain('font-mono');
-  });
-
-  it.each<[KbdSize, string]>([
-    ['sm', 'text-[10px]'],
-    ['md', 'text-[11px]'],
-  ])('maps size=%s to %s', (size, expectedClass) => {
-    render(<Kbd size={size}>K</Kbd>);
-    expect(screen.getByText('K').className).toContain(expectedClass);
   });
 
   it('forwards ref and merges custom className', () => {

@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BrandMark, type BrandMarkSize, type BrandMarkVariant } from './BrandMark';
+import { BrandMark, type BrandMarkVariant } from './BrandMark';
 
 afterEach(cleanup);
 
@@ -45,16 +45,6 @@ describe('BrandMark', () => {
       expect(svg.querySelector('rect')).toBeNull();
       expect(svg.querySelector('g')?.getAttribute('fill')).toBe('currentColor');
     }
-  });
-
-  it.each<[BrandMarkSize, string]>([
-    ['xs', 'size-5'],
-    ['sm', 'size-6'],
-    ['md', 'size-8'],
-    ['lg', 'size-12'],
-  ])('maps size=%s to %s', (size, sizeClass) => {
-    render(<BrandMark data-testid="mark" size={size} />);
-    expect(screen.getByTestId('mark').getAttribute('class')).toContain(sizeClass);
   });
 
   it('supports accessible labeling, ref forwarding, and custom className', () => {

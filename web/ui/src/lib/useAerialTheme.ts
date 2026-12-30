@@ -35,6 +35,7 @@ let detachExternalListeners: (() => void) | null = null;
 let cachedDomainHost: string | null = null;
 let cachedDomain = '';
 let isInternalSync = false;
+let signalledResolved: ResolvedAerialTheme | null = null;
 
 function normalizeResolved(value: string | null | undefined): ResolvedAerialTheme | null {
   return value === 'dark' || value === 'light' ? value : null;
@@ -214,7 +215,7 @@ function readState(): { mode: AerialThemeMode; resolved: ResolvedAerialTheme } {
   if (storedMode === 'auto') {
     return { mode: 'auto', resolved: resolveFromPreference() };
   }
-  const resolved = readResolvedTheme();
+  const resolved = signalledResolved ?? readResolvedTheme();
   return { mode: resolved, resolved };
 }
 
@@ -269,45 +270,57 @@ function notifyAll(): void {
 function attachExternalListeners(): () => void {
   const globalTheme = getAerialThemeGlobal();
   const unsubGlobal = globalTheme
-    ? globalTheme.subscribe(() => {
+    ? globalTheme.subscribe((theme) => {
         if (isInternalSync) return;
-        removeStorage(MODE_STORAGE_KEY);
+        const signalled = normalizeResolved(theme);
+        if (readStorage(MODE_STORAGE_KEY) === 'auto') {
+          if (signalled === null || signalled === resolveFromPreference()) {
+            notifyAll();
+            return;
+          }
+          // Opposite theme signalled by another subdomain/app supersedes local auto mode.
+          removeStorage(MODE_STORAGE_KEY);
+        }
+        signalledResolved = signalled;
         notifyAll();
       })
     : null;
 
   const onStorage = (event: StorageEvent) => {
     if (event.key === MODE_STORAGE_KEY) {
+      signalledResolved = null;
       notifyAll();
       return;
     }
     if (event.key === STORAGE_KEY) {
-      const signalled = normalizeResolved(event.newValue);
-      removeStorage(MODE_STORAGE_KEY);
-      if (signalled !== null) {
-        applyDocumentTheme(signalled);
-        for (const listener of [...listeners]) {
-          listener();
-        }
-      } else {
+      // Preserve auto mode when another same-origin tab writes the resolved theme for auto;
+      // explicit light/dark switches clear MODE_STORAGE_KEY directly in the originating tab.
+      if (readStorage(MODE_STORAGE_KEY) === 'auto') {
         notifyAll();
+        return;
       }
+      const signalled = normalizeResolved(event.newValue);
+      signalledResolved = signalled;
+      notifyAll();
     }
   };
 
   const onVisibility = () => {
     if (document.visibilityState === 'visible') {
+      signalledResolved = null;
       notifyAll();
     }
   };
 
   const onFocus = () => {
+    signalledResolved = null;
     notifyAll();
   };
 
   let mediaQueryList: MediaQueryList | null = null;
   const onMediaChange = () => {
     if (readStorage(MODE_STORAGE_KEY) === 'auto') {
+      signalledResolved = null;
       const resolved = resolveFromPreference();
       isInternalSync = true;
       try {
@@ -350,12 +363,14 @@ function subscribe(listener: () => void): () => void {
     if (listeners.size === 0 && detachExternalListeners) {
       detachExternalListeners();
       detachExternalListeners = null;
+      signalledResolved = null;
     }
   };
 }
 
 function applyThemeMode(next: AerialThemeMode): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  signalledResolved = null;
   const resolved = next === 'auto' ? resolveFromPreference() : next;
   if (next === 'auto') {
     writeStorage(MODE_STORAGE_KEY, 'auto');

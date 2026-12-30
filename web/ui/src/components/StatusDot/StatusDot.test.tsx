@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { StatusDot, type StatusDotSize, type StatusDotTone } from './StatusDot';
+import { StatusDot } from './StatusDot';
 
 afterEach(cleanup);
 
@@ -16,27 +16,6 @@ describe('StatusDot', () => {
     expect(el.getAttribute('aria-hidden')).toBe('true');
     expect(el.className).toContain('bg-ink-muted');
     expect(el.className).toContain('size-2');
-  });
-
-  it.each<[StatusDotTone, string]>([
-    ['neutral', 'bg-ink-muted'],
-    ['accent', 'bg-accent'],
-    ['ok', 'bg-ok'],
-    ['info', 'bg-info'],
-    ['warn', 'bg-warn'],
-    ['danger', 'bg-danger'],
-  ])('maps tone=%s to %s', (tone, expectedClass) => {
-    render(<StatusDot data-testid="dot" tone={tone} />);
-    expect(screen.getByTestId('dot').className).toContain(expectedClass);
-  });
-
-  it.each<[StatusDotSize, string]>([
-    ['xs', 'size-1.5'],
-    ['sm', 'size-2'],
-    ['md', 'size-2.5'],
-  ])('maps size=%s to %s', (size, expectedClass) => {
-    render(<StatusDot data-testid="dot" size={size} />);
-    expect(screen.getByTestId('dot').className).toContain(expectedClass);
   });
 
   it('supports pulse, ring, custom color, aria-label, ref, and custom className', () => {

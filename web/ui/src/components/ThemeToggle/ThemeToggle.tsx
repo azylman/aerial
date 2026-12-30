@@ -113,6 +113,7 @@ export function ThemeToggle({
   className,
   'aria-label': ariaLabel,
   title,
+  onClick,
   ref,
   ...props
 }: ThemeToggleProps) {
@@ -134,6 +135,7 @@ export function ThemeToggle({
         data-variant={variant}
         data-size={size}
         data-theme-mode={theme}
+        onClick={onClick}
         className={cn(
           'inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-[3px] backdrop-blur-[18px] backdrop-saturate-[160%]',
           className,
@@ -168,18 +170,24 @@ export function ThemeToggle({
 
   if (variant === 'pill') {
     const labelMode: AerialThemeMode = includeAuto ? theme : resolvedTheme;
+    const pillLabel = ariaLabel ?? `${MODE_LABELS[labelMode]}, switch to ${nextMode} theme`;
     return (
       <Button
         ref={ref as Ref<HTMLButtonElement>}
         variant="secondary"
         size={size}
-        aria-label={computedActionLabel}
+        aria-label={pillLabel}
         title={title ?? computedActionLabel}
         data-variant={variant}
         data-theme-mode={theme}
-        onClick={() => setTheme(nextMode)}
         className={className}
         {...props}
+        onClick={(event) => {
+          onClick?.(event);
+          if (!event.defaultPrevented) {
+            setTheme(nextMode);
+          }
+        }}
       >
         <ModeIcon mode={labelMode} size={size} />
         <span>{MODE_LABELS[labelMode]}</span>
@@ -196,9 +204,14 @@ export function ThemeToggle({
       title={title ?? computedActionLabel}
       data-variant={variant}
       data-theme-mode={theme}
-      onClick={() => setTheme(nextMode)}
       className={className}
       {...props}
+      onClick={(event) => {
+        onClick?.(event);
+        if (!event.defaultPrevented) {
+          setTheme(nextMode);
+        }
+      }}
     >
       <ModeIcon mode={displayMode} size={size} />
     </IconButton>

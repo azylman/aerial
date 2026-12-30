@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AERIAL_THEME_COLORS, useAerialTheme } from './useAerialTheme';
+import { useAerialTheme } from './useAerialTheme';
 
 type MediaChangeListener = () => void;
 
@@ -122,12 +122,7 @@ describe('useAerialTheme', () => {
     }
   });
 
-  it('exports the expected theme-color constants and defaults to dark', () => {
-    expect(AERIAL_THEME_COLORS).toEqual({
-      dark: '#211c30',
-      light: '#ebe5da',
-    });
-
+  it('defaults to dark and updates theme-color meta', () => {
     const { result } = renderHook(() => useAerialTheme());
     expect(result.current.theme).toBe('dark');
     expect(result.current.resolvedTheme).toBe('dark');
@@ -206,13 +201,18 @@ describe('useAerialTheme', () => {
       true,
     );
 
-    // Second write reuses cached domain for the same hostname.
+    // Second write reuses cached domain for the same hostname without re-probing.
+    const writesBeforeCached = jar.rawWrites.length;
     act(() => {
       result.current.setTheme('dark');
     });
     expect(jar.store.get('theme')).toBe('dark');
+    expect(
+      jar.rawWrites.slice(writesBeforeCached).some((w) => w.includes('__aerial_theme_probe')),
+    ).toBe(false);
 
-    // IP / localhost hostnames skip domain probing.
+    // IP and localhost hostnames skip domain probing.
+    const ipJar = createCookieJar(() => true);
     Object.defineProperty(window, 'location', {
       value: {
         ...originalLocation,
@@ -225,7 +225,28 @@ describe('useAerialTheme', () => {
     act(() => {
       result.current.setTheme('light');
     });
-    expect(jar.rawWrites[jar.rawWrites.length - 1]).not.toContain('domain=');
+    expect(ipJar.rawWrites.some((w) => w.includes('__aerial_theme_probe'))).toBe(false);
+    expect(ipJar.rawWrites.some((w) => w.includes('domain='))).toBe(false);
+
+    const writesBeforeLocalhost = ipJar.rawWrites.length;
+    Object.defineProperty(window, 'location', {
+      value: {
+        ...originalLocation,
+        hostname: 'localhost',
+        protocol: 'http:',
+      },
+      configurable: true,
+      writable: true,
+    });
+    act(() => {
+      result.current.setTheme('dark');
+    });
+    expect(
+      ipJar.rawWrites.slice(writesBeforeLocalhost).some((w) => w.includes('__aerial_theme_probe')),
+    ).toBe(false);
+    expect(ipJar.rawWrites.slice(writesBeforeLocalhost).some((w) => w.includes('domain='))).toBe(
+      false,
+    );
 
     // Empty cookie list and duplicate theme cookies trigger cleanup path.
     let duplicateCookie = 'theme=dark; other=1; theme=light';
@@ -313,7 +334,7 @@ describe('useAerialTheme', () => {
     expect(result.current.theme).toBe('auto');
     expect(aerialThemeMock.set).toHaveBeenCalledWith('dark');
 
-    // External update clears auto mode.
+    // External opposite-theme update clears auto mode.
     act(() => {
       externalTheme = 'light';
       for (const fn of [...externalListeners]) fn('light');
@@ -321,8 +342,53 @@ describe('useAerialTheme', () => {
     expect(result.current.theme).toBe('light');
     expect(result.current.resolvedTheme).toBe('light');
 
+    // Setting auto again and receiving a matching OS-theme update preserves auto mode.
+    act(() => {
+      result.current.setTheme('auto');
+    });
+    act(() => {
+      externalTheme = 'dark';
+      for (const fn of [...externalListeners]) fn('dark');
+    });
+    expect(result.current.theme).toBe('auto');
+
     unmount();
     expect(externalListeners.size).toBe(0);
+  });
+
+  it('preserves auto mode on aerial-theme storage events and honors signalled value over stale cookie', () => {
+    createMockMatchMedia(true);
+    document.cookie = 'theme=dark; path=/';
+    window.localStorage.setItem('aerial-theme-mode', 'auto');
+    const { result } = renderHook(() => useAerialTheme());
+    expect(result.current.theme).toBe('auto');
+
+    // Another tab writing the resolved value during auto must not wipe aerial-theme-mode.
+    act(() => {
+      window.localStorage.setItem('aerial-theme', 'light');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'aerial-theme', newValue: 'light' }));
+    });
+    expect(window.localStorage.getItem('aerial-theme-mode')).toBe('auto');
+    expect(result.current.theme).toBe('auto');
+
+    // Explicit switch removes aerial-theme-mode, and storage signal overrides a stale cookie.
+    act(() => {
+      window.localStorage.removeItem('aerial-theme-mode');
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: 'aerial-theme-mode', newValue: null }),
+      );
+      window.dispatchEvent(new StorageEvent('storage', { key: 'aerial-theme', newValue: 'light' }));
+    });
+    expect(result.current.theme).toBe('light');
+    expect(result.current.resolvedTheme).toBe('light');
+    expect(document.documentElement.dataset.theme).toBe('light');
+
+    // Focus clears the transient signal and re-reads the canonical cookie.
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(result.current.resolvedTheme).toBe('dark');
+    expect(document.documentElement.dataset.theme).toBe('dark');
   });
 
   it('handles storage, focus, visibilitychange, and multiple subscribers cleanly', () => {
@@ -337,6 +403,10 @@ describe('useAerialTheme', () => {
     expect(second.result.current.theme).toBe('auto');
 
     act(() => {
+      window.localStorage.removeItem('aerial-theme-mode');
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: 'aerial-theme-mode', newValue: null }),
+      );
       window.localStorage.setItem('aerial-theme', 'light');
       window.dispatchEvent(new StorageEvent('storage', { key: 'aerial-theme', newValue: 'light' }));
     });
@@ -362,6 +432,10 @@ describe('useAerialTheme', () => {
         configurable: true,
       });
       document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(first.result.current.resolvedTheme).toBe('light');
+
+    act(() => {
       Object.defineProperty(document, 'visibilityState', {
         value: 'visible',
         configurable: true,

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeToggle } from './ThemeToggle';
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
@@ -72,18 +72,40 @@ describe('ThemeToggle', () => {
     expect(button.getAttribute('data-theme-mode')).toBe('dark');
   });
 
-  it('renders pill variant with text label and cycles cleanly', () => {
-    render(<ThemeToggle variant="pill" includeAuto size="touch" />);
+  it('renders pill variant with label-in-name aria-label and cycles cleanly', () => {
+    const onClick = vi.fn();
+    render(<ThemeToggle variant="pill" includeAuto size="touch" onClick={onClick} />);
 
-    const button = screen.getByRole('button', { name: 'Switch to light theme' });
+    const button = screen.getByRole('button', { name: 'Dark, switch to light theme' });
     expect(button.getAttribute('data-variant')).toBe('pill');
     expect(button.textContent).toContain('Dark');
 
     fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
     expect(button.textContent).toContain('Light');
+    expect(button.getAttribute('aria-label')).toBe('Light, switch to auto theme');
 
     fireEvent.click(button);
     expect(button.textContent).toContain('Auto');
+    expect(button.getAttribute('aria-label')).toBe('Auto, switch to dark theme');
+  });
+
+  it('composes consumer onClick in icon variant and respects defaultPrevented', () => {
+    const onClick = vi.fn();
+    const { rerender } = render(<ThemeToggle onClick={onClick} />);
+
+    const button = screen.getByRole('button', { name: 'Switch to light theme' });
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(button.getAttribute('data-theme-mode')).toBe('light');
+
+    const prevent = vi.fn((event: React.MouseEvent<HTMLElement>) => {
+      event.preventDefault();
+    });
+    rerender(<ThemeToggle onClick={prevent} />);
+    fireEvent.click(button);
+    expect(prevent).toHaveBeenCalledTimes(1);
+    expect(button.getAttribute('data-theme-mode')).toBe('light');
   });
 
   it('renders segmented variant with 2 or 3 options and updates aria-pressed', () => {
