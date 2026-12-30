@@ -21,6 +21,11 @@
     font-size: 13px;
     line-height: 1.4;
   }
+
+  html,
+  body {
+    background-color: rgb(var(--ae-canvas-rgb) / 0.84);
+  }
 }
 
 #root {
