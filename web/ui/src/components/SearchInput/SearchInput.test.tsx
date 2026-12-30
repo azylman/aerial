@@ -1,0 +1,119 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createRef } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Kbd } from '../Kbd/Kbd';
+import { SearchInput } from './SearchInput';
+
+afterEach(cleanup);
+
+describe('SearchInput', () => {
+  it('supports uncontrolled typing, shortcut hiding, and clearing with focus restore', () => {
+    const onValueChange = vi.fn();
+    const onClear = vi.fn();
+    const onChange = vi.fn();
+    const ref = createRef<HTMLInputElement>();
+
+    const { container } = render(
+      <SearchInput
+        ref={ref}
+        placeholder="Search..."
+        aria-label="Search docs"
+        shortcut="⌘K"
+        onValueChange={onValueChange}
+        onClear={onClear}
+        onChange={onChange}
+        className="max-w-md"
+        inputClassName="tracking-normal"
+      />,
+    );
+
+    const wrapper = container.querySelector('[data-slot="search-input"]');
+    expect(wrapper?.getAttribute('data-shape')).toBe('default');
+    expect(wrapper?.getAttribute('data-size')).toBe('md');
+    expect(wrapper?.getAttribute('data-has-value')).toBeNull();
+    expect(wrapper?.className).toContain('max-w-md');
+
+    const input = screen.getByRole('searchbox', { name: 'Search docs' });
+    expect(ref.current).toBe(input);
+    expect(input.className).toContain('tracking-normal');
+    expect(input.className).toContain('[&::-webkit-search-cancel-button]:hidden');
+    expect(screen.getByText('⌘K').tagName).toBe('KBD');
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+
+    fireEvent.change(input, { target: { value: 'aerial' } });
+    expect((input as HTMLInputElement).value).toBe('aerial');
+    expect(wrapper?.getAttribute('data-has-value')).toBe('true');
+    expect(onValueChange).toHaveBeenCalledWith('aerial');
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('⌘K')).toBeNull();
+
+    const clearBtn = screen.getByRole('button', { name: 'Clear search' });
+    fireEvent.click(clearBtn);
+    expect((input as HTMLInputElement).value).toBe('');
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenLastCalledWith('');
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByText('⌘K')).toBeTruthy();
+  });
+
+  it('supports controlled value, callback ref, pill shape, touch/sm sizes, and Kbd shortcut passthrough', () => {
+    const onValueChange = vi.fn();
+    const callbackRef = vi.fn();
+
+    const { container, rerender } = render(
+      <SearchInput
+        ref={callbackRef}
+        value="query"
+        shape="pill"
+        size="touch"
+        clearLabel="Reset query"
+        onValueChange={onValueChange}
+        aria-label="Filter items"
+      />,
+    );
+
+    const input = screen.getByRole('searchbox', { name: 'Filter items' });
+    expect(callbackRef).toHaveBeenCalledWith(input);
+
+    const wrapper = container.querySelector('[data-slot="search-input"]');
+    expect(wrapper?.getAttribute('data-shape')).toBe('pill');
+    expect(wrapper?.getAttribute('data-size')).toBe('touch');
+
+    fireEvent.change(input, { target: { value: 'next' } });
+    expect((input as HTMLInputElement).value).toBe('query');
+    expect(onValueChange).toHaveBeenCalledWith('next');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset query' }));
+    expect((input as HTMLInputElement).value).toBe('query');
+    expect(onValueChange).toHaveBeenLastCalledWith('');
+
+    rerender(
+      <SearchInput
+        value=""
+        size="sm"
+        shortcut={<Kbd size="sm">/</Kbd>}
+        aria-label="Filter items"
+      />,
+    );
+    const kbd = screen.getByText('/');
+    expect(kbd.tagName).toBe('KBD');
+    expect(kbd.parentElement?.tagName).toBe('SPAN');
+
+    rerender(<SearchInput value="" size="sm" shortcut="" aria-label="Filter items" />);
+    expect(container.querySelector('[data-slot="shortcut"]')).toBeNull();
+
+    rerender(<SearchInput value="" size="sm" shortcut="K" aria-label="Filter items" />);
+    const smallKbd = screen.getByText('K');
+    expect(smallKbd.getAttribute('data-size')).toBe('sm');
+  });
+
+  it('hides clear button when disabled or readOnly', () => {
+    const { rerender } = render(
+      <SearchInput defaultValue="locked" disabled aria-label="Disabled search" />,
+    );
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+
+    rerender(<SearchInput defaultValue="readonly" readOnly aria-label="Readonly search" />);
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+  });
+});
