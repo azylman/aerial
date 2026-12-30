@@ -185,7 +185,7 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
           {pill.label}{' '}
           <span
             className={cn(
-              'rounded-[10px] px-1.5 py-px text-[0.65rem] tabular-nums',
+              'rounded-lg px-1.5 py-px text-[0.65rem] tabular-nums',
               pill.id === filter ? 'bg-white/20 text-inherit' : 'bg-glass-inset text-inherit',
             )}
           >
@@ -228,9 +228,9 @@ function SchedulesSkeleton() {
       aria-busy="true"
       className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-glass-hairline bg-glass-card p-5 backdrop-blur-md after:absolute after:inset-0 after:-translate-x-full after:bg-[linear-gradient(90deg,transparent,rgb(var(--ae-ink-rgb)/0.06),transparent)] after:content-['']"
     >
-      <Skeleton variant="line" className="h-[18px] w-[40%] rounded-[4px] bg-glass-inset" />
-      <Skeleton variant="block" className="my-3 h-[60px] w-full rounded-[4px] bg-glass-inset" />
-      <Skeleton variant="line" className="h-[14px] w-[50%] rounded-[4px] bg-glass-inset" />
+      <Skeleton variant="line" className="h-[18px] w-[40%] rounded-sm bg-glass-inset" />
+      <Skeleton variant="block" className="my-3 h-[60px] w-full rounded-sm bg-glass-inset" />
+      <Skeleton variant="line" className="h-[14px] w-[50%] rounded-sm bg-glass-inset" />
     </div>
   ));
 }
