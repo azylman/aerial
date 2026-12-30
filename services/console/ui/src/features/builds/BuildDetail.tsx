@@ -89,7 +89,7 @@ function TagSection({ label, tags, className }: { readonly label: string; readon
             key={i}
             tone={className.includes('file-tag') ? 'info' : 'accent'}
             size="sm"
-            className={cn(className, 'px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] leading-normal')}
+            className={className}
           >
             {tag}
           </Badge>
@@ -251,11 +251,7 @@ export const ChunkCard = memo(function ChunkCard({
   const symbols = chunk.target_symbols ?? [];
   const criteria = chunk.acceptance_criteria ?? [];
   return (
-    <Card
-      size="sm"
-      className="chunk-card gap-2 rounded-lg p-3"
-      data-chunk-index={number}
-    >
+    <Card size="sm" className="chunk-card gap-2" data-chunk-index={number}>
       <div className="chunk-header flex flex-wrap items-start justify-between gap-2 max-md:flex-col max-md:gap-1.5">
         <div className="chunk-header-left flex min-w-0 items-center gap-2">
           <span className="chunk-index-badge font-[family-name:var(--font-mono)] text-[0.75rem] font-extrabold text-accent">
@@ -267,31 +263,16 @@ export const ChunkCard = memo(function ChunkCard({
         </div>
         <div className="chunk-header-right flex flex-wrap items-center gap-1.5">
           {chunk.effort ? (
-            <Badge
-              tone="info"
-              size="sm"
-              className="chunk-effort-badge px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.65rem] leading-normal"
-            >
+            <Badge tone="info" size="sm" className="chunk-effort-badge">
               {chunk.effort}
             </Badge>
           ) : null}
           {chunk.repo ? (
-            <Badge
-              tone="neutral"
-              size="sm"
-              className="chunk-repo-badge px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.65rem] leading-normal text-ink-muted"
-            >
+            <Badge tone="neutral" size="sm" className="chunk-repo-badge">
               {chunk.repo}
             </Badge>
           ) : null}
-          <Badge
-            tone={statusTone}
-            size="sm"
-            className={cn(
-              status.className,
-              'px-1.5 py-px font-[family-name:var(--font-mono)] text-[0.62rem] font-bold leading-[1.4]',
-            )}
-          >
+          <Badge tone={statusTone} size="sm" className={status.className}>
             {status.label}
           </Badge>
           {prUrl === null ? null : (
@@ -308,22 +289,29 @@ export const ChunkCard = memo(function ChunkCard({
       </div>
       <div className="chunk-body mt-1 flex flex-col gap-2">
         {chunk.instructions ? (
-          <Collapsible.Root
-            defaultOpen={Boolean(defaultOpen)}
-            className="chunk-section chunk-instructions-details gap-1 rounded-md border border-border bg-surface px-2.5 py-1.5"
-          >
-            <Collapsible.Trigger className="chunk-section-label chunk-instructions-toggle flex w-full cursor-pointer items-center justify-start gap-1.5 rounded-none p-0 font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-info select-none hover:bg-transparent focus-visible:ring-offset-0 after:ml-auto after:text-[0.6rem] after:text-ink-muted after:content-['EXPAND'] data-[panel-open]:after:content-['COLLAPSE']">
-              <span className="chunk-instructions-chevron inline-block transition-transform duration-200 group-data-[panel-open]:rotate-90 motion-reduce:transition-none">
-                <Icon name="chevron-right" size={11} />
-              </span>{' '}
-              INSTRUCTIONS
-            </Collapsible.Trigger>
-            <Collapsible.Panel className="h-auto overflow-visible text-inherit transition-none">
-              <div className="chunk-instructions-box markdown-body mt-1.5 rounded-sm border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3 py-2.5 font-sans text-[0.8rem] text-ink-muted">
-                <Markdown source={chunk.instructions} />
-              </div>
-            </Collapsible.Panel>
-          </Collapsible.Root>
+          <div className="chunk-section rounded-md border border-border bg-surface px-2.5 py-1.5">
+            <Collapsible.Root defaultOpen={Boolean(defaultOpen)} className="chunk-instructions-details gap-1">
+              <Collapsible.Trigger className="chunk-section-label chunk-instructions-toggle flex w-full cursor-pointer items-center justify-start gap-1.5 select-none">
+                <span className="chunk-instructions-chevron inline-block transition-transform duration-200 group-data-[panel-open]:rotate-90 motion-reduce:transition-none">
+                  <Icon name="chevron-right" size={11} />
+                </span>
+                <span className="font-mono text-[0.65rem] font-bold tracking-[0.5px] text-info">
+                  INSTRUCTIONS
+                </span>
+                <span className="ml-auto font-mono text-[0.6rem] text-ink-muted group-data-[panel-open]:hidden">
+                  EXPAND
+                </span>
+                <span className="ml-auto hidden font-mono text-[0.6rem] text-ink-muted group-data-[panel-open]:inline">
+                  COLLAPSE
+                </span>
+              </Collapsible.Trigger>
+              <Collapsible.Panel className="overflow-visible transition-none">
+                <div className="chunk-instructions-box markdown-body mt-1.5 rounded-sm border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3 py-2.5 font-sans text-[0.8rem] text-ink-muted">
+                  <Markdown source={chunk.instructions} />
+                </div>
+              </Collapsible.Panel>
+            </Collapsible.Root>
+          </div>
         ) : null}
         {files.length > 0 ? <TagSection label="TARGET FILES" tags={files} className="chunk-tag file-tag" /> : null}
         {symbols.length > 0 ? <TagSection label="TARGET SYMBOLS" tags={symbols} className="chunk-tag symbol-tag" /> : null}
@@ -367,11 +355,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
       <div className="build-drawer-header-summary mb-6">
         <div className="build-drawer-title-row mb-3 flex flex-wrap items-center gap-2">
           <BuildStatusBadge build={build} />
-          <Badge
-            tone="info"
-            size="sm"
-            className="build-tier-badge px-[7px] py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] font-bold leading-normal"
-          >
+          <Badge tone="info" size="sm" className="build-tier-badge">
             TIER {String(build.tier || 0)}
           </Badge>
           <span className="build-id-pill rounded-sm border border-[var(--ae-glass-hairline)] bg-surface-elevated px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted">
@@ -418,7 +402,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
                   <Button
                     variant="secondary"
                     size="sm"
-                    className="chunk-back-btn h-auto self-start px-2.5 py-1 font-[family-name:var(--font-mono)] text-[0.75rem] font-semibold text-accent"
+                    className="chunk-back-btn self-start"
                     onClick={() => useConsoleStore.getState().openDrawer({ kind: 'build', id: build.id })}
                   >
                     ← Back to Build DAG

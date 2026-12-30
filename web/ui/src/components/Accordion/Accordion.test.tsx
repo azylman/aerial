@@ -48,4 +48,54 @@ describe('Accordion', () => {
     expect(alertsTrigger.className).toContain('trig-open');
     expect(screen.getByText('No active alerts.')).toBeTruthy();
   });
+
+  it('defaults to default variant and propagates separated variant glass cards to items', () => {
+    const { rerender } = render(
+      <Accordion.Root defaultValue={['one']} data-testid="acc-root">
+        <Accordion.Item value="one" data-testid="acc-item">
+          <Accordion.Header>
+            <Accordion.Trigger>One</Accordion.Trigger>
+          </Accordion.Header>
+          <Accordion.Panel>First panel</Accordion.Panel>
+        </Accordion.Item>
+      </Accordion.Root>,
+    );
+
+    const defaultRoot = screen.getByTestId('acc-root');
+    const defaultItem = screen.getByTestId('acc-item');
+    expect(defaultRoot.getAttribute('data-variant')).toBe('default');
+    expect(defaultRoot.className).toContain('divide-y');
+    expect(defaultRoot.className).toContain('border-border');
+    expect(defaultRoot.className).toContain('bg-surface');
+    expect(defaultItem.getAttribute('data-variant')).toBe('default');
+    expect(defaultItem.className).not.toContain('bg-[var(--ae-glass-card)]');
+
+    rerender(
+      <Accordion.Root variant="separated" defaultValue={['one']} data-testid="acc-root">
+        <Accordion.Item value="one" data-testid="acc-item">
+          <Accordion.Header>
+            <Accordion.Trigger>One</Accordion.Trigger>
+          </Accordion.Header>
+          <Accordion.Panel>First panel</Accordion.Panel>
+        </Accordion.Item>
+      </Accordion.Root>,
+    );
+
+    const separatedRoot = screen.getByTestId('acc-root');
+    const separatedItem = screen.getByTestId('acc-item');
+    expect(separatedRoot.getAttribute('data-variant')).toBe('separated');
+    expect(separatedRoot.className).toContain('gap-3');
+    expect(separatedRoot.className).not.toContain('divide-y');
+    expect(separatedRoot.className).not.toContain('border-border');
+    expect(separatedRoot.className).not.toContain('bg-surface');
+    expect(separatedItem.getAttribute('data-variant')).toBe('separated');
+    expect(separatedItem.className).toContain('rounded-xl');
+    expect(separatedItem.className).toContain('border-[var(--ae-glass-hairline)]');
+    expect(separatedItem.className).toContain('bg-[var(--ae-glass-card)]');
+    expect(separatedItem.className).toContain(
+      'shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)]',
+    );
+    expect(separatedItem.className).toContain('backdrop-blur-[14px]');
+    expect(separatedItem.className).toContain('overflow-hidden');
+  });
 });

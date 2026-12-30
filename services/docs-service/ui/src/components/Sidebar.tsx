@@ -134,12 +134,12 @@ function SidebarContent({
 
         <Button
           variant="secondary"
-          size="sm"
+          size="md"
           aria-label="Search docs"
           onClick={onOpenSearch}
-          className="h-9 w-full justify-between px-3 font-normal text-ink-muted"
+          className="w-full justify-between"
         >
-          <span className="flex items-center gap-2">
+          <span className="flex items-center gap-2 text-ink-muted">
             {SEARCH_ICON}
             <span>Search docs...</span>
           </span>
@@ -199,11 +199,11 @@ export function Sidebar({
         <Drawer.Portal>
           <Drawer.Backdrop />
           <Drawer.Popup side="left" size="sm" aria-label="Documentation navigation drawer">
-            <Drawer.Header className="py-3">
+            <Drawer.Header>
               <Drawer.Title>Aerial Docs</Drawer.Title>
               <Drawer.Close aria-label="Close navigation menu" />
             </Drawer.Header>
-            <Drawer.Body className="p-0">
+            <Drawer.Body>
               <SidebarContent
                 nodes={nodes}
                 activeFilePath={activeFilePath}

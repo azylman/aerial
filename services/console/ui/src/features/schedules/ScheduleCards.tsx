@@ -25,7 +25,7 @@ function PromptBox({ text }: { readonly text: string }) {
         <CopyButton
           text={text}
           ariaLabel="Copy prompt text"
-          className="prompt-copy-btn px-1.5 py-0.5 font-mono text-[0.62rem] font-bold"
+          className="prompt-copy-btn"
         />
       </div>
       <div className="schedule-prompt-body max-h-[110px] overflow-y-auto text-[0.8rem] leading-[1.45] whitespace-pre-wrap break-words text-ink">
@@ -36,26 +36,18 @@ function PromptBox({ text }: { readonly text: string }) {
 }
 
 const CARD_CLASS =
-  'schedule-card relative min-w-0 justify-between gap-[0.9rem] overflow-hidden p-5 transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+  'schedule-card relative min-w-0 justify-between gap-[0.9rem] overflow-hidden transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
 
 export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSchedule }) {
   return (
     <Card size="md" interactive className={`${CARD_CLASS} cron-card`}>
       <div className="schedule-card-header flex items-center justify-between [&>*]:min-w-0">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
-          <Badge
-            tone="accent"
-            size="sm"
-            className="schedule-type-badge cron px-2 py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.6px]"
-          >
+          <Badge tone="accent" size="sm" className="schedule-type-badge cron">
             <Glyph name="alarm" /> CRON
           </Badge>
           <AgentBadge agent={cron.agent} />
-          <Badge
-            tone="neutral"
-            size="sm"
-            className="schedule-tz-badge px-1.5 py-0.5 text-[0.65rem] leading-normal text-ink-muted"
-          >
+          <Badge tone="neutral" size="sm" className="schedule-tz-badge">
             {cron.timezone || 'UTC'}
           </Badge>
         </div>
@@ -105,11 +97,7 @@ export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly one
     <Card size="md" interactive className={`${CARD_CLASS} oneshot-card`}>
       <div className="schedule-card-header flex items-center justify-between [&>*]:min-w-0">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
-          <Badge
-            tone="info"
-            size="sm"
-            className="schedule-type-badge oneshot px-2 py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.6px]"
-          >
+          <Badge tone="info" size="sm" className="schedule-type-badge oneshot">
             <Glyph name="bolt" /> ONE-SHOT
           </Badge>
           <AgentBadge agent={oneShot.agent} />

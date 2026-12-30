@@ -3,7 +3,7 @@ import { cn } from '../../lib/cn';
 
 export type CardVariant = 'default' | 'recessed';
 export type CardSize = 'sm' | 'md';
-export type CardPadding = 'none' | 'sm' | 'md';
+export type CardPadding = 'none' | 'sm' | 'md' | 'lg';
 export type CardTone = 'default' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
 
 const CardSizeContext = createContext<CardSize>('md');
@@ -44,6 +44,7 @@ const PADDING_CLASSES: Record<CardPadding, string> = {
   none: 'gap-0 p-0',
   sm: 'gap-3 p-3.5',
   md: 'gap-4 p-5',
+  lg: 'gap-5 p-6 sm:p-8',
 };
 
 const TONE_CLASSES: Record<CardTone, string> = {

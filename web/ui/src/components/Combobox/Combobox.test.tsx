@@ -52,6 +52,7 @@ describe('Combobox', () => {
 
     const input = screen.getByRole('combobox', { name: 'Service' });
     expect(input.getAttribute('data-size')).toBe('sm');
+    expect(input.className).toContain('pointer-coarse:text-base');
     expect(input.className).toContain('input-closed');
 
     const trigger = screen.getByRole('button', { name: 'Toggle options' });

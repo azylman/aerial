@@ -437,7 +437,7 @@ export function UseCaseGallery() {
           >
             <Card
               size="md"
-              className="gap-0 p-0"
+              padding="none"
             >
               {/* (a) Thread header */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-elevated px-4 py-3 sm:px-[1.35rem] sm:py-[0.85rem]">
@@ -445,7 +445,6 @@ export function UseCaseGallery() {
                 <Badge
                   tone={scenario.kind === 'errand' ? 'ok' : 'accent'}
                   size="sm"
-                  className="uppercase"
                 >
                   {scenario.category}
                 </Badge>

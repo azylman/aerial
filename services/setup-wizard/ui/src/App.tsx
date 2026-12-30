@@ -200,9 +200,7 @@ export function App() {
             Loading setup status…
           </div>
         ) : view.kind === 'error' ? (
-          <Card
-            className="w-full gap-[1.125rem] rounded-2xl px-[18px] pt-6 pb-5 sm:rounded-3xl sm:px-9 sm:pt-[38px] sm:pb-[30px]"
-          >
+          <Card padding="lg" className="w-full">
             <h1 className="m-0 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]">
               Connection Error
             </h1>

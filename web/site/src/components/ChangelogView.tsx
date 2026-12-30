@@ -144,7 +144,6 @@ export function ChangelogView({
               ? 'Nightly summaries will appear here automatically as changes land on main.'
               : `No ${activeFilter === 'day' ? 'daily' : 'weekly'} entries are available yet. Switch back to All to see the full history.`
           }
-          className="px-6 py-12"
         />
       ) : (
         <div className="flex flex-col gap-6" data-testid="changelog-timeline">

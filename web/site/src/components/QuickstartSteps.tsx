@@ -256,7 +256,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
           <Card
             key={step.id}
             size="md"
-            className="gap-5 sm:p-8"
+            padding="lg"
             data-testid={`step-card-${step.id}`}
           >
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -306,7 +306,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                       variant="recessed"
                       size="md"
                       tone={platform.id === 'gcp' ? 'accent' : 'default'}
-                      className="gap-[0.85rem] rounded-lg"
+                      className="gap-[0.85rem]"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-[0.6rem]">
@@ -411,18 +411,14 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
       <Banner
         tone="info"
         size="md"
-        className="items-center gap-4 p-4 text-[0.9375rem] sm:px-6 sm:py-5 [&>svg]:hidden"
+        icon={LIGHTBULB_ICON}
+        className="items-center"
         data-testid="scaling-callout"
       >
-        <div className="flex items-center gap-4">
-          <div className="shrink-0 text-2xl text-info" aria-hidden="true">
-            {LIGHTBULB_ICON}
-          </div>
-          <div>
-            <strong>Need a bare-host Linux server or multi-node cluster?</strong> See the{' '}
-            <strong>Prerequisites &amp; Cluster Bootstrap</strong> guide in the Docs for direct Linux server installs,
-            high-availability PostgreSQL, and dedicated GPU nodes.
-          </div>
+        <div>
+          <strong>Need a bare-host Linux server or multi-node cluster?</strong> See the{' '}
+          <strong>Prerequisites &amp; Cluster Bootstrap</strong> guide in the Docs for direct Linux server installs,
+          high-availability PostgreSQL, and dedicated GPU nodes.
         </div>
       </Banner>
     </div>

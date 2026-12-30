@@ -42,7 +42,7 @@ export type ComboboxValueProps = BaseCombobox.Value.Props;
 export type ComboboxIconProps = BaseCombobox.Icon.Props;
 
 const INPUT_BASE_CLASSES =
-  'w-full min-w-0 rounded-lg border border-border bg-surface text-ink placeholder:text-ink-muted transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 data-[invalid]:border-danger data-[invalid]:focus-visible:ring-danger/40 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'w-full min-w-0 rounded-lg border border-border bg-surface text-ink placeholder:text-ink-muted pointer-coarse:text-base transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 data-[invalid]:border-danger data-[invalid]:focus-visible:ring-danger/40 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const INPUT_SIZE_CLASSES: Record<ComboboxSize, string> = {
   sm: 'h-8 px-2.5 text-xs',

@@ -33,6 +33,7 @@ const DESKTOP_MEDIA_QUERY = '(min-width: 48rem)';
 function subscribeDesktopQuery(listener: () => void): () => void {
   if (typeof window.matchMedia !== 'function') return () => undefined;
   const mq = window.matchMedia(DESKTOP_MEDIA_QUERY);
+  if (typeof mq?.addEventListener !== 'function') return () => undefined;
   mq.addEventListener('change', listener);
   return () => mq.removeEventListener('change', listener);
 }
@@ -131,10 +132,7 @@ export const AgentSelector = memo(function AgentSelector() {
             value={agent}
             variant="segmented-pill"
             size="sm"
-            className={cn(
-              'agent-pill font-mono text-[11px] font-semibold leading-none',
-              isSelected && 'active',
-            )}
+            className={cn('agent-pill', isSelected && 'active')}
             data-agent={agent}
             {...(palette >= 0 ? { 'data-agent-palette': String(palette) } : {})}
           >

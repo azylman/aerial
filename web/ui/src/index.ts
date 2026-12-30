@@ -165,6 +165,7 @@ export {
   type AccordionPanelProps,
   type AccordionRootProps,
   type AccordionTriggerProps,
+  type AccordionVariant,
 } from './components/Accordion/Accordion';
 export {
   Collapsible,
@@ -219,8 +220,10 @@ export {
   type SliderIndicatorProps,
   type SliderLabelProps,
   type SliderRootProps,
+  type SliderSize,
   type SliderThumbProps,
   type SliderTrackProps,
+  type SliderTrackVariant,
   type SliderValueProps,
 } from './components/Slider/Slider';
 export {
@@ -259,6 +262,7 @@ export {
   type EmptyStateLayout,
   type EmptyStateProps,
   type EmptyStateSize,
+  type EmptyStateTone,
   type EmptyStateVariant,
 } from './components/EmptyState/EmptyState';
 export {
@@ -353,6 +357,7 @@ export {
   type StepperItem,
   type StepperOrientation,
   type StepperProps,
+  type StepperSize,
   type StepperVariant,
 } from './components/Stepper/Stepper';
 export {

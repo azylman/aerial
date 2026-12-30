@@ -37,8 +37,7 @@ const ADDON_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   twilio: 'Twilio',
 };
 
-const CARD_SHELL_CLASS =
-  'w-full gap-[1.125rem] rounded-2xl px-[18px] pt-6 pb-5 text-center sm:rounded-3xl sm:px-[38px] sm:pt-[50px] sm:pb-[38px]';
+const CARD_SHELL_CLASS = 'w-full text-center';
 
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
@@ -390,7 +389,7 @@ export default function ReadyStep() {
 
   return (
     <section aria-labelledby="step-ready-heading">
-      <Card className={CARD_SHELL_CLASS}>
+      <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           <div
             className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-ok/14 text-ok"

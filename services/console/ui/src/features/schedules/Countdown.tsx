@@ -4,18 +4,10 @@ import { GlyphText } from '../../components/Glyph';
 import { formatCountdown } from '../../lib/formatters';
 import { useServerNow } from './clock';
 
-const DEFAULT_COUNTDOWN_STYLE = {
-  tone: 'accent' as BadgeTone,
-  extra: 'border-accent/25 bg-accent-soft',
-};
-
-const COUNTDOWN_STYLE: Readonly<Record<string, { readonly tone: BadgeTone; readonly extra: string }>> = {
-  'countdown-urgent': { tone: 'warn', extra: 'border-warn bg-warn-soft' },
-  'countdown-triggering': { tone: 'accent', extra: 'border-accent bg-accent-soft' },
-  'countdown-overdue': {
-    tone: 'neutral',
-    extra: 'border-dashed border-glass-hairline bg-surface-elevated text-ink-muted',
-  },
+const COUNTDOWN_TONE: Readonly<Record<string, BadgeTone>> = {
+  'countdown-urgent': 'warn',
+  'countdown-triggering': 'accent',
+  'countdown-overdue': 'neutral',
 };
 
 /**
@@ -24,16 +16,15 @@ const COUNTDOWN_STYLE: Readonly<Record<string, { readonly tone: BadgeTone; reado
  */
 export const CountdownBadge = memo(function CountdownBadge({ target }: { readonly target: string }) {
   const cd = formatCountdown(target, useServerNow());
-  const style = COUNTDOWN_STYLE[cd.cssClass] ?? DEFAULT_COUNTDOWN_STYLE;
+  const tone = COUNTDOWN_TONE[cd.cssClass] ?? 'accent';
   return (
     <Badge
-      tone={style.tone}
+      tone={tone}
       size="sm"
       className={cn(
         'schedule-countdown-badge',
         cd.cssClass,
-        'px-2 py-[3px] font-mono text-[0.72rem] font-bold leading-normal tracking-[0.5px] transition-[background-color,border-color,color] duration-300 ease-out tabular-nums motion-reduce:transition-none',
-        style.extra,
+        'transition-[background-color,border-color,color] duration-300 ease-out tabular-nums motion-reduce:transition-none',
       )}
     >
       <GlyphText icon={cd.icon} text={cd.text} />

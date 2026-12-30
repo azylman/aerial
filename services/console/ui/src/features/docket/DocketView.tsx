@@ -45,12 +45,12 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh,
   return (
     <Card
       size="sm"
-      className="docket-toolbar mb-3 flex-row flex-wrap items-center justify-between gap-3 px-[0.85rem] py-[0.6rem]"
+      className="docket-toolbar mb-3 flex-row flex-wrap items-center justify-between gap-3"
     >
       <SearchInput
         ref={inputRef}
         id="docket-search-input"
-        size="md"
+        size="touch"
         shortcut="/"
         placeholder="Search tasks (press '/' to focus)..."
         aria-label="Search tasks"
@@ -62,13 +62,12 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh,
           onSearch('');
           inputRef.current?.focus();
         }}
-        className="min-h-[44px] min-w-[min(280px,100%)] flex-1 border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)]"
+        className="min-w-[min(280px,100%)] flex-1"
       />
       <div className="toolbar-actions flex items-center gap-2">
         <Button
           variant="secondary"
           size="sm"
-          className="min-h-[36px] rounded-lg px-4 py-[0.55rem] font-mono text-[0.8rem] font-bold"
           title="Sync Docket tasks"
           onClick={onRefresh}
         >
@@ -107,8 +106,8 @@ const StatusPills = memo(function StatusPills({
           key={pill.filter}
           value={pill.filter}
           variant="pill"
-          size="sm"
-          className="h-auto min-h-[44px] gap-[0.4rem] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-[0.85rem] py-[0.4rem] font-mono text-[0.75rem] font-bold text-ink-muted backdrop-blur-[16px] hover:border-accent/50 hover:text-ink data-[pressed]:border-accent-solid data-[pressed]:bg-accent-solid data-[pressed]:text-accent-fg"
+          size="touch"
+          className="gap-[0.4rem]"
         >
           {pill.label}
         </Toggle>
@@ -136,12 +135,13 @@ function TaskCards({
     body = (
       <EmptyState
         variant="dashed"
+        tone="danger"
         size="sm"
         role="alert"
         description={
           <span className="text-[0.78rem] text-danger [overflow-wrap:anywhere]">Unable to reach Docket: {error}</span>
         }
-        className="docket-empty docket-error p-4 font-mono text-[0.78rem] text-danger [overflow-wrap:anywhere]"
+        className="docket-empty docket-error"
       />
     );
   } else if (tasks.length === 0) {
@@ -152,7 +152,7 @@ function TaskCards({
         description={
           <span className="text-[0.78rem] text-ink-muted">{searching ? 'No matching tasks' : 'No tasks'}</span>
         }
-        className="docket-empty p-4 font-mono text-[0.78rem] text-ink-muted"
+        className="docket-empty"
       />
     );
   } else {

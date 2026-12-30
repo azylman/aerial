@@ -97,4 +97,31 @@ describe('Stepper', () => {
     expect(nav.getAttribute('data-orientation')).toBe('vertical');
     expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
+
+  it('defaults to md size and renders compact sm dimensions for pills and default variants', () => {
+    const { container, rerender } = render(
+      <Stepper variant="pills" steps={STEPS} onStepSelect={vi.fn()} />,
+    );
+    const mdNav = screen.getByRole('navigation', { name: 'Progress' });
+    expect(mdNav.getAttribute('data-size')).toBe('md');
+    expect(container.querySelector('ol')?.className).toContain('gap-2');
+    expect(container.querySelector('[data-slot="step-indicator"]')?.className).toContain('size-5');
+    expect(screen.getAllByRole('button')[0]?.className).toContain('px-3 py-1.5');
+    expect(screen.getByText('Tokens').className).toContain('text-sm');
+
+    rerender(<Stepper variant="pills" size="sm" steps={STEPS} onStepSelect={vi.fn()} />);
+    const smPillsNav = screen.getByRole('navigation', { name: 'Progress' });
+    expect(smPillsNav.getAttribute('data-size')).toBe('sm');
+    expect(container.querySelector('ol')?.className).toContain('gap-1.5');
+    expect(container.querySelector('[data-slot="step-indicator"]')?.className).toContain('size-4');
+    expect(screen.getAllByRole('button')[0]?.className).toContain('px-2.5 py-1');
+    expect(screen.getByText('Tokens').className).toContain('text-xs');
+    expect(screen.getByText('Define vars').className).toContain('text-[11px]');
+
+    rerender(<Stepper orientation="vertical" size="sm" steps={STEPS} />);
+    const smDefaultNav = screen.getByRole('navigation', { name: 'Progress' });
+    expect(smDefaultNav.getAttribute('data-size')).toBe('sm');
+    expect(container.querySelector('[data-slot="step-indicator"]')?.className).toContain('size-6');
+    expect(screen.getByText('Tokens').className).toContain('text-xs');
+  });
 });

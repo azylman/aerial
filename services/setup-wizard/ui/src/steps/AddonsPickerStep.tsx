@@ -19,8 +19,7 @@ const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
   twilio: 'Phone calls & SMS',
 };
 
-const CARD_SHELL_CLASS =
-  'w-full gap-[1.125rem] rounded-2xl px-[18px] pt-6 pb-5 sm:rounded-3xl sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+const CARD_SHELL_CLASS = 'w-full';
 
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
@@ -166,7 +165,7 @@ export default function AddonsPickerStep() {
 
   return (
     <section aria-labelledby="step-addons-picker-heading">
-      <Card className={CARD_SHELL_CLASS}>
+      <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           <div
             className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-info/14 text-info"

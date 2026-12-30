@@ -63,8 +63,7 @@ const ENGINE_PROVIDERS: ReadonlyArray<{ key: string; label: string }> = [
   { key: 'MUSE_AUTH_JSON', label: 'Muse' },
 ];
 
-const CARD_SHELL_CLASS =
-  'w-full gap-5 rounded-2xl px-[18px] pt-6 pb-5 sm:rounded-3xl sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+const CARD_SHELL_CLASS = 'w-full';
 
 const TONE_ICON_CLASSES: Record<HubCardItem['tone'], string> = {
   accent: 'border-accent/30 bg-accent/14 text-accent',
@@ -233,7 +232,7 @@ export function Day2HubView() {
 
   return (
     <section>
-      <Card className={CARD_SHELL_CLASS}>
+      <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="flex flex-col gap-1.5">
           <h1 className="m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]">
             Settings &amp; Connections
@@ -269,12 +268,13 @@ export function Day2HubView() {
                 </span>
               </span>
               <span className="inline-flex shrink-0 items-center gap-2.5">
-                <StatusDot
-                  tone={card.configured ? 'ok' : 'neutral'}
-                  size="sm"
-                  className={card.configured ? undefined : 'opacity-35'}
-                  data-configured={card.configured ? 'true' : 'false'}
-                />
+                <span className={card.configured ? 'inline-flex' : 'inline-flex opacity-35'}>
+                  <StatusDot
+                    tone={card.configured ? 'ok' : 'neutral'}
+                    size="sm"
+                    data-configured={card.configured ? 'true' : 'false'}
+                  />
+                </span>
                 <span className="inline-flex items-center text-ink-muted transition-[transform,color] duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-accent motion-reduce:transition-none">
                   {CHEVRON_ICON}
                 </span>

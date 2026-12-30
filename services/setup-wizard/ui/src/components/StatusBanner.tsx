@@ -18,10 +18,9 @@ export function StatusBanner({ variant, message, onDismiss }: StatusBannerProps)
     <Banner
       tone={VARIANT_TO_TONE[variant]}
       data-variant={variant}
-      className="break-words"
       {...(onDismiss ? { onDismiss } : {})}
     >
-      {message}
+      <span className="break-words">{message}</span>
     </Banner>
   );
 }
