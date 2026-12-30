@@ -59,7 +59,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
             <Glyph name={trigger.icon} /> {trigger.text}
           </Badge>
           <AgentBadge agent={task.agent} />
-          <span className="task-author font-[family-name:var(--font-heading)] text-[0.85rem] font-bold text-ink">
+          <span className="task-author font-sans text-[0.85rem] font-bold text-ink">
             {m.author}
           </span>
           {m.retry > 0 ? (
@@ -73,7 +73,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
             </Badge>
           ) : null}
         </div>
-        <div className="card-header-right flex items-center gap-2">
+        <div className="flex items-center gap-2">
           {m.timerStart === null ? null : <TimerBadge startedAt={m.timerStart} />}
           <Badge
             tone={m.processing ? 'accent' : 'warn'}
@@ -87,7 +87,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
           </Badge>
         </div>
       </div>
-      <div className="task-prompt-box my-3 line-clamp-3 max-h-[4.8rem] overflow-hidden rounded-r-[6px] border border-l-[3px] border-[var(--ae-glass-hairline)] border-l-[var(--accent-primary)] bg-surface-elevated px-4 py-3 font-[family-name:var(--font-mono)] text-[0.82rem] leading-[1.45] text-ink [overflow-wrap:anywhere] break-words">
+      <div className="task-prompt-box my-3 line-clamp-3 max-h-[4.8rem] overflow-hidden rounded-r-[6px] border border-l-[3px] border-glass-hairline border-l-accent bg-surface-elevated px-4 py-3 font-mono text-[0.82rem] leading-[1.45] text-ink [overflow-wrap:anywhere] break-words">
         &gt; {m.summary}
       </div>
     </Card>

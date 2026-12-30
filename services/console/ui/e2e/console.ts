@@ -192,7 +192,7 @@ const scheduleCounts = (crons: number, oneShots: number, runs: number, marks: nu
   { selector: '#schedules-view .schedule-card.oneshot-card:visible', count: oneShots },
   { selector: '#schedules-view .run-card:visible', count: runs },
   { selector: '#schedules-view mark.cyber-highlight:visible', count: marks },
-  { selector: '#schedules-view .cat-pill.active', count: 1 },
+  { selector: '#schedules-view button[aria-pressed="true"]', count: 1 },
 ];
 
 const schedulesExpect = (texts: readonly string[], counts: readonly CountExpectation[]): Expectation => ({
