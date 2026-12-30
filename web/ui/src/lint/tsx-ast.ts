@@ -159,6 +159,12 @@ const TAILWIND_VAR_RE = new RegExp(
 );
 const LEGACY_VAR_RE =
   /var\s*\(\s*(--bg-[a-zA-Z0-9_-]*|--text-[a-zA-Z0-9_-]*|--accent-[a-zA-Z0-9_-]*|--border-glow[a-zA-Z0-9_-]*|--card-elevated|--font-main|--font-heading|--pill-active-[a-zA-Z0-9_-]*|--nav-backdrop|--tab-track-[a-zA-Z0-9_-]*|--mm-[a-zA-Z0-9_-]*|--hud-[a-zA-Z0-9_-]*|--ae-inset-fill|--ae-subtle-ink|--ae-segmented-[a-zA-Z0-9_-]*)(?=[^a-zA-Z0-9_-]|$)/g;
+const ANY_CSS_VAR_RE = /var\s*\(\s*(--[a-zA-Z0-9_-]+)(?=[^a-zA-Z0-9_-]|$)/g;
+const TAILWIND_FONT_SIZE_RE = /^(?:xs|sm|base|lg|xl|[2-9]xl)$/;
+const COLOR_OPACITY_PREFIX_RE =
+  /^(?:bg|text|border(?:-(?:t|r|b|l|x|y|s|e|bs|be))?|ring(?:-offset)?|inset-ring|outline|divide|fill|stroke|from|via|to|decoration|accent|caret|shadow|drop-shadow|inset-shadow|placeholder)-([a-zA-Z][a-zA-Z0-9_-]*|\[[^\]]+\])\/(\d+(?:\.\d+)?|\[[^\]]+\])$/;
+const ARBITRARY_COLOR_INNER_RE =
+  /^\[(?:#|(?:rgb|rgba|hsl|hsla|oklch|oklab|lch|lab)\s*\(|var\s*\(|color:)/i;
 const FONT_ARBITRARY_RE = /font-\[["']/g;
 const ARBITRARY_RADIUS_RE =
   /(^|[^a-zA-Z0-9_-])(rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?-\[([^\]]+)\])/g;
@@ -267,6 +273,21 @@ function splitTailwindVariants(rawToken: string): { variants: string[]; base: st
     }
   }
   return { variants, base: stripImportant(token.slice(start)) };
+}
+
+export function isColorOpacityModifier(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  const match = COLOR_OPACITY_PREFIX_RE.exec(base);
+  if (!match) return false;
+  const colorPart = match[1]!;
+  if (base.startsWith('border-spacing-')) return false;
+  if (colorPart.startsWith('[') && !ARBITRARY_COLOR_INNER_RE.test(colorPart)) {
+    return false;
+  }
+  if (base.startsWith('text-') && TAILWIND_FONT_SIZE_RE.test(colorPart)) {
+    return false;
+  }
+  return true;
 }
 
 export function classifyDisallowedUiOverride(rawToken: string, isSkeleton: boolean): string | null {
@@ -403,6 +424,7 @@ function checkTextValue(
   baseLine: number,
   isCanonicalThemeFile: boolean,
   isFragmentAttr: boolean,
+  isUiLibraryInternal: boolean,
   out: LintViolation[],
 ): void {
   const norm = normalizeTailwindBrackets(rawText);
@@ -503,6 +525,32 @@ function checkTextValue(
       message: `legacy CSS variable reference "var(${match[1]})" is forbidden in TSX/TS (use canonical --ae-* tokens)`,
     });
   }
+
+  if (!isUiLibraryInternal) {
+    ANY_CSS_VAR_RE.lastIndex = 0;
+    while ((match = ANY_CSS_VAR_RE.exec(rawText)) !== null) {
+      out.push({
+        file,
+        line: baseLine + countNewlines(rawText.slice(0, match.index)),
+        rule: 'tsx-css-var',
+        message: `CSS variable reference "var(${match[1]})" is forbidden outside @aerial/ui (use canonical Tailwind theme tokens or @aerial/ui components)`,
+      });
+    }
+  }
+
+  const lines = rawText.split('\n');
+  for (let li = 0; li < lines.length; li += 1) {
+    for (const tok of lines[li]!.split(/\s+/)) {
+      if (tok && isColorOpacityModifier(tok)) {
+        out.push({
+          file,
+          line: baseLine + li,
+          rule: 'tsx-color-opacity-modifier',
+          message: `Tailwind color opacity modifier "${tok}" is forbidden (use canonical semantic theme tokens such as bg-scrim, bg-surface-muted, border-*-border, or ring-*-ring)`,
+        });
+      }
+    }
+  }
 }
 
 function isStyleMemberAccess(node: AstNode, k: SyntaxKindMap): boolean {
@@ -529,7 +577,7 @@ function checkSvgNamedColor(
       file,
       line,
       rule: 'tsx-svg-named-color',
-      message: `named SVG color "${attrName}="${trimmed}"" is forbidden (use "none", "currentColor", or a semantic var(--ae-*) token)`,
+      message: `named SVG color "${attrName}="${trimmed}"" is forbidden (use "none", "currentColor", or Tailwind fill-*/stroke-* classes)`,
     });
   }
 }
@@ -553,6 +601,7 @@ function collectReturnExprs(
 
 export interface TsxLintOptions {
   readonly canonicalThemeHexFiles?: ReadonlySet<string>;
+  readonly isUiLibraryFile?: boolean;
 }
 
 export function lintTsxSource(
@@ -563,8 +612,7 @@ export function lintTsxSource(
 ): LintViolation[] {
   const canonicalFiles = options.canonicalThemeHexFiles ?? DEFAULT_CANONICAL_HEX_FILES;
   const isCanonicalThemeFile = canonicalFiles.has(file);
-  const normalizedFile = file.replace(/\\/g, '/').replace(/^\.\//, '');
-  const isUiLibraryInternal = normalizedFile.startsWith('web/ui/src/');
+  const isUiLibraryInternal = options.isUiLibraryFile === true;
   const k = session.syntaxKind;
   const out: LintViolation[] = [];
   const { sourceFile, release } = session.parse(file, content);
@@ -1170,6 +1218,7 @@ export function lintTsxSource(
             nodeLine(sourceFile, node),
             isCanonicalThemeFile,
             fragmentNodes.has(node),
+            isUiLibraryInternal,
             out,
           );
         }

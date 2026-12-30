@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseCliArgs, runLint } from './cli';
+import { isAerialUiPackageRepo, parseCliArgs, runLint } from './cli';
 
 const tempDirs: string[] = [];
 
@@ -205,6 +205,57 @@ describe('runLint', () => {
       expect(errors.some((m) => m.includes('failed to run go AST guard'))).toBe(true);
     } finally {
       process.env.PATH = prevPath;
+    }
+  });
+
+  it('only exempts web/ui/src/ when web/ui/package.json identifies @aerial/ui or @azylman/aerial-ui, while still enforcing opacity modifiers', async () => {
+    const sample = `
+      import { Card } from '@aerial/ui';
+      export const App = () => (
+        <Card className="bg-surface p-4 bg-accent/12">
+          <svg><rect fill="var(--ae-surface)" /></svg>
+        </Card>
+      );
+    `;
+
+    // Downstream repo with frontend at web/ui/src/ (no package.json, e.g. mirrormere)
+    const downstream = makeRepo();
+    mkdirSync(join(downstream, 'web/ui/src'), { recursive: true });
+    writeFileSync(join(downstream, 'web/ui/src/App.tsx'), sample);
+    expect(isAerialUiPackageRepo(downstream)).toBe(false);
+    const downstreamRes = await runLint(['--root', downstream, '--skip-go'], { stderr: () => {} });
+    expect(downstreamRes.exitCode).toBe(1);
+    const downstreamRules = new Set(downstreamRes.violations.map((v) => v.rule));
+    expect(downstreamRules.has('tsx-ui-component-override')).toBe(true);
+    expect(downstreamRules.has('tsx-css-var')).toBe(true);
+    expect(downstreamRules.has('tsx-color-opacity-modifier')).toBe(true);
+
+    // Downstream repo with different package name or invalid JSON
+    const otherPkg = makeRepo();
+    mkdirSync(join(otherPkg, 'web/ui/src'), { recursive: true });
+    writeFileSync(join(otherPkg, 'web/ui/package.json'), JSON.stringify({ name: 'mirrormere-ui' }));
+    writeFileSync(join(otherPkg, 'web/ui/src/App.tsx'), sample);
+    expect(isAerialUiPackageRepo(otherPkg)).toBe(false);
+    const otherRes = await runLint(['--root', otherPkg, '--skip-go'], { stderr: () => {} });
+    expect(otherRes.violations.some((v) => v.rule === 'tsx-ui-component-override')).toBe(true);
+    expect(otherRes.violations.some((v) => v.rule === 'tsx-css-var')).toBe(true);
+
+    writeFileSync(join(otherPkg, 'web/ui/package.json'), '{invalid json');
+    expect(isAerialUiPackageRepo(otherPkg)).toBe(false);
+
+    // @aerial/ui and @azylman/aerial-ui repos exempt overrides & var(--*), NOT opacity modifiers
+    for (const pkgName of ['@aerial/ui', '@azylman/aerial-ui']) {
+      const uiRepo = makeRepo();
+      mkdirSync(join(uiRepo, 'web/ui/src'), { recursive: true });
+      writeFileSync(join(uiRepo, 'web/ui/package.json'), JSON.stringify({ name: pkgName }));
+      writeFileSync(join(uiRepo, 'web/ui/src/Demo.tsx'), sample);
+      expect(isAerialUiPackageRepo(uiRepo)).toBe(true);
+      const uiRes = await runLint(['--root', uiRepo, '--skip-go'], { stderr: () => {} });
+      expect(uiRes.exitCode).toBe(1);
+      const uiRules = new Set(uiRes.violations.map((v) => v.rule));
+      expect(uiRules.has('tsx-ui-component-override')).toBe(false);
+      expect(uiRules.has('tsx-css-var')).toBe(false);
+      expect(uiRules.has('tsx-color-opacity-modifier')).toBe(true);
     }
   });
 });

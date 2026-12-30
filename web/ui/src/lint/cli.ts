@@ -22,6 +22,18 @@ export const DEFAULT_SKIP_DIRS = new Set([
 ]);
 
 const ALWAYS_SKIP_DIRS = new Set(['.git', 'node_modules']);
+const AERIAL_UI_PACKAGE_NAMES = new Set(['@aerial/ui', '@azylman/aerial-ui']);
+
+export function isAerialUiPackageRepo(absRoot: string): boolean {
+  const pkgPath = join(absRoot, 'web', 'ui', 'package.json');
+  if (!existsSync(pkgPath)) return false;
+  try {
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { name?: unknown };
+    return typeof pkg.name === 'string' && AERIAL_UI_PACKAGE_NAMES.has(pkg.name);
+  } catch {
+    return false;
+  }
+}
 
 export interface GoExemption {
   readonly file: string;
@@ -304,12 +316,17 @@ export async function runLint(
   // 3. TSX/TS AST checks.
   if (discovered.tsxFiles.length > 0) {
     const canonicalSet = new Set(config.canonicalThemeHexFiles);
+    const isAerialUiRepo = isAerialUiPackageRepo(absRoot);
     const session = await createTsParserSession(absRoot);
     try {
       for (const tsxRel of discovered.tsxFiles) {
         const text = readFileSync(join(absRoot, tsxRel), 'utf8');
+        const isUiLibraryFile = isAerialUiRepo && tsxRel.startsWith('web/ui/src/');
         violations.push(
-          ...lintTsxSource(session, tsxRel, text, { canonicalThemeHexFiles: canonicalSet }),
+          ...lintTsxSource(session, tsxRel, text, {
+            canonicalThemeHexFiles: canonicalSet,
+            isUiLibraryFile,
+          }),
         );
       }
     } finally {
