@@ -220,7 +220,7 @@ test('validates @apply statements for colors, legacy names, and importance', (t)
       '}',
       '@media (prefers-reduced-motion: reduce) {',
       '  .calm {',
-      '    @apply animate-none! !transition-none !important;',
+      '    @apply animate-none! !transition-none bg-(--ae-canvas)! !-mt-2 !important;',
       '  }',
       '}',
     ].join('\n'),
@@ -241,6 +241,10 @@ test('validates @apply statements for colors, legacy names, and importance', (t)
       '  @apply cat-pill hover:cyber-input summary-card;',
       '  @apply flex !important;',
       '  @apply block! hover:!inline;',
+      '  @apply shadow-[0_0_0_1px_#ff0000];',
+      '  @apply shadow-[0_1px_2px_rgb(0_0_0/0.5)];',
+      '  @apply bg-[linear-gradient(#fff_0%,#000_100%)];',
+      '  @apply bg-(--ae-canvas)! !-mt-2;',
       '}',
     ].join('\n'),
   );
@@ -255,6 +259,12 @@ test('validates @apply statements for colors, legacy names, and importance', (t)
   assert.match(failRes.stderr, new RegExp(`${rel}:7:.*!important`));
   assert.match(failRes.stderr, new RegExp(`${rel}:8:.*block!`));
   assert.match(failRes.stderr, new RegExp(`${rel}:8:.*hover:!inline`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:9:.*#ff0000`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:10:.*rgb\\(0 0 0/0\\.5\\)`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:11:.*#fff`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:11:.*#000`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:12:.*bg-\\(--ae-canvas\\)!`));
+  assert.match(failRes.stderr, new RegExp(`${rel}:12:.*!-mt-2`));
 });
 
 test('fails with file:line on external fonts.googleapis.com <link> tags in app index.html', (t) => {

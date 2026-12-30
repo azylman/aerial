@@ -161,14 +161,19 @@ function check_color_literals(val, val_line,    low, s, off, mstart, lead_len, f
     }
 }
 
-function check_apply(text, base_line,    low, body, body_line, s, off, tok, tok_line, base_tok) {
+function check_apply(text, base_line,    low, body, body_line, color_body, s, off, tok, tok_line, base_tok) {
     low = tolower(text)
     if (!match(low, /^[ \t\r\n]*@apply[ \t\r\n]+/)) return
     body = substr(text, RLENGTH + 1)
     body_line = base_line + count_newlines(substr(text, 1, RLENGTH))
 
+    # Tailwind arbitrary values encode spaces as '_', which would otherwise act as ident chars
+    # adjacent to #hex or rgb()/hsl() literals.
+    color_body = body
+    gsub(/_/, " ", color_body)
+
     check_legacy_aliases(body, body_line)
-    check_color_literals(body, body_line)
+    check_color_literals(color_body, body_line)
     check_important(body, body_line, rm_depth)
 
     s = body
@@ -185,8 +190,8 @@ function check_apply(text, base_line,    low, body, body_line, s, off, tok, tok_
                 "legacy Console CSS class \"" base_tok "\" is forbidden in @apply (use Tailwind utilities and @aerial/ui)")
         }
 
-        if (rm_depth == 0 && tolower(tok) != "!important") {
-            if (tok ~ /[a-zA-Z0-9_\]]!$/ || tok ~ /(^|:)![a-zA-Z0-9_\[]/) {
+        if (rm_depth == 0 && tolower(tok) != "!important" && tok != "!") {
+            if (tok ~ /!$/ || tok ~ /(^|:)!/) {
                 emit(tok_line,
                     "Tailwind important modifier \"" tok "\" in @apply is forbidden outside @media (prefers-reduced-motion: reduce) blocks")
             }
