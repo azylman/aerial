@@ -54,10 +54,7 @@ export default function OnboardingView({
               : 'Aerial runs privately on your Mac. Initial setup downloads the runtime once (~2–5 minutes).'}
         </p>
 
-        <Card
-          size="sm"
-          className="w-full gap-0 overflow-hidden p-3 text-left"
-        >
+        <Card size="sm" padding="sm" className="w-full text-left">
           <Stepper
             aria-label="Setup checklist"
             orientation="vertical"
@@ -90,7 +87,7 @@ export default function OnboardingView({
               <Button
                 variant="primary"
                 size="md"
-                className="min-w-[200px] px-5 font-semibold"
+                className="min-w-[200px]"
                 onClick={onOpenSetupWizard}
               >
                 Open Setup in Browser
@@ -103,7 +100,7 @@ export default function OnboardingView({
             <Button
               variant="primary"
               size="md"
-              className="min-w-[200px] px-5 font-semibold"
+              className="min-w-[200px]"
               disabled={isBusy}
               onClick={onInstall}
             >

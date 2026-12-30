@@ -61,10 +61,10 @@ function CodeBlock({
     <UiCodeBlock
       language={lang || 'text'}
       copyText={code}
-      className="my-5 [tab-size:2]"
+      className="my-5"
     >
       <span
-        className={lang ? `hljs language-${lang}` : 'hljs'}
+        className={cn('[tab-size:2]', lang ? `hljs language-${lang}` : 'hljs')}
         dangerouslySetInnerHTML={{ __html: highlightedHtml }}
       />
     </UiCodeBlock>

@@ -2,10 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, CopyButton, Drawer, EmptyState, Spinner, Toolbar } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
-const TOOLBAR_BTN_CLASSES = 'h-8 px-3 text-xs';
-const TOOLBAR_COPY_BTN_CLASSES =
-  'data-[copied=true]:text-ok data-[copied=true]:hover:text-ok data-[failed=true]:text-danger data-[failed=true]:hover:text-danger';
-
 const STICK_TO_BOTTOM_THRESHOLD_PX = 24;
 
 export interface LogDrawerProps {
@@ -96,10 +92,8 @@ export default function LogDrawer({
     >
       <Drawer.Portal>
         <Drawer.Popup side="bottom" size="sm" className="max-h-[65vh]">
-          <Drawer.Header className="px-4 py-2.5">
-            <Drawer.Title className="text-[13px] font-semibold leading-snug">
-              Activity Logs
-            </Drawer.Title>
+          <Drawer.Header>
+            <Drawer.Title>Activity Logs</Drawer.Title>
             <Drawer.Close
               render={
                 <Button variant="ghost" size="sm" aria-label="Close logs">
@@ -109,12 +103,11 @@ export default function LogDrawer({
             />
           </Drawer.Header>
 
-          <Drawer.Body className="flex flex-col gap-2.5 px-4 py-3 text-xs leading-normal">
+          <Drawer.Body className="flex flex-col gap-2.5">
             <Toolbar.Root aria-label="Log actions" className="flex-wrap gap-1.5">
               <Toolbar.Button
                 focusableWhenDisabled={false}
                 disabled={!canCopy}
-                className={TOOLBAR_COPY_BTN_CLASSES}
                 render={
                   <CopyButton
                     value={logText}
@@ -131,7 +124,6 @@ export default function LogDrawer({
               {onCopyDiagnostics ? (
                 <Toolbar.Button
                   focusableWhenDisabled={false}
-                  className={TOOLBAR_BTN_CLASSES}
                   onClick={() => {
                     void handleCopyDiagnostics();
                   }}
@@ -142,7 +134,6 @@ export default function LogDrawer({
               {onOpenLogFolder ? (
                 <Toolbar.Button
                   focusableWhenDisabled={false}
-                  className={TOOLBAR_BTN_CLASSES}
                   onClick={onOpenLogFolder}
                 >
                   Show in Finder
@@ -150,7 +141,6 @@ export default function LogDrawer({
               ) : null}
               <Toolbar.Button
                 focusableWhenDisabled={false}
-                className={TOOLBAR_BTN_CLASSES}
                 onClick={onRefresh}
               >
                 Refresh
@@ -178,7 +168,6 @@ export default function LogDrawer({
                 variant="inline"
                 size="sm"
                 title="No log entries yet."
-                className="px-0 py-1"
               />
             )}
           </Drawer.Body>
