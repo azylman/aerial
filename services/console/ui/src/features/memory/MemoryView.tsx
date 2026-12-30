@@ -145,9 +145,9 @@ interface ToolbarProps {
 const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
     <Card
-      variant="surface"
+      variant="glass"
       size="sm"
-      className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 border-[var(--card-border)] bg-[var(--card-bg)] px-[0.85rem] py-[0.6rem] shadow-none"
+      className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 px-[0.85rem] py-[0.6rem]"
     >
       <div className="toolbar-search-wrap relative flex min-w-[min(280px,100%)] flex-1 items-center">
         <span className="search-icon pointer-events-none absolute left-4 inline-flex items-center text-[0.95rem] text-accent opacity-80">

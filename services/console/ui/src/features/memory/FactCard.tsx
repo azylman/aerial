@@ -29,7 +29,7 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
       variant="glass"
       size="md"
       className={cn(
-        'fact-card relative min-w-0 justify-between gap-4 overflow-hidden border-[var(--card-border)] bg-[var(--card-bg)] p-5 shadow-[var(--accent-glow)] transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] hover:shadow-[0_6px_16px_rgba(20,20,19,0.08)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+        'fact-card relative min-w-0 justify-between gap-4 overflow-hidden p-5 transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
         count >= 2 &&
           'high-importance border-[rgb(var(--ae-accent-rgb)/0.4)] hover:border-[var(--accent-primary)] hover:shadow-[0_6px_16px_rgb(var(--ae-accent-rgb)/0.12)]',
       )}
