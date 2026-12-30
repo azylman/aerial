@@ -68,9 +68,3 @@
     transform: translateX(0);
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .step-transition-stage {
-    animation: none !important;
-  }
-}

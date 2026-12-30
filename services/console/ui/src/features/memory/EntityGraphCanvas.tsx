@@ -24,16 +24,16 @@ const DEFAULT_CONTAINER_HEIGHT = 520;
 const VIEWPORT_OVERSCAN_PX = 240;
 const EDGE_LABEL_MIN_SCALE = 0.85;
 
-const KIND_ACCENT_COLOR: Readonly<Record<string, string>> = {
-  person: 'var(--ae-info)',
-  family: 'var(--ae-accent)',
-  doctor: 'var(--ae-danger)',
-  teacher: 'var(--ae-warn)',
-  pet: 'var(--ae-ok)',
-  place: 'var(--ae-ok)',
-  org: 'var(--ae-info)',
-  agent: 'var(--ae-accent)',
-  other: 'var(--ae-ink-muted)',
+const KIND_ACCENT_FILL_CLASS: Readonly<Record<string, string>> = {
+  person: 'fill-info',
+  family: 'fill-accent',
+  doctor: 'fill-danger',
+  teacher: 'fill-warn',
+  pet: 'fill-ok',
+  place: 'fill-ok',
+  org: 'fill-info',
+  agent: 'fill-accent',
+  other: 'fill-ink-muted',
 };
 
 const ZOOM_BTN_CLASS =
@@ -438,7 +438,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
             markerHeight="6"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1 L 10 5 L 0 9 z" className="entity-edge-arrow" style={{ fill: 'var(--ae-ink-muted)' }} />
+            <path d="M 0 1 L 10 5 L 0 9 z" className="entity-edge-arrow fill-ink-muted" />
           </marker>
           <marker
             id="entity-arrow-active"
@@ -449,7 +449,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
             markerHeight="6"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1 L 10 5 L 0 9 z" className="entity-edge-arrow active" style={{ fill: 'var(--ae-accent)' }} />
+            <path d="M 0 1 L 10 5 L 0 9 z" className="entity-edge-arrow active fill-accent" />
           </marker>
         </defs>
 
@@ -459,11 +459,10 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
               {visibleEdges.map((edge) => {
                 const isHighlighted = hasSelection && edge.edgeIds.some((id) => neighborhood.edgeIds.has(id));
                 const isDimmed = hasSelection && !isHighlighted;
-                const edgeClass = isHighlighted
-                  ? 'entity-edge highlighted transition-opacity duration-[160ms] ease-out motion-reduce:transition-none'
-                  : isDimmed
-                    ? 'entity-edge dimmed transition-opacity duration-[160ms] ease-out motion-reduce:transition-none'
-                    : 'entity-edge transition-opacity duration-[160ms] ease-out motion-reduce:transition-none';
+                const edgeClass = cn(
+                  'entity-edge transition-opacity duration-[160ms] ease-out motion-reduce:transition-none',
+                  isHighlighted ? 'highlighted' : isDimmed ? 'dimmed opacity-[0.22]' : 'opacity-100',
+                );
                 const markerUrl = isHighlighted ? 'url(#entity-arrow-active)' : 'url(#entity-arrow)';
                 return (
                   <g
@@ -472,18 +471,17 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                     data-bidirectional={edge.bidirectional ? 'true' : undefined}
                     data-highlighted={isHighlighted ? 'true' : undefined}
                     data-dimmed={isDimmed ? 'true' : undefined}
-                    style={{ opacity: isDimmed ? 0.22 : 1 }}
                   >
                     <path
                       d={edge.path}
-                      className="entity-edge-path"
+                      className={cn(
+                        'entity-edge-path fill-none',
+                        isHighlighted
+                          ? 'stroke-accent stroke-[2.5px]'
+                          : 'stroke-border stroke-[1.75px]',
+                      )}
                       data-highlighted={isHighlighted ? 'true' : undefined}
                       data-dimmed={isDimmed ? 'true' : undefined}
-                      style={{
-                        fill: 'none',
-                        stroke: isHighlighted ? 'var(--ae-accent)' : 'var(--ae-border)',
-                        strokeWidth: isHighlighted ? '2.5px' : '1.75px',
-                      }}
                       markerStart={edge.bidirectional ? markerUrl : undefined}
                       markerEnd={markerUrl}
                     />
@@ -492,12 +490,10 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                         x={edge.labelX}
                         y={edge.labelY - 6}
                         textAnchor="middle"
-                        className="entity-edge-label pointer-events-none"
-                        style={{
-                          fill: isHighlighted ? 'var(--ae-ink)' : 'var(--ae-ink-muted)',
-                          fontSize: '11px',
-                          fontWeight: isHighlighted ? 700 : 600,
-                        }}
+                        className={cn(
+                          'entity-edge-label pointer-events-none text-[11px]',
+                          isHighlighted ? 'fill-ink font-bold' : 'fill-ink-muted font-semibold',
+                        )}
                       >
                         {truncateLabel(edge.label, 24)}
                       </text>
@@ -520,7 +516,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                       ? 'dimmed'
                       : '';
                 const kindCls = kindClassName(entity.kind);
-                const accentColor = KIND_ACCENT_COLOR[normalizeEntityKind(entity.kind)] ?? 'var(--ae-ink-muted)';
+                const accentFillClass = KIND_ACCENT_FILL_CLASS[normalizeEntityKind(entity.kind)] ?? 'fill-ink-muted';
                 const rectClass = isSelected
                   ? 'entity-node-rect fill-[var(--ae-surface-elevated)] stroke-[var(--ae-accent)] stroke-[2.5px]'
                   : isNeighbor
@@ -535,8 +531,8 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                       'entity-node group cursor-pointer outline-none transition-opacity duration-[160ms] ease-out motion-reduce:transition-none',
                       kindCls,
                       stateClass,
+                      isDimmed ? 'opacity-[0.28]' : 'opacity-100',
                     )}
-                    style={{ opacity: isDimmed ? 0.28 : 1 }}
                     transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}
                     role="button"
                     tabIndex={0}
@@ -558,31 +554,19 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                       x={8}
                       y={8}
                       rx={2.5}
-                      className="entity-node-accent"
-                      style={{ fill: accentColor }}
+                      className={cn('entity-node-accent', accentFillClass)}
                     />
                     <text
                       x={22}
                       y={27}
-                      className="entity-node-title pointer-events-none"
-                      style={{
-                        fill: 'var(--ae-ink)',
-                        fontSize: '13px',
-                        fontWeight: 700,
-                      }}
+                      className="entity-node-title pointer-events-none fill-ink text-[13px] font-bold"
                     >
                       {truncateLabel(entity.canonical_name, 20)}
                     </text>
                     <text
                       x={22}
                       y={46}
-                      className="entity-node-meta pointer-events-none tabular-nums"
-                      style={{
-                        fill: 'var(--ae-ink-muted)',
-                        fontSize: '10px',
-                        fontWeight: 700,
-                        letterSpacing: '0.04em',
-                      }}
+                      className="entity-node-meta pointer-events-none fill-ink-muted text-[10px] font-bold tracking-[0.04em] tabular-nums"
                     >
                       {entity.kind.toUpperCase()} · {entity.facts.length} {entity.facts.length === 1 ? 'FACT' : 'FACTS'}
                     </text>

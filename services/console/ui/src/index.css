@@ -501,16 +501,3 @@ html.motion-ready .step-panel.step-active {
     white-space: nowrap;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  html.motion-ready .fact-card-skeleton::after,
-  html.motion-ready .schedule-countdown-badge.countdown-triggering,
-  html.motion-ready .schedule-countdown-badge.countdown-urgent,
-  html.motion-ready .run-status-chip.chip-running,
-  html.motion-ready .matrix-chip.chip-running,
-  html.motion-ready .run-card.run-running,
-  html.motion-ready .deploy-stage-badge:not(.live):not(.failed),
-  html.motion-ready .step-panel.step-active {
-    animation: none !important;
-  }
-}
