@@ -13,8 +13,6 @@
     font-size: 16px;
     line-height: 1.6;
     background-color: var(--ae-canvas);
-    background-image: var(--ae-ambient-backdrop);
-    background-attachment: fixed;
     color: var(--ae-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
