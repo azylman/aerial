@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
   Accordion,
@@ -510,6 +510,242 @@ function KitchenSinkPreview() {
     </div>
   );
 }
+
+const BENTO_KPIS = [
+  {
+    id: 'sessions',
+    label: 'ACTIVE SESSIONS',
+    value: '14',
+    detail: '3 voice · 11 chat',
+  },
+  {
+    id: 'uptime',
+    label: 'SELECTED CARD',
+    value: '99.94%',
+    detail: 'accent ring + border',
+  },
+  {
+    id: 'ttfr',
+    label: 'VOICE TTFR P50',
+    value: '412ms',
+    detail: '-38ms vs 7d avg',
+  },
+  {
+    id: 'rss',
+    label: 'MEMORY RSS',
+    value: '1.62 GiB',
+    detail: 'observability stack',
+  },
+] as const;
+
+const BENTO_SERVICES = [
+  {
+    id: 'gateway',
+    name: 'gateway',
+    badge: 'Ready',
+    tone: 'ok' as const,
+    description: 'Nested recessed card uses canvas bg so it drops below the parent card.',
+  },
+  {
+    id: 'builder',
+    name: 'builder',
+    badge: '2 Active',
+    tone: 'info' as const,
+    description: 'Check crispness of inner border and muted label legibility on canvas.',
+  },
+  {
+    id: 'gpu-node',
+    name: 'gpu-node',
+    badge: '68% VRAM',
+    tone: 'warn' as const,
+    description: 'Compute node · senses + vision active',
+  },
+  {
+    id: 'relay',
+    name: 'relay',
+    badge: 'Blocked',
+    tone: 'danger' as const,
+    description: 'HTTP 403 challenge · paused',
+  },
+] as const;
+
+const INITIAL_ROUTINES = [
+  { id: 'morning-brief', name: 'Morning Brief', schedule: 'Daily · 7:00 AM', enabled: true },
+  { id: 'weather-forecast', name: 'Weather Forecast', schedule: 'Weekdays · 6:45 AM', enabled: true },
+  { id: 'weekly-digest', name: 'Weekly Digest', schedule: 'Fridays · 8:00 PM', enabled: true },
+  { id: 'backup-snapshot', name: 'Backup Snapshot', schedule: 'Sundays · 6:00 PM', enabled: true },
+] as const;
+
+function BentoSnapshotPreview() {
+  const [selectedKpi, setSelectedKpi] = useState<string>('uptime');
+  const [enabledRoutines, setEnabledRoutines] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(INITIAL_ROUTINES.map((routine) => [routine.id, routine.enabled])),
+  );
+
+  const activeCount = INITIAL_ROUTINES.filter((routine) => enabledRoutines[routine.id]).length;
+
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+      <Card variant="default" padding="md">
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-lg font-semibold tracking-tight text-ink">Core Component Bento</h1>
+            <Badge tone="accent" size="sm">
+              @aerial/ui
+            </Badge>
+          </div>
+          <p className="text-sm text-ink-muted">
+            Single-viewport snapshot of glass cards, nested recessed surfaces, KPI selection rings, status pills, segmented toggles, switches, and button hierarchy.
+          </p>
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <Badge tone="neutral" size="sm">
+              glass + recessed
+            </Badge>
+            <Badge tone="neutral" size="sm">
+              kpi selection
+            </Badge>
+            <Badge tone="ok" size="sm">
+              semantic tones
+            </Badge>
+            <Badge tone="info" size="sm">
+              interactive controls
+            </Badge>
+          </div>
+        </div>
+      </Card>
+
+      <Banner
+        tone="accent"
+        size="sm"
+        icon={null}
+        action={
+          <Badge tone="ok" dot size="sm">
+            Healthy
+          </Badge>
+        }
+      >
+        <span className="font-semibold text-ink">Cluster Reconciled</span> — All 3 nodes healthy. Inspect card separation from the ambient glow.
+      </Banner>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {BENTO_KPIS.map((kpi) => {
+          const isSelected = selectedKpi === kpi.id;
+          return (
+            <button
+              key={kpi.id}
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => setSelectedKpi(kpi.id)}
+              className="rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+            >
+              <Card
+                variant="default"
+                size="sm"
+                padding="md"
+                interactive
+                selected={isSelected}
+                className="h-full gap-1.5"
+              >
+                <span className="text-xs font-medium tracking-wide text-ink-muted">{kpi.label}</span>
+                <span className="text-2xl font-semibold tracking-tight tabular-nums text-ink">{kpi.value}</span>
+                <span className="text-xs text-ink-muted">{kpi.detail}</span>
+              </Card>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+        <Card variant="default" size="md" padding="md" className="lg:col-span-3">
+          <CardHeader className="flex-wrap border-b-0 pb-0">
+            <span className="text-sm font-semibold text-ink">Service Fleet</span>
+            <ToggleGroup
+              aria-label="Fleet time window"
+              variant="segmented"
+              size="sm"
+              defaultValue={['live']}
+              className="shrink-0"
+            >
+              <Toggle value="live">Live</Toggle>
+              <Toggle value="24h">24h</Toggle>
+              <Toggle value="7d">7d</Toggle>
+            </ToggleGroup>
+          </CardHeader>
+
+          <CardBody className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {BENTO_SERVICES.map((service) => (
+              <Card key={service.id} variant="recessed" size="sm" padding="sm" className="gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-semibold text-ink">{service.name}</span>
+                  <Badge tone={service.tone} dot size="sm">
+                    {service.badge}
+                  </Badge>
+                </div>
+                <p className="text-xs leading-relaxed text-ink-muted">{service.description}</p>
+              </Card>
+            ))}
+          </CardBody>
+
+          <CardFooter className="border-t-0 pt-1">
+            <Button variant="ghost" size="sm">
+              Inspect Logs
+            </Button>
+            <Button variant="secondary" size="sm">
+              Restart Pod
+            </Button>
+            <Button variant="primary" size="sm">
+              Deploy Latest
+            </Button>
+          </CardFooter>
+        </Card>
+
+        <Card variant="default" size="md" padding="md" className="lg:col-span-2">
+          <CardHeader className="border-b-0 pb-0">
+            <span className="text-sm font-semibold text-ink">Scheduled Routines</span>
+            <Badge tone="accent" size="sm">
+              {activeCount} Active
+            </Badge>
+          </CardHeader>
+
+          <CardBody className="flex flex-col gap-2.5">
+            {INITIAL_ROUTINES.map((routine) => {
+              const checked = enabledRoutines[routine.id] ?? false;
+              return (
+                <Card
+                  key={routine.id}
+                  variant="recessed"
+                  size="sm"
+                  padding="sm"
+                  className="flex-row items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium text-ink">{routine.name}</div>
+                    <div className="text-xs text-ink-muted">{routine.schedule}</div>
+                  </div>
+                  <Switch
+                    size="sm"
+                    checked={checked}
+                    aria-label={routine.name}
+                    onCheckedChange={(next) =>
+                      setEnabledRoutines((prev) => ({
+                        ...prev,
+                        [routine.id]: next,
+                      }))
+                    }
+                  />
+                </Card>
+              );
+            })}
+          </CardBody>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+export const BentoSnapshot: Story = {
+  render: () => <BentoSnapshotPreview />,
+};
 
 export const KitchenSink: Story = {
   render: () => <KitchenSinkPreview />,
