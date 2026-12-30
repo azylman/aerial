@@ -20,10 +20,13 @@
   body {
     margin: 0;
     padding: 0;
-    background-color: var(--ae-canvas);
     color: var(--ae-ink);
     font-family: var(--font-sans);
     min-height: 100%;
+  }
+
+  body {
+    background-color: var(--ae-canvas);
   }
 
   @media (prefers-reduced-motion: reduce) {

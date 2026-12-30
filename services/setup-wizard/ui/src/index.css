@@ -31,7 +31,6 @@ html.light {
 @layer base {
   html {
     color-scheme: dark light;
-    background-color: var(--ae-canvas);
     color: var(--ae-ink);
     font-family: var(--font-sans);
     font-optical-sizing: auto;

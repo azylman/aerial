@@ -10,9 +10,12 @@
   html,
   body {
     min-height: 100%;
-    background-color: var(--ae-canvas);
     color: var(--ae-ink);
     font-family: var(--font-sans);
+  }
+
+  body {
+    background-color: var(--ae-canvas);
   }
 }
 

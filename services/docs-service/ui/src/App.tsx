@@ -159,7 +159,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="flex min-h-screen bg-canvas text-ink">
+    <div className="flex min-h-screen text-ink">
       <Sidebar
         nodes={sidebarNodes}
         activeFilePath={route.filePath}

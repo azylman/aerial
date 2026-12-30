@@ -173,7 +173,7 @@ export function ShellView({ slug, theme, onToggleTheme }: ShellViewProps) {
   const liveLabel = liveState === 'connected' ? 'Live' : liveState === 'reconnecting' ? 'Reconnecting' : 'Connecting';
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-canvas">
+    <div className="flex h-dvh w-full flex-col overflow-hidden">
       <header className="flex min-h-[48px] shrink-0 items-center gap-2.5 border-b border-border bg-surface px-3 py-2">
         <a
           href="/preview/"
