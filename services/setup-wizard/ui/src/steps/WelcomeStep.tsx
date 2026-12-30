@@ -56,9 +56,7 @@ export default function WelcomeStep() {
 
   return (
     <section aria-labelledby="step-welcome-heading">
-      <Card
-        className="w-full gap-[1.125rem] rounded-2xl px-[18px] py-6 text-center sm:rounded-3xl sm:px-[38px] sm:pt-[50px] sm:pb-[38px]"
-      >
+      <Card padding="lg" className="w-full text-center">
         <div
           className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent/14 text-accent"
           aria-hidden="true"
@@ -85,7 +83,7 @@ export default function WelcomeStep() {
               <Field.Control
                 id="assistant-name-input"
                 type="text"
-                className="h-auto px-[18px] py-3.5 text-center text-[1.4rem] font-semibold"
+                className="text-center"
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
                 placeholder="Aerial"
@@ -125,7 +123,6 @@ export default function WelcomeStep() {
                   >
                     <Combobox.Input
                       id="welcome-timezone-input"
-                      className="pr-8"
                       placeholder="America/Los_Angeles"
                       autoComplete="off"
                     />
@@ -182,7 +179,6 @@ export default function WelcomeStep() {
               type="submit"
               variant="primary"
               size="touch"
-              className="px-7"
               disabled={saving}
             >
               {saving ? 'Saving…' : 'Get Started →'}
