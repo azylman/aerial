@@ -54,7 +54,7 @@ function PopoverStage({ options }: { readonly options?: MockBridgeOptions }) {
 
   return (
     <div className="flex min-h-screen items-start justify-center p-6 sm:p-10">
-      <div className="w-full max-w-[340px] rounded-2xl border border-[var(--ae-glass-hairline)] bg-[rgb(var(--ae-canvas-rgb)/0.88)] shadow-2xl backdrop-blur-xl">
+      <div className="w-full max-w-[340px] rounded-2xl border border-glass-hairline bg-scrim shadow-2xl backdrop-blur-xl">
         <App bridge={bridge} view="popover" />
       </div>
     </div>

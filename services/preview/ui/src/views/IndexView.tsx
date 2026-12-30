@@ -162,7 +162,7 @@ export function IndexView() {
             <div
               key={slot}
               aria-hidden="true"
-              className="flex h-[116px] animate-pulse flex-col gap-3 rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-3.5 motion-reduce:animate-none"
+              className="flex h-[116px] animate-pulse flex-col gap-3 rounded-xl border border-glass-hairline bg-glass-card p-3.5 motion-reduce:animate-none"
             >
               <div className="h-4 w-2/3 rounded bg-surface-elevated" />
               <div className="h-3 w-1/3 rounded bg-surface-elevated" />
