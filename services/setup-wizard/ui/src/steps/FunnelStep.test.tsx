@@ -818,7 +818,7 @@ describe('FunnelStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     fireEvent.click(screen.getByRole('button', { name: 'Tailscale Funnel' }));
     fireEvent.change(screen.getByLabelText('Tailscale Auth Key'), {
-      target: { value: 'tskey-auth-abcdef1234-1234567890' },
+      target: { value: VALID_TEST_KEY },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save Auth Key' }));
 
@@ -827,7 +827,7 @@ describe('FunnelStep', () => {
     });
     expect(useWizardStore.getState().webhookProvider).toBe('tailscale');
     expect(configureAddon).toHaveBeenCalledWith('tailscale-funnel', {
-      secrets: { TAILSCALE_AUTHKEY: 'tskey-auth-abcdef1234-1234567890' },
+      secrets: { TAILSCALE_AUTHKEY: VALID_TEST_KEY },
       hostname: 'aerial-edge',
     });
   });
