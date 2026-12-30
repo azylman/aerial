@@ -181,7 +181,7 @@ export function BuildDagGraph({
                     'build-dag-node',
                     `node-status-${statusRaw}`,
                     isActive && 'active',
-                    'absolute z-[2] flex cursor-pointer flex-col items-stretch justify-center rounded-lg border border-l-[3.5px] px-2.5 py-1.5 text-left font-sans shadow-[0_2px_5px_rgba(20,20,19,0.06)] transition-[border-color,box-shadow,transform,background-color] duration-[180ms] ease-out hover:-translate-y-px hover:border-accent hover:shadow-[0_6px_14px_rgba(20,20,19,0.1)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    'absolute z-[2] flex cursor-pointer flex-col items-stretch justify-center rounded-lg border border-l-[3.5px] px-2.5 py-1.5 text-left font-sans shadow-[var(--ae-glass-shadow-sm)] transition-[border-color,box-shadow,transform,background-color] duration-[180ms] ease-out hover:-translate-y-px hover:border-accent hover:shadow-[var(--ae-glass-shadow)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
                     nodeColors.card,
                     isActive && 'border-accent shadow-[0_0_0_2px_rgb(var(--ae-accent-rgb)/0.22)]',
                   )}
