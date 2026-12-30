@@ -1,3 +1,5 @@
+# Patches pod seccompProfile and containers[0] only (allowPrivilegeEscalation: false, drop ALL).
+# Sidecars or additional containers must specify their own securityContext explicitly.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 
