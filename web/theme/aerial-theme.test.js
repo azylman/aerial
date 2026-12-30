@@ -171,12 +171,10 @@ test('aerial-tokens.css defines radius and z-index scale tokens on :root', () =>
   assert.ok(rootBlock, 'expected :root block in aerial-tokens.css');
 
   const scaleTokens = [
-    '--ae-radius-xs',
     '--ae-radius-sm',
     '--ae-radius-md',
     '--ae-radius-lg',
     '--ae-radius-xl',
-    '--ae-radius-2xl',
     '--ae-radius-full',
     '--ae-z-sticky',
     '--ae-z-header',

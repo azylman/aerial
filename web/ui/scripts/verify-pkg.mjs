@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import tailwindcss from '@tailwindcss/vite';
 import { build as viteBuild } from 'vite';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -228,21 +229,34 @@ assert.ok(
   stylesCss.includes('.ae-ambient-backdrop'),
   'styles.css must expose opt-in .ae-ambient-backdrop utility',
 );
+const BODY_AMBIENT_COMPILED_RE =
+  /body(?::not\(\[data-ambient=[^\]]+\]\))?\{[^}]*background-image:var\(--ae-ambient-backdrop\)/;
 assert.ok(
-  !stylesCss.includes('body{background-image:var(--ae-ambient-backdrop)'),
-  'styles.css must not unconditionally inject body{background-image:var(--ae-ambient-backdrop)}',
+  !BODY_AMBIENT_COMPILED_RE.test(stylesCss),
+  'styles.css must not inject ambient backdrop on body',
 );
 assert.ok(
-  !/body(?::not\(\[data-ambient=[^]]+\]\))?\{[^}]*background-image:var\(--ae-ambient-backdrop\)/.test(
-    stylesCss,
-  ),
-  'styles.css must not inject ambient backdrop on body',
+  BODY_AMBIENT_COMPILED_RE.test('body{background-image:var(--ae-ambient-backdrop)}') &&
+    BODY_AMBIENT_COMPILED_RE.test(
+      'body:not([data-ambient=none]){background-image:var(--ae-ambient-backdrop)}',
+    ) &&
+    BODY_AMBIENT_COMPILED_RE.test(
+      'body:not([data-ambient="none"]){background-image:var(--ae-ambient-backdrop)}',
+    ) &&
+    !BODY_AMBIENT_COMPILED_RE.test(
+      '.ae-ambient-backdrop{background-image:var(--ae-ambient-backdrop)}',
+    ),
+  'BODY_AMBIENT_COMPILED_RE must match bare and guarded body rules without matching .ae-ambient-backdrop',
 );
 
 const themeCss = readNonEmptyFile(join(DIST_DIR, 'theme.css'), 'dist/theme.css');
 assert.ok(themeCss.includes('@import "./tokens.css";'), 'theme.css must import ./tokens.css');
 assert.ok(themeCss.includes('@theme inline'), 'theme.css must include @theme inline');
 assert.ok(themeCss.includes('@custom-variant dark'), 'theme.css must include @custom-variant dark');
+assert.ok(
+  themeCss.includes('@source "./components";') && themeCss.includes('@source "./lib";'),
+  'theme.css must register @source directives for built components and lib modules',
+);
 assert.ok(
   themeCss.includes('.safe-pb') && themeCss.includes('.safe-pt'),
   'theme.css must include .safe-pb and .safe-pt utilities',
@@ -297,6 +311,7 @@ function linkConsumerNodeModules(consumerDir) {
     '@base-ui/react',
     'clsx',
     'tailwind-merge',
+    'tailwindcss',
   ]) {
     const target = join(UI_DIR, 'node_modules', pkg);
     if (existsSync(target)) {
@@ -463,6 +478,64 @@ async function verifyTreeShaking() {
   }
 }
 await verifyTreeShaking();
+
+// 5c. Verify Tailwind v4 consumer importing only tailwindcss + @azylman/aerial-ui/theme.css emits component utilities
+async function verifyThemeBridgeTailwindScan() {
+  const consumerDir = mkdtempSync(join(tmpdir(), 'aerial-ui-theme-bridge-'));
+  try {
+    linkConsumerNodeModules(consumerDir);
+    writeFileSync(
+      join(consumerDir, 'package.json'),
+      JSON.stringify({ name: 'theme-bridge-check', private: true, type: 'module' }, null, 2),
+    );
+    const entryCss = join(consumerDir, 'app.css');
+    const outDir = join(consumerDir, 'out');
+    writeFileSync(
+      entryCss,
+      [
+        '@import "tailwindcss";',
+        '@import "@azylman/aerial-ui/theme.css";',
+      ].join('\n'),
+    );
+    await viteBuild({
+      configFile: false,
+      root: consumerDir,
+      logLevel: 'silent',
+      plugins: [tailwindcss()],
+      build: {
+        outDir,
+        emptyOutDir: true,
+        cssCodeSplit: true,
+        cssMinify: true,
+        rolldownOptions: {
+          input: entryCss,
+        },
+      },
+    });
+    const cssFiles = walkFiles(outDir).filter((rel) => rel.endsWith('.css'));
+    assert.ok(cssFiles.length > 0, 'theme bridge consumer build did not emit CSS');
+    const compiled = readNonEmptyFile(join(outDir, cssFiles[0]), 'theme bridge consumer CSS');
+    assert.ok(
+      compiled.includes('--ae-canvas') && compiled.includes('--ae-radius-sm'),
+      'theme bridge consumer CSS must include Aerial tokens',
+    );
+    assert.ok(
+      compiled.includes('.inline-flex') && compiled.includes('.bg-surface'),
+      'theme bridge consumer CSS must emit component utilities via @source directives',
+    );
+    assert.ok(
+      !BODY_AMBIENT_COMPILED_RE.test(compiled),
+      'theme bridge consumer CSS must not inject ambient backdrop on body',
+    );
+    assert.ok(
+      !compiled.includes('@font-face'),
+      'theme bridge consumer CSS must not include @font-face declarations',
+    );
+  } finally {
+    rmSync(consumerDir, { recursive: true, force: true });
+  }
+}
+await verifyThemeBridgeTailwindScan();
 
 // 6. Verify clean tarball via npm pack --dry-run
 const npmCacheDir = mkdtempSync(join(tmpdir(), 'aerial-ui-npm-cache-'));

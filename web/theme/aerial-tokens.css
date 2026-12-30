@@ -14,12 +14,10 @@
 :root {
     --ae-tracking: 0.04em;
     /* Radius scale */
-    --ae-radius-xs: 4px;
     --ae-radius-sm: 6px;
     --ae-radius-md: 8px;
     --ae-radius-lg: 12px;
     --ae-radius-xl: 14px;
-    --ae-radius-2xl: 20px;
     --ae-radius-full: 9999px;
     /* Z-index scale */
     --ae-z-sticky: 20;

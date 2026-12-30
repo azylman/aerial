@@ -123,7 +123,7 @@ npm install ${PUBLISHED_PACKAGE_NAME} react react-dom
 Choose only what your application needs:
 
 - \`${PUBLISHED_PACKAGE_NAME}/styles.css\` — compiled design tokens and Tailwind v4 utilities used by the components (no embedded \`@font-face\` declarations or unconditional \`body\` ambient backdrop).
-- \`${PUBLISHED_PACKAGE_NAME}/theme.css\` — raw Tailwind v4 bridge (\`@import "./tokens.css"\`, \`@custom-variant dark\`, \`@theme inline\` mappings, and opt-in backdrop/safe-area utilities, without \`@font-face\` or base \`body\` resets).
+- \`${PUBLISHED_PACKAGE_NAME}/theme.css\` — raw Tailwind v4 bridge (\`@import "./tokens.css"\`, \`@custom-variant dark\`, \`@theme inline\` mappings, opt-in backdrop/safe-area utilities, and \`@source\` directives for built components, without \`@font-face\` or base \`body\` resets).
 - \`${PUBLISHED_PACKAGE_NAME}/fonts.css\` — optional self-hosted Geist and Geist Mono \`@font-face\` declarations and \`.woff2\` files.
 - \`${PUBLISHED_PACKAGE_NAME}/tokens.css\` — raw CSS custom property theme tokens only.
 
@@ -258,15 +258,19 @@ async function emitCssEntrypoints() {
     TOKENS_IMPORT_RE.test(themeSource),
     `Expected @import "@aerial-theme/aerial-tokens.css"; in ${THEME_CSS_PATH}`,
   );
-  const rawThemeBridge = stripBalancedAtBlock(
-    themeSource.replace(FONT_FACE_RE, '').replace(TOKENS_IMPORT_RE, '@import "./tokens.css";'),
-    /@layer\s+base\s*\{/,
-  )
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const rawThemeBridge = [
+    stripBalancedAtBlock(
+      themeSource.replace(FONT_FACE_RE, '').replace(TOKENS_IMPORT_RE, '@import "./tokens.css";'),
+      /@layer\s+base\s*\{/,
+    )
+      .replace(/\n{3,}/g, '\n\n')
+      .trim(),
+    '@source "./components";\n@source "./lib";',
+  ].join('\n\n');
   assert.ok(rawThemeBridge.includes('@import "./tokens.css";'), 'theme.css must import ./tokens.css');
   assert.ok(rawThemeBridge.includes('@custom-variant dark'), 'theme.css must include @custom-variant dark');
   assert.ok(rawThemeBridge.includes('@theme inline'), 'theme.css must include @theme inline');
+  assert.ok(rawThemeBridge.includes('@source "./components";') && rawThemeBridge.includes('@source "./lib";'), 'theme.css must register @source directives for built modules');
   assert.ok(rawThemeBridge.includes('.safe-pb') && rawThemeBridge.includes('.safe-pt'), 'theme.css must include .safe-pb and .safe-pt utilities');
   assert.ok(!rawThemeBridge.includes('@font-face'), 'theme.css must not include @font-face declarations');
   assert.ok(!/@layer\s+base/.test(rawThemeBridge), 'theme.css must not include @layer base resets');
@@ -327,7 +331,7 @@ async function emitCssEntrypoints() {
       'Compiled styles.css must include opt-in .ae-ambient-backdrop utility',
     );
     assert.ok(
-      !/body(?::not\(\[data-ambient=[^]]+\]\))?\{[^}]*background-image:var\(--ae-ambient-backdrop\)/.test(
+      !/body(?::not\(\[data-ambient=[^\]]+\]\))?\{[^}]*background-image:var\(--ae-ambient-backdrop\)/.test(
         compiledCss,
       ),
       'Compiled styles.css must not inject ambient backdrop on body',

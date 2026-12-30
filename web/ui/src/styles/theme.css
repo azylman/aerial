@@ -69,12 +69,10 @@
   --color-glass-inset: var(--ae-glass-inset);
   --shadow-glass: var(--ae-glass-shadow);
   --shadow-glass-sm: var(--ae-glass-shadow-sm);
-  --radius-xs: var(--ae-radius-xs);
   --radius-sm: var(--ae-radius-sm);
   --radius-md: var(--ae-radius-md);
   --radius-lg: var(--ae-radius-lg);
   --radius-xl: var(--ae-radius-xl);
-  --radius-2xl: var(--ae-radius-2xl);
   --radius-full: var(--ae-radius-full);
 }
 
