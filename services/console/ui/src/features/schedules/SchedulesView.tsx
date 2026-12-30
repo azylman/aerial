@@ -46,7 +46,7 @@ const selectListError = (s: ConsoleState): string | null => s.schedules.list.err
 const selectScheduleCount = (s: ConsoleState): number => selectCrons(s).length + selectOneShots(s).length;
 
 const SUMMARY_CARD_CLASS =
-  'summary-card gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+  'summary-card gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
 const SUMMARY_LABEL_CLASS = 'label mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
 const SUMMARY_VALUE_CLASS =
   'value font-[family-name:var(--font-heading)] text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums';
@@ -92,7 +92,7 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
       : 'text-ok';
   return (
     <section className="summary-bar mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
-      <Card size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>ACTIVE CRONS</span>{' '}
         <span className={SUMMARY_VALUE_CLASS} id="schedules-crons-count">
@@ -104,7 +104,7 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
         </span>{' '}
         <span className={SUMMARY_SUB_CLASS}>RECURRING ROUTINES</span>
       </Card>
-      <Card size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>PENDING ONCE</span>{' '}
         <span className={SUMMARY_VALUE_CLASS} id="schedules-oneshot-count">
@@ -116,12 +116,12 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
         </span>{' '}
         <span className={SUMMARY_SUB_CLASS}>ONE-SHOT REMINDERS</span>
       </Card>
-      <Card size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>NEXT TRIGGER</span> <NextTriggerValue target={next} />{' '}
         <span className={SUMMARY_SUB_CLASS}>UPCOMING RUN</span>
       </Card>
-      <Card size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>24H SUCCESS RATE</span>{' '}
         <span
@@ -232,7 +232,7 @@ function SchedulesSkeleton() {
     <div
       key={i}
       aria-busy="true"
-      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
+      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
     >
       <Skeleton variant="line" className="skeleton-box skeleton-title h-[18px] w-[40%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
       <Skeleton variant="block" className="skeleton-box skeleton-body my-3 h-[60px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />

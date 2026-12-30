@@ -17,7 +17,7 @@ import { linkableThread } from './model';
 
 function PromptBox({ text }: { readonly text: string }) {
   return (
-    <div className="schedule-prompt-wrap rounded-lg border border-[var(--card-border)] bg-surface-elevated p-3">
+    <div className="schedule-prompt-wrap rounded-lg border border-[var(--ae-glass-hairline)] bg-surface-elevated p-3">
       <div className="schedule-prompt-header mb-[0.4rem] flex items-center justify-between">
         <span className="prompt-lbl text-[0.65rem] font-bold tracking-[0.5px] text-[var(--text-dim)]">
           PROMPT DIRECTIVE
@@ -25,7 +25,7 @@ function PromptBox({ text }: { readonly text: string }) {
         <CopyButton
           text={text}
           ariaLabel="Copy prompt text"
-          className="prompt-copy-btn rounded-[4px] border border-[var(--card-border)] bg-surface px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.62rem] font-bold text-ink-muted hover:border-[var(--card-border-hover)] hover:bg-surface-elevated hover:text-ink data-[copied=true]:border-[rgb(var(--ae-ok-rgb)/0.45)] data-[copied=true]:bg-[rgb(var(--ae-ok-rgb)/0.14)] data-[copied=true]:text-ok data-[copied=true]:hover:text-ok data-[failed=true]:border-[rgb(var(--ae-danger-rgb)/0.45)] data-[failed=true]:text-danger data-[failed=true]:hover:text-danger"
+          className="prompt-copy-btn rounded-[4px] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.62rem] font-bold"
         />
       </div>
       <div className="schedule-prompt-body max-h-[110px] overflow-y-auto text-[0.8rem] leading-[1.45] whitespace-pre-wrap break-words text-ink">
@@ -36,11 +36,11 @@ function PromptBox({ text }: { readonly text: string }) {
 }
 
 const CARD_CLASS =
-  'schedule-card relative min-w-0 justify-between gap-[0.9rem] overflow-hidden border-[var(--card-border)] p-5 shadow-[var(--accent-glow)] transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] hover:shadow-[0_6px_16px_rgba(20,20,19,0.08)] motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+  'schedule-card relative min-w-0 justify-between gap-[0.9rem] overflow-hidden p-5 transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
 
 export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSchedule }) {
   return (
-    <Card size="md" className={`${CARD_CLASS} cron-card`}>
+    <Card size="md" interactive className={`${CARD_CLASS} cron-card`}>
       <div className="schedule-card-header flex items-center justify-between [&>*]:min-w-0">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
           <Badge
@@ -78,13 +78,13 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
       <div className="schedule-meta-bar flex flex-wrap gap-2.5 text-[0.72rem] text-ink-muted">
         <span className="schedule-meta-item">
           <strong>CRON:</strong>{' '}
-          <code className="rounded-[3px] border border-[var(--card-border)] bg-surface-elevated px-[5px] py-px text-ink">
+          <code className="rounded-[3px] border border-[var(--ae-glass-hairline)] bg-surface-elevated px-[5px] py-px text-ink">
             {cron.cron_expr}
           </code>
         </span>
       </div>
       <PromptBox text={cron.prompt || ''} />
-      <div className="schedule-card-footer flex items-center justify-between border-t border-[var(--card-border)] pt-[0.6rem] text-[0.68rem] text-[var(--text-dim)] [&>*]:min-w-0">
+      <div className="schedule-card-footer flex items-center justify-between border-t border-[var(--ae-glass-hairline)] pt-[0.6rem] text-[0.68rem] text-[var(--text-dim)] [&>*]:min-w-0">
         <span>NEXT: {formatTimestamp(cron.next_run_at)}</span>
       </div>
     </Card>
@@ -93,14 +93,14 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
 
 function ThreadRef({ threadId }: { readonly threadId: string }) {
   const linkable = linkableThread(threadId);
-  const codeClass = 'rounded-[3px] border border-[var(--card-border)] bg-surface-elevated px-[5px] py-px';
+  const codeClass = 'rounded-[3px] border border-[var(--ae-glass-hairline)] bg-surface-elevated px-[5px] py-px';
   if (linkable === null) return <code className={`${codeClass} text-ink`}>{threadId}</code>;
   return <code className={`schedule-thread-link ${codeClass} font-bold text-accent`}>#{linkable.slice(0, 8)}</code>;
 }
 
 export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly oneShot: OneShotSchedule }) {
   return (
-    <Card size="md" className={`${CARD_CLASS} oneshot-card`}>
+    <Card size="md" interactive className={`${CARD_CLASS} oneshot-card`}>
       <div className="schedule-card-header flex items-center justify-between [&>*]:min-w-0">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
           <Badge
@@ -131,7 +131,7 @@ export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly one
         </span>
       </div>
       <PromptBox text={oneShot.prompt || ''} />
-      <div className="schedule-card-footer flex items-center justify-between border-t border-[var(--card-border)] pt-[0.6rem] text-[0.68rem] text-[var(--text-dim)] [&>*]:min-w-0">
+      <div className="schedule-card-footer flex items-center justify-between border-t border-[var(--ae-glass-hairline)] pt-[0.6rem] text-[0.68rem] text-[var(--text-dim)] [&>*]:min-w-0">
         <span>RUN AT: {formatTimestamp(oneShot.run_at)}</span>
       </div>
     </Card>

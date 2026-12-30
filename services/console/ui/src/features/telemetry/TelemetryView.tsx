@@ -27,8 +27,7 @@ const EMPTY_CHUNKS: readonly VanadisChunkDTO[] = Object.freeze([]);
 const EMPTY_CRONS: readonly CronSchedule[] = Object.freeze([]);
 const EMPTY_ONE_SHOTS: readonly OneShotSchedule[] = Object.freeze([]);
 
-const BENTO_CELL_CLASS =
-  'mb-0 box-border gap-0 transition-[border-color] duration-200 ease-out hover:border-accent/45 motion-reduce:transition-none';
+const BENTO_CELL_CLASS = 'mb-0 box-border gap-0 motion-reduce:transition-none';
 
 const SECTION_HEADER_CLASS =
   'section-title-bar section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b-[0.5px] border-[var(--ae-glass-hairline)] pb-2';
@@ -73,8 +72,9 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconClassName }: KpiCard
   return (
     <Card
       size="sm"
+      interactive
       data-kpi={kpiId}
-      className="overview-kpi-card gap-2.5 p-4 transition-[border-color] duration-200 ease-out hover:border-accent/45 motion-reduce:transition-none"
+      className="overview-kpi-card gap-2.5 p-4 motion-reduce:transition-none"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate font-[family-name:var(--font-mono)] text-[0.7rem] font-semibold uppercase tracking-[0.06em] text-ink-muted">
@@ -223,6 +223,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
 
   return (
     <Card
+      interactive
       className={cn(
         'hud-section bento-cell overview-bento-section',
         BENTO_CELL_CLASS,
@@ -395,6 +396,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
 
   return (
     <Card
+      interactive
       className={cn(
         'hud-section bento-cell overview-bento-section',
         BENTO_CELL_CLASS,
@@ -465,7 +467,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                     </Accordion.Trigger>
                   </Accordion.Header>
                   <Accordion.Panel className="h-auto overflow-visible text-inherit transition-none">
-                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-[6px] border border-[var(--card-border)] border-l-[3px] border-l-[var(--accent-primary)] bg-surface-elevated px-[0.85rem] py-[0.65rem]">
+                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-[6px] border border-[var(--ae-glass-hairline)] border-l-[3px] border-l-[var(--accent-primary)] bg-surface-elevated px-[0.85rem] py-[0.65rem]">
                       <span className="overview-schedule-prompt-label font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-[var(--text-dim)]">
                         PROMPT DIRECTIVE
                       </span>
@@ -506,6 +508,7 @@ export default function TelemetryView() {
           <OverviewBuildsSection />
 
           <Card
+            interactive
             className={cn(
               'hud-section bento-cell services-grid-section',
               BENTO_CELL_CLASS,
@@ -524,6 +527,7 @@ export default function TelemetryView() {
           </Card>
 
           <Card
+            interactive
             className={cn(
               'hud-section bento-cell deployment-pipeline-section',
               BENTO_CELL_CLASS,
@@ -546,6 +550,7 @@ export default function TelemetryView() {
 
         <div className="overview-secondary-col flex min-w-0 flex-col gap-4">
           <Card
+            interactive
             className={cn(
               'hud-section bento-cell active-tasks-section',
               BENTO_CELL_CLASS,

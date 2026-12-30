@@ -72,7 +72,7 @@ const STEP_STATUS_CLASS: Readonly<Record<string, string>> = {
 const CHIP_CLASS: Readonly<Record<string, string>> = {
   'chip-done': 'border border-[rgb(var(--ae-ok-rgb)/0.3)] bg-[rgb(var(--ae-ok-rgb)/0.12)] text-[var(--accent-emerald)]',
   'chip-running': 'border border-[var(--accent-amber)] bg-[rgb(var(--ae-warn-rgb)/0.12)] text-[var(--accent-amber)]',
-  'chip-queued': 'border border-[var(--card-border)] bg-surface-elevated text-[var(--text-dim)]',
+  'chip-queued': 'border border-[var(--ae-glass-hairline)] bg-surface-elevated text-[var(--text-dim)]',
   'chip-failed': 'border border-[var(--accent-crimson)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-[var(--accent-crimson)]',
 };
 
@@ -109,7 +109,7 @@ function StepPanel({ step }: { readonly step: StepModel }) {
   return (
     <div
       className={`${step.className} ${cn(
-        'flex flex-col gap-[0.4rem] rounded-[8px] border border-[var(--card-border)] bg-surface-elevated p-3 transition-[background-color,border-color,box-shadow] duration-[250ms] ease-out hover:border-[var(--card-border-hover)] motion-reduce:transition-none',
+        'flex flex-col gap-[0.4rem] rounded-[8px] border border-[var(--ae-glass-hairline)] bg-surface-elevated p-3 transition-[background-color,border-color,box-shadow] duration-[250ms] ease-out hover:border-accent/50 motion-reduce:transition-none',
         STEP_PANEL_CLASS[statusKey],
       )}`}
     >
@@ -144,7 +144,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
   return (
     <div
       className={`${m.className} ${cn(
-        'relative overflow-hidden rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] px-6 py-5 shadow-[var(--accent-glow)] transition-[border-color,box-shadow] duration-[250ms] ease-out hover:border-[var(--card-border-hover)] hover:shadow-[0_4px_12px_rgba(20,20,19,0.08)] motion-reduce:transition-none',
+        'relative overflow-hidden rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-6 py-5 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] transition-[border-color,box-shadow] duration-[250ms] ease-out hover:border-accent/50 hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none',
         DEPLOY_CARD_STAGE_CLASS[stageKey],
       )}`}
     >
@@ -175,7 +175,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           )}
           {m.commitTime === null ? null : (
             <span
-              className="deploy-commit-time inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--card-border)] bg-surface-elevated px-[7px] py-0.5 font-[family-name:var(--font-mono)] text-[0.75rem] text-[var(--text-dim)]"
+              className="deploy-commit-time inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--ae-glass-hairline)] bg-surface-elevated px-[7px] py-0.5 font-[family-name:var(--font-mono)] text-[0.75rem] text-[var(--text-dim)]"
               title={`Committed: ${m.commitTime.iso}`}
             >
               <Glyph name="clock" /> {m.commitTime.text}
@@ -242,7 +242,7 @@ export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { read
   return (
     <div
       className={`${m.className} ${cn(
-        'mb-2 flex cursor-pointer items-center justify-between gap-3 rounded-[8px] border border-[var(--card-border)] bg-[var(--card-bg)] px-3.5 py-2 text-[0.8rem] transition-[background-color,border-color,transform] duration-200 ease-out hover:-translate-y-px hover:border-[var(--card-border-hover)] hover:bg-surface-elevated motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+        'mb-2 flex cursor-pointer items-center justify-between gap-3 rounded-[8px] border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3.5 py-2 text-[0.8rem] transition-[background-color,border-color,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/50 hover:bg-surface-elevated motion-reduce:transition-none motion-reduce:hover:translate-y-0',
         COMPACT_STAGE_CLASS[stageKey],
       )}`}
     >

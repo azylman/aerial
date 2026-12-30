@@ -187,7 +187,7 @@ export const ServiceCard = memo(function ServiceCard({
         interactive
         data-card-id={card.id}
         data-layout="tile"
-        className="group h-full flex-row items-center justify-between gap-2.5 px-3 py-2.5 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none"
+        className="group h-full flex-row items-center justify-between gap-2.5 px-3 py-2.5 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent motion-reduce:transition-none"
       >
         <a
           href={card.href}
@@ -224,7 +224,7 @@ export const ServiceCard = memo(function ServiceCard({
       interactive
       data-card-id={card.id}
       data-layout="widget"
-      className="group h-full focus-within:border-accent focus-within:ring-1 focus-within:ring-accent hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none"
+      className="group h-full focus-within:border-accent focus-within:ring-1 focus-within:ring-accent motion-reduce:transition-none"
     >
       <CardHeader size="sm" {...(hasBody ? {} : { className: 'border-b-0 pb-0' })}>
         <a

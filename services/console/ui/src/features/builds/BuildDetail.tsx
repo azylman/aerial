@@ -106,7 +106,7 @@ export function BuildDagGraph({
   if (dag.ranks.length === 0) return null;
 
   return (
-    <div className="build-dag-viewport mt-2 mb-3 w-full overflow-auto rounded-[10px] border border-[var(--card-border)] bg-[var(--dag-bg)] bg-[radial-gradient(var(--dag-dot)_1px,transparent_1px)] bg-[length:16px_16px] py-[0.35rem] [-webkit-overflow-scrolling:touch]">
+    <div className="build-dag-viewport mt-2 mb-3 w-full overflow-auto rounded-[10px] border border-[var(--ae-glass-hairline)] bg-[var(--dag-bg)] bg-[radial-gradient(var(--dag-dot)_1px,transparent_1px)] bg-[length:16px_16px] py-[0.35rem] [-webkit-overflow-scrolling:touch]">
       <div
         className="build-dag-graph relative mx-auto w-full shrink-0"
         style={{
@@ -202,7 +202,7 @@ export function BuildDagGraph({
                   {node.dependsOn.length > 0 ? (
                     <span
                       className={cn(
-                        'dag-node-port port-in pointer-events-none absolute -top-1 left-1/2 size-[7px] -translate-x-1/2 rounded-full border-[1.75px] bg-[var(--card-bg)]',
+                        'dag-node-port port-in pointer-events-none absolute -top-1 left-1/2 size-[7px] -translate-x-1/2 rounded-full border-[1.75px] bg-surface',
                         nodeColors.port,
                       )}
                       aria-hidden="true"
@@ -214,7 +214,7 @@ export function BuildDagGraph({
                   {node.hasOutEdge ? (
                     <span
                       className={cn(
-                        'dag-node-port port-out pointer-events-none absolute -bottom-1 left-1/2 size-[7px] -translate-x-1/2 rounded-full border-[1.75px] bg-[var(--card-bg)]',
+                        'dag-node-port port-out pointer-events-none absolute -bottom-1 left-1/2 size-[7px] -translate-x-1/2 rounded-full border-[1.75px] bg-surface',
                         nodeColors.port,
                       )}
                       aria-hidden="true"
@@ -316,7 +316,7 @@ export const ChunkCard = memo(function ChunkCard({
               INSTRUCTIONS
             </Collapsible.Trigger>
             <Collapsible.Panel className="h-auto overflow-visible text-inherit transition-none">
-              <div className="chunk-instructions-box markdown-body mt-1.5 rounded-[4px] border border-[var(--card-border)] bg-[var(--card-bg)] px-3 py-2.5 font-[family-name:var(--font-main)] text-[0.8rem] text-ink-muted">
+              <div className="chunk-instructions-box markdown-body mt-1.5 rounded-[4px] border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3 py-2.5 font-[family-name:var(--font-main)] text-[0.8rem] text-ink-muted">
                 <Markdown source={chunk.instructions} />
               </div>
             </Collapsible.Panel>
@@ -370,7 +370,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
           >
             TIER {String(build.tier || 0)}
           </Badge>
-          <span className="build-id-pill rounded-[4px] border border-[var(--card-border)] bg-surface-elevated px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)]">
+          <span className="build-id-pill rounded-[4px] border border-[var(--ae-glass-hairline)] bg-surface-elevated px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)]">
             {build.id || ''}
           </span>
         </div>
@@ -388,7 +388,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
             <span className="build-drawer-section-label mb-[0.35rem] block font-[family-name:var(--font-mono)] text-[0.7rem] font-bold tracking-[0.5px] text-[var(--accent-indigo)]">
               SHARED BUILD CONTEXT
             </span>
-            <div className="build-context-box markdown-body max-h-[240px] overflow-y-auto rounded-[6px] border border-[var(--card-border)] bg-surface-elevated px-3 py-2.5 font-[family-name:var(--font-main)] text-[0.8rem] text-ink-muted">
+            <div className="build-context-box markdown-body max-h-[240px] overflow-y-auto rounded-[6px] border border-[var(--ae-glass-hairline)] bg-surface-elevated px-3 py-2.5 font-[family-name:var(--font-main)] text-[0.8rem] text-ink-muted">
               <Markdown source={build.shared_context} />
             </div>
           </div>
