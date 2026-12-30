@@ -707,7 +707,7 @@ export function App({
           title="Updates available"
           dismissLabel="Dismiss update"
           onDismiss={() => setUpdateDismissed(true)}
-          className="border-accent bg-[var(--ae-glass-card)] px-2.5 py-2"
+          className="px-2.5 py-2"
         >
           <div className="flex flex-col gap-1.5">
             <span className="text-[11px] leading-[1.35] text-ink-muted">
@@ -817,7 +817,7 @@ export function App({
             <Card
               variant="glass"
               size="sm"
-              className="gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] [background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-3"
+              className="gap-2.5 border-accent/35 p-3"
             >
               <ol className="m-0 flex list-none items-center gap-2.5 p-0" aria-label="Setup steps">
                 <li
@@ -872,7 +872,7 @@ export function App({
                   >
                     <Toolbar.Button
                       focusableWhenDisabled={false}
-                      className="flex h-auto min-w-0 flex-col items-stretch justify-start gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] [background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-2.5 text-left whitespace-normal text-ink shadow-[var(--ae-glass-highlight)] transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:[background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.2)_0%,rgb(var(--ae-accent-rgb)/0.08)_100%),rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:ring-0 focus-visible:ring-offset-0 data-[disabled]:opacity-55 motion-reduce:transition-none"
+                      className="flex h-auto min-w-0 flex-col items-stretch justify-start gap-2.5 rounded-xl border border-accent/35 bg-accent/10 p-2.5 text-left whitespace-normal text-ink transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-accent/15 motion-safe:active:not-disabled:scale-[0.98] data-[disabled]:opacity-55 motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => void openLink('open console', () => bridge.openConsole(), true)}
                     >
@@ -900,7 +900,7 @@ export function App({
                     {hasDiscordLink ? (
                       <Toolbar.Button
                         focusableWhenDisabled={false}
-                        className="flex h-auto min-w-0 flex-col items-stretch justify-start gap-2.5 rounded-[10px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-2.5 text-left whitespace-normal text-ink shadow-[var(--ae-glass-highlight)] transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:ring-0 focus-visible:ring-offset-0 data-[disabled]:opacity-55 motion-reduce:transition-none"
+                        className="flex h-auto min-w-0 flex-col items-stretch justify-start gap-2.5 rounded-xl border border-border bg-surface p-2.5 text-left whitespace-normal text-ink transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-surface-elevated motion-safe:active:not-disabled:scale-[0.98] data-[disabled]:opacity-55 motion-reduce:transition-none"
                         disabled={isBusy}
                         onClick={() =>
                           void openLink('open Discord', () => bridge.openDiscord(), true)
@@ -934,7 +934,7 @@ export function App({
                   <Card
                     variant="glass"
                     size="sm"
-                    className="gap-0 overflow-hidden rounded-[10px] border-[0.5px] p-0"
+                    className="gap-0 p-0"
                   >
                     <button
                       type="button"
@@ -965,7 +965,7 @@ export function App({
                 <Card
                   variant="glass"
                   size="sm"
-                  className="gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] [background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-3"
+                  className="gap-2.5 border-accent/35 p-3"
                 >
                   <ol className="m-0 flex list-none items-center gap-2.5 p-0" aria-label="Setup steps">
                     <li
@@ -1013,7 +1013,7 @@ export function App({
               )}
               <Toolbar.Root
                 aria-label="Service controls"
-                className="grid grid-cols-2 gap-[3px] rounded-lg border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-segmented-track)] p-[3px]"
+                className="grid grid-cols-2 gap-[3px] rounded-lg border border-border bg-[var(--ae-segmented-track)] p-[3px]"
               >
                 {showStopConfirm ? (
                   <>

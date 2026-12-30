@@ -170,7 +170,7 @@ export function ThemeToggle({ theme, onToggle }: ThemeToggleProps) {
     <IconButton
       variant="secondary"
       size="sm"
-      className="size-[34px] rounded-full border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-xl hover:border-accent/55 hover:text-ink"
+      className="size-[34px] rounded-full"
       aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
       title="Toggle color theme"
       onClick={onToggle}
