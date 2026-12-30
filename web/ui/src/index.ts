@@ -5,6 +5,13 @@ export {
   type PortalContainerProviderProps,
 } from './lib/PortalContainer';
 export { useCopyToClipboard, type CopyToClipboardResult } from './lib/useCopyToClipboard';
+export {
+  AERIAL_THEME_COLORS,
+  useAerialTheme,
+  type AerialThemeMode,
+  type ResolvedAerialTheme,
+  type UseAerialThemeResult,
+} from './lib/useAerialTheme';
 
 export {
   Button,
@@ -294,6 +301,36 @@ export {
   Separator,
   type SeparatorProps,
 } from './components/Separator/Separator';
+export {
+  BrandMark,
+  type BrandMarkProps,
+  type BrandMarkSize,
+  type BrandMarkVariant,
+} from './components/BrandMark/BrandMark';
+export {
+  IconBadge,
+  type IconBadgeProps,
+  type IconBadgeShape,
+  type IconBadgeSize,
+  type IconBadgeTone,
+} from './components/IconBadge/IconBadge';
+export {
+  Kbd,
+  type KbdProps,
+  type KbdSize,
+} from './components/Kbd/Kbd';
+export {
+  StatusDot,
+  type StatusDotProps,
+  type StatusDotSize,
+  type StatusDotTone,
+} from './components/StatusDot/StatusDot';
+export {
+  ThemeToggle,
+  type ThemeToggleProps,
+  type ThemeToggleSize,
+  type ThemeToggleVariant,
+} from './components/ThemeToggle/ThemeToggle';
 export {
   Toast,
   createToastManager,
