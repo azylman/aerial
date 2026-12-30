@@ -88,7 +88,7 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
   return (
     <span
       className={`${chip.className} ${cn(
-        'relative inline-flex min-h-[24px] cursor-pointer touch-manipulation select-none items-center gap-1 rounded-[4px] px-2 py-[3px] text-[0.62rem] font-bold uppercase tracking-[0.5px] transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:shadow-[0_2px_6px_rgba(20,20,19,0.1)] after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\'] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+        'relative inline-flex min-h-[24px] cursor-pointer touch-manipulation select-none items-center gap-1 rounded-[4px] px-2 py-[3px] text-[0.62rem] font-bold uppercase tracking-[0.5px] transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:shadow-[var(--ae-glass-shadow-sm)] after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\'] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
         CHIP_CLASS[styleKey],
       )}`}
       role="button"
