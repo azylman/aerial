@@ -855,10 +855,10 @@ describe('StartpageView', () => {
 
     render(<StartpageView showHeader={false} />);
 
-    // Unified Services section: bento widgets above compact tiles with combined count badge.
+    // Unified main section: bento widgets above compact tiles without a visible section heading.
     expect(screen.queryByRole('region', { name: 'Live telemetry' })).toBeNull();
     const servicesSection = screen.getByRole('region', { name: 'Services' });
-    expect(within(servicesSection).getByText('5')).toBeTruthy();
+    expect(within(servicesSection).queryByRole('heading')).toBeNull();
 
     const bentoSlots = Array.from(servicesSection.querySelectorAll('[data-bento-span]'));
     expect(bentoSlots).toHaveLength(3);
