@@ -146,7 +146,7 @@ const ServicesSection = memo(function ServicesSection({
       ? 'lg:grid-cols-3'
       : 'lg:grid-cols-4';
   return (
-    <section className="flex flex-col gap-3" aria-label="Services">
+    <section className="flex flex-col gap-3.5" aria-label="Services">
       <div className="flex items-center justify-between gap-2 px-0.5">
         <h3 className="m-0 font-sans text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
           Services
@@ -167,12 +167,10 @@ const ServicesSection = memo(function ServicesSection({
         </div>
       ) : null}
       {tiles.length > 0 ? (
-        <div className="rounded-[16px] border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-3.5 shadow-[var(--ae-glass-highlight)] max-md:p-2.5">
-          <div className={`grid grid-cols-1 gap-2.5 sm:grid-cols-2 ${lgCols}`}>
-            {tiles.map((item) => (
-              <ServiceCard key={item.card.id} card={item.card} layout="tile" accentBar={item.accent} />
-            ))}
-          </div>
+        <div className={`grid grid-cols-1 gap-3.5 sm:grid-cols-2 ${lgCols}`}>
+          {tiles.map((item) => (
+            <ServiceCard key={item.card.id} card={item.card} layout="tile" accentBar={item.accent} />
+          ))}
         </div>
       ) : null}
     </section>
