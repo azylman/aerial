@@ -3,12 +3,16 @@ import { cn } from '../../lib/cn';
 
 export type CardVariant = 'surface' | 'elevated' | 'glass' | 'recessed';
 export type CardSize = 'sm' | 'md';
+export type CardTone = 'default' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
 
 const CardSizeContext = createContext<CardSize>('md');
 
 export interface CardProps extends ComponentPropsWithRef<'div'> {
   variant?: CardVariant;
   size?: CardSize;
+  tone?: CardTone;
+  interactive?: boolean;
+  selected?: boolean;
 }
 
 export interface CardHeaderProps extends ComponentPropsWithRef<'div'> {
@@ -36,6 +40,15 @@ const SIZE_CLASSES: Record<CardSize, string> = {
   md: 'gap-4 p-5 text-sm',
 };
 
+const TONE_CLASSES: Record<CardTone, string> = {
+  default: '',
+  accent: 'border-accent/45',
+  ok: 'border-ok/45',
+  info: 'border-info/45',
+  warn: 'border-warn/45',
+  danger: 'border-danger/55',
+};
+
 const HEADER_SIZE_CLASSES: Record<CardSize, string> = {
   sm: 'pb-2.5',
   md: 'pb-3',
@@ -49,6 +62,9 @@ const FOOTER_SIZE_CLASSES: Record<CardSize, string> = {
 export function Card({
   variant = 'surface',
   size = 'md',
+  tone = 'default',
+  interactive = false,
+  selected = false,
   className,
   children,
   ...props
@@ -58,10 +74,16 @@ export function Card({
       <div
         data-variant={variant}
         data-size={size}
+        data-tone={tone}
+        data-interactive={interactive ? 'true' : undefined}
+        data-selected={selected ? 'true' : undefined}
         className={cn(
           'relative flex min-w-0 flex-col overflow-hidden rounded-[14px] border',
           VARIANT_CLASSES[variant],
           SIZE_CLASSES[size],
+          TONE_CLASSES[tone],
+          interactive && 'transition-[border-color,box-shadow] duration-150 ease-out hover:border-accent/50',
+          selected && 'border-accent ring-1 ring-accent',
           className,
         )}
         {...props}
