@@ -1,4 +1,4 @@
-import { Button, Card, Field, PasswordField } from '@aerial/ui';
+import { Button, Card, Field, PasswordField, Toggle, ToggleGroup } from '@aerial/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import type { ConfigureAddonRequest, ConfigureAddonResponse } from '../api/schemas';
@@ -118,9 +118,6 @@ export function validateCloudflaredHostname(raw: string): KeyValidation {
   }
   return { kind: 'valid' };
 }
-
-const PROVIDER_BTN_BASE =
-  'flex-1 cursor-pointer appearance-none rounded-[9px] border-0 px-3 py-2 text-[0.84rem] font-semibold transition-[background-color,color,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const DEFAULT_HOSTNAME = 'aerial-edge';
 const FUNNEL_HOSTNAME_KEY = 'aerial-setup-funnel-hostname';
@@ -442,36 +439,25 @@ export default function FunnelStep() {
         </div>
 
         {!isCollapsedSaved ? (
-          <div
-            className="mx-auto flex w-full max-w-[420px] gap-1 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] p-1"
-            role="group"
+          <ToggleGroup
+            variant="segmented-pill"
+            value={[provider]}
+            onValueChange={(next) => {
+              const picked = next[0];
+              if (picked === 'tailscale' || picked === 'cloudflared') {
+                handleSelectProvider(picked);
+              }
+            }}
             aria-label="Webhook provider"
+            className="mx-auto flex w-full max-w-[420px] gap-1 border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] p-1"
           >
-            <button
-              type="button"
-              aria-pressed={provider === 'tailscale'}
-              className={`${PROVIDER_BTN_BASE} ${
-                provider === 'tailscale'
-                  ? 'bg-surface-elevated text-ink shadow-[0_1px_3px_rgb(0_0_0/0.14)]'
-                  : 'bg-transparent text-[var(--ae-subtle-ink)] hover:text-ink'
-              }`}
-              onClick={() => handleSelectProvider('tailscale')}
-            >
+            <Toggle value="tailscale" className="h-auto flex-1 px-3 py-2 text-[0.84rem] font-semibold">
               Tailscale Funnel
-            </button>
-            <button
-              type="button"
-              aria-pressed={provider === 'cloudflared'}
-              className={`${PROVIDER_BTN_BASE} ${
-                provider === 'cloudflared'
-                  ? 'bg-surface-elevated text-ink shadow-[0_1px_3px_rgb(0_0_0/0.14)]'
-                  : 'bg-transparent text-[var(--ae-subtle-ink)] hover:text-ink'
-              }`}
-              onClick={() => handleSelectProvider('cloudflared')}
-            >
+            </Toggle>
+            <Toggle value="cloudflared" className="h-auto flex-1 px-3 py-2 text-[0.84rem] font-semibold">
               Cloudflare Tunnel
-            </button>
-          </div>
+            </Toggle>
+          </ToggleGroup>
         ) : null}
 
         {!isConfigured && provider === 'tailscale' ? (
