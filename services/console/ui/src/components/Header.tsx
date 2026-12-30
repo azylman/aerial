@@ -46,13 +46,6 @@ export function useIsDesktop(): boolean {
   return useSyncExternalStore(subscribeDesktopQuery, getDesktopSnapshot, () => true);
 }
 
-const TONE_COLOR: Readonly<Record<PermetTone, string | undefined>> = {
-  idle: undefined,
-  optimal: 'var(--ae-ok)',
-  stable: 'var(--ae-warn)',
-  warning: 'var(--ae-danger)',
-};
-
 const TONE_DOT_TONE: Readonly<Record<PermetTone, StatusDotTone>> = {
   idle: 'ok',
   optimal: 'ok',
@@ -75,7 +68,6 @@ export interface PermetGaugeProps {
 export const PermetGauge = memo(function PermetGauge({ compact = false, className }: PermetGaugeProps) {
   const services = useConsoleStore((s) => s.status.cluster.data?.services ?? null);
   const score = useMemo(() => permetScore(services), [services]);
-  const color = TONE_COLOR[score.tone];
   return (
     <div
       title={score.label}
@@ -93,7 +85,6 @@ export const PermetGauge = memo(function PermetGauge({ compact = false, classNam
           score.tone,
           compact ? 'sr-only' : cn('truncate', TONE_TEXT_CLASS[score.tone]),
         )}
-        style={color === undefined ? undefined : { color }}
       >
         {score.label}
       </span>
