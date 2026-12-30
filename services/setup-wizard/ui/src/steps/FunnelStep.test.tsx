@@ -2,7 +2,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type SetupApiClient } from '../api/client';
 import { useWizardStore } from '../store/wizardStore';
-import FunnelStep, { validateTailscaleAuthKey } from './FunnelStep';
+import FunnelStep, {
+  validateCloudflaredHostname,
+  validateTailscaleAuthKey,
+} from './FunnelStep';
 
 const VALID_TEST_KEY = ['tskey', 'auth', 'EXAMPLE000000', 'NOTAREALKEY000000'].join('-');
 const API_TEST_KEY = ['tskey', 'api', 'EXAMPLE000000', 'NOTAREALKEY'].join('-');
@@ -71,6 +74,17 @@ describe('validateTailscaleAuthKey', () => {
   });
 });
 
+describe('validateCloudflaredHostname', () => {
+  it('accepts lowercase FQDNs and rejects bare labels, schemes, paths, and uppercase values', () => {
+    expect(validateCloudflaredHostname('')).toEqual({ kind: 'empty' });
+    expect(validateCloudflaredHostname('  webhooks.example.com  ')).toEqual({ kind: 'valid' });
+    expect(validateCloudflaredHostname('webhooks').kind).toBe('invalid');
+    expect(validateCloudflaredHostname('https://webhooks.example.com').kind).toBe('invalid');
+    expect(validateCloudflaredHostname('webhooks.example.com/hook').kind).toBe('invalid');
+    expect(validateCloudflaredHostname('Webhooks.example.com').kind).toBe('invalid');
+  });
+});
+
 describe('FunnelStep', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -79,6 +93,7 @@ describe('FunnelStep', () => {
       status: { mode: 'day2', configured_keys: {} },
       currentStep: 5,
       funnelPrSkipped: false,
+      webhookProvider: null,
     });
   });
 
@@ -606,5 +621,214 @@ describe('FunnelStep', () => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
     expect(getStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches to Cloudflare Tunnel, validates inputs, submits token and hostname, and skips Tailscale webhook sync', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'cloudflared',
+      mcp_servers: [],
+      callback_urls: [],
+      require_approval_tools: [],
+      pr: { html_url: 'https://github.com/acme/aerial-config/pull/99', direct_commit: false },
+    });
+    const getWebhookStatus = vi.fn();
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon, getWebhookStatus }),
+      status: { mode: 'day2', configured_keys: {} },
+    });
+
+    render(<FunnelStep />);
+
+    const tsBtn = screen.getByRole('button', { name: 'Tailscale Funnel' });
+    const cfBtn = screen.getByRole('button', { name: 'Cloudflare Tunnel' });
+    expect(tsBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(cfBtn.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(cfBtn);
+    expect(tsBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(cfBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByText('Works without Funnel')).toBeNull();
+    expect(screen.getByLabelText('Cloudflare Tunnel Token')).toBeTruthy();
+    expect(screen.getByLabelText('Public Webhook Hostname')).toBeTruthy();
+
+    const tokenInput = screen.getByLabelText('Cloudflare Tunnel Token') as HTMLInputElement;
+    const hostInput = screen.getByLabelText('Public Webhook Hostname') as HTMLInputElement;
+
+    // Empty submit rejects cleanly.
+    fireEvent.submit(tokenInput.closest('form')!);
+    expect(screen.getByRole('alert').textContent).toContain('Enter a Cloudflare Tunnel token');
+
+    // Token without hostname prompts for hostname.
+    fireEvent.change(tokenInput, { target: { value: 'cf-token-example' } });
+    fireEvent.submit(tokenInput.closest('form')!);
+    expect(screen.getByRole('alert').textContent).toContain('Enter a public webhook hostname');
+
+    // Invalid hostname shows inline alert and disables submit.
+    fireEvent.change(hostInput, { target: { value: 'https://bad' } });
+    expect(screen.getByRole('alert').textContent).toContain('lowercase public hostname');
+    expect(
+      (screen.getByRole('button', { name: 'Enable Cloudflare Tunnel' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    // Valid token and hostname submit to /api/addons/cloudflared and collapse cleanly.
+    fireEvent.change(hostInput, { target: { value: 'webhooks.example.com' } });
+    expect(window.localStorage.getItem('aerial-setup-cloudflared-hostname')).toBe(
+      'webhooks.example.com',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Cloudflare Tunnel' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Cloudflare Tunnel enabled')).toBeTruthy();
+    });
+    expect(screen.getByText('webhooks.example.com')).toBeTruthy();
+    expect(configureAddon).toHaveBeenCalledWith('cloudflared', {
+      secrets: { CLOUDFLARED_TUNNEL_TOKEN: 'cf-token-example' },
+      hostname: 'webhooks.example.com',
+    });
+    expect(useWizardStore.getState().status?.configured_keys?.['CLOUDFLARED_TUNNEL_TOKEN']).toBe(
+      true,
+    );
+    expect(screen.getByRole('link', { name: /View config PR/ }).getAttribute('href')).toBe(
+      'https://github.com/acme/aerial-config/pull/99',
+    );
+    expect(screen.getByText(/does not auto-update GitHub webhooks/)).toBeTruthy();
+    expect(screen.getByText('https://webhooks.example.com/webhooks/github')).toBeTruthy();
+    expect(getWebhookStatus).not.toHaveBeenCalled();
+  });
+
+  it('hydrates collapsed Cloudflare Tunnel row when CLOUDFLARED_TUNNEL_TOKEN is configured and supports Change/Cancel', () => {
+    window.localStorage.setItem('aerial-setup-cloudflared-hostname', 'hooks.example.com');
+    const getWebhookStatus = vi.fn();
+    useWizardStore.setState({
+      apiClient: makeMockClient({ getWebhookStatus }),
+      status: {
+        mode: 'day2',
+        configured_keys: { CLOUDFLARED_TUNNEL_TOKEN: true },
+      },
+    });
+
+    render(<FunnelStep />);
+
+    expect(screen.getByText('Cloudflare Tunnel enabled')).toBeTruthy();
+    expect(screen.getByText('hooks.example.com')).toBeTruthy();
+    expect(getWebhookStatus).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(screen.getByRole('button', { name: 'Cloudflare Tunnel' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Save Tunnel Token' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Cloudflare Tunnel enabled')).toBeTruthy();
+  });
+
+  it('handles Cloudflare Tunnel 503, non-Error rejections, and pr_skipped cleanly', async () => {
+    const configureAddon = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(503, 'Infisical not ready'))
+      .mockRejectedValueOnce('boom')
+      .mockResolvedValueOnce({
+        addon: 'cloudflared',
+        mcp_servers: [],
+        callback_urls: [],
+        require_approval_tools: [],
+        pr_skipped: true,
+      });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: { mode: 'day2', configured_keys: {} },
+    });
+
+    render(<FunnelStep />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cloudflare Tunnel' }));
+    fireEvent.change(screen.getByLabelText('Cloudflare Tunnel Token'), {
+      target: { value: 'cf-token-example' },
+    });
+    fireEvent.change(screen.getByLabelText('Public Webhook Hostname'), {
+      target: { value: 'webhooks.example.com' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Cloudflare Tunnel' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain(
+        'Secret storage is still starting up',
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Cloudflare Tunnel' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain(
+        'Unable to enable Cloudflare Tunnel.',
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Cloudflare Tunnel' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Tunnel token saved, though automatic repository setup was skipped/)).toBeTruthy();
+    });
+    expect(useWizardStore.getState().funnelPrSkipped).toBe(true);
+  });
+
+  it('defaults to Cloudflare Tunnel without calling Tailscale webhook sync when both providers are configured', async () => {
+    window.localStorage.setItem('aerial-setup-cloudflared-hostname', 'hooks.example.com');
+    const getWebhookStatus = vi.fn();
+    const syncWebhooks = vi.fn().mockResolvedValue({
+      status: 'wired',
+      funnel_ready: true,
+      funnel_fqdn: 'aerial-edge.tail123.ts.net',
+      webhook_url: 'https://aerial-edge.tail123.ts.net/webhooks/github',
+      github_wired: true,
+      github_events_configured: true,
+    });
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'tailscale-funnel',
+      mcp_servers: [],
+      callback_urls: [],
+      require_approval_tools: [],
+      pr: { direct_commit: true },
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon, getWebhookStatus, syncWebhooks }),
+      status: {
+        mode: 'day2',
+        funnel_fqdn: 'aerial-edge.tail123.ts.net',
+        configured_keys: {
+          TAILSCALE_AUTHKEY: true,
+          CLOUDFLARED_TUNNEL_TOKEN: true,
+        },
+      },
+    });
+
+    render(<FunnelStep />);
+
+    expect(screen.getByText('Cloudflare Tunnel enabled')).toBeTruthy();
+    expect(screen.getByText('hooks.example.com')).toBeTruthy();
+    expect(getWebhookStatus).not.toHaveBeenCalled();
+    expect(syncWebhooks).not.toHaveBeenCalled();
+
+    // Switching tabs and cancelling keeps Cloudflare active without calling Tailscale sync.
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tailscale Funnel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Cloudflare Tunnel enabled')).toBeTruthy();
+    expect(getWebhookStatus).not.toHaveBeenCalled();
+    expect(syncWebhooks).not.toHaveBeenCalled();
+
+    // Explicitly saving Tailscale Funnel still rewires the webhook.
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tailscale Funnel' }));
+    fireEvent.change(screen.getByLabelText('Tailscale Auth Key'), {
+      target: { value: 'tskey-auth-abcdef1234-1234567890' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Auth Key' }));
+
+    await waitFor(() => {
+      expect(syncWebhooks).toHaveBeenCalledTimes(1);
+    });
+    expect(useWizardStore.getState().webhookProvider).toBe('tailscale');
+    expect(configureAddon).toHaveBeenCalledWith('tailscale-funnel', {
+      secrets: { TAILSCALE_AUTHKEY: 'tskey-auth-abcdef1234-1234567890' },
+      hostname: 'aerial-edge',
+    });
   });
 });

@@ -4,7 +4,12 @@ import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from './components/StatusBanner';
 import { TopChrome } from './components/TopChrome';
 import { useWebhookSync } from './hooks/useWebhookSync';
-import { parseStepFromSearch, useWizardStore, type WizardStepId } from './store/wizardStore';
+import {
+  parseStepFromSearch,
+  resolveActiveWebhookProvider,
+  useWizardStore,
+  type WizardStepId,
+} from './store/wizardStore';
 
 const stepLoaders: Record<WizardStepId, () => Promise<{ default: ComponentType }>> = {
   1: () => import('./steps/WelcomeStep'),
@@ -57,6 +62,7 @@ export function App() {
     currentStep,
     navigationDirection,
     funnelPrSkipped,
+    webhookProvider,
     banner,
     hydrate,
     setBanner,
@@ -69,6 +75,7 @@ export function App() {
       currentStep: s.currentStep,
       navigationDirection: s.navigationDirection,
       funnelPrSkipped: s.funnelPrSkipped,
+      webhookProvider: s.webhookProvider,
       banner: s.banner,
       hydrate: s.hydrate,
       setBanner: s.setBanner,
@@ -76,16 +83,15 @@ export function App() {
   );
   const [displayedStep, setDisplayedStep] = useState<WizardStepId>(currentStep);
   const prepulledRef = useRef(false);
-  const hasTailscaleOrFunnel = Boolean(
-    status?.configured_keys?.['TAILSCALE_AUTHKEY'] || status?.funnel_fqdn?.trim(),
-  );
+  const activeWebhookProvider = resolveActiveWebhookProvider(status, webhookProvider);
   const shouldContinueWebhookSync =
     view.kind === 'ready' &&
     activeView === 'step' &&
     currentStep >= 6 &&
-    hasTailscaleOrFunnel &&
+    activeWebhookProvider === 'tailscale' &&
     !funnelPrSkipped;
-  // Keep webhook sync running after leaving Step 5 so GitHub App webhook URLs finish wiring.
+  // Keep webhook sync running after leaving Step 5 so GitHub App webhook URLs finish wiring
+  // whenever Tailscale Funnel is the active provider (Cloudflare webhooks are managed manually).
   useWebhookSync(apiClient, shouldContinueWebhookSync);
 
   useEffect(() => {

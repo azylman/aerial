@@ -1363,6 +1363,7 @@ func assertWizardExternalSecretsRBAC(t *testing.T, coreDocs []freshDeployDoc) {
 	t.Helper()
 	wantExternalSecrets := []string{
 		"tailscale-funnel-secret",
+		"cloudflared-secret",
 		"egress-proxy-oauth-secret",
 		"eri-secret",
 		"synapse-secret",

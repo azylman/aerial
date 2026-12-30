@@ -114,6 +114,7 @@ describe('ReadyStep', () => {
       timezone: 'America/Los_Angeles',
       discordChannelId: '',
       discordChannelName: '',
+      webhookProvider: null,
       currentStep: 8,
     });
   });
@@ -216,6 +217,63 @@ describe('ReadyStep', () => {
     expect(discordLink.getAttribute('href')).toBe('https://discord.com/channels/@me');
     expect(screen.queryByRole('link', { name: 'Open in browser' })).toBeNull();
     expect(client.runTestTurn).not.toHaveBeenCalled();
+  });
+
+  it('shows active Cloudflare Tunnel when CLOUDFLARED_TUNNEL_TOKEN is configured without Tailscale Funnel', async () => {
+    const client = makeMockClient({
+      getStatus: vi.fn().mockResolvedValue({
+        mode: 'day2',
+        mode_info: { mode: 'day2', has_git_repository: true },
+        cluster: makeCluster(true),
+        configured_keys: { CLOUDFLARED_TUNNEL_TOKEN: true },
+      }),
+    });
+    useWizardStore.setState({
+      apiClient: client,
+      assistantName: 'Aerial',
+      discordChannelId: '',
+      discordChannelName: '',
+    });
+
+    render(<ReadyStep />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Cloudflare Tunnel')).toBeTruthy();
+      expect(screen.getByText('HTTPS webhooks active')).toBeTruthy();
+    });
+  });
+
+  it('labels public webhook as Cloudflare Tunnel when both providers are configured unless Tailscale is chosen', async () => {
+    const client = makeMockClient({
+      getStatus: vi.fn().mockResolvedValue({
+        mode: 'day2',
+        mode_info: { mode: 'day2', has_git_repository: true },
+        cluster: makeCluster(true),
+        funnel_fqdn: 'aerial.tailnet.ts.net',
+        configured_keys: {
+          TAILSCALE_AUTHKEY: true,
+          CLOUDFLARED_TUNNEL_TOKEN: true,
+        },
+      }),
+    });
+    useWizardStore.setState({
+      apiClient: client,
+      assistantName: 'Aerial',
+      discordChannelId: '',
+      discordChannelName: '',
+      webhookProvider: null,
+    });
+
+    const { rerender } = render(<ReadyStep />);
+    await waitFor(() => {
+      expect(screen.getByText('Cloudflare Tunnel')).toBeTruthy();
+    });
+
+    useWizardStore.setState({ webhookProvider: 'tailscale' });
+    rerender(<ReadyStep />);
+    await waitFor(() => {
+      expect(screen.getByText('Tailscale Funnel')).toBeTruthy();
+    });
   });
 
   it('never emits malformed discord:// URL when guildId is missing or non-snowflake', async () => {

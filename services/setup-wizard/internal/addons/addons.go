@@ -22,11 +22,13 @@ const errDomain = "setup-wizard.addons"
 var (
 	aliasPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 	hostnamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	fqdnPattern     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
 	e164Pattern     = regexp.MustCompile(`^\+[1-9]\d{1,14}$`)
 )
 
 const (
 	defaultTailscaleFunnelHostname = "aerial-edge"
+	maxFQDNLength                  = 253
 	aerialCorePinConfigMap         = "aerial-core-pin"
 	aerialImageTagsConfigMap       = "aerial-image-tags"
 	aerialInfraKustomization       = "aerial-infra"
@@ -478,6 +480,30 @@ func RenderTailscaleFunnelAddon(hostname string) (RenderedAddon, error) {
 			),
 		},
 		SecretKeys: []string{"TAILSCALE_AUTHKEY"},
+		MCPServers: map[string]string{},
+	}, nil
+}
+
+// RenderCloudflaredAddon renders the Flux Kustomization and required Infisical
+// secret key for the opt-in Cloudflare Tunnel (cloudflared) edge ingress addon.
+// This is distinct from RenderCloudflareAddon, which configures the Cloudflare MCP server.
+func RenderCloudflaredAddon(hostname string) (RenderedAddon, error) {
+	h := strings.TrimSpace(hostname)
+	if h == "" || len(h) > maxFQDNLength || !fqdnPattern.MatchString(h) {
+		return RenderedAddon{}, oops.In(errDomain).
+			With("hostname", h).
+			Errorf("invalid cloudflared hostname %q: must be a lowercase FQDN without scheme or path", h)
+	}
+	return RenderedAddon{
+		Files: map[string]string{
+			"k8s/addons/cloudflared.yaml": renderFluxKustomizationWithSubstitute(
+				"addon-cloudflared",
+				"./k8s/addons/cloudflared",
+				[]string{aerialInfraKustomization, aerialCoreKustomization},
+				map[string]string{"CLOUDFLARED_HOSTNAME": h},
+			),
+		},
+		SecretKeys: []string{"CLOUDFLARED_TUNNEL_TOKEN"},
 		MCPServers: map[string]string{},
 	}, nil
 }

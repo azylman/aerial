@@ -13,6 +13,7 @@ describe('Day2HubView', () => {
       currentStep: 1,
       assistantName: 'Aerial',
       discordChannelName: 'general',
+      webhookProvider: null,
       status: {
         mode: 'day2',
         mode_info: {
@@ -122,6 +123,47 @@ describe('Day2HubView', () => {
 
     expect(screen.getByText('Configuration repository connected')).toBeTruthy();
     expect(screen.getByText('Tailscale Funnel enabled')).toBeTruthy();
+  });
+
+  it('marks Remote Access configured with Cloudflare Tunnel summary when CLOUDFLARED_TUNNEL_TOKEN is set', () => {
+    useWizardStore.setState({
+      discordChannelName: '',
+      status: {
+        mode: 'day2',
+        configured_keys: {
+          CLOUDFLARED_TUNNEL_TOKEN: true,
+        },
+      },
+    });
+
+    render(<Day2HubView />);
+
+    expect(screen.getByText('Cloudflare Tunnel enabled')).toBeTruthy();
+    const remoteBtn = screen.getByRole('button', { name: /Remote Access/i });
+    expect(remoteBtn.getAttribute('data-configured')).toBe('true');
+  });
+
+  it('shows Cloudflare Tunnel when both providers are configured and switches back when Tailscale is chosen', () => {
+    useWizardStore.setState({
+      discordChannelName: '',
+      webhookProvider: null,
+      status: {
+        mode: 'day2',
+        funnel_fqdn: 'aerial.tail123.ts.net',
+        configured_keys: {
+          TAILSCALE_AUTHKEY: true,
+          CLOUDFLARED_TUNNEL_TOKEN: true,
+        },
+      },
+    });
+
+    const { rerender } = render(<Day2HubView />);
+    expect(screen.getByText('Cloudflare Tunnel enabled')).toBeTruthy();
+    expect(screen.queryByText('aerial.tail123.ts.net')).toBeNull();
+
+    useWizardStore.setState({ webhookProvider: 'tailscale' });
+    rerender(<Day2HubView />);
+    expect(screen.getByText('aerial.tail123.ts.net')).toBeTruthy();
   });
 
   it('derives providers and connected apps from configured_keys safely', () => {

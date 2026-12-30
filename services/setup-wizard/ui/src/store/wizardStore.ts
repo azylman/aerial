@@ -7,6 +7,7 @@ export type ActiveView = 'hub' | 'step';
 export type NavigationDirection = 'forward' | 'backward';
 export type ThemeMode = 'dark' | 'light';
 export type BannerVariant = 'success' | 'info' | 'error';
+export type WebhookProvider = 'tailscale' | 'cloudflared';
 
 export interface BannerState {
   variant: BannerVariant;
@@ -59,6 +60,7 @@ const TIMEZONE_KEY = 'aerial-setup-timezone';
 const DISCORD_CHANNEL_ID_KEY = 'aerial-setup-discord-channel-id';
 const DISCORD_CHANNEL_NAME_KEY = 'aerial-setup-discord-channel-name';
 const FUNNEL_SKIPPED_KEY = 'aerial-setup-funnel-skipped';
+const WEBHOOK_PROVIDER_KEY = 'aerial-setup-webhook-provider';
 const SELECTED_ADDONS_KEY = 'aerial-setup-selected-addons';
 const ADDON_QUEUE_INDEX_KEY = 'aerial-setup-addon-queue-index';
 const SAVED_ADDONS_KEY = 'aerial-setup-saved-addons';
@@ -148,7 +150,7 @@ export function deriveCompletedSteps(status: StatusResponse | null): Record<Wiza
     status.mode === 'day2' || status.mode_info?.has_git_repository || keys['GITHUB_APP_PRIVATE_KEY'],
   );
   const enginesDone = ENGINE_SECRET_KEYS.some((k) => Boolean(keys[k]));
-  const funnelDone = Boolean(keys['TAILSCALE_AUTHKEY']);
+  const funnelDone = Boolean(keys['TAILSCALE_AUTHKEY'] || keys['CLOUDFLARED_TUNNEL_TOKEN']);
   const addonsDone = ADDON_SECRET_KEYS.some((k) => Boolean(keys[k]));
   const welcomeDone = discordDone || repoDone;
   const readyDone = discordDone && repoDone && enginesDone;
@@ -224,6 +226,27 @@ function clearWizardLocalStorage(): void {
   } catch {
     // Ignore storage errors
   }
+}
+
+export function readStoredWebhookProvider(): WebhookProvider | null {
+  const raw = safeLocalStorageGet(WEBHOOK_PROVIDER_KEY);
+  return raw === 'tailscale' || raw === 'cloudflared' ? raw : null;
+}
+
+export function resolveActiveWebhookProvider(
+  status: StatusResponse | null,
+  preferredProvider: WebhookProvider | null,
+): WebhookProvider | null {
+  const hasTailscale = Boolean(
+    status?.configured_keys?.['TAILSCALE_AUTHKEY'] || status?.funnel_fqdn?.trim(),
+  );
+  const hasCloudflared = Boolean(status?.configured_keys?.['CLOUDFLARED_TUNNEL_TOKEN']);
+  if (hasCloudflared && hasTailscale) {
+    return preferredProvider === 'tailscale' ? 'tailscale' : 'cloudflared';
+  }
+  if (hasCloudflared) return 'cloudflared';
+  if (hasTailscale) return 'tailscale';
+  return null;
 }
 
 export function readStoredSelectedAddons(): string[] {
@@ -442,6 +465,7 @@ export interface WizardState {
   savedAddons: Record<string, boolean>;
   addonDrafts: AddonFormDrafts;
   funnelPrSkipped: boolean;
+  webhookProvider: WebhookProvider | null;
   theme: ThemeMode;
   banner: BannerState | null;
   apiClient: SetupApiClient;
@@ -462,6 +486,7 @@ export interface WizardState {
   setAddonDraft: <K extends keyof AddonFormDrafts>(addon: K, draft: AddonFormDrafts[K]) => void;
   setFunnelFqdn: (fqdn: string) => void;
   setFunnelPrSkipped: (skipped: boolean) => void;
+  setWebhookProvider: (provider: WebhookProvider | null) => void;
   markFunnelSkipped: () => void;
   toggleTheme: () => void;
   setBanner: (banner: BannerState | null) => void;
@@ -492,6 +517,7 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     savedAddons: readStoredSavedAddons(),
     addonDrafts: readStoredAddonDrafts(),
     funnelPrSkipped: false,
+    webhookProvider: readStoredWebhookProvider(),
     theme: readInitialTheme(),
     banner: null,
     apiClient: defaultClient,
@@ -515,6 +541,7 @@ export const useWizardStore = create<WizardState>()((set, get) => {
             addonQueueIndex: 0,
             savedAddons: {},
             addonDrafts: {},
+            webhookProvider: null,
           });
         }
         if (incomingClusterId) {
@@ -820,6 +847,15 @@ export const useWizardStore = create<WizardState>()((set, get) => {
 
     setFunnelPrSkipped(skipped: boolean): void {
       set({ funnelPrSkipped: skipped });
+    },
+
+    setWebhookProvider(provider: WebhookProvider | null): void {
+      if (provider) {
+        safeLocalStorageSet(WEBHOOK_PROVIDER_KEY, provider);
+      } else {
+        safeLocalStorageRemove(WEBHOOK_PROVIDER_KEY);
+      }
+      set({ webhookProvider: provider });
     },
 
     markFunnelSkipped(): void {

@@ -9,6 +9,8 @@ import {
   readStoredQueueIndex,
   readStoredSavedAddons,
   readStoredSelectedAddons,
+  readStoredWebhookProvider,
+  resolveActiveWebhookProvider,
   safeLocalStorageGet,
   safeLocalStorageRemove,
   safeLocalStorageSet,
@@ -33,6 +35,7 @@ describe('wizardStore', () => {
       selectedAddons: [],
       savedAddons: {},
       addonDrafts: {},
+      webhookProvider: null,
       theme: 'dark',
       banner: null,
     });
@@ -107,6 +110,20 @@ describe('wizardStore', () => {
     };
     expect(deriveCompletedSteps(funnelConfigured)[5]).toBe(true);
     expect(computeInitialStep(funnelConfigured, null)).toBe(6);
+
+    // Cloudflare Tunnel configured also marks Step 5 completed.
+    const cloudflaredConfigured = {
+      mode: 'first_boot' as const,
+      mode_info: { mode: 'first_boot' as const, has_git_repository: true },
+      configured_keys: {
+        DISCORD_BOT_TOKEN: true,
+        GITHUB_APP_PRIVATE_KEY: true,
+        GEMINI_HARNESS_API_KEY: true,
+        CLOUDFLARED_TUNNEL_TOKEN: true,
+      },
+    };
+    expect(deriveCompletedSteps(cloudflaredConfigured)[5]).toBe(true);
+    expect(computeInitialStep(cloudflaredConfigured, null)).toBe(6);
 
     // When addons are configured, Step 5 is skipped even on first_boot without TAILSCALE_AUTHKEY.
     const addonsConfiguredFirstBoot = {
@@ -542,6 +559,52 @@ describe('wizardStore', () => {
     expect(useWizardStore.getState().funnelPrSkipped).toBe(true);
     useWizardStore.getState().setFunnelPrSkipped(false);
     expect(useWizardStore.getState().funnelPrSkipped).toBe(false);
+  });
+
+  it('persists webhookProvider and resolves the active provider consistently', () => {
+    expect(readStoredWebhookProvider()).toBeNull();
+    window.localStorage.setItem('aerial-setup-webhook-provider', 'invalid');
+    expect(readStoredWebhookProvider()).toBeNull();
+
+    useWizardStore.getState().setWebhookProvider('tailscale');
+    expect(readStoredWebhookProvider()).toBe('tailscale');
+    expect(useWizardStore.getState().webhookProvider).toBe('tailscale');
+
+    useWizardStore.getState().setWebhookProvider(null);
+    expect(window.localStorage.getItem('aerial-setup-webhook-provider')).toBeNull();
+    expect(useWizardStore.getState().webhookProvider).toBeNull();
+
+    expect(resolveActiveWebhookProvider(null, 'tailscale')).toBeNull();
+    expect(
+      resolveActiveWebhookProvider(
+        { mode: 'day2', configured_keys: { TAILSCALE_AUTHKEY: true } },
+        'cloudflared',
+      ),
+    ).toBe('tailscale');
+    expect(
+      resolveActiveWebhookProvider(
+        { mode: 'day2', configured_keys: { CLOUDFLARED_TUNNEL_TOKEN: true } },
+        'tailscale',
+      ),
+    ).toBe('cloudflared');
+    expect(
+      resolveActiveWebhookProvider(
+        {
+          mode: 'day2',
+          configured_keys: { TAILSCALE_AUTHKEY: true, CLOUDFLARED_TUNNEL_TOKEN: true },
+        },
+        null,
+      ),
+    ).toBe('cloudflared');
+    expect(
+      resolveActiveWebhookProvider(
+        {
+          mode: 'day2',
+          configured_keys: { TAILSCALE_AUTHKEY: true, CLOUDFLARED_TUNNEL_TOKEN: true },
+        },
+        'tailscale',
+      ),
+    ).toBe('tailscale');
   });
 
   it('persists selectedAddons and addonQueueIndex and resets queueIndex when selection changes', () => {

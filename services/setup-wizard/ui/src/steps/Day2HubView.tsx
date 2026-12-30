@@ -2,7 +2,11 @@ import { Card } from '@aerial/ui';
 import type { ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { StatusResponse } from '../api/schemas';
-import { useWizardStore, type WizardStepId } from '../store/wizardStore';
+import {
+  resolveActiveWebhookProvider,
+  useWizardStore,
+  type WizardStepId,
+} from '../store/wizardStore';
 
 const DISCORD_ICON = (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -128,14 +132,16 @@ interface HubCardItem {
 }
 
 export function Day2HubView() {
-  const { status, assistantName, discordChannelName, openStepFromHub } = useWizardStore(
-    useShallow((s) => ({
-      status: s.status,
-      assistantName: s.assistantName,
-      discordChannelName: s.discordChannelName,
-      openStepFromHub: s.openStepFromHub,
-    })),
-  );
+  const { status, assistantName, discordChannelName, webhookProvider, openStepFromHub } =
+    useWizardStore(
+      useShallow((s) => ({
+        status: s.status,
+        assistantName: s.assistantName,
+        discordChannelName: s.discordChannelName,
+        webhookProvider: s.webhookProvider,
+        openStepFromHub: s.openStepFromHub,
+      })),
+    );
 
   const keys = status?.configured_keys ?? {};
 
@@ -162,12 +168,14 @@ export function Day2HubView() {
     ? providers.join(', ')
     : 'Choose and authenticate an AI engine';
 
-  const remoteConfigured = Boolean(keys['TAILSCALE_AUTHKEY'] || status?.funnel_fqdn);
-  const remoteSummary = status?.funnel_fqdn
-    ? status.funnel_fqdn
-    : remoteConfigured
-      ? 'Tailscale Funnel enabled'
-      : 'Optional · Enable public webhooks via Tailscale';
+  const activeWebhookProvider = resolveActiveWebhookProvider(status, webhookProvider);
+  const remoteConfigured = activeWebhookProvider !== null;
+  const remoteSummary =
+    activeWebhookProvider === 'cloudflared'
+      ? 'Cloudflare Tunnel enabled'
+      : activeWebhookProvider === 'tailscale'
+        ? status?.funnel_fqdn?.trim() || 'Tailscale Funnel enabled'
+        : 'Optional · Enable public webhooks via Tailscale';
 
   const connectedApps = deriveConnectedApps(status);
   const appsConfigured = connectedApps.length > 0;
