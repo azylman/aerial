@@ -34,7 +34,7 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
   const open = (): void => openDrawerFor(svc.name);
   return (
     <div
-      className="service-card relative box-border flex cursor-pointer flex-row items-center justify-between gap-2 rounded-[10px] border border-border bg-surface-elevated px-2.5 py-2 transition-[background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-accent/45 hover:bg-surface hover:shadow-[var(--ae-card-shadow-hover)] motion-reduce:transition-none"
+      className="service-card relative box-border flex cursor-pointer flex-row items-center justify-between gap-2 rounded-[10px] border border-border bg-surface-elevated px-2.5 py-2 transition-[background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-accent/45 hover:bg-surface hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none"
       role="button"
       tabIndex={0}
       aria-label={`${svc.name} diagnostics`}

@@ -335,7 +335,7 @@ export function DocView({
         ) : (
           <article
             onClick={handleArticleClick}
-            className="rounded-2xl border border-border bg-surface p-6 shadow-[var(--ae-card-shadow)] sm:p-8 lg:p-10"
+            className="rounded-2xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-6 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] sm:p-8 lg:p-10"
           >
             {state.notFound ? (
               <div className="mb-4 flex items-center gap-2">

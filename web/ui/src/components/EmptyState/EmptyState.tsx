@@ -1,7 +1,7 @@
 import type { ComponentPropsWithRef, ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 
-export type EmptyStateVariant = 'card' | 'inline' | 'dashed';
+export type EmptyStateVariant = 'dashed' | 'inline';
 export type EmptyStateSize = 'sm' | 'md';
 export type EmptyStateLayout = 'vertical' | 'horizontal';
 
@@ -18,9 +18,8 @@ export interface EmptyStateProps extends Omit<ComponentPropsWithRef<'div'>, 'tit
 }
 
 const VARIANT_CLASSES: Record<EmptyStateVariant, string> = {
-  card: 'rounded-xl border border-border bg-surface text-ink',
   dashed:
-    'rounded-xl border border-dashed border-border bg-[var(--ae-glass-card)] text-ink backdrop-blur-md',
+    'rounded-xl border border-dashed border-border bg-[var(--ae-glass-card)] text-ink',
   inline: 'rounded-lg border border-transparent bg-transparent text-ink-muted',
 };
 
@@ -55,7 +54,7 @@ function hasRenderableNode(node: ReactNode): boolean {
 }
 
 export function EmptyState({
-  variant = 'card',
+  variant = 'dashed',
   size = 'md',
   layout,
   icon,

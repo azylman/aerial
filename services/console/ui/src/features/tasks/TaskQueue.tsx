@@ -35,7 +35,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
       size="sm"
       className={cn(
         m.cardClass,
-        'gap-0 rounded-[6px] border-l-[3px] px-3 py-2.5 transition-[border-color,box-shadow] duration-[250ms] ease-out hover:border-accent/45 hover:shadow-[var(--ae-card-shadow-hover)] motion-reduce:transition-none',
+        'gap-0 rounded-[6px] border-l-[3px] px-3 py-2.5 transition-[border-color,box-shadow] duration-[250ms] ease-out hover:border-accent/45 hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none',
         isProcessing
           ? 'border-accent border-l-accent'
           : isPending

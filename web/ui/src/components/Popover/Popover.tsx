@@ -23,7 +23,7 @@ const POSITIONER_CLASSES = 'z-50 outline-none';
 // to the content parent). Scrolling clips the arrow, so pass `max-h-none overflow-visible`
 // via className when using Popover.Arrow with short content.
 const POPUP_CLASSES =
-  'max-h-[var(--available-height)] overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-surface bg-[image:var(--ae-surface-sheen)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain';
+  'max-h-[var(--available-height)] overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] backdrop-blur-md outline-none overscroll-contain';
 
 const POPUP_ANIMATED_CLASSES =
   'transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';

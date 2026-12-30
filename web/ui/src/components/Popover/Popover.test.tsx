@@ -130,6 +130,7 @@ describe('Popover', () => {
     );
     const defaultPopup = screen.getByTestId('popover-popup');
     expect(defaultPopup.getAttribute('data-animated')).toBeNull();
+    expect(defaultPopup.className).toContain('backdrop-blur-md');
     expect(defaultPopup.className).toContain('transition-[opacity,scale]');
     expect(defaultPopup.className).toContain('duration-150');
     expect(defaultPopup.className).toContain('ease-out');
