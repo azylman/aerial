@@ -38,7 +38,7 @@ const TOGGLE_BASE_CLASSES =
   'inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 font-medium whitespace-nowrap select-none transition-[background-color,border-color,box-shadow,color,opacity,scale] duration-200 ease-[var(--ae-ease-spring)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const TOGGLE_VARIANT_CLASSES: Record<ToggleVariant, string> = {
-  pill: 'rounded-full border border-border bg-surface text-ink-muted hover:border-accent/50 hover:text-ink data-[pressed]:border-transparent data-[pressed]:bg-accent data-[pressed]:text-canvas',
+  pill: 'rounded-full border border-border bg-surface text-ink-muted hover:border-accent-border hover:text-ink data-[pressed]:border-transparent data-[pressed]:bg-accent data-[pressed]:text-canvas',
   segmented:
     'rounded-full border border-transparent bg-transparent text-ink-muted hover:text-ink data-[pressed]:border-[var(--ae-control-segment-border)] data-[pressed]:bg-[var(--ae-control-segment-bg)] data-[pressed]:text-ink data-[pressed]:shadow-[var(--ae-control-segment-shadow)]',
   'segmented-pill':

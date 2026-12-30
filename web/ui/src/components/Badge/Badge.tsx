@@ -15,11 +15,11 @@ const BASE_CLASSES =
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
   neutral: 'border-border bg-surface-elevated text-ink-muted',
-  accent: 'border-accent/35 bg-surface text-accent dark:bg-accent/12',
-  ok: 'border-ok/35 bg-surface text-ok dark:bg-ok/12',
-  info: 'border-info/35 bg-surface text-info dark:bg-info/12',
-  warn: 'border-warn/35 bg-surface text-warn dark:bg-warn/12',
-  danger: 'border-danger/35 bg-surface text-danger dark:bg-danger/12',
+  accent: 'border-accent-border bg-surface text-accent dark:bg-accent-soft',
+  ok: 'border-ok-border bg-surface text-ok dark:bg-ok-soft',
+  info: 'border-info-border bg-surface text-info dark:bg-info-soft',
+  warn: 'border-warn-border bg-surface text-warn dark:bg-warn-soft',
+  danger: 'border-danger-border bg-surface text-danger dark:bg-danger-soft',
 };
 
 const SIZE_CLASSES: Record<BadgeSize, string> = {

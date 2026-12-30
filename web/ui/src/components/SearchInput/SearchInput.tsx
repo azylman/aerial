@@ -28,7 +28,7 @@ export interface SearchInputProps
 }
 
 const WRAPPER_BASE_CLASSES =
-  'flex w-full min-w-0 items-center border border-border bg-surface text-ink transition-[border-color,background-color,box-shadow,opacity] duration-150 ease-out hover:border-accent/50 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/40 has-[input:disabled]:pointer-events-none has-[input:disabled]:opacity-50 has-[input[aria-invalid=true]]:border-danger has-[input[aria-invalid=true]]:focus-within:ring-danger/40 motion-reduce:transition-none';
+  'flex w-full min-w-0 items-center border border-border bg-surface text-ink transition-[border-color,background-color,box-shadow,opacity] duration-150 ease-out hover:border-accent-border focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-ring has-[input:disabled]:pointer-events-none has-[input:disabled]:opacity-50 has-[input[aria-invalid=true]]:border-danger has-[input[aria-invalid=true]]:focus-within:ring-danger-ring motion-reduce:transition-none';
 
 const SHAPE_CLASSES: Record<SearchInputShape, string> = {
   default: 'rounded-lg',

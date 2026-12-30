@@ -20,7 +20,7 @@ export type CheckboxIndicatorProps = BaseCheckbox.Indicator.Props;
 const GROUP_CLASSES = 'flex min-w-0 flex-col gap-2';
 
 const ROOT_BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center justify-center border border-border bg-surface text-accent-fg transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:border-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-accent-solid data-[checked]:bg-accent-solid data-[checked]:text-accent-fg data-[indeterminate]:border-accent-solid data-[indeterminate]:bg-accent-solid data-[indeterminate]:text-accent-fg data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'inline-flex shrink-0 cursor-pointer items-center justify-center border border-border bg-surface text-accent-fg transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-accent-solid data-[checked]:bg-accent-solid data-[checked]:text-accent-fg data-[indeterminate]:border-accent-solid data-[indeterminate]:bg-accent-solid data-[indeterminate]:text-accent-fg data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const ROOT_SIZE_CLASSES: Record<CheckboxSize, string> = {
   sm: 'size-4 rounded-sm',

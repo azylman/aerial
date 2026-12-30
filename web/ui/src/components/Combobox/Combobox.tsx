@@ -42,7 +42,7 @@ export type ComboboxValueProps = BaseCombobox.Value.Props;
 export type ComboboxIconProps = BaseCombobox.Icon.Props;
 
 const INPUT_BASE_CLASSES =
-  'w-full min-w-0 rounded-lg border border-border bg-surface text-ink placeholder:text-ink-muted pointer-coarse:text-base transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 data-[invalid]:border-danger data-[invalid]:focus-visible:ring-danger/40 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'w-full min-w-0 rounded-lg border border-border bg-surface text-ink placeholder:text-ink-muted pointer-coarse:text-base transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent-border focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring data-[invalid]:border-danger data-[invalid]:focus-visible:ring-danger-ring data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const INPUT_SIZE_CLASSES: Record<ComboboxSize, string> = {
   sm: 'h-8 px-2.5 text-xs',
@@ -69,7 +69,7 @@ const POPUP_ANIMATED_CLASSES =
 const LIST_CLASSES = 'min-h-0 max-h-72 flex-1 overflow-y-auto overscroll-contain p-1 outline-none';
 
 const ITEM_BASE_CLASSES =
-  'relative flex cursor-pointer items-center justify-between gap-2 rounded-lg text-ink select-none outline-none transition-colors duration-100 data-[highlighted]:bg-accent/15 data-[highlighted]:text-ink data-[selected]:font-medium data-[selected]:text-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'relative flex cursor-pointer items-center justify-between gap-2 rounded-lg text-ink select-none outline-none transition-colors duration-100 data-[highlighted]:bg-accent-soft data-[highlighted]:text-ink data-[selected]:font-medium data-[selected]:text-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const ITEM_SIZE_CLASSES: Record<ComboboxSize, string> = {
   sm: 'px-2.5 py-1.5 text-xs',

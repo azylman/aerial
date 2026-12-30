@@ -19,7 +19,7 @@ const VARIANT_CLASSES: Record<IconButtonVariant, string> = {
     'border-transparent bg-transparent text-ink-muted hover:bg-surface-elevated hover:text-ink active:opacity-90',
   secondary:
     'ae-glass-specular border-[var(--ae-control-secondary-border)] bg-[var(--ae-control-secondary-bg)] text-ink shadow-[var(--ae-control-secondary-shadow)] backdrop-blur-[10px] hover:scale-[1.04] hover:border-[var(--ae-control-secondary-border-hover)] hover:bg-[var(--ae-control-secondary-bg-hover)] active:scale-[0.94] active:opacity-90 data-[disabled]:shadow-none data-[disabled]:hover:scale-100 data-[disabled]:active:scale-100 motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
-  danger: 'border-danger/40 bg-transparent text-danger hover:bg-danger/10 active:opacity-85',
+  danger: 'border-danger-border bg-transparent text-danger hover:bg-danger-soft active:opacity-85',
 };
 
 const SIZE_CLASSES: Record<IconButtonSize, string> = {

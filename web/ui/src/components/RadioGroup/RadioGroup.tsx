@@ -24,9 +24,9 @@ const GROUP_VARIANT_CLASSES: Record<RadioVariant, string> = {
 
 const RADIO_ROOT_VARIANT_CLASSES: Record<RadioVariant, string> = {
   inline:
-    'inline-flex size-4.5 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-surface transition-[background-color,border-color,opacity] duration-150 ease-out hover:border-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-accent data-[checked]:bg-accent/10 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none',
+    'inline-flex size-4.5 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-surface transition-[background-color,border-color,opacity] duration-150 ease-out hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-accent data-[checked]:bg-accent-soft data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none',
   card:
-    'flex w-full min-w-0 cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface p-3.5 text-left text-ink transition-[background-color,border-color,box-shadow,opacity] duration-150 ease-out hover:border-accent/50 hover:bg-surface-elevated/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-accent data-[checked]:bg-accent/10 data-[checked]:shadow-xs data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none',
+    'flex w-full min-w-0 cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface p-3.5 text-left text-ink transition-[background-color,border-color,box-shadow,opacity] duration-150 ease-out hover:border-accent-border hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-accent data-[checked]:bg-accent-soft data-[checked]:shadow-xs data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none',
 };
 
 const INDICATOR_DOT_CLASSES =

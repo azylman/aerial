@@ -24,17 +24,17 @@ export interface StepperProps extends Omit<ComponentPropsWithRef<'nav'>, 'childr
 }
 
 const INDICATOR_STATUS_CLASSES: Record<StepStatus, string> = {
-  done: 'border-ok/40 bg-ok-soft text-ok',
+  done: 'border-ok-border bg-ok-soft text-ok',
   active: 'border-transparent bg-accent-solid text-accent-fg',
   pending: 'border-border bg-surface-elevated text-ink-muted',
-  blocked: 'border-danger/40 bg-danger-soft text-danger',
+  blocked: 'border-danger-border bg-danger-soft text-danger',
 };
 
 const PILL_STATUS_CLASSES: Record<StepStatus, string> = {
-  done: 'border-ok/35 bg-ok-soft text-ink',
-  active: 'border-accent/50 bg-accent-soft text-ink',
+  done: 'border-ok-border bg-ok-soft text-ink',
+  active: 'border-accent-border bg-accent-soft text-ink',
   pending: 'border-border bg-surface-elevated text-ink-muted',
-  blocked: 'border-danger/35 bg-danger-soft text-ink',
+  blocked: 'border-danger-border bg-danger-soft text-ink',
 };
 
 const STEP_SR_STATUS: Record<StepStatus, string | null> = {
@@ -209,7 +209,7 @@ export function Stepper({
                     data-slot="step-connector"
                     className={cn(
                       'my-1 w-0.5 flex-1 min-h-4 rounded-full',
-                      connectorDone ? 'bg-ok/50' : 'bg-border',
+                      connectorDone ? 'bg-ok-border' : 'bg-border',
                     )}
                   />
                 ) : null}
@@ -243,7 +243,7 @@ export function Stepper({
                     data-slot="step-connector"
                     className={cn(
                       'h-0.5 flex-1 rounded-full',
-                      connectorDone ? 'bg-ok/50' : 'bg-border',
+                      connectorDone ? 'bg-ok-border' : 'bg-border',
                     )}
                   />
                 ) : null}
@@ -270,7 +270,7 @@ export function Stepper({
                 isSmall ? 'gap-1.5 px-2.5 py-1' : 'gap-2 px-3 py-1.5',
                 isVertical && 'w-full',
                 PILL_STATUS_CLASSES[step.status],
-                isInteractive && isReachable && 'cursor-pointer hover:border-accent/60',
+                isInteractive && isReachable && 'cursor-pointer hover:border-accent-border',
                 isInteractive &&
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-60',
               )

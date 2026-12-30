@@ -29,7 +29,7 @@ const VARIANT_CLASSES: Record<EmptyStateVariant, string> = {
 const TONE_CONTAINER_CLASSES: Record<EmptyStateVariant, Record<EmptyStateTone, string>> = {
   dashed: {
     default: '',
-    danger: 'border-danger/45 bg-danger-soft',
+    danger: 'border-danger-border bg-danger-soft',
   },
   inline: {
     default: '',

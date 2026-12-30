@@ -26,11 +26,11 @@ describe('Card', () => {
   });
 
   it.each<[CardTone, string]>([
-    ['accent', 'border-accent/45'],
-    ['ok', 'border-ok/45'],
-    ['info', 'border-info/45'],
-    ['warn', 'border-warn/45'],
-    ['danger', 'border-danger/55'],
+    ['accent', 'border-accent-border'],
+    ['ok', 'border-ok-border'],
+    ['info', 'border-info-border'],
+    ['warn', 'border-warn-border'],
+    ['danger', 'border-danger-border'],
   ])('applies border class and data-tone for tone=%s', (tone, borderClass) => {
     render(<Card data-testid="card" tone={tone} />);
     const card = screen.getByTestId('card');
@@ -43,7 +43,7 @@ describe('Card', () => {
     const card = screen.getByTestId('card');
     expect(card.getAttribute('data-interactive')).toBe('true');
     expect(card.className).toContain('transition-[border-color,box-shadow]');
-    expect(card.className).toContain('hover:border-accent/50');
+    expect(card.className).toContain('hover:border-accent-border');
   });
 
   it('applies selected border and ring classes without dropping glass shadow classes on default', () => {

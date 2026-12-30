@@ -32,7 +32,7 @@ describe('Stepper', () => {
 
     const connectors = container.querySelectorAll('[data-slot="step-connector"]');
     expect(connectors).toHaveLength(3);
-    expect(connectors[0]?.className).toContain('bg-ok/50');
+    expect(connectors[0]?.className).toContain('bg-ok-border');
     expect(connectors[1]?.className).toContain('bg-border');
     expect(screen.getByText('(completed)').className).toContain('sr-only');
     expect(screen.getByText('(blocked)').className).toContain('sr-only');

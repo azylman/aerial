@@ -73,6 +73,16 @@
   --color-info-soft: var(--ae-info-soft);
   --color-warn-soft: var(--ae-warn-soft);
   --color-danger-soft: var(--ae-danger-soft);
+  --color-scrim: var(--ae-scrim);
+  --color-surface-muted: var(--ae-surface-muted);
+  --color-ink-subtle: var(--ae-ink-subtle);
+  --color-accent-border: var(--ae-accent-border);
+  --color-ok-border: var(--ae-ok-border);
+  --color-info-border: var(--ae-info-border);
+  --color-warn-border: var(--ae-warn-border);
+  --color-danger-border: var(--ae-danger-border);
+  --color-accent-ring: var(--ae-accent-ring);
+  --color-danger-ring: var(--ae-danger-ring);
   --color-glass-card: var(--ae-glass-card);
   --color-glass-hairline: var(--ae-glass-hairline);
   --color-glass-inset: var(--ae-glass-inset);

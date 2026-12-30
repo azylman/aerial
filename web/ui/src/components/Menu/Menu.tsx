@@ -31,10 +31,10 @@ const POPUP_ANIMATED_CLASSES =
   'transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const ITEM_CLASSES =
-  'relative flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-ink select-none outline-none transition-[background-color,color] duration-100 ease-out data-[highlighted]:bg-accent/15 data-[highlighted]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'relative flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-ink select-none outline-none transition-[background-color,color] duration-100 ease-out data-[highlighted]:bg-accent-soft data-[highlighted]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const CHOICE_ITEM_CLASSES =
-  'relative flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm text-ink select-none outline-none transition-[background-color,color] duration-100 ease-out data-[highlighted]:bg-accent/15 data-[highlighted]:text-ink data-[checked]:font-medium data-[checked]:text-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'relative flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm text-ink select-none outline-none transition-[background-color,color] duration-100 ease-out data-[highlighted]:bg-accent-soft data-[highlighted]:text-ink data-[checked]:font-medium data-[checked]:text-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const SEPARATOR_CLASSES = 'my-1 h-px w-full bg-border';
 
