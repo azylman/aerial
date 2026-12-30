@@ -9,6 +9,9 @@ const meta: Meta<typeof Card> = {
   args: {
     variant: 'surface',
     size: 'md',
+    tone: 'default',
+    interactive: false,
+    selected: false,
   },
   argTypes: {
     variant: {
@@ -18,6 +21,16 @@ const meta: Meta<typeof Card> = {
     size: {
       control: 'select',
       options: ['sm', 'md'],
+    },
+    tone: {
+      control: 'select',
+      options: ['default', 'accent', 'ok', 'info', 'warn', 'danger'],
+    },
+    interactive: {
+      control: 'boolean',
+    },
+    selected: {
+      control: 'boolean',
     },
   },
 };
@@ -69,6 +82,41 @@ export const Variants: Story = {
       <Card variant="recessed">
         <CardHeader>Recessed</CardHeader>
         <CardBody className="text-ink-muted">Flat inset canvas surface for nested cards.</CardBody>
+      </Card>
+    </div>
+  ),
+};
+
+export const TonesAndStates: Story = {
+  render: () => (
+    <div className="grid max-w-5xl grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <Card tone="accent">
+        <CardHeader>Accent</CardHeader>
+        <CardBody className="text-ink-muted">Highlighted accent border tone.</CardBody>
+      </Card>
+      <Card tone="ok">
+        <CardHeader>OK</CardHeader>
+        <CardBody className="text-ink-muted">Healthy status border tone.</CardBody>
+      </Card>
+      <Card tone="info">
+        <CardHeader>Info</CardHeader>
+        <CardBody className="text-ink-muted">Informational status border tone.</CardBody>
+      </Card>
+      <Card tone="warn">
+        <CardHeader>Warn</CardHeader>
+        <CardBody className="text-ink-muted">Warning status border tone.</CardBody>
+      </Card>
+      <Card tone="danger">
+        <CardHeader>Danger</CardHeader>
+        <CardBody className="text-ink-muted">Critical error status border tone.</CardBody>
+      </Card>
+      <Card interactive>
+        <CardHeader>Interactive</CardHeader>
+        <CardBody className="text-ink-muted">Hover to preview accent border transition.</CardBody>
+      </Card>
+      <Card selected>
+        <CardHeader>Selected</CardHeader>
+        <CardBody className="text-ink-muted">Active selection with accent ring.</CardBody>
       </Card>
     </div>
   ),

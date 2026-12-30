@@ -7,17 +7,52 @@ import {
   CardFooter,
   CardHeader,
   type CardSize,
+  type CardTone,
 } from './Card';
 
 afterEach(cleanup);
 
 describe('Card', () => {
-  it('renders defaults with surface variant and md size', () => {
+  it('renders defaults with surface variant, md size, and default tone', () => {
     render(<Card data-testid="card">Plain content</Card>);
     const card = screen.getByTestId('card');
     expect(card.getAttribute('data-variant')).toBe('surface');
     expect(card.getAttribute('data-size')).toBe('md');
+    expect(card.getAttribute('data-tone')).toBe('default');
+    expect(card.getAttribute('data-interactive')).toBeNull();
+    expect(card.getAttribute('data-selected')).toBeNull();
     expect(card.textContent).toBe('Plain content');
+  });
+
+  it.each<[CardTone, string]>([
+    ['accent', 'border-accent/45'],
+    ['ok', 'border-ok/45'],
+    ['info', 'border-info/45'],
+    ['warn', 'border-warn/45'],
+    ['danger', 'border-danger/55'],
+  ])('applies border class and data-tone for tone=%s', (tone, borderClass) => {
+    render(<Card data-testid="card" tone={tone} />);
+    const card = screen.getByTestId('card');
+    expect(card.getAttribute('data-tone')).toBe(tone);
+    expect(card.className).toContain(borderClass);
+  });
+
+  it('applies interactive transition and hover border classes when interactive is true', () => {
+    render(<Card data-testid="card" interactive />);
+    const card = screen.getByTestId('card');
+    expect(card.getAttribute('data-interactive')).toBe('true');
+    expect(card.className).toContain('transition-[border-color,box-shadow]');
+    expect(card.className).toContain('hover:border-accent/50');
+  });
+
+  it('applies selected border and ring classes without dropping card shadow classes', () => {
+    render(<Card data-testid="card" variant="surface" selected />);
+    const card = screen.getByTestId('card');
+    expect(card.getAttribute('data-selected')).toBe('true');
+    expect(card.className).toContain('border-accent');
+    expect(card.className).toContain('ring-1');
+    expect(card.className).toContain('ring-accent');
+    expect(card.className).toContain('shadow-[var(--ae-card-shadow)]');
   });
 
   it.each([
