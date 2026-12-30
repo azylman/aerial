@@ -17,15 +17,11 @@
     --bg-dark: var(--ae-canvas);
     --bg-surface: var(--ae-surface);
     --bg-elevated: var(--ae-surface-elevated);
-    --card-bg: var(--ae-glass-card);
     --card-elevated: #232334;
 
     /* Borders & Shadows */
-    --card-border: var(--ae-glass-hairline);
-    --card-border-hover: #45475a;
     --border-glow: var(--ae-glass-hairline);
     --border-glow-bright: #cba6f7;
-    --accent-glow: var(--ae-glass-highlight), var(--ae-glass-shadow-sm);
     --card-radius: 14px;
 
     /* Typography */
@@ -78,7 +74,6 @@
     --card-elevated: #f8fafc;
 
     /* Borders & Shadows */
-    --card-border-hover: #cbd5e1;
     --border-glow-bright: #0f172a;
     --card-radius: 14px;
 
@@ -326,7 +321,7 @@ html.motion-ready .step-panel.step-active {
     font-size: 0.72rem;
     background: var(--bg-elevated);
     color: var(--accent-primary);
-    border: 1px solid var(--card-border);
+    border: 1px solid var(--ae-glass-hairline);
     border-radius: 3px;
     padding: 1px 5px;
   }
@@ -336,7 +331,7 @@ html.motion-ready .step-panel.step-active {
     font-size: 0.72rem;
     background: var(--bg-elevated);
     color: var(--text-primary);
-    border: 1px solid var(--card-border);
+    border: 1px solid var(--ae-glass-hairline);
     border-radius: 5px;
     padding: 8px 10px;
     margin: 0.4rem 0 0.6rem;
@@ -358,7 +353,7 @@ html.motion-ready .step-panel.step-active {
 
   .markdown-body .md-hr {
     border: 0;
-    border-top: 1px solid var(--card-border);
+    border-top: 1px solid var(--ae-glass-hairline);
     margin: 0.6rem 0;
   }
 
@@ -464,10 +459,10 @@ html.motion-ready .step-panel.step-active {
   }
 
   .cyber-btn-secondary:hover {
-    border-color: var(--card-border-hover);
+    border-color: rgb(var(--ae-accent-rgb) / 0.5);
     background: var(--bg-elevated);
     color: var(--text-primary);
-    box-shadow: var(--accent-glow);
+    box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow-sm);
   }
 
   .category-pills-bar {
@@ -502,7 +497,7 @@ html.motion-ready .step-panel.step-active {
   .cat-pill:hover,
   .filter-pill:hover,
   .schedules-subtab:hover {
-    border-color: var(--card-border-hover);
+    border-color: rgb(var(--ae-accent-rgb) / 0.5);
     color: var(--text-primary);
   }
 
@@ -555,7 +550,7 @@ html.motion-ready .step-panel.step-active {
     background: var(--ae-glass-card);
     -webkit-backdrop-filter: blur(16px);
     backdrop-filter: blur(16px);
-    border: 1px dashed var(--card-border);
+    border: 1px dashed var(--ae-glass-hairline);
     border-radius: 12px;
     padding: 1.25rem;
     height: 180px;
@@ -628,7 +623,7 @@ html.motion-ready .step-panel.step-active {
     background: var(--ae-glass-card);
     -webkit-backdrop-filter: blur(16px);
     backdrop-filter: blur(16px);
-    border: 1px dashed var(--card-border);
+    border: 1px dashed var(--ae-glass-hairline);
     border-radius: 12px;
     padding: 3rem 1.5rem;
     text-align: center;
@@ -702,7 +697,7 @@ html.motion-ready .step-panel.step-active {
   }
 
   .summary-card:hover {
-    border-color: var(--card-border-hover);
+    border-color: rgb(var(--ae-accent-rgb) / 0.5);
     transform: translateY(-2px);
     box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow);
   }
