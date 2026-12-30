@@ -358,22 +358,22 @@ export default function MemoryView() {
   return (
     <>
       <ToggleGroup
-        variant="segmented"
+        variant="segmented-pill"
         size="sm"
         value={subViewValue}
         onValueChange={(next) => {
           const value = next[0] as MemorySubView | undefined;
           if (value !== undefined) setSubView(value);
         }}
-        className="memory-subview-bar mb-4 self-start rounded-[10px] p-1"
+        className="memory-subview-bar mb-4 self-start"
         aria-label="Memory view mode"
       >
         <Toggle
           value="facts"
-          variant="segmented"
+          variant="segmented-pill"
           size="sm"
           className={cn(
-            'memory-subview-btn h-auto min-h-0 rounded-[7px] px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold',
+            'memory-subview-btn h-auto min-h-0 px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold',
             subView === 'facts' && 'active',
           )}
         >
@@ -381,10 +381,10 @@ export default function MemoryView() {
         </Toggle>
         <Toggle
           value="graph"
-          variant="segmented"
+          variant="segmented-pill"
           size="sm"
           className={cn(
-            'memory-subview-btn h-auto min-h-0 rounded-[7px] px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold',
+            'memory-subview-btn h-auto min-h-0 px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold',
             subView === 'graph' && 'active',
           )}
         >

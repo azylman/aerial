@@ -120,7 +120,7 @@ export const AgentSelector = memo(function AgentSelector() {
 
   return (
     <ToggleGroup
-      variant="segmented"
+      variant="segmented-pill"
       size="sm"
       value={groupValue}
       onValueChange={(next) => {
@@ -138,7 +138,7 @@ export const AgentSelector = memo(function AgentSelector() {
           <Toggle
             key={agent}
             value={agent}
-            variant="segmented"
+            variant="segmented-pill"
             size="sm"
             className={cn(
               'agent-pill font-[family-name:var(--font-mono)] text-[11px] font-semibold leading-none',
@@ -239,7 +239,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
         <ThemeToggle
           className={
             collapsed
-              ? 'size-9 justify-center rounded-[8px] p-0 [&_.theme-toggle-label]:hidden'
+              ? 'size-9 justify-center rounded-full p-0 [&_.theme-toggle-label]:hidden'
               : 'w-full justify-start rounded-[8px] px-2.5 py-2'
           }
         />
