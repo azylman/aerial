@@ -161,24 +161,28 @@ const LiveTelemetrySection = memo(function LiveTelemetrySection({
   );
 });
 
-const QuickLaunchSection = memo(function QuickLaunchSection({
+const ServicesSection = memo(function ServicesSection({
   items,
 }: {
   readonly items: readonly PositionedCard[];
 }) {
   if (items.length === 0) return null;
+  const lgCols =
+    items.length > 0 && items.length % 3 === 0 && items.length % 4 !== 0
+      ? 'lg:grid-cols-3'
+      : 'lg:grid-cols-4';
   return (
-    <section className="flex flex-col gap-2.5" aria-label="Quick launch">
+    <section className="flex flex-col gap-2.5" aria-label="Services">
       <div className="flex items-center justify-between gap-2 px-0.5">
         <h3 className="m-0 font-[family-name:var(--font-heading)] text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
-          Quick launch
+          Services
         </h3>
         <Badge tone="neutral" size="sm">
           <span>{items.length}</span>
         </Badge>
       </div>
       <div className="rounded-[16px] border border-[var(--ae-glass-hairline)] bg-[rgb(var(--ae-canvas-rgb)/0.45)] p-3.5 shadow-[inset_0_1px_2px_rgb(16_12_28/0.16)] max-md:p-2.5">
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className={`grid grid-cols-1 gap-2.5 sm:grid-cols-2 ${lgCols}`}>
           {items.map((item) => (
             <ServiceCard key={item.card.id} card={item.card} layout="tile" accentBar={item.accent} />
           ))}
@@ -188,7 +192,7 @@ const QuickLaunchSection = memo(function QuickLaunchSection({
   );
 });
 
-const BookmarksSection = memo(function BookmarksSection({
+const ExternalLinksSection = memo(function ExternalLinksSection({
   bookmarks,
 }: {
   readonly bookmarks: readonly StartpageBookmarkGroup[];
@@ -196,12 +200,12 @@ const BookmarksSection = memo(function BookmarksSection({
   if (bookmarks.length === 0) return null;
   return (
     <section
-      aria-label="Bookmarks"
+      aria-label="External links"
       className="rounded-[14px] border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3.5 py-2.5 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h3 className="m-0 shrink-0 font-[family-name:var(--font-heading)] text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
-          Bookmarks
+          External links
         </h3>
         {bookmarks.map((group) => (
           <div key={group.name} className="flex flex-wrap items-center gap-1.5">
@@ -398,8 +402,8 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
       ) : (
         <>
           <LiveTelemetrySection items={partitioned.widgets} />
-          <QuickLaunchSection items={partitioned.tiles} />
-          <BookmarksSection bookmarks={partitioned.bookmarks} />
+          <ServicesSection items={partitioned.tiles} />
+          <ExternalLinksSection bookmarks={partitioned.bookmarks} />
         </>
       )}
     </div>
