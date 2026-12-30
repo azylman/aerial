@@ -5,7 +5,7 @@ const DEFAULT_ID = 'default';
 export interface CopyToClipboardResult<T extends string | number = string> {
   readonly copiedId: T | null;
   readonly copyFailedId: T | null;
-  readonly copy: (text: string, id?: T) => Promise<boolean>;
+  readonly copy: (text: string | (() => string | Promise<string>), id?: T) => Promise<boolean>;
   readonly isCopied: (id?: T) => boolean;
   readonly isFailed: (id?: T) => boolean;
 }
@@ -38,15 +38,19 @@ export function useCopyToClipboard<T extends string | number = string>(
   }, []);
 
   const copy = useCallback(
-    async (text: string, id?: T): Promise<boolean> => {
+    async (text: string | (() => string | Promise<string>), id?: T): Promise<boolean> => {
       const targetId = (id ?? DEFAULT_ID) as T;
       const requestId = ++requestIdRef.current;
       clearPendingTimeout();
       try {
+        const resolved = typeof text === 'function' ? await text() : text;
+        if (typeof text === 'function' && (!resolved || resolved.length === 0)) {
+          throw new Error('Clipboard value is empty');
+        }
         if (!navigator.clipboard?.writeText) {
           throw new Error('Clipboard API not available');
         }
-        await navigator.clipboard.writeText(text);
+        await navigator.clipboard.writeText(resolved);
         if (!mountedRef.current || requestId !== requestIdRef.current) {
           return true;
         }

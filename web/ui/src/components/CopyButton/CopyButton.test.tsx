@@ -205,4 +205,69 @@ describe('CopyButton', () => {
     expect(button.getAttribute('aria-label')).toBe('Copy prompt text');
     expect(button.getAttribute('data-failed')).toBe('true');
   });
+
+  it('supports lazy sync and async value getters and handles empty/rejected values', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const onCopy = vi.fn();
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+      writable: true,
+    });
+
+    const { rerender } = render(
+      <CopyButton value={() => 'sync value'} onCopy={onCopy} resetDelay={1000} />,
+    );
+    const button = screen.getByRole('button', { name: 'Copy to clipboard' });
+
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledWith('sync value');
+    expect(onCopy).toHaveBeenLastCalledWith(true);
+
+    rerender(
+      <CopyButton
+        value={async () => 'async value'}
+        onCopy={onCopy}
+        resetDelay={1000}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledWith('async value');
+    expect(onCopy).toHaveBeenLastCalledWith(true);
+
+    writeText.mockClear();
+    rerender(
+      <CopyButton value={async () => ''} onCopy={onCopy} resetDelay={1000} />,
+    );
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    expect(writeText).not.toHaveBeenCalled();
+    expect(button.getAttribute('data-failed')).toBe('true');
+    expect(onCopy).toHaveBeenLastCalledWith(false);
+
+    rerender(
+      <CopyButton
+        value={async () => {
+          throw new Error('fetch failed');
+        }}
+        onCopy={onCopy}
+        resetDelay={1000}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    expect(writeText).not.toHaveBeenCalled();
+    expect(button.getAttribute('data-failed')).toBe('true');
+    expect(onCopy).toHaveBeenLastCalledWith(false);
+  });
 });

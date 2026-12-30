@@ -2,13 +2,14 @@ import type { ComponentPropsWithRef, ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { IconButton } from '../IconButton/IconButton';
 
-export type BannerTone = 'info' | 'ok' | 'warn' | 'danger';
+export type BannerTone = 'accent' | 'info' | 'ok' | 'warn' | 'danger';
 export type BannerSize = 'sm' | 'md';
 
 export interface BannerProps extends Omit<ComponentPropsWithRef<'div'>, 'title'> {
   tone?: BannerTone;
   size?: BannerSize;
   title?: ReactNode;
+  icon?: ReactNode;
   action?: ReactNode;
   onDismiss?: () => void;
   dismissLabel?: string;
@@ -17,6 +18,7 @@ export interface BannerProps extends Omit<ComponentPropsWithRef<'div'>, 'title'>
 const BASE_CLASSES = 'flex w-full items-start rounded-xl border text-ink';
 
 const TONE_CLASSES: Record<BannerTone, string> = {
+  accent: 'border-accent/35 bg-accent/10',
   info: 'border-info/35 bg-info/10',
   ok: 'border-ok/35 bg-ok/10',
   warn: 'border-warn/35 bg-warn/10',
@@ -24,6 +26,7 @@ const TONE_CLASSES: Record<BannerTone, string> = {
 };
 
 const ICON_TONE_CLASSES: Record<BannerTone, string> = {
+  accent: 'text-accent',
   info: 'text-info',
   ok: 'text-ok',
   warn: 'text-warn',
@@ -37,6 +40,7 @@ const SIZE_CLASSES: Record<BannerSize, string> = {
 
 function ToneIconPaths({ tone }: { tone: BannerTone }) {
   switch (tone) {
+    case 'accent':
     case 'info':
       return (
         <>
@@ -116,6 +120,7 @@ export function Banner({
   tone = 'info',
   size = 'md',
   title,
+  icon,
   action,
   onDismiss,
   dismissLabel = 'Dismiss notification',
@@ -134,14 +139,23 @@ export function Banner({
       className={cn(BASE_CLASSES, TONE_CLASSES[tone], SIZE_CLASSES[size], className)}
       {...props}
     >
-      <svg
-        aria-hidden="true"
-        className={cn('mt-0.5 size-4 shrink-0', ICON_TONE_CLASSES[tone])}
-        viewBox="0 0 24 24"
-        fill="none"
-      >
-        <ToneIconPaths tone={tone} />
-      </svg>
+      {icon === null ? null : icon !== undefined ? (
+        <span
+          aria-hidden="true"
+          className={cn('mt-0.5 flex size-4 shrink-0 items-center justify-center', ICON_TONE_CLASSES[tone])}
+        >
+          {icon}
+        </span>
+      ) : (
+        <svg
+          aria-hidden="true"
+          className={cn('mt-0.5 size-4 shrink-0', ICON_TONE_CLASSES[tone])}
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <ToneIconPaths tone={tone} />
+        </svg>
+      )}
       <div className="min-w-0 flex-1 space-y-0.5">
         {title !== undefined ? <div className="font-semibold text-ink">{title}</div> : null}
         {children !== undefined ? <div className="text-ink/90">{children}</div> : null}

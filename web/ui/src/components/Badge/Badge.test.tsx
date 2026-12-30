@@ -26,4 +26,24 @@ describe('Badge', () => {
     expect(badge.className).toContain('custom-badge');
     expect(badge.id).toBe('status-badge');
   });
+
+  it('renders static and pulsing leading dots inheriting currentColor', () => {
+    const { rerender } = render(<Badge dot>Online</Badge>);
+    const staticBadge = screen.getByText('Online');
+    const staticDot = staticBadge.querySelector('[data-dot="static"]');
+    expect(staticDot).toBeTruthy();
+    expect(staticDot?.getAttribute('aria-hidden')).toBe('true');
+    expect(staticDot?.className).toContain('bg-current');
+    expect(staticDot?.className).not.toContain('animate-pulse');
+
+    rerender(<Badge dot="pulse">Syncing</Badge>);
+    const pulsingBadge = screen.getByText('Syncing');
+    const pulsingDot = pulsingBadge.querySelector('[data-dot="pulse"]');
+    expect(pulsingDot).toBeTruthy();
+    expect(pulsingDot?.className).toContain('animate-pulse');
+
+    rerender(<Badge>Plain</Badge>);
+    const plainBadge = screen.getByText('Plain');
+    expect(plainBadge.querySelector('[data-dot]')).toBeNull();
+  });
 });

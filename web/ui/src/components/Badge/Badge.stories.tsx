@@ -18,6 +18,10 @@ const meta: Meta<typeof Badge> = {
       control: 'select',
       options: ['sm', 'md'],
     },
+    dot: {
+      control: 'select',
+      options: [false, true, 'pulse'],
+    },
   },
 };
 
@@ -55,6 +59,17 @@ export const AllTones: Story = {
         </Badge>
         <Badge size="sm" tone="danger">
           Failed
+        </Badge>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge dot tone="ok">
+          Connected
+        </Badge>
+        <Badge dot="pulse" tone="info">
+          Syncing
+        </Badge>
+        <Badge dot="pulse" tone="warn">
+          Reconnecting
         </Badge>
       </div>
     </div>
