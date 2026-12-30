@@ -1,4 +1,4 @@
-import { Banner, Button, Card, cn, EmptyState, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Banner, Button, Card, cn, EmptyState, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { EntityGraphAPIResponse, EntityGraphEdge, EntityGraphNode } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -128,31 +128,18 @@ export default function EntityGraphView() {
         size="sm"
         className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 px-[0.85rem] py-[0.6rem]"
       >
-        <div className="toolbar-search-wrap relative flex min-w-[min(280px,100%)] flex-1 items-center">
-          <span className="search-icon pointer-events-none absolute left-4 inline-flex items-center text-[0.95rem] text-accent opacity-80">
-            <Icon name="search" />
-          </span>
-          <input
-            type="text"
-            className="cyber-input"
-            placeholder="Search entities, aliases, or linked facts..."
-            aria-label="Search entity graph"
-            autoComplete="off"
-            spellCheck={false}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          {search !== '' ? (
-            <button
-              type="button"
-              className="search-clear-btn absolute right-3 inline-flex cursor-pointer items-center border-none bg-transparent text-[1.3rem] leading-none text-ink-muted hover:text-accent"
-              aria-label="Clear entity search"
-              onClick={() => setSearch('')}
-            >
-              <Icon name="x" size={18} />
-            </button>
-          ) : null}
-        </div>
+        <SearchInput
+          size="md"
+          placeholder="Search entities, aliases, or linked facts..."
+          aria-label="Search entity graph"
+          clearLabel="Clear entity search"
+          autoComplete="off"
+          spellCheck={false}
+          value={search}
+          onValueChange={setSearch}
+          onClear={() => setSearch('')}
+          className="min-w-[min(280px,100%)] flex-1 border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)]"
+        />
         <div className="toolbar-actions flex items-center gap-2">
           <Button variant="secondary" size="sm" className={SECONDARY_BTN_CLASS} title="Sync entity graph" onClick={refresh}>
             <span className="refresh-icon inline-flex items-center">

@@ -49,7 +49,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
             className={cn(
               'run-status-chip',
               status.chipClass,
-              'rounded-[4px] px-[7px] py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.5px]',
+              'px-[7px] py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.5px]',
             )}
           >
             <Glyph name={status.icon} /> {status.label}
@@ -66,7 +66,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
             <Badge
               tone="accent"
               size="sm"
-              className="run-duration-badge rounded-[4px] px-1.5 py-0.5 text-[0.7rem] font-bold leading-normal tabular-nums"
+              className="run-duration-badge px-1.5 py-0.5 text-[0.7rem] font-bold leading-normal tabular-nums"
             >
               <Glyph name="timer" /> {formatDuration(run.duration_ms)}
             </Badge>

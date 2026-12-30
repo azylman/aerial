@@ -525,7 +525,7 @@ export const CONSOLE_ROWS: readonly ConsoleRow[] = [
       { selector: '#schedules-view .run-card.run-failed', count: 3 },
       { selector: '#schedules-view .run-card.run-running', count: 1 },
       { selector: '#schedules-view .run-card.run-enqueued', count: 1 },
-      { selector: '#schedules-view .pulse-dot.healthy', count: 40 },
+      { selector: '#schedules-view .schedule-status-group [data-tone="ok"]', count: 40 },
     ]),
   },
   {

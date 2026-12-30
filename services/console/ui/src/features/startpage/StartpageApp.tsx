@@ -1,8 +1,5 @@
-import { Button, cn } from '@aerial/ui';
+import { BrandMark, Button, SearchInput, StatusDot, ThemeToggle } from '@aerial/ui';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { BrandMark } from '../../components/BrandMark';
-import { Icon } from '../../components/Icon';
-import { ThemeToggle } from '../../components/ThemeToggle';
 import { TabActiveContext } from '../../hooks/useTabActive';
 import { useConsoleStore, type ConsoleStore } from '../../store/store';
 import { useStartpageRefresh } from './data';
@@ -45,7 +42,7 @@ const UpCountIndicator = memo(function UpCountIndicator() {
   const slashIdx = summary.indexOf('/');
   const up = Number(summary.slice(0, slashIdx));
   const total = Number(summary.slice(slashIdx + 1));
-  const dotClass = up === total ? 'bg-ok' : up === 0 ? 'bg-danger' : 'bg-warn';
+  const dotTone = up === total ? 'ok' : up === 0 ? 'danger' : 'warn';
   const ringClass =
     up === total
       ? 'shadow-[0_0_0_2px_rgb(var(--ae-ok-rgb)/0.22)]'
@@ -61,7 +58,7 @@ const UpCountIndicator = memo(function UpCountIndicator() {
       title={label}
       className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2.5 py-1 font-[family-name:var(--font-mono)] text-[11px] font-semibold text-ink tabular-nums"
     >
-      <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', dotClass, ringClass)} />
+      <StatusDot tone={dotTone} size="sm" className={ringClass} />
       <span>{summary} up</span>
     </span>
   );
@@ -108,48 +105,27 @@ export function StartpageApp() {
       <header className="sticky top-3 z-[100] mx-auto w-[calc(100%-2rem)] max-w-[1380px] rounded-[14px] border-[0.5px] border-solid border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-2.5 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[18px] [contain:layout_style] max-md:top-2 max-md:w-[calc(100%-1.5rem)] max-md:px-3 max-md:py-2">
         <div className="flex w-full flex-wrap items-center justify-between gap-2.5 max-md:gap-2">
           <div className="flex min-w-0 shrink-0 items-center gap-2.5 max-md:order-1">
-            <BrandMark />
+            <BrandMark size="sm" />
             <h1 className="m-0 truncate font-[family-name:var(--font-heading)] text-[15px] font-bold tracking-[-0.01em] text-ink">
               {title}
             </h1>
           </div>
 
-          <div className="relative flex min-w-[180px] flex-1 max-w-md items-center max-md:order-3 max-md:max-w-none max-md:basis-full">
-            <Icon
-              name="search"
-              size={14}
-              className="pointer-events-none absolute left-3 shrink-0 text-ink-muted"
-            />
-            <input
-              ref={searchInputRef}
-              type="search"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              onKeyDown={handleSearchKeyDown}
-              aria-label="Search services and bookmarks"
-              placeholder="Search services…"
-              autoComplete="off"
-              spellCheck={false}
-              className="h-8 w-full rounded-full border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] pl-8 pr-8 text-xs text-ink placeholder:text-ink-muted transition-[background-color,border-color,box-shadow] duration-150 ease-out focus:border-accent/60 focus:bg-surface focus:shadow-[0_0_0_2px_rgb(var(--ae-accent-rgb)/0.18)] focus:outline-none motion-reduce:transition-none"
-            />
-            {searchQuery !== '' ? (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={handleClearSearch}
-                className="absolute right-2 inline-flex size-5 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 ease-out hover:bg-surface-elevated hover:text-ink motion-reduce:transition-none"
-              >
-                <Icon name="x" size={12} />
-              </button>
-            ) : (
-              <kbd
-                aria-hidden="true"
-                className="pointer-events-none absolute right-2.5 inline-flex h-4 min-w-4 items-center justify-center rounded border border-[var(--ae-glass-hairline)] bg-surface-elevated px-1 font-[family-name:var(--font-mono)] text-[10px] font-semibold leading-none text-ink-muted"
-              >
-                /
-              </kbd>
-            )}
-          </div>
+          <SearchInput
+            ref={searchInputRef}
+            size="sm"
+            shape="pill"
+            shortcut="/"
+            value={searchQuery}
+            onValueChange={setSearchQuery}
+            onKeyDown={handleSearchKeyDown}
+            onClear={handleClearSearch}
+            aria-label="Search services and bookmarks"
+            placeholder="Search services…"
+            autoComplete="off"
+            spellCheck={false}
+            className="min-w-[180px] flex-1 max-w-md border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] max-md:order-3 max-md:max-w-none max-md:basis-full"
+          />
 
           <div className="flex flex-wrap items-center gap-2 max-md:contents">
             <div className="flex min-w-0 flex-wrap items-center gap-2 max-md:order-4 max-md:w-full">
@@ -160,7 +136,7 @@ export function StartpageApp() {
               <Button variant="secondary" size="sm" loading={refreshing} onClick={refresh}>
                 Refresh
               </Button>
-              <ThemeToggle />
+              <ThemeToggle variant="pill" size="sm" />
             </div>
           </div>
         </div>

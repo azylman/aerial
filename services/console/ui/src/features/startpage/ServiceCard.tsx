@@ -1,4 +1,4 @@
-import { Card, CardBody, CardHeader, cn, EmptyState, Skeleton, Spinner } from '@aerial/ui';
+import { Card, CardBody, CardHeader, cn, EmptyState, Skeleton, Spinner, StatusDot } from '@aerial/ui';
 import { memo } from 'react';
 import {
   isExternalHref,
@@ -23,10 +23,6 @@ const ICON_ACCENT_CLASS: Readonly<Record<ServiceCardAccent, string>> = {
 function isHealthyStatus(status: string): boolean {
   const normalized = status.toLowerCase();
   return normalized === 'up' || normalized === 'ok' || normalized === 'healthy';
-}
-
-function healthDotClass(status: string): string {
-  return isHealthyStatus(status) ? 'bg-ok' : 'bg-danger';
 }
 
 function healthRingClass(healthy: boolean): string {
@@ -54,15 +50,13 @@ function HealthDot({
     const healthy = isHealthyStatus(health.status);
     const label = describeHealth(name, health);
     return (
-      <span
+      <StatusDot
         role="status"
+        tone={healthy ? 'ok' : 'danger'}
+        size="md"
         aria-label={label}
         title={label}
-        className={cn(
-          'relative z-10 size-2.5 shrink-0 rounded-full',
-          healthDotClass(health.status),
-          healthRingClass(healthy),
-        )}
+        className={cn('relative z-10', healthRingClass(healthy))}
       />
     );
   }
@@ -71,11 +65,13 @@ function HealthDot({
   }
   const unavailableLabel = `${name}: unavailable`;
   return (
-    <span
+    <StatusDot
       role="status"
+      tone="danger"
+      size="md"
       aria-label={unavailableLabel}
       title={unavailableLabel}
-      className={cn('relative z-10 size-2.5 shrink-0 rounded-full bg-danger', healthRingClass(false))}
+      className={cn('relative z-10', healthRingClass(false))}
     />
   );
 }

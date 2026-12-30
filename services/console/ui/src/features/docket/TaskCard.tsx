@@ -24,7 +24,7 @@ export function StatusChip({ status }: { readonly status: string }) {
       className={cn(
         'docket-status',
         `docket-status-${status}`,
-        'rounded-[6px] px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.66rem] font-bold leading-normal tracking-[0.04em]',
+        'px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.66rem] font-bold leading-normal tracking-[0.04em]',
       )}
     >
       {statusLabel(status)}
@@ -57,7 +57,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: CardTa
           <Badge
             tone="warn"
             size="sm"
-            className="docket-blocked rounded-[6px] px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.66rem] font-bold leading-normal tracking-[0.04em]"
+            className="docket-blocked px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.66rem] font-bold leading-normal tracking-[0.04em]"
           >
             BLOCKED BY {blockers}
           </Badge>

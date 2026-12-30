@@ -15,8 +15,8 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/console/apple-touch-icon.png">
     <style>:root { color-scheme: dark; background: #171324; } :root[data-theme="light"] { color-scheme: light; background: #ebe5da; }</style>
     <script>
-        // Pre-paint: same priority as web/theme/aerial-theme.js. The shared `theme` cookie (first
-        // dark|light entry) wins, then Console's mirror, then the shared storage key, then the OS.
+        // Pre-paint: same priority as @aerial/ui useAerialTheme. The shared `theme` cookie (first
+        // dark|light entry) wins, then shared storage key, then legacy Console mirror, then the OS.
         (function () {
             var theme = null;
             try {
@@ -25,7 +25,7 @@
             } catch (_) {}
             if (!theme) {
                 try {
-                    var keys = ['aerial-console-theme', 'aerial-theme'];
+                    var keys = ['aerial-theme', 'aerial-console-theme'];
                     for (var i = 0; i < keys.length && !theme; i++) {
                         var s = localStorage.getItem(keys[i]);
                         if (s === 'dark' || s === 'light') theme = s;

@@ -8,9 +8,16 @@ import './preview.css';
 type ThemeMode = 'dark' | 'light' | 'both';
 type ResolvedTheme = 'dark' | 'light';
 
-// In-memory AerialTheme shim installed before any story imports src/lib/theme.ts (which loads
-// web/theme/aerial-theme.js). Keeps Storybook's toolbar authoritative regardless of OS preference,
-// localStorage, or cookies, and prevents stories from mutating the parent domain's theme cookie.
+interface AerialThemeApi {
+  get: () => ResolvedTheme;
+  set: (theme: ResolvedTheme) => void;
+  subscribe: (listener: (theme: ResolvedTheme) => void) => () => void;
+}
+
+// In-memory AerialTheme shim installed before any story mounts @aerial/ui ThemeToggle (which
+// delegates to window.AerialTheme when present). Keeps Storybook's toolbar authoritative
+// regardless of OS preference, localStorage, or cookies, and prevents stories from mutating
+// the parent domain's theme cookie.
 let storybookTheme: ResolvedTheme = 'dark';
 const themeSubscribers = new Set<(theme: ResolvedTheme) => void>();
 
@@ -182,7 +189,7 @@ const preview: Preview = {
       const isCentered = layout === 'centered';
 
       // Set the shim synchronously before <Story /> mounts so ThemeToggle's initial
-      // useState(() => initTheme()) reads the toolbar's authoritative theme.
+      // useAerialTheme() read sees the toolbar's authoritative theme.
       if (!isSideBySide) {
         setAuthoritativeTheme(rootTheme, false);
         applyRootThemeAttributes(rootTheme);

@@ -1,4 +1,4 @@
-import { Button, Card, cn, EmptyState, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Button, Card, cn, EmptyState, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DocketScoredTaskDTO, DocketStatusFilter } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -47,36 +47,23 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh,
       size="sm"
       className="docket-toolbar mb-3 flex-row flex-wrap items-center justify-between gap-3 px-[0.85rem] py-[0.6rem]"
     >
-      <div className="toolbar-search-wrap relative flex min-w-[min(280px,100%)] flex-1 items-center">
-        <span className="search-icon pointer-events-none absolute left-4 inline-flex items-center text-[0.95rem] text-accent opacity-80">
-          <Icon name="search" />
-        </span>
-        <input
-          ref={inputRef}
-          type="search"
-          id="docket-search-input"
-          className="cyber-input min-h-[44px]"
-          placeholder="Search tasks (press '/' to focus)..."
-          aria-label="Search tasks"
-          autoComplete="off"
-          spellCheck={false}
-          value={search}
-          onChange={(e) => onSearch(e.target.value)}
-        />
-        {search ? (
-          <button
-            type="button"
-            className="search-clear-btn absolute right-3 inline-flex cursor-pointer items-center border-none bg-transparent text-[1.3rem] leading-none text-ink-muted hover:text-accent"
-            aria-label="Clear search"
-            onClick={() => {
-              onSearch('');
-              inputRef.current?.focus();
-            }}
-          >
-            <Icon name="x" size={18} />
-          </button>
-        ) : null}
-      </div>
+      <SearchInput
+        ref={inputRef}
+        id="docket-search-input"
+        size="md"
+        shortcut="/"
+        placeholder="Search tasks (press '/' to focus)..."
+        aria-label="Search tasks"
+        autoComplete="off"
+        spellCheck={false}
+        value={search}
+        onValueChange={onSearch}
+        onClear={() => {
+          onSearch('');
+          inputRef.current?.focus();
+        }}
+        className="min-h-[44px] min-w-[min(280px,100%)] flex-1 border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)]"
+      />
       <div className="toolbar-actions flex items-center gap-2">
         <Button
           variant="secondary"

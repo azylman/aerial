@@ -347,7 +347,7 @@ describe('EntityGraphView', () => {
     expect(screen.getByRole('button', { name: 'Ayda (family)' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /^ALL / }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search entity graph' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search entity graph' }), {
       target: { value: 'San Francisco' },
     });
     expect(screen.getByRole('button', { name: 'Alex (person)' })).toBeTruthy();
@@ -494,7 +494,7 @@ describe('EntityGraphView', () => {
     expect(viewportGroup.getAttribute('transform')).toMatch(/^translate\(/);
 
     // Search with no matches and clear search button
-    const searchInput = screen.getByRole('textbox', { name: 'Search entity graph' });
+    const searchInput = screen.getByRole('searchbox', { name: 'Search entity graph' });
     fireEvent.change(searchInput, { target: { value: 'nonexistent-xyz' } });
     expect(screen.getByText('No entities match your filters')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Clear entity search' }));

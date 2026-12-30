@@ -51,7 +51,7 @@ const titles = (): string[] => [...document.querySelectorAll('.build-title')].ma
 const card = (id: string): HTMLElement => document.querySelector(`[data-build-id="${id}"]`) as HTMLElement;
 const pill = (label: string): HTMLElement =>
   within(screen.getByRole('group', { name: 'Build Queue Filter Pills' })).getByRole('button', { name: new RegExp(`^${label} `) });
-const search = (): HTMLInputElement => screen.getByRole('textbox', { name: 'Search builds' });
+const search = (): HTMLInputElement => screen.getByRole('searchbox', { name: 'Search builds' });
 
 describe('BuildsView lifecycle', () => {
   it.each([

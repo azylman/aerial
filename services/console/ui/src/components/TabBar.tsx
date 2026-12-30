@@ -1,4 +1,4 @@
-import { cn, Tabs } from '@aerial/ui';
+import { cn, StatusDot, Tabs } from '@aerial/ui';
 import { memo, useCallback } from 'react';
 import { type ConsoleState, type TabId, useConsoleStore } from '../store/store';
 import { buildsBadgeCount, memoryBadgeCount, schedulesBadgeCount, tasksBadgeCount } from '../store/selectors';
@@ -131,9 +131,10 @@ const TabButton = memo(function TabButton({
             </span>
           )}
           {collapsed && count !== null && count > 0 ? (
-            <span
-              aria-hidden="true"
-              className="tab-badge-dot absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent"
+            <StatusDot
+              tone="accent"
+              size="xs"
+              className="tab-badge-dot absolute top-1.5 right-1.5"
             />
           ) : null}
         </>
