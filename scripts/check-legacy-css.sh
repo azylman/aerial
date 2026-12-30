@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
-# Deterministic design-system CSS guard for first-party React apps.
-# Delegates AST-light CSS and HTML scanning to scripts/lib/check-{css,html}-guard.awk.
+# Deterministic design-system CSS, HTML, TSX, and Go guard for first-party apps.
+# Delegates scanning to scripts/lib/check-{css,html,tsx-style}-guard.awk.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR/.."
 
 CSS_GUARD="$SCRIPT_DIR/lib/check-css-guard.awk"
 HTML_GUARD="$SCRIPT_DIR/lib/check-html-guard.awk"
+TSX_GUARD="$SCRIPT_DIR/lib/check-tsx-style-guard.awk"
 
 APPS=(
-    "services/console/ui"
-    "services/setup-wizard/ui"
-    "services/preview/ui"
-    "services/docs-service/ui"
-    "apps/desktop/frontend"
-    "web/site"
+    "services/console/ui" "services/setup-wizard/ui" "services/preview/ui"
+    "services/docs-service/ui" "apps/desktop/frontend" "web/site" "web/ui/oauth"
 )
+TSX_EXTRA_ROOTS=("web/ui/src/components")
+
+check_tsx_tree() {
+    local root="$1" f
+    [ -d "$root" ] || return 0
+    while IFS= read -r -d '' f; do
+        awk -v file="$f" -f "$TSX_GUARD" "$f" || failed=1
+    done < <(find "$root" -type f \( -name '*.tsx' -o -name '*.ts' \) ! -name '*.test.*' ! -name '*.stories.*' -print0 2>/dev/null || true)
+}
 
 failed=0
 for app in "${APPS[@]}"; do
@@ -31,16 +37,34 @@ for app in "${APPS[@]}"; do
                 echo "🚨 [Aerial Verify] $app_src/index.css must use @import \"tailwindcss\"; (Preflight), not the temporary shim." >&2
                 failed=1
             fi
-            if ! awk -v file="$app_src/index.css" -f "$CSS_GUARD" "$app_src/index.css"; then
-                failed=1
-            fi
+            awk -v file="$app_src/index.css" -f "$CSS_GUARD" "$app_src/index.css" || failed=1
         fi
+        check_tsx_tree "$app_src"
     fi
-    if [ -f "$app/index.html" ]; then
-        if ! awk -v file="$app/index.html" -f "$HTML_GUARD" "$app/index.html"; then
-            failed=1
-        fi
-    fi
+    [ -f "$app/index.html" ] && { awk -v file="$app/index.html" -f "$HTML_GUARD" "$app/index.html" || failed=1; }
 done
+
+for root in "${TSX_EXTRA_ROOTS[@]}"; do
+    check_tsx_tree "$root"
+done
+
+# Guard non-test Go files against hand-written <style> blocks or inline CSS rules.
+# Only pkg/oauthpage/page.go's single-line Vite-built CSS placeholder is permitted.
+GO_ROOTS=()
+for d in services mcp pkg; do [ -d "$d" ] && GO_ROOTS+=("$d"); done
+if [ "${#GO_ROOTS[@]}" -gt 0 ]; then
+    find "${GO_ROOTS[@]}" -type f -name '*.go' ! -name '*_test.go' -print0 2>/dev/null | xargs -0 -r awk '
+        /^[ \t]*\/\// { next }
+        {
+            t = $0; gsub(/^[ \t\r]+|[ \t\r]+$/, "", t)
+            if (FILENAME == "pkg/oauthpage/page.go" && t == "<style nonce=\"{{.Nonce}}\">{{.OAuthCSS}}</style>") next
+            l = tolower($0)
+            if (l ~ /<style([ \t>\/]|$)/) { printf "🚨 [Aerial Verify] %s:%d: hand-written <style> block in Go is forbidden\n", FILENAME, FNR > "/dev/stderr"; e++ }
+            if (l ~ /style=(\\"|["\047])/) { printf "🚨 [Aerial Verify] %s:%d: inline HTML style attribute in Go is forbidden\n", FILENAME, FNR > "/dev/stderr"; e++ }
+            if (l ~ /(^|[^a-z0-9_-])(background-color|font-family|box-shadow)[ \t]*:/) { printf "🚨 [Aerial Verify] %s:%d: inline CSS rule in Go is forbidden\n", FILENAME, FNR > "/dev/stderr"; e++ }
+        }
+        END { exit (e > 0 ? 1 : 0) }
+    ' || failed=1
+fi
 
 exit "$failed"
