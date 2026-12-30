@@ -375,7 +375,7 @@ func TestOAuthHandler_MultiAccountSharedCallbackAndIsolation(t *testing.T) {
 	getRec := httptest.NewRecorder()
 	handler.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/oauth/google/personal/start", http.NoBody))
 	require.Equal(t, http.StatusOK, getRec.Code)
-	assert.Contains(t, getRec.Body.String(), `action="/oauth/google/personal/start"`)
+	assert.Contains(t, getRec.Body.String(), `"action_path":"/oauth/google/personal/start"`)
 	assert.Contains(t, getRec.Body.String(), "Connect Google")
 	assert.Contains(t, getRec.Body.String(), "personal")
 	assert.Contains(t, getRec.Body.String(), "calendar")

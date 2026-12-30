@@ -683,8 +683,7 @@ func TestOAuthHandler_FullPKCEFlowAndCSRFGuards(t *testing.T) {
 	require.Equal(t, http.StatusOK, getRec.Code)
 	assert.Contains(t, getRec.Header().Get("Content-Type"), "text/html")
 	assert.Contains(t, getRec.Header().Get("Content-Security-Policy"), "form-action 'self' https:")
-	assert.Contains(t, getRec.Body.String(), `method="POST"`)
-	assert.Contains(t, getRec.Body.String(), `action="/oauth/x/start"`)
+	assert.Contains(t, getRec.Body.String(), `"action_path":"/oauth/x/start"`)
 	assert.Contains(t, getRec.Body.String(), "tweet.read")
 	assert.Contains(t, getRec.Body.String(), "offline.access")
 	assert.Contains(t, getRec.Body.String(), "Connect X")
@@ -748,7 +747,7 @@ func TestOAuthHandler_FullPKCEFlowAndCSRFGuards(t *testing.T) {
 	assert.Contains(t, cbRec.Body.String(), "X Connected")
 	assert.Contains(t, cbRec.Body.String(), "X is ready to use in Aerial.")
 	assert.Contains(t, cbRec.Body.String(), "Back to Discord")
-	assert.Contains(t, cbRec.Body.String(), `href="discord://"`)
+	assert.Contains(t, cbRec.Body.String(), `"return_url":"discord://"`)
 	assert.NotEmpty(t, exchangedVerifier)
 	assert.NotContains(t, cbRec.Body.String(), "super-secret-access-token")
 	assert.NotContains(t, cbRec.Body.String(), "super-secret-refresh-token")
@@ -761,7 +760,7 @@ func TestOAuthHandler_FullPKCEFlowAndCSRFGuards(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, replayRec.Code)
 	assert.Contains(t, replayRec.Header().Get("Content-Type"), "text/html")
 	assert.Contains(t, replayRec.Header().Get("Content-Security-Policy"), "form-action 'none'")
-	assert.Contains(t, replayRec.Body.String(), `href="/oauth/x/start"`)
+	assert.Contains(t, replayRec.Body.String(), `"try_again_url":"/oauth/x/start"`)
 
 	// 7. GET /oauth/status shows x connected with zero token values.
 	stReq := httptest.NewRequest(http.MethodGet, "/oauth/status", http.NoBody)

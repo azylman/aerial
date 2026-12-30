@@ -833,7 +833,7 @@ func TestRun_HotEnableOAuthOnReload(t *testing.T) {
 	_ = startAfterResp.Body.Close()
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, startAfterResp.StatusCode)
-	assert.Contains(t, string(startAfterBody), `action="/oauth/x/start"`)
+	assert.Contains(t, string(startAfterBody), `"action_path":"/oauth/x/start"`)
 
 	cancel()
 	select {
