@@ -8,6 +8,7 @@ import {
   findServiceByName,
   healthyCountText,
   isCompactDeploy,
+  SECTION_BADGE_CLASS,
 } from './model';
 
 // Wall-clock fixtures are built from local-time components so expectations hold in any TZ.
@@ -54,16 +55,16 @@ describe('findServiceByName', () => {
 
 describe('deployBadge', () => {
   it.each([
-    { name: 'failed wins', deploys: stages('failed', 'swapping'), want: { icon: 'alert', text: 'CI BUILD FAILED', className: 'section-badge failed' } },
-    { name: 'degraded', deploys: stages('degraded', 'live'), want: { icon: 'alert', text: 'STACK DEGRADED', className: 'section-badge failed' } },
-    { name: 'several active', deploys: stages('building', 'pulling'), want: { icon: null, text: '2 DEPLOYS IN PROGRESS', className: 'section-badge active' } },
-    { name: 'swapping', deploys: stages('swapping', 'live'), want: { icon: 'refresh', text: 'FLUX SWAPPING', className: 'section-badge swapping' } },
-    { name: 'pulling', deploys: stages('pulling'), want: { icon: 'download', text: 'FLUX PULLING', className: 'section-badge pulling' } },
-    { name: 'one build', deploys: stages('queued', 'completed'), want: { icon: 'bolt', text: '1 CI BUILD ACTIVE', className: 'section-badge building' } },
-    { name: 'awaiting pull', deploys: stages('awaiting_pull'), want: { icon: 'download', text: 'AWAITING FLUX SYNC', className: 'section-badge active' } },
-    { name: 'other active stage', deploys: stages('verifying', 'live'), want: { icon: null, text: '1 IN PROGRESS', className: 'section-badge active' } },
-    { name: 'all live', deploys: stages('live', 'completed'), want: { icon: null, text: 'ALL SERVICES LIVE (STACK SYNCED)', className: 'section-badge live' } },
-    { name: 'nothing deploying', deploys: [], want: { icon: null, text: 'SYSTEM IN SYNC', className: 'section-badge' } },
+    { name: 'failed wins', deploys: stages('failed', 'swapping'), want: { icon: 'alert', text: 'CI BUILD FAILED', className: SECTION_BADGE_CLASS.failed } },
+    { name: 'degraded', deploys: stages('degraded', 'live'), want: { icon: 'alert', text: 'STACK DEGRADED', className: SECTION_BADGE_CLASS.failed } },
+    { name: 'several active', deploys: stages('building', 'pulling'), want: { icon: null, text: '2 DEPLOYS IN PROGRESS', className: SECTION_BADGE_CLASS.active } },
+    { name: 'swapping', deploys: stages('swapping', 'live'), want: { icon: 'refresh', text: 'FLUX SWAPPING', className: SECTION_BADGE_CLASS.swapping } },
+    { name: 'pulling', deploys: stages('pulling'), want: { icon: 'download', text: 'FLUX PULLING', className: SECTION_BADGE_CLASS.active } },
+    { name: 'one build', deploys: stages('queued', 'completed'), want: { icon: 'bolt', text: '1 CI BUILD ACTIVE', className: SECTION_BADGE_CLASS.active } },
+    { name: 'awaiting pull', deploys: stages('awaiting_pull'), want: { icon: 'download', text: 'AWAITING FLUX SYNC', className: SECTION_BADGE_CLASS.active } },
+    { name: 'other active stage', deploys: stages('verifying', 'live'), want: { icon: null, text: '1 IN PROGRESS', className: SECTION_BADGE_CLASS.active } },
+    { name: 'all live', deploys: stages('live', 'completed'), want: { icon: null, text: 'ALL SERVICES LIVE (STACK SYNCED)', className: SECTION_BADGE_CLASS.live } },
+    { name: 'nothing deploying', deploys: [], want: { icon: null, text: 'SYSTEM IN SYNC', className: SECTION_BADGE_CLASS.neutral } },
   ])('$name', ({ deploys, want }) => {
     expect(deployBadge(deploys)).toEqual(want);
   });

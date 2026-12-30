@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { formatUptime } from '../../lib/formatters';
 import { useFirstPassLimit } from '../../hooks/useFirstPassLimit';
 import { useConsoleStore } from '../../store/store';
-import { healthyCountText } from './model';
+import { healthyCountText, SECTION_BADGE_CLASS } from './model';
 import { selectService, selectServices } from './selectors';
 
 
@@ -17,10 +17,10 @@ const SERVICE_DOT_TONE: Readonly<Record<string, StatusDotTone>> = {
   unhealthy: 'danger',
 };
 const SERVICE_BADGE_CLASS: Readonly<Record<string, string>> = {
-  healthy: 'border border-[rgb(var(--ae-ok-rgb)/0.3)] bg-[rgb(var(--ae-ok-rgb)/0.12)] text-[var(--accent-emerald)]',
-  degraded: 'border border-[rgb(var(--ae-warn-rgb)/0.3)] bg-[rgb(var(--ae-warn-rgb)/0.12)] text-[var(--accent-amber)]',
-  down: 'border border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-[var(--accent-crimson)]',
-  unhealthy: 'border border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-[var(--accent-crimson)]',
+  healthy: 'border border-[rgb(var(--ae-ok-rgb)/0.3)] bg-[rgb(var(--ae-ok-rgb)/0.12)] text-ok',
+  degraded: 'border border-[rgb(var(--ae-warn-rgb)/0.3)] bg-[rgb(var(--ae-warn-rgb)/0.12)] text-warn',
+  down: 'border border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-danger',
+  unhealthy: 'border border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-danger',
 };
 
 /** Enter/Space activate a `role="button"` element, matching native button semantics. */
@@ -47,11 +47,11 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
       onClick={open}
       onKeyDown={(e) => onActivateKey(e, open)}
     >
-      <span className="title min-w-0 truncate font-[family-name:var(--font-heading)] text-[0.82rem] font-bold tracking-[0.02em] text-ink">
+      <span className="title min-w-0 truncate font-sans text-[0.82rem] font-bold tracking-[0.02em] text-ink">
         {svc.name}
       </span>
-      <div className="status-badge-container flex shrink-0 items-center gap-1.5">
-        <span className="service-uptime whitespace-nowrap font-[family-name:var(--font-mono)] text-[0.7rem] text-[var(--text-dim)] tabular-nums">
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span className="service-uptime whitespace-nowrap font-[family-name:var(--font-mono)] text-[0.7rem] text-ink-muted tabular-nums">
           {formatUptime(svc.uptime_seconds)}
         </span>
         <StatusDot
@@ -93,7 +93,7 @@ export const ServicesGrid = memo(function ServicesGrid() {
 export const HealthyCount = memo(function HealthyCount() {
   const text = useConsoleStore((s) => healthyCountText(s.status.cluster.data?.services ?? null));
   return (
-    <span className="section-badge" id="active-count">
+    <span className={SECTION_BADGE_CLASS.neutral} id="active-count">
       {text}
     </span>
   );
