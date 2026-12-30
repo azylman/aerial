@@ -5,11 +5,13 @@ import { StatusDot } from '../StatusDot/StatusDot';
 export type EmptyStateVariant = 'dashed' | 'inline';
 export type EmptyStateSize = 'sm' | 'md';
 export type EmptyStateLayout = 'vertical' | 'horizontal';
+export type EmptyStateTone = 'default' | 'danger';
 
 export interface EmptyStateProps extends Omit<ComponentPropsWithRef<'div'>, 'title'> {
   variant?: EmptyStateVariant;
   size?: EmptyStateSize;
   layout?: EmptyStateLayout;
+  tone?: EmptyStateTone;
   icon?: ReactNode;
   title?: ReactNode;
   description?: ReactNode;
@@ -22,6 +24,17 @@ const VARIANT_CLASSES: Record<EmptyStateVariant, string> = {
   dashed:
     'rounded-xl border border-dashed border-border bg-[var(--ae-glass-card)] text-ink',
   inline: 'rounded-lg border border-transparent bg-transparent text-ink-muted',
+};
+
+const TONE_CONTAINER_CLASSES: Record<EmptyStateVariant, Record<EmptyStateTone, string>> = {
+  dashed: {
+    default: '',
+    danger: 'border-danger/45 bg-danger-soft',
+  },
+  inline: {
+    default: '',
+    danger: '',
+  },
 };
 
 const LAYOUT_CLASSES: Record<EmptyStateLayout, string> = {
@@ -41,8 +54,18 @@ const SIZE_CLASSES: Record<EmptyStateLayout, Record<EmptyStateSize, string>> = {
 };
 
 const TITLE_SIZE_CLASSES: Record<EmptyStateSize, string> = {
-  sm: 'text-xs font-semibold text-ink',
-  md: 'text-sm font-semibold text-ink',
+  sm: 'text-xs font-semibold',
+  md: 'text-sm font-semibold',
+};
+
+const TITLE_TONE_CLASSES: Record<EmptyStateTone, string> = {
+  default: 'text-ink',
+  danger: 'text-danger',
+};
+
+const INDICATOR_TONE_CLASSES: Record<EmptyStateTone, string> = {
+  default: 'text-ink-muted',
+  danger: 'text-danger',
 };
 
 const DESCRIPTION_SIZE_CLASSES: Record<EmptyStateSize, string> = {
@@ -58,6 +81,7 @@ export function EmptyState({
   variant = 'dashed',
   size = 'md',
   layout,
+  tone = 'default',
   icon,
   title,
   description,
@@ -81,8 +105,18 @@ export function EmptyState({
   const hasContent = hasTitle || hasDescription || hasChildren;
 
   const indicatorNode = hasIndicator ? (
-    <div aria-hidden="true" className="flex shrink-0 items-center gap-2 text-ink-muted">
-      {pulse ? <StatusDot data-slot="pulse-dot" tone="accent" size="sm" pulse /> : null}
+    <div
+      aria-hidden="true"
+      className={cn('flex shrink-0 items-center gap-2', INDICATOR_TONE_CLASSES[tone])}
+    >
+      {pulse ? (
+        <StatusDot
+          data-slot="pulse-dot"
+          tone={tone === 'danger' ? 'danger' : 'accent'}
+          size="sm"
+          pulse
+        />
+      ) : null}
       {hasIcon ? <span className="inline-flex shrink-0">{icon}</span> : null}
     </div>
   ) : null;
@@ -94,7 +128,9 @@ export function EmptyState({
         resolvedLayout === 'vertical' ? 'max-w-md' : 'flex-1',
       )}
     >
-      {hasTitle ? <div className={TITLE_SIZE_CLASSES[size]}>{title}</div> : null}
+      {hasTitle ? (
+        <div className={cn(TITLE_SIZE_CLASSES[size], TITLE_TONE_CLASSES[tone])}>{title}</div>
+      ) : null}
       {hasDescription ? (
         <p className={DESCRIPTION_SIZE_CLASSES[size]}>{description}</p>
       ) : null}
@@ -119,10 +155,12 @@ export function EmptyState({
       data-variant={variant}
       data-size={size}
       data-layout={resolvedLayout}
+      data-tone={tone}
       data-live={live ? 'true' : undefined}
       className={cn(
         'min-w-0',
         VARIANT_CLASSES[variant],
+        TONE_CONTAINER_CLASSES[variant][tone],
         LAYOUT_CLASSES[resolvedLayout],
         SIZE_CLASSES[resolvedLayout][size],
         className,

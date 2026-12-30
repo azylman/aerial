@@ -129,4 +129,47 @@ describe('Slider', () => {
     expect(document.querySelector('.md-track')?.getAttribute('data-size')).toBe('md');
     expect(document.querySelector('.md-thumb')?.getAttribute('data-size')).toBe('md');
   });
+
+  it('supports sm size tier and transparent track variant', () => {
+    render(
+      <Slider.Root defaultValue={35} size="sm">
+        <Slider.Label>Sensitivity</Slider.Label>
+        <Slider.Control className="sm-control">
+          <Slider.Track variant="transparent" className="sm-track">
+            <Slider.Indicator />
+            <Slider.Thumb className="sm-thumb" />
+          </Slider.Track>
+        </Slider.Control>
+        <Slider.Control className="default-track-control">
+          <Slider.Track className="default-track">
+            <Slider.Indicator />
+            <Slider.Thumb />
+          </Slider.Track>
+        </Slider.Control>
+      </Slider.Root>,
+    );
+
+    const control = document.querySelector('.sm-control');
+    const track = document.querySelector('.sm-track');
+    const thumb = document.querySelector('.sm-thumb');
+    const defaultTrack = document.querySelector('.default-track');
+
+    expect(control?.getAttribute('data-size')).toBe('sm');
+    expect(control?.className).toContain('py-1.5');
+    expect(track?.getAttribute('data-size')).toBe('sm');
+    expect(track?.getAttribute('data-variant')).toBe('transparent');
+    expect(track?.className).toContain('h-1.5');
+    expect(track?.className).toContain('bg-transparent');
+    expect(track?.className).not.toContain('bg-[var(--ae-control-well-bg)]');
+    expect(track?.className).not.toContain('border-[var(--ae-control-well-border)]');
+    expect(track?.className).not.toContain('shadow-[var(--ae-control-well-shadow)]');
+    expect(thumb?.getAttribute('data-size')).toBe('sm');
+    expect(thumb?.className).toContain('h-3.5');
+    expect(thumb?.className).toContain('w-5');
+
+    expect(defaultTrack?.getAttribute('data-variant')).toBe('default');
+    expect(defaultTrack?.className).toContain('bg-[var(--ae-control-well-bg)]');
+    expect(defaultTrack?.className).toContain('border-[var(--ae-control-well-border)]');
+    expect(defaultTrack?.className).toContain('shadow-[var(--ae-control-well-shadow)]');
+  });
 });

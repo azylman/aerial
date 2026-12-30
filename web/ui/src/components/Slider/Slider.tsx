@@ -2,7 +2,8 @@ import { createContext, useContext } from 'react';
 import { Slider as BaseSlider } from '@base-ui/react/slider';
 import { cn } from '../../lib/cn';
 
-export type SliderSize = 'md' | 'touch';
+export type SliderSize = 'sm' | 'md' | 'touch';
+export type SliderTrackVariant = 'default' | 'transparent';
 
 const SliderSizeContext = createContext<SliderSize>('md');
 
@@ -18,6 +19,7 @@ export interface SliderControlProps extends BaseSlider.Control.Props {
 }
 export interface SliderTrackProps extends BaseSlider.Track.Props {
   size?: SliderSize;
+  variant?: SliderTrackVariant;
 }
 export type SliderIndicatorProps = BaseSlider.Indicator.Props;
 export interface SliderThumbProps extends BaseSlider.Thumb.Props {
@@ -35,15 +37,23 @@ const CONTROL_BASE_CLASSES =
   'relative flex w-full cursor-pointer touch-none items-center select-none data-[orientation=vertical]:h-full data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col data-[orientation=vertical]:py-0 data-[disabled]:pointer-events-none data-[disabled]:cursor-not-allowed';
 
 const CONTROL_SIZE_CLASSES: Record<SliderSize, string> = {
+  sm: 'py-1.5 data-[orientation=vertical]:px-1.5',
   md: 'py-2.5 data-[orientation=vertical]:px-2.5',
   touch:
     'min-h-12 py-4 data-[orientation=vertical]:min-h-0 data-[orientation=vertical]:min-w-12 data-[orientation=vertical]:px-4 [-webkit-tap-highlight-color:transparent]',
 };
 
 const TRACK_BASE_CLASSES =
-  'relative w-full grow rounded-full border border-[var(--ae-control-well-border)] bg-[var(--ae-control-well-bg)] shadow-[var(--ae-control-well-shadow)] data-[orientation=vertical]:h-full data-[disabled]:opacity-60';
+  'relative w-full grow rounded-full data-[orientation=vertical]:h-full data-[disabled]:opacity-60';
+
+const TRACK_VARIANT_CLASSES: Record<SliderTrackVariant, string> = {
+  default:
+    'border border-[var(--ae-control-well-border)] bg-[var(--ae-control-well-bg)] shadow-[var(--ae-control-well-shadow)]',
+  transparent: 'bg-transparent',
+};
 
 const TRACK_SIZE_CLASSES: Record<SliderSize, string> = {
+  sm: 'h-1.5 data-[orientation=vertical]:w-1.5',
   md: 'h-2 data-[orientation=vertical]:w-2',
   touch: 'h-3 data-[orientation=vertical]:w-3',
 };
@@ -55,6 +65,7 @@ const THUMB_BASE_CLASSES =
   'rounded-full border border-[var(--ae-control-slider-thumb-border)] bg-[var(--ae-control-slider-thumb-bg)] shadow-[var(--ae-control-slider-thumb-shadow)] backdrop-blur-[8px] backdrop-saturate-[180%] backdrop-brightness-110 outline-none transition-[scale,background-color,box-shadow,border-color] duration-250 ease-[var(--ae-ease-spring)] hover:scale-[1.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[dragging]:scale-[1.22] data-[dragging]:bg-[var(--ae-control-slider-thumb-bg-drag)] data-[dragging]:shadow-[var(--ae-control-slider-thumb-shadow-drag)] data-[disabled]:pointer-events-none data-[disabled]:border-ink-muted data-[disabled]:bg-surface-elevated data-[disabled]:shadow-none motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:data-[dragging]:scale-100';
 
 const THUMB_SIZE_CLASSES: Record<SliderSize, string> = {
+  sm: 'h-3.5 w-5',
   md: 'h-[18px] w-7',
   touch: 'h-7 w-10 [-webkit-tap-highlight-color:transparent]',
 };
@@ -101,13 +112,18 @@ function SliderControl({ size, className, ...props }: SliderControlProps) {
   );
 }
 
-function SliderTrack({ size, className, ...props }: SliderTrackProps) {
+function SliderTrack({ size, variant = 'default', className, ...props }: SliderTrackProps) {
   const inheritedSize = useContext(SliderSizeContext);
   const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(TRACK_BASE_CLASSES, TRACK_SIZE_CLASSES[resolvedSize]);
+  const baseClasses = cn(
+    TRACK_BASE_CLASSES,
+    TRACK_VARIANT_CLASSES[variant],
+    TRACK_SIZE_CLASSES[resolvedSize],
+  );
   return (
     <BaseSlider.Track
       data-size={resolvedSize}
+      data-variant={variant}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />

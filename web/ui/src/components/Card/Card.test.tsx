@@ -68,6 +68,7 @@ describe('Card', () => {
     ['none', 'gap-0 p-0'],
     ['sm', 'gap-3 p-3.5'],
     ['md', 'gap-4 p-5'],
+    ['lg', 'gap-5 p-6 sm:p-8'],
   ])('applies padding classes and data-padding for padding=%s', (padding, paddingClasses) => {
     render(<Card data-testid="card" padding={padding} />);
     const card = screen.getByTestId('card');
