@@ -25,15 +25,15 @@ export const Default: Story = {
             </div>
             <Dialog.Close />
           </Dialog.Header>
-          <Dialog.Body className="space-y-4">
+          <Dialog.Body>
             <p className="text-ink-muted">
               Review the target revision before proceeding with the rollout.
             </p>
-            <div className="flex justify-end gap-2">
-              <Dialog.Close render={<Button variant="secondary">Cancel</Button>} />
-              <Dialog.Close render={<Button variant="primary">Confirm deploy</Button>} />
-            </div>
           </Dialog.Body>
+          <Dialog.Footer>
+            <Dialog.Close render={<Button variant="secondary">Cancel</Button>} />
+            <Dialog.Close render={<Button variant="primary">Confirm deploy</Button>} />
+          </Dialog.Footer>
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

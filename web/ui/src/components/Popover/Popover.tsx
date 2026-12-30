@@ -17,7 +17,7 @@ export type PopoverDescriptionProps = BasePopover.Description.Props;
 export type PopoverCloseProps = BasePopover.Close.Props;
 export type PopoverArrowProps = BasePopover.Arrow.Props;
 
-const POSITIONER_CLASSES = 'z-50 outline-none';
+const POSITIONER_CLASSES = 'z-[var(--ae-z-popover)] outline-none';
 
 // The popup itself scrolls (height limit includes padding/border, caller layout classes apply
 // to the content parent). Scrolling clips the arrow, so pass `max-h-none overflow-visible`

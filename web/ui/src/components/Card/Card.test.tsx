@@ -6,6 +6,7 @@ import {
   CardBody,
   CardFooter,
   CardHeader,
+  type CardPadding,
   type CardSize,
   type CardTone,
 } from './Card';
@@ -58,9 +59,22 @@ describe('Card', () => {
   it.each([
     ['default', 'bg-[var(--ae-glass-card)]'],
     ['recessed', 'bg-canvas'],
-  ] as const)('applies canonical surface class for variant=%s', (variant, bgClass) => {
+  ] as const)('applies canonical surface class and radius token for variant=%s', (variant, bgClass) => {
     render(<Card data-testid="card" variant={variant} />);
-    expect(screen.getByTestId('card').className).toContain(bgClass);
+    const className = screen.getByTestId('card').className;
+    expect(className).toContain(bgClass);
+    expect(className).toContain('rounded-[var(--ae-radius-xl)]');
+  });
+
+  it.each<[CardPadding, string]>([
+    ['none', 'gap-0 p-0'],
+    ['sm', 'gap-3 p-3.5'],
+    ['md', 'gap-4 p-5'],
+  ])('applies padding classes and data-padding for padding=%s', (padding, paddingClasses) => {
+    render(<Card data-testid="card" padding={padding} />);
+    const card = screen.getByTestId('card');
+    expect(card.getAttribute('data-padding')).toBe(padding);
+    expect(card.className).toContain(paddingClasses);
   });
 
   it.each<CardSize>(['sm', 'md'])('propagates size=%s to sub-parts', (size) => {

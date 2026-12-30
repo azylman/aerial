@@ -9,6 +9,7 @@ const meta: Meta<typeof Card> = {
   args: {
     variant: 'default',
     size: 'md',
+    padding: 'md',
     tone: 'default',
     interactive: false,
     selected: false,
@@ -21,6 +22,10 @@ const meta: Meta<typeof Card> = {
     size: {
       control: 'select',
       options: ['sm', 'md'],
+    },
+    padding: {
+      control: 'select',
+      options: ['none', 'sm', 'md'],
     },
     tone: {
       control: 'select',
@@ -111,6 +116,11 @@ export const TonesAndStates: Story = {
       <Card selected>
         <CardHeader>Selected</CardHeader>
         <CardBody className="text-ink-muted">Active selection with accent ring.</CardBody>
+      </Card>
+      <Card padding="none">
+        <div className="bg-surface-elevated px-4 py-6 text-center text-xs text-ink-muted">
+          Edge-to-edge media slot (padding="none")
+        </div>
       </Card>
     </div>
   ),
