@@ -217,7 +217,9 @@ export function FactoryStepper() {
       {remediationMode ? (
         <Card
           size="md"
-          className="flex-row gap-4 rounded-xl border-accent bg-[linear-gradient(135deg,rgb(var(--ae-accent-rgb)/0.1),rgb(var(--ae-info-rgb)/0.1))] p-4 sm:px-6 sm:py-5"
+          padding="md"
+          tone="accent"
+          className="flex-row gap-4"
           data-testid="remediation-banner"
         >
           <IconBadge tone="accent" size="md" aria-hidden="true">
@@ -264,14 +266,15 @@ export function FactoryStepper() {
           aria-label="Software Factory Stages"
           steps={stepperItems}
           onStepSelect={(stepId) => setActiveStageId(Number(stepId))}
-          className="[&_ol]:min-w-[640px]"
+          className="min-w-[640px]"
         />
       </div>
 
       {/* Stage Inspection Details Card */}
       <Card
         size="md"
-        className="gap-7 rounded-xl p-5 sm:p-8"
+        padding="lg"
+        className="gap-7"
         data-testid="stage-detail-content"
       >
         <div className="flex flex-wrap items-start justify-between gap-6">

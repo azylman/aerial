@@ -110,7 +110,7 @@ function InstallPill({
       size="sm"
       interactive
       className={cn(
-        'mx-auto mb-8 max-w-[760px] gap-[0.65rem] rounded-xl p-[0.85rem] sm:gap-[0.55rem] sm:rounded-xl sm:px-[0.9rem] sm:py-[0.65rem]',
+        'mx-auto mb-8 max-w-[760px] gap-[0.65rem] sm:gap-[0.55rem]',
         className,
       )}
       data-testid={pillTestId}
@@ -120,7 +120,7 @@ function InstallPill({
           <Badge
             tone="accent"
             size="sm"
-            className="self-start uppercase"
+            className="self-start"
           >
             {badge}
           </Badge>
@@ -146,7 +146,7 @@ function InstallPill({
               aria-label={platform.pillTitle}
               title={platform.pillTitle}
               data-testid={`${pillTestId}-platform-${platform.id}`}
-              className="flex-1 font-semibold sm:flex-none"
+              className="flex-1 sm:flex-none"
             >
               {platform.pillLabel}
             </Toggle>
@@ -211,7 +211,7 @@ export function LandingView() {
         <Badge
           tone="accent"
           size="md"
-          className="mb-[1.1rem] flex-wrap justify-center gap-2 px-[0.7rem] py-[0.3rem] font-semibold sm:mb-6 sm:px-[0.85rem] sm:py-[0.35rem] sm:text-[0.8125rem]"
+          className="mb-[1.1rem] flex-wrap justify-center gap-2 sm:mb-6"
         >
           <span>Apache-2.0 Open Source</span>
           <span>•</span>
@@ -268,7 +268,7 @@ export function LandingView() {
             key={pillar.id}
             size="md"
             interactive
-            className="gap-0 rounded-xl p-[1.375rem] transition-[border-color,transform] duration-200 ease-out hover:-translate-y-0.5"
+            className="gap-0"
             data-testid={`pillar-card-${pillar.id}`}
           >
             <div className="mb-3 flex items-center gap-3">
@@ -305,7 +305,8 @@ export function LandingView() {
       {/* Works With Compatibility Strip */}
       <Card
         size="sm"
-        className="mt-6 flex-col flex-wrap items-start justify-between gap-4 rounded-xl p-4 sm:flex-row sm:items-center sm:gap-x-6 sm:gap-y-4 sm:px-5 sm:py-4"
+        padding="md"
+        className="mt-6 flex-col flex-wrap items-start justify-between gap-4 sm:flex-row sm:items-center sm:gap-x-6 sm:gap-y-4"
         data-testid="works-with-strip"
         role="group"
         aria-label="Supported harnesses, models, and runtime"
@@ -377,8 +378,9 @@ export function LandingView() {
       {/* Closing Bottom CTA Band */}
       <Card
         size="md"
+        padding="lg"
         tone="accent"
-        className="mt-14 items-center gap-5 rounded-2xl px-5 py-8 text-center sm:mt-20 sm:px-8 sm:py-11"
+        className="mt-14 items-center text-center sm:mt-20"
         data-testid="bottom-cta"
       >
         <h2 className="text-[clamp(1.5rem,3vw,2rem)] font-extrabold leading-[1.2] text-ink">

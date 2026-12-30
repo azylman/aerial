@@ -67,22 +67,19 @@ export function FaqSection() {
       </div>
 
       <Accordion.Root
+        variant="separated"
         defaultValue={[FAQ_ITEMS[0]!.id]}
         aria-label="Frequently Asked Questions"
-        className="flex flex-col gap-4 divide-y-0 rounded-none border-0 bg-transparent"
+        className="gap-4"
       >
         {FAQ_ITEMS.map((item) => (
           <Accordion.Item
             key={item.id}
             value={item.id}
-            className="overflow-hidden rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md transition-[border-color] duration-150 ease-out hover:border-accent data-[open]:border-accent"
             data-testid={`faq-item-${item.id}`}
           >
             <Accordion.Header>
-              <Accordion.Trigger
-                className="px-[1.15rem] py-4 text-[1.05rem] font-bold leading-[1.4] sm:px-6 sm:py-5"
-                data-testid={`faq-btn-${item.id}`}
-              >
+              <Accordion.Trigger data-testid={`faq-btn-${item.id}`}>
                 {item.question}
               </Accordion.Trigger>
             </Accordion.Header>
