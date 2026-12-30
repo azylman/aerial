@@ -33,7 +33,7 @@ const BACKDROP_ANIMATED_CLASSES =
   'backdrop-blur-sm transition-opacity duration-200 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const POPUP_CLASSES =
-  'fixed top-1/2 left-1/2 z-[var(--ae-z-dialog)] flex max-h-[85vh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-[26px] border text-ink shadow-[var(--ae-glass-dialog-shadow)] outline-none overscroll-contain data-[open]:scale-100 data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0';
+  'fixed top-1/2 left-1/2 z-[var(--ae-z-dialog)] flex max-h-[85vh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-dialog border text-ink shadow-[var(--ae-glass-dialog-shadow)] outline-none overscroll-contain data-[open]:scale-100 data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0';
 
 const POPUP_SIZE_CLASSES: Record<DialogSize, string> = {
   sm: 'w-[min(420px,calc(100vw-2rem))]',

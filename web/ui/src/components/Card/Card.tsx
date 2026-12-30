@@ -31,8 +31,8 @@ export interface CardFooterProps extends ComponentPropsWithRef<'div'> {
 
 const VARIANT_CLASSES: Record<CardVariant, string> = {
   default:
-    'rounded-[var(--ae-radius-xl)] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[14px]',
-  recessed: 'rounded-[var(--ae-radius-xl)] border-border bg-canvas text-ink shadow-none',
+    'rounded-xl border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[14px]',
+  recessed: 'rounded-xl border-border bg-canvas text-ink shadow-none',
 };
 
 const SIZE_TEXT_CLASSES: Record<CardSize, string> = {

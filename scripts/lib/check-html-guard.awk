@@ -150,15 +150,17 @@ END {
                         gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", meta_name)
                         if (attr_found && meta_name == "theme-color") {
                             get_attr(tag, "content")
-                            if (attr_found) {
+                            if (!attr_found) {
+                                printf "🚨 [Aerial Verify] %s:%d: theme-color <meta> is missing content attribute (must be #171324 for dark or #ebe5da for light)\n", file, tag_start_line > "/dev/stderr"
+                                errors++
+                            } else {
                                 meta_content = attr_val
                                 meta_line_off = attr_line_off
-                                low_content = tolower(meta_content)
-                                if (match(low_content, /#(211c30|181825|f8fafc)([^0-9a-f]|$)/)) {
-                                    hit_tok = substr(low_content, RSTART, RLENGTH)
-                                    gsub(/[^#0-9a-f]+$/, "", hit_tok)
-                                    hit_line = tag_start_line + meta_line_off + count_newlines(substr(low_content, 1, RSTART - 1))
-                                    printf "🚨 [Aerial Verify] %s:%d: stale theme-color \"%s\" is forbidden (use #171324 for dark or #ebe5da for light)\n", file, hit_line, hit_tok > "/dev/stderr"
+                                norm_content = tolower(meta_content)
+                                gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", norm_content)
+                                if (norm_content != "#171324" && norm_content != "#ebe5da") {
+                                    hit_line = tag_start_line + meta_line_off
+                                    printf "🚨 [Aerial Verify] %s:%d: invalid theme-color \"%s\" is forbidden (must be #171324 for dark or #ebe5da for light)\n", file, hit_line, meta_content > "/dev/stderr"
                                     errors++
                                 }
                             }

@@ -3,7 +3,6 @@ import { type ReactNode, useLayoutEffect, useState } from 'react';
 import type { Preview } from '@storybook/react-vite';
 import { themes } from 'storybook/theming';
 import '../src/index.css';
-import './preview.css';
 
 type ThemeMode = 'dark' | 'light' | 'both';
 type ResolvedTheme = 'dark' | 'light';

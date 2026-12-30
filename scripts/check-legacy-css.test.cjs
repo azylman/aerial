@@ -315,3 +315,37 @@ test('fails with file:line on arbitrary rounded-[...] utilities including var(--
   assert.match(res.stderr, new RegExp(`${rel}:3:.*rounded-t-\\[0\\.625rem\\]`));
   assert.match(res.stderr, new RegExp(`${rel}:4:.*rounded-\\[var\\(--ae-radius-xl\\)\\]`));
 });
+
+test('enforces strict theme-color allowlist, forbids .storybook CSS, and scans web/ui and palette/DOM style rules', (t) => {
+  const { dir, scriptDst } = createFixture(t);
+  fs.mkdirSync(path.join(dir, 'services/console/ui/.storybook'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'services/console/ui/.storybook/preview.css'), 'a{}\n');
+  fs.writeFileSync(
+    path.join(dir, 'web/site/index.html'),
+    '<!doctype html><html><head><meta name="theme-color" content="#010203"></head><body></body></html>\n',
+  );
+  fs.mkdirSync(path.join(dir, 'web/ui/src/components'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'web/ui/src/components/BadUi.tsx'),
+    [
+      'export const BadUi = (el: HTMLElement) => {',
+      '  el.style.backgroundColor = "red";',
+      '  return <div className="rounded-[26px] bg-emerald-400 text-[var(--color-pink-700)]" />;',
+      '};',
+    ].join('\n'),
+  );
+  fs.mkdirSync(path.join(dir, 'apps/demo'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'apps/demo/bad.go'),
+    'package demo\nconst h = `<div style="color:red"></div>`\n',
+  );
+  const res = runGuard(scriptDst);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /Extra CSS files under \.storybook\//);
+  assert.match(res.stderr, /web\/site\/index\.html:1:.*#010203/);
+  assert.match(res.stderr, /web\/ui\/src\/components\/BadUi\.tsx:2:.*style\.backgroundColor/);
+  assert.match(res.stderr, /web\/ui\/src\/components\/BadUi\.tsx:3:.*rounded-\[26px\]/);
+  assert.match(res.stderr, /web\/ui\/src\/components\/BadUi\.tsx:3:.*bg-emerald-400/);
+  assert.match(res.stderr, /web\/ui\/src\/components\/BadUi\.tsx:3:.*--color-pink-700/);
+  assert.match(res.stderr, /apps\/demo\/bad\.go:2:.*inline HTML style attribute/);
+});

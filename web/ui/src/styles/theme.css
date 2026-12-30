@@ -73,6 +73,7 @@
   --radius-md: var(--ae-radius-md);
   --radius-lg: var(--ae-radius-lg);
   --radius-xl: var(--ae-radius-xl);
+  --radius-dialog: 1.625rem;
   --radius-full: var(--ae-radius-full);
 }
 
