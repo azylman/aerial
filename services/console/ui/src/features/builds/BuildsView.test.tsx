@@ -96,6 +96,21 @@ describe('BuildsView lifecycle', () => {
     expect(runProgress.getAttribute('aria-valuenow')).toBe('50');
     expect(card('b-fail').querySelector('.build-status-badge')?.classList.contains('status-failed')).toBe(true);
     expect((card('b-run').querySelector('.build-progress-bar-fill') as HTMLElement).style.width).toBe('50%');
+    expect(card('b-run').querySelector('.build-progress-bar-fill')?.hasAttribute('data-active')).toBe(true);
+    expect(card('b-run').querySelector('.ae-progress-shimmer-beam')).not.toBeNull();
+  });
+
+  it.each(['failed', 'cancelled'] as const)('disables active pulse and shimmer on a partially completed %s build', (status) => {
+    const partial = build(`b-${status}`, status, 'Partial build', [
+      chunk('c1', 0, 'merged', { started_at: at(8, 0), completed_at: at(8, 5) }),
+      chunk('c2', 1, 'failed', { started_at: at(8, 5), completed_at: at(8, 6) }),
+    ]);
+    seed(payload([partial]));
+    render(<BuildsView />);
+    const fill = card(`b-${status}`).querySelector('.build-progress-bar-fill') as HTMLElement;
+    expect(fill.style.width).toBe('50%');
+    expect(fill.hasAttribute('data-active')).toBe(false);
+    expect(fill.querySelector('.ae-progress-shimmer-beam')).toBeNull();
   });
 });
 

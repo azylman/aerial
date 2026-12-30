@@ -130,6 +130,36 @@
     }
 }
 
+@keyframes ae-progress-pulse {
+    0%,
+    100% {
+        opacity: 0.84;
+    }
+    50% {
+        opacity: 1;
+    }
+}
+
+@keyframes ae-progress-pulse-glow {
+    0%,
+    100% {
+        opacity: 0.1;
+    }
+    50% {
+        opacity: 1;
+    }
+}
+
+@keyframes ae-progress-shimmer {
+    0% {
+        transform: translate3d(-120%, 0, 0) skewX(-22deg);
+    }
+    78%,
+    100% {
+        transform: translate3d(240%, 0, 0) skewX(-22deg);
+    }
+}
+
 @utility ae-progress-indeterminate {
     animation: ae-progress-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     will-change: transform;
@@ -140,6 +170,68 @@
 }
 
 @layer components {
+    .ae-progress-active-pulse {
+        animation: ae-progress-pulse 2.2s ease-in-out infinite;
+        will-change: opacity;
+    }
+    .ae-progress-pulse-halo {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        animation: ae-progress-pulse-glow 2.2s ease-in-out infinite;
+        will-change: opacity;
+    }
+    .ae-progress-pulse-sheen {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        background: var(--ae-progress-pulse-sheen);
+        animation: ae-progress-pulse-glow 2.2s ease-in-out infinite;
+        will-change: opacity;
+    }
+    .ae-progress-shimmer-clip {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        overflow: hidden;
+        pointer-events: none;
+    }
+    .ae-progress-shimmer-beam {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 62%;
+        background: var(--ae-progress-shimmer-bg);
+        animation: ae-progress-shimmer 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        will-change: transform;
+    }
+    .ae-progress-active-pulse[data-paused="true"],
+    [data-paused="true"] .ae-progress-active-pulse,
+    [data-paused="true"] .ae-progress-pulse-halo,
+    [data-paused="true"] .ae-progress-pulse-sheen,
+    [data-paused="true"] .ae-progress-shimmer-beam {
+        animation-play-state: paused;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .ae-progress-active-pulse,
+        .ae-progress-pulse-halo,
+        .ae-progress-pulse-sheen,
+        .ae-progress-shimmer-beam {
+            animation: none;
+            will-change: auto;
+        }
+        .ae-progress-pulse-halo,
+        .ae-progress-pulse-sheen,
+        .ae-progress-shimmer-beam {
+            opacity: 0;
+        }
+        .ae-progress-active-pulse {
+            opacity: 1;
+        }
+    }
     .ae-glass-specular {
         position: relative;
         overflow: hidden;

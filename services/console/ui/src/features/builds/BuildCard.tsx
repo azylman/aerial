@@ -95,9 +95,17 @@ export function BuildStatusBadge({ build }: { readonly build: VanadisBuildDTO })
 }
 
 /** Completed-chunk header and gradient bar shared by the cards and the drawer. */
-export function ChunkProgress({ stats, suffix }: { readonly stats: BuildChunkStats; readonly suffix: string }) {
+export function ChunkProgress({
+  stats,
+  suffix,
+  active = true,
+}: {
+  readonly stats: BuildChunkStats;
+  readonly suffix: string;
+  readonly active?: boolean;
+}) {
   return (
-    <Progress.Root value={stats.percent} size="sm" tone="accent" className="gap-[5px]">
+    <Progress.Root value={stats.percent} size="sm" tone="accent" active={active} className="gap-[5px]">
       <div className="build-chunk-progress-header flex justify-between font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted tabular-nums">
         <Progress.Label className="build-chunk-progress-label">
           {stats.completed} / {stats.total} {suffix}
@@ -205,7 +213,7 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
             </div>
           </div>
           <div className="build-chunk-progress-wrap mt-1 flex flex-col gap-[5px]">
-            <ChunkProgress stats={stats} suffix="CHUNKS" />
+            <ChunkProgress stats={stats} suffix="CHUNKS" active={running} />
           </div>
         </Collapsible.Trigger>
         <Collapsible.Panel className="overflow-visible transition-none">
