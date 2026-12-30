@@ -104,11 +104,11 @@ function check_color_literals(text, str_text,    norm, norm_str, len, i, c, sc, 
         }
     }
 
-    # Check rgb/rgba/hsl/hsla/oklch/oklab numeric color functions
+    # Check rgb/rgba/hsl/hsla/oklch/oklab/lch/lab numeric color functions
     low = tolower(norm)
     s = low
     off = 0
-    while (match(s, /(^|[^a-z0-9_-])(rgb|rgba|hsl|hsla|oklch|oklab)[ \t\r\n]*\([ \t\r\n]*([0-9]|\.[0-9])/)) {
+    while (match(s, /(^|[^a-z0-9_-])(rgb|rgba|hsl|hsla|oklch|oklab|lch|lab)[ \t\r\n]*\([ \t\r\n]*([0-9]|\.[0-9])/)) {
         mstart = RSTART
         fn_call = substr(s, RSTART, RLENGTH)
         lead_len = 0

@@ -54,27 +54,28 @@ cat <<'EOF' > "$T/web/ui/src/components/Bad.tsx"
 export const Bad = () => (
   <div className="bg-[#171324] shadow-[0_0_0_1px_#abc] text-[rgb(10_20_30)] border-[oklch(0.6_0.2_290)] font-['Inter']"
     style={{ color: 'var(--ae-ink)', backgroundColor: 'x', boxShadow: 'x', fontFamily: 'x', ...(true ? { borderColor: 'x' } : {}), width: '100%' }}>
-    <span className='font-["Geist"] text-[var(--ae-subtle-ink)] bg-[var(--ae-inset-fill)] border-[var(--bg-card)]'>
+    <span className='font-["Geist"] text-[var(--ae-subtle-ink)] bg-[var(--ae-inset-fill)] border-[var(--bg-card)] bg-[lch(50%_40_200)]'>
       <span className="bg-[var(--ae-segmented-active)]">PR #abc color: #412</span>
     </span>
-    <svg><path fill="#4285F4" stroke="rgba(255, 0, 0, 0.5)" /><stop stopColor="oklab(0.5 0.1 -0.1)" /></svg>
+    <svg><path fill="#4285F4" stroke="rgba(255, 0, 0, 0.5)" /><stop stopColor="oklab(0.5 0.1 -0.1)" /><circle fill="lab(50% 20 -30)" /></svg>
   </div>
 );
 EOF
 fail_all "tsx banned" "Bad\.tsx:2:.*#171324" "Bad\.tsx:2:.*#abc" "Bad\.tsx:2:.*rgb\(10 20 30\)" "Bad\.tsx:2:.*oklch\(0\.6 0\.2 290\)" "Bad\.tsx:2:.*font-\['" \
     "Bad\.tsx:3:.*\"color\"" "Bad\.tsx:3:.*\"backgroundColor\"" "Bad\.tsx:3:.*\"boxShadow\"" "Bad\.tsx:3:.*\"fontFamily\"" "Bad\.tsx:3:.*\"borderColor\"" \
-    "Bad\.tsx:4:.*font-\[\"" "Bad\.tsx:4:.*--ae-subtle-ink" "Bad\.tsx:4:.*--ae-inset-fill" "Bad\.tsx:4:.*--bg-card" \
+    "Bad\.tsx:4:.*font-\[\"" "Bad\.tsx:4:.*--ae-subtle-ink" "Bad\.tsx:4:.*--ae-inset-fill" "Bad\.tsx:4:.*--bg-card" "Bad\.tsx:4:.*lch\(50% 40 200\)" \
     "Bad\.tsx:5:.*--ae-segmented-active" "Bad\.tsx:5:.*#abc" "Bad\.tsx:5:.*#412" \
-    "Bad\.tsx:7:.*#4285F4" "Bad\.tsx:7:.*rgba\(255, 0, 0, 0\.5\)" "Bad\.tsx:7:.*oklab\(0\.5 0\.1 -0\.1\)"
+    "Bad\.tsx:7:.*#4285F4" "Bad\.tsx:7:.*rgba\(255, 0, 0, 0\.5\)" "Bad\.tsx:7:.*oklab\(0\.5 0\.1 -0\.1\)" "Bad\.tsx:7:.*lab\(50% 20 -30\)"
 
 # Go: valid oauthpage placeholder/comments/assignments/tests vs <style>, wrong-file placeholder, inline attr, CSS rule
 new_repo
 printf 'package oauthpage\nconst p = `\n  <style nonce="{{.Nonce}}">{{.OAuthCSS}}</style>\n`\n' > "$T/pkg/oauthpage/page.go"
-printf 'package demo\n// <style> ignored\nfunc f() string { style := "secondary"; if style == "" { return style }; return style }\n' > "$T/services/demo/ok.go"
+printf 'package demo\n// <style> ignored\nfunc f() string { style := "secondary"; color := "red"; if style == "" { return color }; return style }\n' > "$T/services/demo/ok.go"
 printf 'package demo\nconst h = `<style>body{background-color:red;}</style>`\n' > "$T/services/demo/ok_test.go"
 pass "go valid"
 new_repo; printf 'package demo\nconst h = `<style>body{color:red;}</style>`\n' > "$T/services/demo/bad.go"; fail_all "go <style>" "bad\.go:2:.*<style>"
 new_repo; printf 'package demo\nconst h = `  <style nonce="{{.Nonce}}">{{.OAuthCSS}}</style>`\n' > "$T/mcp/demo/bad.go"; fail_all "go wrong-file placeholder" "bad\.go:2:.*<style>"
 new_repo; printf 'package oauthpage\nconst h = `<div style="color:red"></div>`\n' > "$T/pkg/oauthpage/bad.go"; fail_all "go inline attr" "bad\.go:2:.*inline HTML style attribute"
-new_repo; printf 'package demo\nconst c = `background-color: #fff;`\n' > "$T/services/demo/bad.go"; fail_all "go inline css" "bad\.go:2:.*inline CSS rule"
+new_repo; printf 'package demo\nconst c = `background-color: #fff; color: red;`\n' > "$T/services/demo/bad.go"; fail_all "go inline css" "bad\.go:2:.*inline CSS rule"
+new_repo; printf 'package demo\nconst c = `border-color: red;`\n' > "$T/services/demo/bad.go"; fail_all "go border-color" "bad\.go:2:.*inline CSS rule"
 echo PASS

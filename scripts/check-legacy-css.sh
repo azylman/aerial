@@ -61,7 +61,7 @@ if [ "${#GO_ROOTS[@]}" -gt 0 ]; then
             l = tolower($0)
             if (l ~ /<style([ \t>\/]|$)/) { printf "🚨 [Aerial Verify] %s:%d: hand-written <style> block in Go is forbidden\n", FILENAME, FNR > "/dev/stderr"; e++ }
             if (l ~ /style=(\\"|["\047])/) { printf "🚨 [Aerial Verify] %s:%d: inline HTML style attribute in Go is forbidden\n", FILENAME, FNR > "/dev/stderr"; e++ }
-            if (l ~ /(^|[^a-z0-9_-])(background-color|font-family|box-shadow)[ \t]*:/) { printf "🚨 [Aerial Verify] %s:%d: inline CSS rule in Go is forbidden\n", FILENAME, FNR > "/dev/stderr"; e++ }
+            if (l ~ /(^|[^a-z0-9_-])(background-color|background|border-color|color|fill|stroke|font-family|box-shadow)[ \t]*:[^=]/) { printf "🚨 [Aerial Verify] %s:%d: inline CSS rule in Go is forbidden\n", FILENAME, FNR > "/dev/stderr"; e++ }
         }
         END { exit (e > 0 ? 1 : 0) }
     ' || failed=1
