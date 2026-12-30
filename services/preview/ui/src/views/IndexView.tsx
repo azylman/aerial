@@ -141,7 +141,7 @@ export function IndexView({ theme, onToggleTheme }: IndexViewProps) {
           <IconButton
             variant="secondary"
             size="sm"
-            className="size-[34px] rounded-full border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-xl hover:border-accent/55 hover:text-ink"
+            className="size-[34px] rounded-full"
             aria-label="Refresh previews"
             title="Refresh previews"
             onClick={handleRetry}
@@ -194,7 +194,7 @@ export function IndexView({ theme, onToggleTheme }: IndexViewProps) {
                 size="md"
                 className="border-accent/40 transition-[border-color,transform] duration-150 ease-out group-hover:border-accent motion-reduce:transition-none"
               >
-                <CardHeader className="border-border/70">
+                <CardHeader>
                   <span className="min-w-0 truncate text-base font-semibold text-ink">Component Library</span>
                   <Badge tone="accent" size="sm">
                     Storybook
@@ -203,7 +203,7 @@ export function IndexView({ theme, onToggleTheme }: IndexViewProps) {
                 <CardBody>
                   <p className="font-mono text-xs text-info">/preview/storybook/</p>
                 </CardBody>
-                <CardFooter className="justify-between border-border/70 text-xs text-ink-muted">
+                <CardFooter className="justify-between text-xs text-ink-muted">
                   <span>@aerial/ui primitives &amp; stories</span>
                   <Badge tone="neutral" size="sm">
                     Built-in
@@ -229,13 +229,13 @@ export function IndexView({ theme, onToggleTheme }: IndexViewProps) {
                       size="sm"
                       className="h-full transition-[border-color,transform] duration-150 ease-out group-hover:border-accent motion-reduce:transition-none"
                     >
-                      <CardHeader className="border-border/70">
+                      <CardHeader>
                         <span className="min-w-0 truncate text-sm font-semibold text-ink">{item.title}</span>
                       </CardHeader>
                       <CardBody>
                         <p className="truncate font-mono text-xs text-info">{item.slug}</p>
                       </CardBody>
-                      <CardFooter className="justify-between border-border/70">
+                      <CardFooter className="justify-between">
                         <Badge tone="neutral" size="sm">
                           {age || 'unknown'}
                         </Badge>
