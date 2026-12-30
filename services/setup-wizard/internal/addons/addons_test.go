@@ -670,7 +670,6 @@ func TestRenderCloudflaredAddon_ValidHostnames(t *testing.T) {
 			assert.Equal(t, "aerial-infra", parsed.Spec.DependsOn[0].Name)
 			assert.Equal(t, "aerial-core", parsed.Spec.DependsOn[1].Name)
 			assert.Equal(t, "./k8s/addons/cloudflared", parsed.Spec.Path)
-			assert.IsType(t, "", parsed.Spec.PostBuild.Substitute["CLOUDFLARED_HOSTNAME"])
 			assert.Equal(t, tc.wantHostname, parsed.Spec.PostBuild.Substitute["CLOUDFLARED_HOSTNAME"])
 		})
 	}

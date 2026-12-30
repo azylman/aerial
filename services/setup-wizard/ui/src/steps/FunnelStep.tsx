@@ -154,8 +154,9 @@ export default function FunnelStep() {
   );
 
   const [provider, setProvider] = useState<WebhookProvider>(() =>
-    isCloudflaredConfiguredOnServer && !isTailscaleConfiguredOnServer ? 'cloudflared' : 'tailscale',
+    isCloudflaredConfiguredOnServer ? 'cloudflared' : 'tailscale',
   );
+  const [tailscaleSyncExplicit, setTailscaleSyncExplicit] = useState(false);
   const [authKey, setAuthKey] = useState('');
   const [tunnelToken, setTunnelToken] = useState('');
   const [tailscaleSavedLocally, setTailscaleSavedLocally] = useState(false);
@@ -180,9 +181,14 @@ export default function FunnelStep() {
   const cloudflaredHostnameValidation: KeyValidation =
     validateCloudflaredHostname(cloudflaredHostname);
   const effectiveHostname = hostname.trim() || DEFAULT_HOSTNAME;
+  // Do not auto-sync Tailscale webhooks when Cloudflare Tunnel is configured, unless the user
+  // explicitly saves Tailscale Funnel in this session to rewire the GitHub App webhook URL.
   const webhookSync = useWebhookSync(
     apiClient,
-    provider === 'tailscale' && isCollapsedSaved && !prSkipped,
+    provider === 'tailscale' &&
+      isCollapsedSaved &&
+      !prSkipped &&
+      (!isCloudflaredConfigured || tailscaleSyncExplicit),
   );
   const shouldPollInfisical = status?.infisical_ready === false && !isConfigured;
 
@@ -289,6 +295,8 @@ export default function FunnelStep() {
     try {
       const response = await apiClient.configureAddon('cloudflared', req);
       safeLocalStorageSet(CLOUDFLARED_HOSTNAME_KEY, trimmedHost);
+      webhookSync.cancel();
+      setTailscaleSyncExplicit(false);
       setTunnelToken('');
       setCloudflaredHostname(trimmedHost);
       setCloudflaredSavedLocally(true);
@@ -392,7 +400,10 @@ export default function FunnelStep() {
         message: successMessage,
       });
       if (!response.pr_skipped) {
+        setTailscaleSyncExplicit(true);
         webhookSync.triggerSync();
+      } else {
+        setTailscaleSyncExplicit(false);
       }
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 503) {
@@ -933,7 +944,7 @@ export default function FunnelStep() {
                       } else {
                         safeLocalStorageRemove(CLOUDFLARED_HOSTNAME_KEY);
                       }
-                      if (isCloudflaredConfigured && !isTailscaleConfigured) {
+                      if (isCloudflaredConfigured && !tailscaleSyncExplicit) {
                         setProvider('cloudflared');
                       } else if (isTailscaleConfigured && !isCloudflaredConfigured) {
                         setProvider('tailscale');

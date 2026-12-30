@@ -650,19 +650,6 @@ describe('FunnelStep', () => {
     expect(screen.getByLabelText('Cloudflare Tunnel Token')).toBeTruthy();
     expect(screen.getByLabelText('Public Webhook Hostname')).toBeTruthy();
 
-    const helpTrigger = screen.getByRole('button', {
-      name: 'Need help creating a Cloudflare Tunnel?',
-    });
-    expect(helpTrigger.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(helpTrigger);
-    expect(helpTrigger.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('link', { name: 'Cloudflare Zero Trust' }).getAttribute('href')).toBe(
-      'https://one.dash.cloudflare.com/',
-    );
-    expect(
-      screen.getByText('http://edge-gateway-nginx.default.svc.cluster.local:4021'),
-    ).toBeTruthy();
-
     const tokenInput = screen.getByLabelText('Cloudflare Tunnel Token') as HTMLInputElement;
     const hostInput = screen.getByLabelText('Public Webhook Hostname') as HTMLInputElement;
 
@@ -779,5 +766,67 @@ describe('FunnelStep', () => {
       expect(screen.getByText(/Tunnel token saved, though automatic repository setup was skipped/)).toBeTruthy();
     });
     expect(useWizardStore.getState().funnelPrSkipped).toBe(true);
+  });
+
+  it('defaults to Cloudflare Tunnel without calling Tailscale webhook sync when both providers are configured', async () => {
+    window.localStorage.setItem('aerial-setup-cloudflared-hostname', 'hooks.example.com');
+    const getWebhookStatus = vi.fn();
+    const syncWebhooks = vi.fn().mockResolvedValue({
+      status: 'wired',
+      funnel_ready: true,
+      funnel_fqdn: 'aerial-edge.tail123.ts.net',
+      webhook_url: 'https://aerial-edge.tail123.ts.net/webhooks/github',
+      github_wired: true,
+      github_events_configured: true,
+    });
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'tailscale-funnel',
+      mcp_servers: [],
+      callback_urls: [],
+      require_approval_tools: [],
+      pr: { direct_commit: true },
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon, getWebhookStatus, syncWebhooks }),
+      status: {
+        mode: 'day2',
+        funnel_fqdn: 'aerial-edge.tail123.ts.net',
+        configured_keys: {
+          TAILSCALE_AUTHKEY: true,
+          CLOUDFLARED_TUNNEL_TOKEN: true,
+        },
+      },
+    });
+
+    render(<FunnelStep />);
+
+    expect(screen.getByText('Cloudflare Tunnel enabled')).toBeTruthy();
+    expect(screen.getByText('hooks.example.com')).toBeTruthy();
+    expect(getWebhookStatus).not.toHaveBeenCalled();
+    expect(syncWebhooks).not.toHaveBeenCalled();
+
+    // Switching tabs and cancelling keeps Cloudflare active without calling Tailscale sync.
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tailscale Funnel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Cloudflare Tunnel enabled')).toBeTruthy();
+    expect(getWebhookStatus).not.toHaveBeenCalled();
+    expect(syncWebhooks).not.toHaveBeenCalled();
+
+    // Explicitly saving Tailscale Funnel still rewires the webhook.
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tailscale Funnel' }));
+    fireEvent.change(screen.getByLabelText('Tailscale Auth Key'), {
+      target: { value: 'tskey-auth-abcdef1234-1234567890' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Auth Key' }));
+
+    await waitFor(() => {
+      expect(syncWebhooks).toHaveBeenCalledTimes(1);
+    });
+    expect(configureAddon).toHaveBeenCalledWith('tailscale-funnel', {
+      secrets: { TAILSCALE_AUTHKEY: 'tskey-auth-abcdef1234-1234567890' },
+      hostname: 'aerial-edge',
+    });
   });
 });

@@ -79,13 +79,16 @@ export function App() {
   const hasTailscaleOrFunnel = Boolean(
     status?.configured_keys?.['TAILSCALE_AUTHKEY'] || status?.funnel_fqdn?.trim(),
   );
+  const hasCloudflared = Boolean(status?.configured_keys?.['CLOUDFLARED_TUNNEL_TOKEN']);
   const shouldContinueWebhookSync =
     view.kind === 'ready' &&
     activeView === 'step' &&
     currentStep >= 6 &&
     hasTailscaleOrFunnel &&
+    !hasCloudflared &&
     !funnelPrSkipped;
-  // Keep webhook sync running after leaving Step 5 so GitHub App webhook URLs finish wiring.
+  // Keep webhook sync running after leaving Step 5 so GitHub App webhook URLs finish wiring,
+  // unless Cloudflare Tunnel is configured (its webhook URL is managed manually).
   useWebhookSync(apiClient, shouldContinueWebhookSync);
 
   useEffect(() => {

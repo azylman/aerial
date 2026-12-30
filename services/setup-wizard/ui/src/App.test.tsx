@@ -575,4 +575,44 @@ describe('App', () => {
     expect(getWebhookStatus).not.toHaveBeenCalled();
     expect(syncWebhooks).not.toHaveBeenCalled();
   });
+
+  it('skips shell webhook sync on Step 6 when CLOUDFLARED_TUNNEL_TOKEN is configured alongside Tailscale', async () => {
+    window.history.replaceState(null, '', '/setup/?step=6');
+    const getWebhookStatus = vi.fn();
+    const syncWebhooks = vi.fn();
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes('/addons')) {
+          return new Response(JSON.stringify({ addons: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            mode: 'day2',
+            funnel_fqdn: 'aerial-edge.tail123.ts.net',
+            configured_keys: {
+              TAILSCALE_AUTHKEY: true,
+              CLOUDFLARED_TUNNEL_TOKEN: true,
+              GITHUB_APP_PRIVATE_KEY: true,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    });
+    client.getWebhookStatus = getWebhookStatus;
+    client.syncWebhooks = syncWebhooks;
+    useWizardStore.getState().setApiClient(client);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Connect Your Apps' })).toBeTruthy();
+    });
+    expect(getWebhookStatus).not.toHaveBeenCalled();
+    expect(syncWebhooks).not.toHaveBeenCalled();
+  });
 });
