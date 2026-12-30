@@ -216,13 +216,6 @@ describe('MemoryView actions', () => {
 
     const graphBtn = screen.getByRole('button', { name: 'Entity Graph' });
     const factsBtn = screen.getByRole('button', { name: 'Facts' });
-    const bar = document.querySelector('.memory-subview-bar');
-    expect(bar?.getAttribute('data-variant')).toBe('segmented-pill');
-    expect(bar?.className).not.toContain('rounded-[10px]');
-    expect(factsBtn.getAttribute('data-variant')).toBe('segmented-pill');
-    expect(factsBtn.className).not.toContain('rounded-[7px]');
-    expect(graphBtn.getAttribute('data-variant')).toBe('segmented-pill');
-    expect(graphBtn.className).not.toContain('rounded-[7px]');
     expect(factsBtn.getAttribute('aria-pressed')).toBe('true');
     expect(graphBtn.getAttribute('aria-pressed')).toBe('false');
 

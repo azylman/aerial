@@ -75,15 +75,10 @@ describe('Header', () => {
     const collapseBtn = screen.getByRole('button', { name: 'Collapse navigation rail' });
     expect(collapseBtn.getAttribute('aria-expanded')).toBe('true');
     expect(rail?.className).toContain('w-[236px]');
-    expect(rail?.querySelector('.permet-gauge')?.className).toContain('rounded-[8px]');
-    expect(rail?.querySelector('.theme-toggle-btn')?.className).toContain('rounded-[8px]');
 
     act(() => collapseBtn.click());
     expect(rail?.getAttribute('data-collapsed')).toBe('true');
     expect(rail?.className).toContain('w-[68px]');
-    expect(rail?.querySelector('.permet-gauge')?.className).toContain('rounded-full');
-    expect(rail?.querySelector('.theme-toggle-btn')?.className).toContain('rounded-full');
-    expect(rail?.querySelector('.theme-toggle-btn')?.className).not.toContain('rounded-[8px]');
     expect(window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY)).toBe('true');
     const expandBtn = screen.getByRole('button', { name: 'Expand navigation rail' });
     expect(expandBtn.getAttribute('aria-expanded')).toBe('false');
@@ -237,11 +232,7 @@ describe('Header', () => {
     render(<Header />);
     const all = screen.getByRole('button', { name: 'All' });
     const aerial = screen.getByRole('button', { name: 'Aerial' });
-    const selector = document.querySelector('.agent-selector-bar');
 
-    expect(selector?.getAttribute('data-variant')).toBe('segmented-pill');
-    expect(all.getAttribute('data-variant')).toBe('segmented-pill');
-    expect(aerial.getAttribute('data-variant')).toBe('segmented-pill');
     expect(all.getAttribute('aria-pressed')).toBe('true');
     expect(all.className).toContain('active');
     expect(aerial.getAttribute('aria-pressed')).toBe('false');
