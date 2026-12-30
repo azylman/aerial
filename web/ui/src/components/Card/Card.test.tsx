@@ -24,11 +24,21 @@ describe('Card', () => {
     ['surface', true],
     ['elevated', true],
     ['glass', false],
+    ['recessed', false],
   ] as const)('applies surface sheen for variant=%s: %s', (variant, sheen) => {
     render(<Card data-testid="card" variant={variant} />);
     expect(
       screen.getByTestId('card').className.includes('bg-[image:var(--ae-surface-sheen)]'),
     ).toBe(sheen);
+  });
+
+  it('renders recessed variant with flat canvas surface and no card shadow', () => {
+    render(<Card data-testid="card" variant="recessed" />);
+    const card = screen.getByTestId('card');
+    expect(card.getAttribute('data-variant')).toBe('recessed');
+    expect(card.className).toContain('bg-canvas');
+    expect(card.className).toContain('shadow-none');
+    expect(card.className).not.toContain('shadow-[var(--ae-card-shadow)]');
   });
 
   it.each<CardSize>(['sm', 'md'])('propagates size=%s to sub-parts', (size) => {
