@@ -800,7 +800,7 @@ export default function EnginesStep() {
                                     rel="noopener noreferrer"
                                     className={
                                       openedAuthPage
-                                        ? 'btn-secondary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--ae-hairline)] bg-surface-elevated px-3.5 text-xs font-semibold text-ink! no-underline! transition-[border-color,opacity,transform] duration-150 ease-out hover:border-accent/60 hover:no-underline! active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
+                                        ? 'btn-secondary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--ae-glass-hairline)] bg-surface-elevated px-3.5 text-xs font-semibold text-ink! no-underline! transition-[border-color,opacity,transform] duration-150 ease-out hover:border-accent/60 hover:no-underline! active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
                                         : 'btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas! no-underline! shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-150 ease-out hover:opacity-95 hover:no-underline! active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
                                     }
                                     onClick={() => setOpenedAuthPage(true)}
@@ -879,7 +879,7 @@ export default function EnginesStep() {
                               <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
                                 Copy this one-time code:
                               </p>
-                              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-device-code-bg)] px-3.5 py-3">
+                              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-device-code-bg)] px-3.5 py-3">
                                 <span className="font-mono text-[1.25rem] font-bold tracking-[0.14em] text-ink">
                                   {deviceCode}
                                 </span>

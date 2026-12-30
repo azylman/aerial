@@ -66,7 +66,7 @@ const LINK_BTN_SM_SECONDARY =
 const LINK_BTN_SM_OK =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok! no-underline! transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const STEP_SECTION_CLASS =
-  'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-hairline)] first:border-t-0 first:pt-0';
+  'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-glass-hairline)] first:border-t-0 first:pt-0';
 const STEP_DONE_ROW_CLASS =
   'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-3.5 py-2.5';
 
