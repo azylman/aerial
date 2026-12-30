@@ -109,9 +109,8 @@ export function CodeBlock({
               value={resolvedCopyText}
               variant="ghost"
               size="sm"
-              aria-label={copyAriaLabel}
               className="-my-1 -mr-1.5"
-              {...(copyLabel !== undefined ? { label: copyLabel } : {})}
+              {...(copyLabel === undefined ? { 'aria-label': copyAriaLabel } : { label: copyLabel })}
               {...(copiedLabel !== undefined ? { copiedLabel } : {})}
               {...(onCopy !== undefined ? { onCopy } : {})}
             />

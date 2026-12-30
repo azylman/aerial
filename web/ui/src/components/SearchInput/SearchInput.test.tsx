@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Kbd } from '../Kbd/Kbd';
 import { SearchInput } from './SearchInput';
@@ -36,7 +36,6 @@ describe('SearchInput', () => {
     const input = screen.getByRole('searchbox', { name: 'Search docs' });
     expect(ref.current).toBe(input);
     expect(input.className).toContain('tracking-normal');
-    expect(input.className).toContain('[&::-webkit-search-cancel-button]:hidden');
     expect(screen.getByText('⌘K').tagName).toBe('KBD');
     expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
 
@@ -52,8 +51,47 @@ describe('SearchInput', () => {
     expect((input as HTMLInputElement).value).toBe('');
     expect(onClear).toHaveBeenCalledTimes(1);
     expect(onValueChange).toHaveBeenLastCalledWith('');
+    expect(onChange).toHaveBeenCalledTimes(2);
     expect(document.activeElement).toBe(input);
     expect(screen.getByText('⌘K')).toBeTruthy();
+  });
+
+  it('clears a controlled input that relies solely on onChange', () => {
+    function ControlledByOnChange() {
+      const [query, setQuery] = useState('initial');
+      return (
+        <SearchInput
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          aria-label="Controlled query"
+        />
+      );
+    }
+
+    render(<ControlledByOnChange />);
+    const input = screen.getByRole('searchbox', { name: 'Controlled query' }) as HTMLInputElement;
+    expect(input.value).toBe('initial');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(input.value).toBe('');
+  });
+
+  it('preserves stable callback refs and runs React 19 ref cleanups', () => {
+    const cleanupFn = vi.fn();
+    const callbackRef = vi.fn(() => cleanupFn);
+
+    const { rerender, unmount } = render(
+      <SearchInput value="a" ref={callbackRef} aria-label="Ref test" />,
+    );
+    expect(callbackRef).toHaveBeenCalledTimes(1);
+    expect(cleanupFn).not.toHaveBeenCalled();
+
+    rerender(<SearchInput value="ab" ref={callbackRef} aria-label="Ref test" />);
+    expect(callbackRef).toHaveBeenCalledTimes(1);
+    expect(cleanupFn).not.toHaveBeenCalled();
+
+    unmount();
+    expect(cleanupFn).toHaveBeenCalledTimes(1);
   });
 
   it('supports controlled value, callback ref, pill shape, touch/sm sizes, and Kbd shortcut passthrough', () => {

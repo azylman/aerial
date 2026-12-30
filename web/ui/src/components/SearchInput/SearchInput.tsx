@@ -1,5 +1,6 @@
 import {
   isValidElement,
+  useCallback,
   useRef,
   useState,
   type ChangeEvent,
@@ -111,14 +112,24 @@ export function SearchInput({
   const hasValue = currentValue.length > 0;
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const setInputRef = (node: HTMLInputElement | null) => {
-    inputRef.current = node;
-    if (typeof ref === 'function') {
-      ref(node);
-    } else if (ref) {
-      ref.current = node;
-    }
-  };
+  const setInputRef = useCallback(
+    (node: HTMLInputElement | null) => {
+      inputRef.current = node;
+      if (typeof ref === 'function') {
+        const cleanup = ref(node);
+        if (typeof cleanup === 'function') {
+          return () => {
+            inputRef.current = null;
+            cleanup();
+          };
+        }
+      } else if (ref) {
+        ref.current = node;
+      }
+      return undefined;
+    },
+    [ref],
+  );
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const nextValue = event.target.value;
@@ -130,12 +141,17 @@ export function SearchInput({
   };
 
   const handleClear = () => {
-    if (!isControlled) {
-      setInternalValue('');
+    const input = inputRef.current;
+    if (input) {
+      const nativeValueSetter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      nativeValueSetter?.call(input, '');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
     }
     onClear?.();
-    onValueChange?.('');
-    inputRef.current?.focus();
   };
 
   const showClear = hasValue && !disabled && !readOnly;

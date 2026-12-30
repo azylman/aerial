@@ -62,7 +62,7 @@ describe('CodeBlock', () => {
     expect(codeEl?.className).toContain('whitespace-pre-wrap');
     expect(codeEl?.className).toContain('language-yaml');
 
-    const copyBtn = screen.getByRole('button', { name: 'Copy yaml code' });
+    const copyBtn = screen.getByRole('button', { name: 'Copy YAML' });
     await act(async () => {
       fireEvent.click(copyBtn);
       await Promise.resolve();
@@ -70,6 +70,7 @@ describe('CodeBlock', () => {
     expect(writeText).toHaveBeenCalledWith('kind: Deployment');
     expect(onCopy).toHaveBeenCalledWith(true);
     expect(copyBtn.textContent).toBe('Copied YAML');
+    expect(copyBtn.getAttribute('aria-label')).toBe('Copied YAML');
   });
 
   it('extracts text recursively from children and supports copyText override', async () => {
