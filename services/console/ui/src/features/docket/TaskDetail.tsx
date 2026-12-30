@@ -1,3 +1,4 @@
+import { StatusDot } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { DocketTaskCommentDTO, DocketTaskDTO } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -123,7 +124,7 @@ function TaskDetail({ id }: { readonly id: number }) {
   }
   return (
     <div className="docket-state flex flex-col items-center gap-[0.4rem] px-4 py-8 text-center font-[family-name:var(--font-mono)] text-ink-muted">
-      <span className="pulse-dot healthy" /> <span>LOADING TASK #{id}...</span>
+      <StatusDot tone="ok" size="sm" /> <span>LOADING TASK #{id}...</span>
     </div>
   );
 }

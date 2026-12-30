@@ -1,4 +1,4 @@
-import { cn, EmptyState, Progress } from '@aerial/ui';
+import { cn, EmptyState, Progress, StatusDot } from '@aerial/ui';
 import { type MouseEvent, memo } from 'react';
 import type { DeploymentStatus } from '../../api/types';
 import { TimerBadge } from '../../components/ElapsedTicker';
@@ -275,7 +275,7 @@ export const Deployments = memo(function Deployments() {
           variant="dashed"
           layout="horizontal"
           size="md"
-          icon={<span className="pulse-dot healthy" />}
+          icon={<StatusDot tone="ok" size="sm" />}
           title={<span className="font-normal text-ok">ALL SERVICES IN SYNC // NO PENDING DEPLOYS</span>}
           action={<div className="text-ink-muted">FLUX RECONCILING</div>}
           className="deploy-idle-card px-6 py-5 text-[0.85rem]"

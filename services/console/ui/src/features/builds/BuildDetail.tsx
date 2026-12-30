@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Button, Card, cn, Collapsible } from '@aerial/ui';
+import { Badge, type BadgeTone, Button, Card, cn, Collapsible, StatusDot } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -82,7 +82,7 @@ function TagSection({ label, tags, className }: { readonly label: string; readon
             key={i}
             tone={className.includes('file-tag') ? 'info' : 'accent'}
             size="sm"
-            className={cn(className, 'rounded-[4px] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] leading-normal')}
+            className={cn(className, 'px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] leading-normal')}
           >
             {tag}
           </Badge>
@@ -267,7 +267,7 @@ export const ChunkCard = memo(function ChunkCard({
             <Badge
               tone="info"
               size="sm"
-              className="chunk-effort-badge rounded-[4px] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.65rem] leading-normal"
+              className="chunk-effort-badge px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.65rem] leading-normal"
             >
               {chunk.effort}
             </Badge>
@@ -276,7 +276,7 @@ export const ChunkCard = memo(function ChunkCard({
             <Badge
               tone="neutral"
               size="sm"
-              className="chunk-repo-badge rounded-[4px] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.65rem] leading-normal text-ink-muted"
+              className="chunk-repo-badge px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.65rem] leading-normal text-ink-muted"
             >
               {chunk.repo}
             </Badge>
@@ -286,7 +286,7 @@ export const ChunkCard = memo(function ChunkCard({
             size="sm"
             className={cn(
               status.className,
-              'rounded-[4px] px-1.5 py-px font-[family-name:var(--font-mono)] text-[0.62rem] font-bold leading-[1.4]',
+              'px-1.5 py-px font-[family-name:var(--font-mono)] text-[0.62rem] font-bold leading-[1.4]',
             )}
           >
             {status.label}
@@ -366,7 +366,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
           <Badge
             tone="info"
             size="sm"
-            className="build-tier-badge rounded-[4px] px-[7px] py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] font-bold leading-normal"
+            className="build-tier-badge px-[7px] py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] font-bold leading-normal"
           >
             TIER {String(build.tier || 0)}
           </Badge>
@@ -414,7 +414,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
                   <Button
                     variant="secondary"
                     size="sm"
-                    className="chunk-back-btn h-auto self-start rounded-[6px] px-2.5 py-1 font-[family-name:var(--font-mono)] text-[0.75rem] font-semibold text-accent"
+                    className="chunk-back-btn h-auto self-start px-2.5 py-1 font-[family-name:var(--font-mono)] text-[0.75rem] font-semibold text-accent"
                     onClick={() => useConsoleStore.getState().openDrawer({ kind: 'build', id: build.id })}
                   >
                     ← Back to Build DAG
@@ -453,7 +453,7 @@ export function BuildDetail({ id, chunkId }: { readonly id: string; readonly chu
   }
   return (
     <div className="drawer-loading-box flex items-center gap-2 font-[family-name:var(--font-mono)] text-xs text-ink-muted">
-      <span className="pulse-dot healthy" /> <span>LOADING BUILD TELEMETRY // {id}...</span>
+      <StatusDot tone="ok" size="sm" /> <span>LOADING BUILD TELEMETRY // {id}...</span>
     </div>
   );
 }

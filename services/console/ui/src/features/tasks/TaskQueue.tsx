@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Card, cn, EmptyState } from '@aerial/ui';
+import { Badge, type BadgeTone, Card, cn, EmptyState, StatusDot } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { ActiveTaskStatus } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -52,7 +52,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
             className={cn(
               'task-trigger-badge',
               trigger.css,
-              'rounded-[4px] font-bold uppercase tracking-[0.5px]',
+              'font-bold uppercase tracking-[0.5px]',
             )}
             data-trigger={trigger.css}
           >
@@ -66,7 +66,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
             <Badge
               tone="danger"
               size="sm"
-              className="task-retry-badge rounded-[4px] font-bold"
+              className="task-retry-badge font-bold"
               title="Retry Attempt"
             >
               <Glyph name="refresh" /> RETRY #{m.retry}
@@ -80,7 +80,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
             size="sm"
             className={cn(
               m.pillClass,
-              'gap-1 rounded-[4px] font-bold tracking-[0.5px]',
+              'gap-1 font-bold tracking-[0.5px]',
             )}
           >
             <GlyphText icon={m.pillIcon} text={m.pillText} />
@@ -100,7 +100,7 @@ function TaskIdleCard() {
       variant="dashed"
       layout="horizontal"
       size="md"
-      icon={<span className="pulse-dot healthy" />}
+      icon={<StatusDot tone="ok" size="sm" />}
       title={<span className="font-normal text-ok">ALL WORKERS IDLE // NO PENDING TURNS</span>}
       action={<div className="text-ink-muted">DISPATCH POLLING QUEUE (1s)</div>}
       className="task-idle-card p-6 text-[0.85rem] tracking-[0.5px] max-md:flex-col max-md:items-start max-md:gap-2"
@@ -131,7 +131,7 @@ export const QueueBadge = memo(function QueueBadge({ id }: { readonly id: string
     <Badge
       tone={tone}
       size="sm"
-      className={cn(badge.className, 'rounded-[4px] px-2.5 py-1 text-[0.75rem] font-bold leading-normal')}
+      className={cn(badge.className, 'px-2.5 py-1 text-[0.75rem] font-bold leading-normal')}
       id={id}
     >
       <GlyphText icon={badge.icon} text={badge.text} />

@@ -46,7 +46,7 @@ afterEach(() => {
 
 const seed = (data: FactsAPIResponse): void => act(() => useConsoleStore.getState().setFacts(data));
 const nodes = (): string[] => [...document.querySelectorAll('.fact-category-tag')].map((el) => el.textContent ?? '');
-const search = (): HTMLInputElement => screen.getByRole('textbox', { name: 'Search memory facts' });
+const search = (): HTMLInputElement => screen.getByRole('searchbox', { name: 'Search memory facts' });
 
 describe('MemoryView lifecycle', () => {
   it.each([
@@ -228,10 +228,10 @@ describe('MemoryView actions', () => {
       fireEvent.click(graphBtn);
     });
     expect(graphBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(await screen.findByRole('textbox', { name: 'Search entity graph' })).toBeTruthy();
+    expect(await screen.findByRole('searchbox', { name: 'Search entity graph' })).toBeTruthy();
 
     fireEvent.click(factsBtn);
     expect(factsBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('textbox', { name: 'Search memory facts' })).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: 'Search memory facts' })).toBeTruthy();
   });
 });

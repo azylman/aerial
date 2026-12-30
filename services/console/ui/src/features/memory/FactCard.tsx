@@ -39,7 +39,7 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
           <Badge
             tone="info"
             size="sm"
-            className="fact-category-tag cat-system_config rounded-[4px] px-2 py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.5px]"
+            className="fact-category-tag cat-system_config px-2 py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.5px]"
           >
             NODE #{String(fact.id || 0)}
           </Badge>
@@ -61,7 +61,7 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
         <CopyButton
           text={fact.fact_text}
           ariaLabel="Copy fact text"
-          className="fact-copy-btn rounded-[6px] px-[0.65rem] py-[0.3rem] font-[family-name:var(--font-mono)] text-[0.65rem] font-bold"
+          className="fact-copy-btn px-[0.65rem] py-[0.3rem] font-[family-name:var(--font-mono)] text-[0.65rem] font-bold"
         />
       </div>
     </Card>

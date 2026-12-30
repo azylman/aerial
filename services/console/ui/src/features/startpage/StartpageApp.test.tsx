@@ -104,13 +104,13 @@ describe('StartpageApp', () => {
     expect(header.className).toContain('max-w-[1380px]');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aerial');
     expect(document.title).toBe('Aerial');
-    expect(document.querySelector('.brand-badge')).not.toBeNull();
+    expect(document.querySelector('svg[data-variant="gradient"][data-size="sm"]')).not.toBeNull();
     expect(screen.getByRole('searchbox', { name: 'Search services and bookmarks' })).toBeTruthy();
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.queryByLabelText('Agent Selector')).toBeNull();
     expect(screen.queryByText('Ready')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Switch to light theme' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Dark, switch to light theme' })).toBeTruthy();
   });
 
   it('syncs document.title, renders weather, up-count, and Refresh once in the top bar, and refreshes data', async () => {

@@ -250,7 +250,7 @@ describe('SchedulesView content', () => {
     const card = (el: Element) => ({
       className: [...el.classList].filter((c) => c === 'schedule-card' || c === 'cron-card' || c === 'oneshot-card').join(' '),
       badges: texts(el as HTMLElement, '.schedule-badge-group > span'),
-      dot: el.querySelector('.pulse-dot')?.className,
+      dot: el.querySelector('.schedule-status-group [data-tone]')?.getAttribute('data-tone'),
       countdown: texts(el as HTMLElement, '.schedule-countdown-badge'),
       title: texts(el as HTMLElement, '.schedule-title'),
       human: texts(el as HTMLElement, '.schedule-cron-human'),
@@ -263,7 +263,7 @@ describe('SchedulesView content', () => {
       {
         className: 'schedule-card cron-card',
         badges: ['CRON', 'aerial', 'UTC'],
-        dot: 'pulse-dot healthy',
+        dot: 'ok',
         countdown: ['in 10m 0s'],
         title: ['Morning standup digest'],
         human: ['Every day at 9:00 AM'],
@@ -275,7 +275,7 @@ describe('SchedulesView content', () => {
       {
         className: 'schedule-card cron-card',
         badges: ['CRON', 'aerial', 'America/Los_Angeles'],
-        dot: 'pulse-dot healthy',
+        dot: 'ok',
         countdown: ['in 10m 0s'],
         title: ['Garden check'],
         human: ['Every day at 9:00 AM'],
@@ -287,7 +287,7 @@ describe('SchedulesView content', () => {
       {
         className: 'schedule-card cron-card',
         badges: ['CRON', 'aerial', 'UTC'],
-        dot: 'pulse-dot unhealthy',
+        dot: 'danger',
         countdown: ['in 10m 0s'],
         title: ['RECURRING ROUTINE'],
         human: ['Every 15 minutes'],
@@ -299,7 +299,7 @@ describe('SchedulesView content', () => {
       {
         className: 'schedule-card oneshot-card',
         badges: ['ONE-SHOT', 'aerial'],
-        dot: 'pulse-dot healthy',
+        dot: 'ok',
         countdown: ['in 30m 0s'],
         title: ['ONE-TIME REMINDER'],
         human: ['Single Execution Timer'],
@@ -311,7 +311,7 @@ describe('SchedulesView content', () => {
       {
         className: 'schedule-card oneshot-card',
         badges: ['ONE-SHOT', 'aerial'],
-        dot: 'pulse-dot healthy',
+        dot: 'ok',
         countdown: ['in 30m 0s'],
         title: ['ONE-TIME REMINDER'],
         human: ['Single Execution Timer'],
@@ -497,7 +497,7 @@ describe('SchedulesView filters', () => {
       fireEvent.click(btn);
     }
     if (search)
-      fireEvent.change(screen.getByRole('textbox', { name: 'Search schedules' }), { target: { value: search } });
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search schedules' }), { target: { value: search } });
     expect({
       ids: ids(container),
       runs: container.querySelectorAll('.run-card').length,
@@ -518,7 +518,7 @@ describe('SchedulesView filters', () => {
   it('highlights matches and clears them with the clear button', () => {
     const { container } = render(<SchedulesView />);
     seed(schedules(), runs());
-    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Search schedules' });
+    const input = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search schedules' });
     fireEvent.change(input, { target: { value: 'Garden' } });
     expect(texts(container, 'mark.cyber-highlight')).toEqual(['Garden', 'garden', 'garden', 'garden']);
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
@@ -531,8 +531,8 @@ describe('SchedulesView filters', () => {
     expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
   });
 
-  // A query change reaches only the toolbar (search, clear and sync icons) and the highlight
-  // leaves: cards that stay visible keep their DOM node and their bodies do not re-render.
+  // A query change reaches only the toolbar (sync icon; SearchInput renders inline SVGs) and the
+  // highlight leaves: cards that stay visible keep their DOM node and their bodies do not re-render.
   it.each([
     {
       name: 'narrowing',
@@ -551,7 +551,7 @@ describe('SchedulesView filters', () => {
   ])('$name keeps visible cards in place', ({ from, to, wantIds, wantMarks }) => {
     const { container } = render(<SchedulesView />);
     seed(schedules(), runs());
-    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Search schedules' });
+    const input = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search schedules' });
     fireEvent.change(input, { target: { value: from } });
     const cardFor = (id: string) =>
       [...container.querySelectorAll('.schedule-card')].find((el) => PROMPT_IDS.get(el.querySelector('.schedule-prompt-body')?.textContent?.trim() ?? '') === id);
@@ -563,7 +563,7 @@ describe('SchedulesView filters', () => {
       sameNode: cardFor('cron-b') === before,
       marks: texts(container, '#schedules-grid mark.cyber-highlight'),
       icons: iconRenders,
-    }).toEqual({ ids: wantIds, sameNode: true, marks: wantMarks, icons: ['search', 'x', 'refresh'] });
+    }).toEqual({ ids: wantIds, sameNode: true, marks: wantMarks, icons: ['refresh'] });
   });
 
   it("'/' focuses the search box and Escape clears it", () => {
@@ -573,7 +573,7 @@ describe('SchedulesView filters', () => {
     }
     const { container } = render(<Harness />);
     seed(schedules(), runs());
-    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Search schedules' });
+    const input = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search schedules' });
     fireEvent.keyDown(window, { key: '/' });
     expect(document.activeElement).toBe(input);
     fireEvent.change(input, { target: { value: 'zzz' } });

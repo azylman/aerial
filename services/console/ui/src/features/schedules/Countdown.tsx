@@ -32,7 +32,7 @@ export const CountdownBadge = memo(function CountdownBadge({ target }: { readonl
       className={cn(
         'schedule-countdown-badge',
         cd.cssClass,
-        'rounded-[6px] px-2 py-[3px] font-[family-name:var(--font-mono)] text-[0.72rem] font-bold leading-normal tracking-[0.5px] transition-[background-color,border-color,color] duration-300 ease-out tabular-nums motion-reduce:transition-none',
+        'px-2 py-[3px] font-[family-name:var(--font-mono)] text-[0.72rem] font-bold leading-normal tracking-[0.5px] transition-[background-color,border-color,color] duration-300 ease-out tabular-nums motion-reduce:transition-none',
         style.extra,
       )}
     >

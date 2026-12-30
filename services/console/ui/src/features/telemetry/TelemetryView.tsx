@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Button, Card, cn, EmptyState } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Button, Card, cn, EmptyState, StatusDot } from '@aerial/ui';
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { Icon, type IconName } from '../../components/Icon';
@@ -37,7 +37,7 @@ const SECTION_HEADING_CLASS = 'font-[family-name:var(--font-heading)] text-[1.1r
 const SECTION_ACTIONS_CLASS = 'section-actions section-header-actions flex shrink-0 items-center gap-2';
 
 const EXPAND_BTN_CLASS =
-  'task-inspect-btn expand-tasks-btn h-auto min-h-0 gap-[0.35rem] rounded-[6px] px-[10px] py-1 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold';
+  'task-inspect-btn expand-tasks-btn h-auto min-h-0 gap-[0.35rem] px-[10px] py-1 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold';
 
 const OVERVIEW_STATUS_TONE: Readonly<Record<string, BadgeTone>> = {
   running: 'warn',
@@ -259,7 +259,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
           </div>
         ) : panel === 'loading' ? (
           <div className={OVERVIEW_LOADING_CLASS}>
-            <span className="pulse-dot healthy" /> Loading builds...
+            <StatusDot tone="ok" size="sm" /> Loading builds...
           </div>
         ) : panel === 'idle' ? (
           <EmptyState
@@ -310,7 +310,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                           <Badge
                             tone={OVERVIEW_STATUS_TONE[badge.tone] ?? 'neutral'}
                             size="sm"
-                            className={`overview-status-pill status-${badge.tone} rounded-[4px] px-[7px] font-[family-name:var(--font-mono)] text-[0.68rem] font-bold uppercase tracking-[0.5px]`}
+                            className={`overview-status-pill status-${badge.tone} px-[7px] font-[family-name:var(--font-mono)] text-[0.68rem] font-bold uppercase tracking-[0.5px]`}
                           >
                             {badge.label}
                           </Badge>
@@ -327,7 +327,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
                       ) : isPending ? (
                         <div className={OVERVIEW_LOADING_CLASS}>
-                          <span className="pulse-dot healthy" /> Loading build chunks...
+                          <StatusDot tone="ok" size="sm" /> Loading build chunks...
                         </div>
                       ) : hasFailed ? (
                         <div className={OVERVIEW_ERROR_CLASS}>Failed to load build chunks: {failed.error}</div>

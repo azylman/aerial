@@ -1,4 +1,4 @@
-import { cn } from '@aerial/ui';
+import { cn, StatusDot, type StatusDotTone } from '@aerial/ui';
 import { type KeyboardEvent, memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { formatUptime } from '../../lib/formatters';
@@ -10,6 +10,12 @@ import { selectService, selectServices } from './selectors';
 
 const openDrawerFor = (name: string): void => useConsoleStore.getState().openDrawer({ kind: 'service', name });
 
+const SERVICE_DOT_TONE: Readonly<Record<string, StatusDotTone>> = {
+  healthy: 'ok',
+  degraded: 'warn',
+  down: 'danger',
+  unhealthy: 'danger',
+};
 const SERVICE_BADGE_CLASS: Readonly<Record<string, string>> = {
   healthy: 'border border-[rgb(var(--ae-ok-rgb)/0.3)] bg-[rgb(var(--ae-ok-rgb)/0.12)] text-[var(--accent-emerald)]',
   degraded: 'border border-[rgb(var(--ae-warn-rgb)/0.3)] bg-[rgb(var(--ae-warn-rgb)/0.12)] text-[var(--accent-amber)]',
@@ -48,7 +54,11 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
         <span className="service-uptime whitespace-nowrap font-[family-name:var(--font-mono)] text-[0.7rem] text-[var(--text-dim)] tabular-nums">
           {formatUptime(svc.uptime_seconds)}
         </span>
-        <span className={`pulse-dot ${svc.status}`} />
+        <StatusDot
+          tone={SERVICE_DOT_TONE[svc.status] ?? 'neutral'}
+          size="sm"
+          pulse={svc.status === 'unhealthy' || svc.status === 'down'}
+        />
         {svc.status !== 'healthy' && (
           <span
             className={`badge ${svc.status} ${cn(

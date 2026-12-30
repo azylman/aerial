@@ -1,4 +1,4 @@
-import { Banner, Button, Card, cn, EmptyState, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Banner, Button, Card, cn, EmptyState, SearchInput, Skeleton, StatusDot, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildsAPIResponse, VanadisBuildDTO } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -139,36 +139,23 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
       size="sm"
       className="builds-toolbar-card mb-3 flex-row flex-wrap items-center justify-between gap-3 px-[0.85rem] py-[0.6rem]"
     >
-      <div className="toolbar-search-wrap relative flex min-w-[min(280px,100%)] flex-1 items-center">
-        <span className="search-icon pointer-events-none absolute left-4 inline-flex items-center text-[0.95rem] text-accent opacity-80">
-          <Icon name="search" />
-        </span>
-        <input
-          ref={inputRef}
-          type="text"
-          id="builds-search-input"
-          className="cyber-input"
-          placeholder="Search builds, repos, or objectives (press '/' to focus)..."
-          aria-label="Search builds"
-          autoComplete="off"
-          spellCheck={false}
-          value={search}
-          onChange={(e) => onSearch(e.target.value)}
-        />
-        {search ? (
-          <button
-            type="button"
-            className="search-clear-btn absolute right-3 inline-flex cursor-pointer items-center border-none bg-transparent text-[1.3rem] leading-none text-ink-muted hover:text-accent"
-            aria-label="Clear search"
-            onClick={() => {
-              onSearch('');
-              inputRef.current?.focus();
-            }}
-          >
-            <Icon name="x" size={18} />
-          </button>
-        ) : null}
-      </div>
+      <SearchInput
+        ref={inputRef}
+        id="builds-search-input"
+        size="md"
+        shortcut="/"
+        placeholder="Search builds, repos, or objectives (press '/' to focus)..."
+        aria-label="Search builds"
+        autoComplete="off"
+        spellCheck={false}
+        value={search}
+        onValueChange={onSearch}
+        onClear={() => {
+          onSearch('');
+          inputRef.current?.focus();
+        }}
+        className="min-w-[min(280px,100%)] flex-1 border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)]"
+      />
       <div className="toolbar-actions flex items-center gap-2">
         <Button
           variant="secondary"
@@ -268,7 +255,7 @@ function BuildsUnavailable({ error }: { readonly error: string }) {
       role="alert"
     >
       <div className="idle-indicator flex items-center gap-2.5 text-ok">
-        <span className="pulse-dot unhealthy" /> <span>Unable to reach Vanadis</span>
+        <StatusDot tone="danger" size="sm" pulse /> <span>Unable to reach Vanadis</span>
       </div>
       <div>Error: {error}</div>
     </Card>
@@ -281,7 +268,7 @@ function NoBuilds() {
       variant="dashed"
       layout="horizontal"
       size="md"
-      icon={<span className="pulse-dot healthy" />}
+      icon={<StatusDot tone="ok" size="sm" />}
       title={<span className="font-normal text-ok">No builds match your filters</span>}
       action={<div className="text-ink-muted">No active or queued builds</div>}
       className="task-idle-card builds-empty-card col-span-full p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"
