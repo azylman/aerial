@@ -235,9 +235,10 @@ export function FactoryStepper() {
         className="gap-6"
       >
         <Tabs.List
+          variant="plain"
           activateOnFocus
           aria-label="Software Factory Stages"
-          className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] items-stretch gap-3 border-b-0"
+          className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] items-stretch gap-3"
         >
           {FACTORY_STAGES.map((stage) => {
             const isActive = stage.id === activeStageId;

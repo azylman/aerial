@@ -864,9 +864,10 @@ export function App({
               {setupComplete ? (
                 <>
                   <Toolbar.Root
+                    variant="plain"
                     aria-label="Quick actions"
                     className={cn(
-                      'grid gap-2 rounded-none border-0 bg-transparent p-0',
+                      'grid gap-2',
                       hasDiscordLink ? 'grid-cols-2' : 'grid-cols-1',
                     )}
                   >
@@ -1011,6 +1012,7 @@ export function App({
                 </Card>
               )}
               <Toolbar.Root
+                variant="plain"
                 aria-label="Service controls"
                 className="grid grid-cols-2 gap-[3px] rounded-lg border border-border bg-[var(--ae-segmented-track)] p-[3px]"
               >

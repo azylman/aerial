@@ -28,19 +28,21 @@ const GROUP_BASE_CLASSES =
 
 const GROUP_VARIANT_CLASSES: Record<ToggleVariant, string> = {
   pill: 'flex-wrap gap-1.5',
-  segmented: 'gap-0.5 rounded-lg border border-border bg-surface-elevated p-0.5',
-  'segmented-pill': 'gap-0.5 rounded-full border border-border bg-surface-elevated p-0.5',
+  segmented:
+    'gap-0.5 rounded-full border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-[3px] backdrop-blur-[18px] backdrop-saturate-[160%]',
+  'segmented-pill':
+    'gap-0.5 rounded-full border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-[3px] backdrop-blur-[18px] backdrop-saturate-[160%]',
 };
 
 const TOGGLE_BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 font-medium whitespace-nowrap select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 font-medium whitespace-nowrap select-none transition-[background-color,border-color,box-shadow,color,opacity,scale] duration-200 ease-[var(--ae-ease-spring)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const TOGGLE_VARIANT_CLASSES: Record<ToggleVariant, string> = {
   pill: 'rounded-full border border-border bg-surface text-ink-muted hover:border-accent/50 hover:text-ink data-[pressed]:border-transparent data-[pressed]:bg-accent data-[pressed]:text-canvas',
   segmented:
-    'rounded-md border border-transparent bg-transparent text-ink-muted hover:text-ink data-[pressed]:border-border data-[pressed]:bg-surface data-[pressed]:text-ink data-[pressed]:shadow-xs',
+    'rounded-full border border-transparent bg-transparent text-ink-muted hover:text-ink data-[pressed]:border-[var(--ae-control-segment-border)] data-[pressed]:bg-[var(--ae-control-segment-bg)] data-[pressed]:text-ink data-[pressed]:shadow-[var(--ae-control-segment-shadow)]',
   'segmented-pill':
-    'rounded-full border border-transparent bg-transparent text-ink-muted hover:text-ink data-[pressed]:border-border data-[pressed]:bg-surface data-[pressed]:text-ink data-[pressed]:shadow-xs',
+    'rounded-full border border-transparent bg-transparent text-ink-muted hover:text-ink data-[pressed]:border-[var(--ae-control-segment-border)] data-[pressed]:bg-[var(--ae-control-segment-bg)] data-[pressed]:text-ink data-[pressed]:shadow-[var(--ae-control-segment-shadow)]',
 };
 
 const TOGGLE_SIZE_CLASSES: Record<ToggleSize, string> = {

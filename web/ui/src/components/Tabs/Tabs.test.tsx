@@ -69,4 +69,23 @@ describe('Tabs', () => {
     expect(second.getAttribute('data-size')).toBe('md');
     expect(second.className).toContain('h-9');
   });
+
+  it('supports unframed plain Tabs.List variant without capsule rail chrome', () => {
+    render(
+      <Tabs.Root defaultValue="a">
+        <Tabs.List variant="plain" aria-label="Unframed tabs">
+          <Tabs.Tab value="a">A</Tabs.Tab>
+          <Tabs.Tab value="b">B</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="a">Panel A</Tabs.Panel>
+        <Tabs.Panel value="b">Panel B</Tabs.Panel>
+      </Tabs.Root>,
+    );
+
+    const list = screen.getByRole('tablist', { name: 'Unframed tabs' });
+    expect(list.getAttribute('data-variant')).toBe('plain');
+    expect(list.className).not.toContain('rounded-full');
+    expect(list.className).not.toContain('backdrop-blur');
+    expect(list.className).not.toContain('--ae-control-track-bg');
+  });
 });

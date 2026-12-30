@@ -165,6 +165,7 @@ export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }
       className={mobile ? 'gap-0 md:hidden' : 'w-full gap-0 max-md:hidden data-[orientation=vertical]:flex-col'}
     >
       <Tabs.List
+        variant="plain"
         id={mobile ? undefined : 'command-rail-nav'}
         className={
           mobile

@@ -1,5 +1,6 @@
 import { Button as BaseButton } from '@base-ui/react/button';
 import { cn } from '../../lib/cn';
+import { handleSpecularPointerMove } from '../../lib/specular';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'touch';
@@ -11,16 +12,17 @@ export interface ButtonProps extends BaseButton.Props {
 }
 
 const BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border font-medium whitespace-nowrap select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border font-medium whitespace-nowrap select-none transition-[background-color,border-color,box-shadow,color,opacity,scale] duration-200 ease-[var(--ae-ease-spring)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'border-black/10 bg-[var(--ae-accent-solid)] text-[var(--ae-accent-fg)] hover:bg-[var(--ae-accent-solid-hover)] active:opacity-90 dark:border-white/15',
+    'ae-glass-specular border-[var(--ae-control-primary-border)] bg-[var(--ae-control-primary-bg)] text-[var(--ae-accent-fg)] shadow-[var(--ae-control-primary-shadow)] hover:scale-[1.025] hover:bg-[var(--ae-control-primary-bg-hover)] hover:shadow-[var(--ae-control-primary-shadow-hover)] active:scale-[0.96] active:opacity-90 data-[disabled]:border-transparent data-[disabled]:bg-[var(--ae-accent-solid)] data-[disabled]:shadow-none data-[disabled]:hover:scale-100 data-[disabled]:active:scale-100 motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
   secondary:
-    'border-border bg-surface-elevated text-ink hover:border-accent/50 hover:bg-surface active:opacity-90',
+    'ae-glass-specular border-[var(--ae-control-secondary-border)] bg-[var(--ae-control-secondary-bg)] text-ink shadow-[var(--ae-control-secondary-shadow)] backdrop-blur-[10px] hover:scale-[1.025] hover:border-[var(--ae-control-secondary-border-hover)] hover:bg-[var(--ae-control-secondary-bg-hover)] active:scale-[0.96] active:opacity-90 data-[disabled]:shadow-none data-[disabled]:hover:scale-100 data-[disabled]:active:scale-100 motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
   ghost:
     'border-transparent bg-transparent text-ink-muted hover:bg-surface-elevated hover:text-ink active:opacity-90',
-  danger: 'border-transparent bg-danger text-canvas hover:opacity-90 active:opacity-85',
+  danger:
+    'ae-glass-specular border-[var(--ae-control-danger-border)] bg-[var(--ae-control-danger-bg)] text-canvas shadow-[var(--ae-control-danger-shadow)] hover:scale-[1.025] hover:opacity-95 active:scale-[0.96] active:opacity-85 data-[disabled]:border-transparent data-[disabled]:bg-danger data-[disabled]:shadow-none data-[disabled]:hover:scale-100 data-[disabled]:active:scale-100 motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -67,12 +69,14 @@ export function Button({
   disabled = false,
   focusableWhenDisabled,
   className,
+  onPointerMove,
   children,
   ...props
 }: ButtonProps) {
   const isDisabled = disabled || loading;
   const isFocusableWhenDisabled = focusableWhenDisabled ?? loading;
   const composedClasses = cn(BASE_CLASSES, VARIANT_CLASSES[variant], SIZE_CLASSES[size]);
+  const trackSpecular = variant !== 'ghost' && !isDisabled;
 
   return (
     <BaseButton
@@ -82,6 +86,12 @@ export function Button({
       data-variant={variant}
       data-size={size}
       data-loading={loading ? 'true' : undefined}
+      onPointerMove={(event) => {
+        if (trackSpecular) {
+          handleSpecularPointerMove(event);
+        }
+        onPointerMove?.(event);
+      }}
       className={
         typeof className === 'function'
           ? (state) => cn(composedClasses, className(state))

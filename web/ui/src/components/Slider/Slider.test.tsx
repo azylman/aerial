@@ -121,7 +121,8 @@ describe('Slider', () => {
     expect(track?.getAttribute('data-size')).toBe('touch');
     expect(track?.className).toContain('h-3');
     expect(thumb?.getAttribute('data-size')).toBe('touch');
-    expect(thumb?.className).toContain('size-7');
+    expect(thumb?.className).toContain('h-7');
+    expect(thumb?.className).toContain('w-10');
     expect(thumb?.className).toContain('[-webkit-tap-highlight-color:transparent]');
 
     expect(document.querySelector('.md-control')?.getAttribute('data-size')).toBe('md');

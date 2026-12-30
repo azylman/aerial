@@ -10,7 +10,7 @@ export interface SwitchProps extends Omit<BaseSwitch.Root.Props, 'children'> {
 }
 
 const ROOT_BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center rounded-full border border-border bg-surface-elevated p-0.5 transition-[background-color,border-color,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-transparent data-[checked]:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'inline-flex shrink-0 cursor-pointer items-center rounded-full border border-[var(--ae-control-switch-border)] bg-[var(--ae-control-switch-bg)] p-0.5 transition-[background-color,border-color,box-shadow,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-[var(--ae-control-switch-checked-border)] data-[checked]:bg-[var(--ae-control-switch-checked-bg)] data-[checked]:shadow-[var(--ae-control-switch-checked-shadow)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[disabled]:shadow-none motion-reduce:transition-none';
 
 const ROOT_SIZE_CLASSES: Record<SwitchSize, string> = {
   sm: 'h-5 w-9',
@@ -20,7 +20,7 @@ const ROOT_SIZE_CLASSES: Record<SwitchSize, string> = {
 };
 
 const THUMB_BASE_CLASSES =
-  'pointer-events-none block rounded-full bg-ink shadow-xs transition-transform duration-150 ease-out data-[checked]:bg-canvas motion-reduce:transition-none';
+  'pointer-events-none block rounded-full bg-[var(--ae-control-thumb-bg)] shadow-[var(--ae-control-thumb-shadow)] transition-[translate,box-shadow] duration-300 ease-[var(--ae-ease-spring)] motion-reduce:transition-none';
 
 const THUMB_SIZE_CLASSES: Record<SwitchSize, string> = {
   sm: 'size-3.5 data-[checked]:translate-x-4',
