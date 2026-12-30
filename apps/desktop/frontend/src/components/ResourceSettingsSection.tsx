@@ -289,7 +289,7 @@ export function ResourceSettingsSection({
   return (
     <section className="flex flex-col gap-1.5" aria-label="Performance">
       <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Performance</h2>
-      <Card size="sm" className="gap-0 p-0">
+      <Card size="sm" padding="none">
         {supportsResourceProfile ? (
           <div className="flex min-w-0 flex-col items-stretch gap-2.5 px-3.5 py-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -343,6 +343,7 @@ export function ResourceSettingsSection({
 
             <div className="flex flex-col gap-3 pt-0.5">
               <Slider.Root
+                size="sm"
                 min={limits.min_cpus}
                 max={cpuSliderMax}
                 step={1}
@@ -357,22 +358,22 @@ export function ResourceSettingsSection({
                 className="gap-[5px]"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <Slider.Label className="text-xs font-medium text-ink">
-                    CPU cores
-                  </Slider.Label>
-                  <Slider.Value className="shrink-0 text-xs font-semibold text-ink tabular-nums">
+                  <Slider.Label>CPU cores</Slider.Label>
+                  <Slider.Value className="shrink-0">
                     {(_, values) => {
                       const val = values[0] ?? activeCpus;
                       return `${val} ${val === 1 ? 'core' : 'cores'}`;
                     }}
                   </Slider.Value>
                 </div>
-                <Slider.Control className="h-[18px] py-0">
-                  <Slider.Track
-                    className="resource-zone-track h-1.5 bg-transparent"
+                <Slider.Control>
+                  <div
+                    aria-hidden="true"
+                    className="resource-zone-track pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full border border-[var(--ae-control-well-border)] shadow-[var(--ae-control-well-shadow)]"
                     style={cpuZoneStyle}
-                  >
-                    <Slider.Indicator className="rounded-l-full" />
+                  />
+                  <Slider.Track variant="transparent">
+                    <Slider.Indicator />
                     {cpuPips.map((pip) => (
                       <span
                         key={pip.value}
@@ -384,7 +385,6 @@ export function ResourceSettingsSection({
                     <Slider.Thumb
                       id="vm-cpu-slider"
                       getAriaValueText={(_, value) => `${value} ${value === 1 ? 'core' : 'cores'}`}
-                      className="size-3.5"
                     />
                   </Slider.Track>
                 </Slider.Control>
@@ -410,6 +410,7 @@ export function ResourceSettingsSection({
               </Slider.Root>
 
               <Slider.Root
+                size="sm"
                 min={limits.min_memory_gib}
                 max={memSliderMax}
                 step={1}
@@ -424,19 +425,19 @@ export function ResourceSettingsSection({
                 className="gap-[5px]"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <Slider.Label className="text-xs font-medium text-ink">
-                    Memory
-                  </Slider.Label>
-                  <Slider.Value className="shrink-0 text-xs font-semibold text-ink tabular-nums">
+                  <Slider.Label>Memory</Slider.Label>
+                  <Slider.Value className="shrink-0">
                     {(_, values) => `${values[0] ?? activeMemoryGib} GB`}
                   </Slider.Value>
                 </div>
-                <Slider.Control className="h-[18px] py-0">
-                  <Slider.Track
-                    className="resource-zone-track h-1.5 bg-transparent"
+                <Slider.Control>
+                  <div
+                    aria-hidden="true"
+                    className="resource-zone-track pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full border border-[var(--ae-control-well-border)] shadow-[var(--ae-control-well-shadow)]"
                     style={memZoneStyle}
-                  >
-                    <Slider.Indicator className="rounded-l-full" />
+                  />
+                  <Slider.Track variant="transparent">
+                    <Slider.Indicator />
                     {memPips.map((pip) => (
                       <span
                         key={pip.value}
@@ -448,7 +449,6 @@ export function ResourceSettingsSection({
                     <Slider.Thumb
                       id="vm-memory-slider"
                       getAriaValueText={(_, value) => `${value} GB`}
-                      className="size-3.5"
                     />
                   </Slider.Track>
                 </Slider.Control>
@@ -486,84 +486,82 @@ export function ResourceSettingsSection({
           </div>
         ) : null}
 
-        <Field.Root
-          size="sm"
-          disabled={concurrencyDisabled}
+        <div
           className={cn(
-            'flex min-w-0 flex-col items-stretch gap-2.5 px-3.5 py-2.5',
+            'min-w-0 px-3.5 py-2.5',
             supportsResourceProfile && 'border-t border-border',
           )}
         >
-          <Slider.Root
-            min={concurrencyMin}
-            max={concurrencyMax}
-            step={1}
-            value={concurrencyValue}
-            disabled={concurrencyDisabled}
-            onValueChange={(nextValue) => {
-              setDraftChunks(nextValue);
-            }}
-            onValueCommitted={(nextValue) => {
-              void handleCommitBuildConcurrency(nextValue);
-            }}
-            className="gap-2.5"
-          >
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <IconBadge tone="accent" size="xs" aria-hidden="true">
-                {CONCURRENCY_ICON}
-              </IconBadge>
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <div className="flex items-center justify-between gap-2">
-                  <Slider.Label className="text-[13px] font-medium text-ink">
-                    Max parallel chunks per build
-                  </Slider.Label>
-                  {concurrencyState.kind === 'ready' ? (
-                    <Slider.Value className="shrink-0 text-xs font-semibold text-ink tabular-nums">
-                      {(_, values) => {
-                        const val = values[0] ?? concurrencyValue;
-                        return `${val} ${val === 1 ? 'chunk' : 'chunks'}`;
-                      }}
-                    </Slider.Value>
-                  ) : concurrencyState.kind === 'loading' ? (
-                    <Spinner size="xs" label="Loading..." srOnly={false} />
-                  ) : (
-                    <span className="shrink-0 text-xs font-semibold text-ink tabular-nums">
-                      Unavailable
-                    </span>
-                  )}
+          <Field.Root size="sm" disabled={concurrencyDisabled} className="gap-2.5">
+            <Slider.Root
+              size="sm"
+              min={concurrencyMin}
+              max={concurrencyMax}
+              step={1}
+              value={concurrencyValue}
+              disabled={concurrencyDisabled}
+              onValueChange={(nextValue) => {
+                setDraftChunks(nextValue);
+              }}
+              onValueCommitted={(nextValue) => {
+                void handleCommitBuildConcurrency(nextValue);
+              }}
+              className="gap-2.5"
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <IconBadge tone="accent" size="xs" aria-hidden="true">
+                  {CONCURRENCY_ICON}
+                </IconBadge>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Slider.Label>Max parallel chunks per build</Slider.Label>
+                    {concurrencyState.kind === 'ready' ? (
+                      <Slider.Value className="shrink-0">
+                        {(_, values) => {
+                          const val = values[0] ?? concurrencyValue;
+                          return `${val} ${val === 1 ? 'chunk' : 'chunks'}`;
+                        }}
+                      </Slider.Value>
+                    ) : concurrencyState.kind === 'loading' ? (
+                      <Spinner size="xs" label="Loading..." srOnly={false} />
+                    ) : (
+                      <span className="shrink-0 text-xs font-semibold text-ink tabular-nums">
+                        Unavailable
+                      </span>
+                    )}
+                  </div>
+                  <Field.Description>
+                    {concurrencyState.kind === 'unavailable'
+                      ? 'Start Aerial and complete setup to configure build concurrency.'
+                      : 'Applies within ~1 min (no restart needed).'}
+                  </Field.Description>
                 </div>
-                <Field.Description className="text-[11px] leading-[1.4] text-ink-muted">
-                  {concurrencyState.kind === 'unavailable'
-                    ? 'Start Aerial and complete setup to configure build concurrency.'
-                    : 'Applies within ~1 min (no restart needed).'}
-                </Field.Description>
               </div>
-            </div>
 
-            <Slider.Control className="h-[18px] py-0">
-              <Slider.Track className="h-1.5">
-                <Slider.Indicator />
-                <Slider.Thumb
-                  id="build-concurrency-slider"
-                  getAriaValueText={(_, value) => `${value} ${value === 1 ? 'chunk' : 'chunks'}`}
-                  className="size-3.5"
-                />
-              </Slider.Track>
-            </Slider.Control>
-          </Slider.Root>
+              <Slider.Control>
+                <Slider.Track>
+                  <Slider.Indicator />
+                  <Slider.Thumb
+                    id="build-concurrency-slider"
+                    getAriaValueText={(_, value) => `${value} ${value === 1 ? 'chunk' : 'chunks'}`}
+                  />
+                </Slider.Track>
+              </Slider.Control>
+            </Slider.Root>
 
-          {concurrencyState.kind === 'ready' && concurrencyState.saving ? (
-            <p className="m-0 inline-flex items-center gap-1.5 text-[11px] text-ink-muted" role="status">
-              <Spinner size="xs" />
-              <span>Saving build concurrency...</span>
-            </p>
-          ) : null}
-          {concurrencyState.kind === 'ready' && concurrencyState.error ? (
-            <Field.Error match className="m-0 text-[11px] font-normal text-danger" role="alert">
-              {concurrencyState.error}
-            </Field.Error>
-          ) : null}
-        </Field.Root>
+            {concurrencyState.kind === 'ready' && concurrencyState.saving ? (
+              <p className="m-0 inline-flex items-center gap-1.5 text-[11px] text-ink-muted" role="status">
+                <Spinner size="xs" />
+                <span>Saving build concurrency...</span>
+              </p>
+            ) : null}
+            {concurrencyState.kind === 'ready' && concurrencyState.error ? (
+              <Field.Error match role="alert">
+                {concurrencyState.error}
+              </Field.Error>
+            ) : null}
+          </Field.Root>
+        </div>
       </Card>
     </section>
   );
