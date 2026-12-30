@@ -3,7 +3,7 @@ import { Toggle as BaseToggle } from '@base-ui/react/toggle';
 import { ToggleGroup as BaseToggleGroup } from '@base-ui/react/toggle-group';
 import { cn } from '../../lib/cn';
 
-export type ToggleVariant = 'pill' | 'segmented';
+export type ToggleVariant = 'pill' | 'segmented' | 'segmented-pill';
 export type ToggleSize = 'sm' | 'md' | 'touch';
 
 interface ToggleGroupContextValue {
@@ -30,6 +30,8 @@ const GROUP_VARIANT_CLASSES: Record<ToggleVariant, string> = {
   pill: 'flex-wrap gap-1.5',
   segmented:
     'gap-0.5 rounded-full border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-[3px] backdrop-blur-[18px] backdrop-saturate-[160%]',
+  'segmented-pill':
+    'gap-0.5 rounded-full border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-[3px] backdrop-blur-[18px] backdrop-saturate-[160%]',
 };
 
 const TOGGLE_BASE_CLASSES =
@@ -38,6 +40,8 @@ const TOGGLE_BASE_CLASSES =
 const TOGGLE_VARIANT_CLASSES: Record<ToggleVariant, string> = {
   pill: 'rounded-full border border-border bg-surface text-ink-muted hover:border-accent/50 hover:text-ink data-[pressed]:border-transparent data-[pressed]:bg-accent data-[pressed]:text-canvas',
   segmented:
+    'rounded-full border border-transparent bg-transparent text-ink-muted hover:text-ink data-[pressed]:border-[var(--ae-control-segment-border)] data-[pressed]:bg-[var(--ae-control-segment-bg)] data-[pressed]:text-ink data-[pressed]:shadow-[var(--ae-control-segment-shadow)]',
+  'segmented-pill':
     'rounded-full border border-transparent bg-transparent text-ink-muted hover:text-ink data-[pressed]:border-[var(--ae-control-segment-border)] data-[pressed]:bg-[var(--ae-control-segment-bg)] data-[pressed]:text-ink data-[pressed]:shadow-[var(--ae-control-segment-shadow)]',
 };
 

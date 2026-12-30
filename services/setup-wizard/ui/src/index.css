@@ -3,11 +3,8 @@
 @source "../../../../web/ui/src";
 
 :root {
-  --ae-card-bg: rgb(var(--ae-surface-rgb) / 0.72);
-  --ae-hairline: var(--ae-glass-hairline);
   --ae-inset-fill: rgb(255 255 255 / 0.032);
   --ae-device-code-bg: rgb(255 255 255 / 0.032);
-  --ae-card-highlight: var(--ae-glass-highlight);
   --ae-subtle-ink: #b4bcd0;
   --ae-squircle-specular: inset 0 1px 0 rgb(255 255 255 / 0.14);
   --wizard-backdrop:
@@ -18,7 +15,6 @@
 
 :root[data-theme='light'],
 html.light {
-  --ae-card-bg: rgb(var(--ae-surface-rgb) / 0.78);
   --ae-inset-fill: var(--ae-glass-inset);
   --ae-device-code-bg: rgb(255 255 255 / 0.78);
   --ae-subtle-ink: #475569;

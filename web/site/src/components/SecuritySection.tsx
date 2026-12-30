@@ -104,8 +104,9 @@ export function SecuritySection() {
           <Card
             key={pillar.id}
             size="md"
+            interactive
             role="article"
-            className="gap-[0.9rem] rounded-xl p-6 transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55"
+            className="gap-[0.9rem] rounded-xl p-6"
             data-testid={`security-card-${pillar.id}`}
           >
             <div className="flex items-center gap-[0.85rem]">
