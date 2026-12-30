@@ -1,4 +1,4 @@
-import { Badge, Card } from '@aerial/ui';
+import { Badge, Card, StatusDot } from '@aerial/ui';
 import { memo } from 'react';
 import type { CronSchedule, OneShotSchedule } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -25,7 +25,7 @@ function PromptBox({ text }: { readonly text: string }) {
         <CopyButton
           text={text}
           ariaLabel="Copy prompt text"
-          className="prompt-copy-btn rounded-[4px] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.62rem] font-bold"
+          className="prompt-copy-btn px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.62rem] font-bold"
         />
       </div>
       <div className="schedule-prompt-body max-h-[110px] overflow-y-auto text-[0.8rem] leading-[1.45] whitespace-pre-wrap break-words text-ink">
@@ -46,7 +46,7 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
           <Badge
             tone="accent"
             size="sm"
-            className="schedule-type-badge cron rounded-[4px] px-2 py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.6px]"
+            className="schedule-type-badge cron px-2 py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.6px]"
           >
             <Glyph name="alarm" /> CRON
           </Badge>
@@ -54,14 +54,16 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
           <Badge
             tone="neutral"
             size="sm"
-            className="schedule-tz-badge rounded-[4px] px-1.5 py-0.5 text-[0.65rem] leading-normal text-[var(--text-dim)]"
+            className="schedule-tz-badge px-1.5 py-0.5 text-[0.65rem] leading-normal text-[var(--text-dim)]"
           >
             {cron.timezone || 'UTC'}
           </Badge>
         </div>
         <div className="schedule-status-group flex items-center gap-2">
-          <span
-            className={cron.enabled ? 'pulse-dot healthy' : 'pulse-dot unhealthy'}
+          <StatusDot
+            tone={cron.enabled ? 'ok' : 'danger'}
+            size="sm"
+            pulse={!cron.enabled}
             title={cron.enabled ? 'Active & Enabled' : 'Disabled'}
           />
           <CountdownBadge target={cron.next_run_at} />
@@ -106,14 +108,14 @@ export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly one
           <Badge
             tone="info"
             size="sm"
-            className="schedule-type-badge oneshot rounded-[4px] px-2 py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.6px]"
+            className="schedule-type-badge oneshot px-2 py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.6px]"
           >
             <Glyph name="bolt" /> ONE-SHOT
           </Badge>
           <AgentBadge agent={oneShot.agent} />
         </div>
         <div className="schedule-status-group flex items-center gap-2">
-          <span className="pulse-dot healthy" title="Pending execution" />
+          <StatusDot tone="ok" size="sm" title="Pending execution" />
           <CountdownBadge target={oneShot.run_at} />
         </div>
       </div>

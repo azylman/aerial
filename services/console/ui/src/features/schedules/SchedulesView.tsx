@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, cn, EmptyState, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, EmptyState, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, ScheduleRun, ScheduleSummaryMetrics } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -220,7 +220,7 @@ const ActiveBadge = memo(function ActiveBadge() {
     <Badge
       tone="neutral"
       size="sm"
-      className="section-badge rounded-[4px] px-2.5 py-1 text-[0.75rem] font-bold leading-normal tabular-nums"
+      className="section-badge px-2.5 py-1 text-[0.75rem] font-bold leading-normal tabular-nums"
     >
       {total} ACTIVE
     </Badge>
@@ -360,36 +360,23 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
       size="sm"
       className="schedules-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 px-[0.85rem] py-[0.6rem]"
     >
-      <div className="toolbar-search-wrap relative flex min-w-[min(280px,100%)] flex-1 items-center">
-        <span className="search-icon pointer-events-none absolute left-4 inline-flex items-center text-[0.95rem] text-accent opacity-80">
-          <Icon name="search" />
-        </span>
-        <input
-          ref={inputRef}
-          type="text"
-          id="schedules-search-input"
-          className="cyber-input"
-          placeholder="Search schedules, prompts, or target IDs (press '/' to focus)..."
-          aria-label="Search schedules"
-          autoComplete="off"
-          spellCheck={false}
-          value={search}
-          onChange={(e) => onSearch(e.target.value)}
-        />
-        {search ? (
-          <button
-            type="button"
-            className="search-clear-btn absolute right-3 inline-flex cursor-pointer items-center border-none bg-transparent text-[1.3rem] leading-none text-ink-muted hover:text-accent"
-            aria-label="Clear search"
-            onClick={() => {
-              onSearch('');
-              inputRef.current?.focus();
-            }}
-          >
-            <Icon name="x" size={18} />
-          </button>
-        ) : null}
-      </div>
+      <SearchInput
+        ref={inputRef}
+        id="schedules-search-input"
+        size="md"
+        shortcut="/"
+        placeholder="Search schedules, prompts, or target IDs (press '/' to focus)..."
+        aria-label="Search schedules"
+        autoComplete="off"
+        spellCheck={false}
+        value={search}
+        onValueChange={onSearch}
+        onClear={() => {
+          onSearch('');
+          inputRef.current?.focus();
+        }}
+        className="min-w-[min(280px,100%)] flex-1 border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)]"
+      />
       <div className="toolbar-actions flex items-center gap-2">
         <Button
           variant="secondary"
@@ -507,7 +494,7 @@ export default function SchedulesView() {
             <Badge
               tone="neutral"
               size="sm"
-              className="section-badge rounded-[4px] px-2.5 py-1 text-[0.75rem] font-bold leading-normal tabular-nums"
+              className="section-badge px-2.5 py-1 text-[0.75rem] font-bold leading-normal tabular-nums"
             >
               {visibleRuns.length} RUNS
             </Badge>

@@ -117,7 +117,7 @@ export const EntityInspector = memo(function EntityInspector({
                   <Badge
                     tone="info"
                     size="sm"
-                    className="entity-relation-tag rounded-[4px] px-[0.45rem] py-[0.12rem] text-[0.7rem] font-bold leading-normal"
+                    className="entity-relation-tag px-[0.45rem] py-[0.12rem] text-[0.7rem] font-bold leading-normal"
                   >
                     {edge.relation}
                   </Badge>
@@ -160,7 +160,7 @@ export const EntityInspector = memo(function EntityInspector({
                   <Badge
                     tone="info"
                     size="sm"
-                    className="entity-relation-tag rounded-[4px] px-[0.45rem] py-[0.12rem] text-[0.7rem] font-bold leading-normal"
+                    className="entity-relation-tag px-[0.45rem] py-[0.12rem] text-[0.7rem] font-bold leading-normal"
                   >
                     {edge.relation}
                   </Badge>

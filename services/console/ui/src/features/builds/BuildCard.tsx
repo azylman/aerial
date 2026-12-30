@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Card, cn, Collapsible, Progress } from '@aerial/ui';
+import { Badge, type BadgeTone, Card, cn, Collapsible, Progress, StatusDot } from '@aerial/ui';
 import { type MouseEvent, memo, useCallback, useMemo, useState } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -65,7 +65,7 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
       ) : isPending ? (
         <div className="overview-build-loading flex items-center gap-2 py-2 font-[family-name:var(--font-mono)] text-xs text-ink-muted">
-          <span className="pulse-dot healthy" /> LOADING BUILD CHUNKS...
+          <StatusDot tone="ok" size="sm" /> LOADING BUILD CHUNKS...
         </div>
       ) : hasFailed ? (
         <div className="overview-build-error py-2 font-[family-name:var(--font-mono)] text-xs text-danger">
@@ -90,7 +90,7 @@ export function BuildStatusBadge({ build }: { readonly build: VanadisBuildDTO })
       className={cn(
         'build-status-badge',
         `status-${badge.tone}`,
-        'rounded-[4px] px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] font-extrabold leading-normal tracking-[0.6px]',
+        'px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] font-extrabold leading-normal tracking-[0.6px]',
       )}
     >
       <GlyphText icon={badge.icon} text={badge.label} />
@@ -125,7 +125,7 @@ function DurationBadge({ text }: { readonly text: string }) {
     <Badge
       tone="accent"
       size="sm"
-      className="build-duration-badge rounded-[4px] px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold leading-normal tabular-nums"
+      className="build-duration-badge px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold leading-normal tabular-nums"
     >
       <GlyphText icon="timer" text={text} />
     </Badge>

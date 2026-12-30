@@ -6,7 +6,7 @@ import { useConsoleStore } from '../store/store';
 import { Header, RAIL_COLLAPSED_STORAGE_KEY, readRailCollapsed, writeRailCollapsed } from './Header';
 
 // Every Icon render is recorded as "name:size", which pins down exactly which components
-// re-rendered: tab buttons and theme toggle render 14px icons (the brand badge uses an inline SVG).
+// re-rendered: tab buttons render 14px icons (ThemeToggle and BrandMark use inline SVGs).
 const iconRenders = vi.hoisted((): string[] => []);
 vi.mock('./Icon', () => ({
   Icon: ({ name, size = 14 }: { name: string; size?: number }) => {
@@ -197,35 +197,35 @@ describe('Header', () => {
 
   it('initializes dark theme by default and toggles between dark and light', () => {
     render(<Header />);
-    const toggle = screen.getByRole('button', { name: 'Switch to light theme' });
+    const toggle = screen.getByRole('button', { name: 'Dark, switch to light theme' });
     expect(toggle).toBeTruthy();
-    expect(toggle.getAttribute('title')).toBe('Switch to light theme (Polar Slate)');
-    expect(within(toggle).getByText('Light')).toBeTruthy();
-    expect(document.documentElement.dataset.theme).toBe('dark');
-
-    act(() => toggle.click());
-    expect(toggle.getAttribute('aria-label')).toBe('Switch to dark theme');
-    expect(toggle.getAttribute('title')).toBe('Switch to dark theme (Catppuccin Mocha)');
+    expect(toggle.getAttribute('title')).toBe('Switch to light theme');
     expect(within(toggle).getByText('Dark')).toBeTruthy();
-    expect(document.documentElement.dataset.theme).toBe('light');
-    expect(window.localStorage.getItem('aerial-console-theme')).toBe('light');
+    expect(document.documentElement.dataset.theme).toBe('dark');
 
     act(() => toggle.click());
-    expect(toggle.getAttribute('aria-label')).toBe('Switch to light theme');
+    expect(toggle.getAttribute('aria-label')).toBe('Light, switch to dark theme');
+    expect(toggle.getAttribute('title')).toBe('Switch to dark theme');
     expect(within(toggle).getByText('Light')).toBeTruthy();
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(window.localStorage.getItem('aerial-theme')).toBe('light');
+
+    act(() => toggle.click());
+    expect(toggle.getAttribute('aria-label')).toBe('Dark, switch to light theme');
+    expect(within(toggle).getByText('Dark')).toBeTruthy();
     expect(document.documentElement.dataset.theme).toBe('dark');
-    expect(window.localStorage.getItem('aerial-console-theme')).toBe('dark');
+    expect(window.localStorage.getItem('aerial-theme')).toBe('dark');
   });
 
   it('ThemeToggle follows a theme change from another tab', () => {
     render(<Header />);
-    const toggle = screen.getByRole('button', { name: 'Switch to light theme' });
+    const toggle = screen.getByRole('button', { name: 'Dark, switch to light theme' });
 
     document.cookie = 'theme=light; path=/';
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', { key: 'aerial-theme' }));
     });
-    expect(toggle.getAttribute('aria-label')).toBe('Switch to dark theme');
+    expect(toggle.getAttribute('aria-label')).toBe('Light, switch to dark theme');
   });
 
   it('renders agent selector pills and updates selectedAgent on click', () => {

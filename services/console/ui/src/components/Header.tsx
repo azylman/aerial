@@ -1,4 +1,4 @@
-import { cn, IconButton, Toggle, ToggleGroup } from '@aerial/ui';
+import { cn, IconButton, StatusDot, type StatusDotTone, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { getAgentPaletteIndex } from '../lib/formatters';
 import { type PermetTone, permetScore } from '../store/selectors';
@@ -53,11 +53,11 @@ const TONE_COLOR: Readonly<Record<PermetTone, string | undefined>> = {
   warning: 'var(--accent-crimson)',
 };
 
-const TONE_DOT_CLASS: Readonly<Record<PermetTone, string>> = {
-  idle: 'healthy',
-  optimal: 'healthy',
-  stable: 'degraded',
-  warning: 'down',
+const TONE_DOT_TONE: Readonly<Record<PermetTone, StatusDotTone>> = {
+  idle: 'ok',
+  optimal: 'ok',
+  stable: 'warn',
+  warning: 'danger',
 };
 
 const TONE_TEXT_CLASS: Readonly<Record<PermetTone, string>> = {
@@ -85,7 +85,7 @@ export const PermetGauge = memo(function PermetGauge({ compact = false, classNam
         className,
       )}
     >
-      <span className={cn('pulse-dot shrink-0', TONE_DOT_CLASS[score.tone])} />
+      <StatusDot tone={TONE_DOT_TONE[score.tone]} size="sm" pulse={score.tone === 'warning'} />
       <span
         id="permet-score-val"
         className={cn(
@@ -237,11 +237,9 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
           {...(collapsed ? {} : { className: 'w-full justify-start rounded-[8px] px-2.5 py-2' })}
         />
         <ThemeToggle
-          className={
-            collapsed
-              ? 'size-9 justify-center rounded-full p-0 [&_.theme-toggle-label]:hidden'
-              : 'w-full justify-start rounded-[8px] px-2.5 py-2'
-          }
+          variant={collapsed ? 'icon' : 'pill'}
+          size="sm"
+          className={collapsed ? 'justify-center' : 'w-full justify-start'}
         />
       </div>
     </aside>
@@ -266,7 +264,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }:
           <div className="cmd-right flex flex-wrap items-center gap-2">
             <AgentSelector />
             <PermetGauge />
-            <ThemeToggle />
+            <ThemeToggle variant="pill" size="sm" />
           </div>
         </div>
       </header>
