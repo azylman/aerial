@@ -120,11 +120,16 @@
     }
 }
 
-@layer components {
-    .ae-progress-indeterminate {
-        animation: ae-progress-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-        will-change: transform;
+@utility ae-progress-indeterminate {
+    animation: ae-progress-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    will-change: transform;
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+        will-change: auto;
     }
+}
+
+@layer components {
     .ae-glass-specular {
         position: relative;
         overflow: hidden;
