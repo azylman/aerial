@@ -13,7 +13,7 @@ const meta: Meta<typeof Card> = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['surface', 'elevated', 'glass'],
+      options: ['surface', 'elevated', 'glass', 'recessed'],
     },
     size: {
       control: 'select',
@@ -53,7 +53,7 @@ export const Default: Story = {
 
 export const Variants: Story = {
   render: () => (
-    <div className="grid max-w-4xl grid-cols-1 gap-4 md:grid-cols-3">
+    <div className="grid max-w-5xl grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
       <Card variant="surface">
         <CardHeader>Surface</CardHeader>
         <CardBody className="text-ink-muted">Standard card container on canvas.</CardBody>
@@ -65,6 +65,10 @@ export const Variants: Story = {
       <Card variant="glass">
         <CardHeader>Glass</CardHeader>
         <CardBody className="text-ink-muted">Translucent blurred panel using glass tokens.</CardBody>
+      </Card>
+      <Card variant="recessed">
+        <CardHeader>Recessed</CardHeader>
+        <CardBody className="text-ink-muted">Flat inset canvas surface for nested cards.</CardBody>
       </Card>
     </div>
   ),

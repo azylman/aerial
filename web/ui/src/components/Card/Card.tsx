@@ -1,7 +1,7 @@
 import { createContext, useContext, type ComponentPropsWithRef } from 'react';
 import { cn } from '../../lib/cn';
 
-export type CardVariant = 'surface' | 'elevated' | 'glass';
+export type CardVariant = 'surface' | 'elevated' | 'glass' | 'recessed';
 export type CardSize = 'sm' | 'md';
 
 const CardSizeContext = createContext<CardSize>('md');
@@ -28,6 +28,7 @@ const VARIANT_CLASSES: Record<CardVariant, string> = {
   elevated: 'border-border bg-surface-elevated bg-[image:var(--ae-surface-sheen)] text-ink shadow-[var(--ae-card-shadow)]',
   glass:
     'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink backdrop-blur-md shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)]',
+  recessed: 'border-border bg-canvas text-ink shadow-none',
 };
 
 const SIZE_CLASSES: Record<CardSize, string> = {
