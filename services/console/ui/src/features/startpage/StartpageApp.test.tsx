@@ -99,7 +99,7 @@ describe('StartpageApp', () => {
   it('renders detached frosted header with default Aerial title, search bar, ThemeToggle, and zero Console chrome', () => {
     render(<StartpageApp />);
     const header = screen.getByRole('banner');
-    expect(header.className).toContain('rounded-[14px]');
+    expect(header.className).toContain('rounded-xl');
     expect(header.className).toContain('backdrop-blur-[18px]');
     expect(header.className).toContain('max-w-[1380px]');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aerial');
