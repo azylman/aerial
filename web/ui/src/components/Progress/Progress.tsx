@@ -38,7 +38,7 @@ const VALUE_SIZE_CLASSES: Record<ProgressSize, string> = {
 };
 
 const TRACK_BASE_CLASSES =
-  'relative w-full overflow-hidden rounded-full border border-border bg-surface-elevated';
+  'relative w-full overflow-visible rounded-full border border-[var(--ae-control-well-border)] bg-[var(--ae-control-well-bg)] shadow-[var(--ae-control-well-shadow)] data-[indeterminate]:overflow-hidden';
 
 const TRACK_SIZE_CLASSES: Record<ProgressSize, string> = {
   sm: 'h-1.5',
@@ -46,13 +46,25 @@ const TRACK_SIZE_CLASSES: Record<ProgressSize, string> = {
 };
 
 const INDICATOR_BASE_CLASSES =
-  'h-full rounded-full transition-[width,background-color] duration-200 ease-out data-[indeterminate]:w-2/5 data-[indeterminate]:animate-pulse motion-reduce:transition-none motion-reduce:animate-none';
+  'h-full rounded-full bg-[image:var(--ae-control-fill-sheen)] transition-[width,background-color] duration-200 ease-out data-[indeterminate]:w-2/5 data-[indeterminate]:ae-progress-indeterminate motion-reduce:transition-none motion-reduce:animate-none';
 
-const INDICATOR_TONE_CLASSES: Record<ProgressTone, string> = {
-  accent: 'bg-accent',
-  ok: 'bg-ok',
-  warn: 'bg-warn',
-  danger: 'bg-danger',
+const INDICATOR_TONE_CLASSES: Record<ProgressSize, Record<ProgressTone, string>> = {
+  md: {
+    accent:
+      'bg-accent shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-alpha))]',
+    ok: 'bg-ok shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-ok-rgb)/var(--ae-control-fill-glow-alpha))]',
+    warn: 'bg-warn shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-warn-rgb)/var(--ae-control-fill-glow-alpha))]',
+    danger:
+      'bg-danger shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-danger-rgb)/var(--ae-control-fill-glow-alpha))]',
+  },
+  sm: {
+    accent:
+      'bg-accent shadow-[var(--ae-control-fill-rim),0_0_8px_-1px_rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
+    ok: 'bg-ok shadow-[var(--ae-control-fill-rim),0_0_8px_-1px_rgb(var(--ae-ok-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
+    warn: 'bg-warn shadow-[var(--ae-control-fill-rim),0_0_8px_-1px_rgb(var(--ae-warn-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
+    danger:
+      'bg-danger shadow-[var(--ae-control-fill-rim),0_0_8px_-1px_rgb(var(--ae-danger-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
+  },
 };
 
 function mergeClassName<S>(
@@ -106,11 +118,12 @@ function ProgressTrack({ size, className, ...props }: ProgressTrackProps) {
 }
 
 function ProgressIndicator({ tone, className, ...props }: ProgressIndicatorProps) {
-  const { tone: inheritedTone } = useContext(ProgressContext);
+  const { size, tone: inheritedTone } = useContext(ProgressContext);
   const resolvedTone = tone ?? inheritedTone;
-  const baseClasses = cn(INDICATOR_BASE_CLASSES, INDICATOR_TONE_CLASSES[resolvedTone]);
+  const baseClasses = cn(INDICATOR_BASE_CLASSES, INDICATOR_TONE_CLASSES[size][resolvedTone]);
   return (
     <BaseProgress.Indicator
+      data-size={size}
       data-tone={resolvedTone}
       className={mergeClassName(baseClasses, className)}
       {...props}
