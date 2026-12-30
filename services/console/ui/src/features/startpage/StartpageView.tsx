@@ -181,7 +181,7 @@ const ServicesSection = memo(function ServicesSection({
           <span>{items.length}</span>
         </Badge>
       </div>
-      <div className="rounded-[16px] border border-[var(--ae-glass-hairline)] bg-[rgb(var(--ae-canvas-rgb)/0.45)] p-3.5 shadow-[inset_0_1px_2px_rgb(16_12_28/0.16)] max-md:p-2.5">
+      <div className="rounded-[16px] border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-3.5 shadow-[var(--ae-glass-highlight)] max-md:p-2.5">
         <div className={`grid grid-cols-1 gap-2.5 sm:grid-cols-2 ${lgCols}`}>
           {items.map((item) => (
             <ServiceCard key={item.card.id} card={item.card} layout="tile" accentBar={item.accent} />
