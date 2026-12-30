@@ -1,6 +1,7 @@
 package oauthpage_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -14,7 +15,44 @@ import (
 	"github.com/azylman/aerial/web/theme"
 )
 
-var nonceRE = regexp.MustCompile(`script-src 'nonce-([A-Za-z0-9+/=_-]+)'`)
+var (
+	nonceRE      = regexp.MustCompile(`script-src 'nonce-([A-Za-z0-9+/=_-]+)'`)
+	oauthStateRE = regexp.MustCompile(`(?s)<script id="oauth-state" type="application/json">(.*?)</script>`)
+	styleTagRE   = regexp.MustCompile(`(?s)<style nonce="[^"]+">(.*?)</style>`)
+	moduleTagRE  = regexp.MustCompile(`(?s)<script type="module" nonce="[^"]+">(.*?)</script>`)
+)
+
+type decodedScopeRow struct {
+	Label   string `json:"label"`
+	IconKey string `json:"icon_key"`
+}
+
+type decodedState struct {
+	Variant       string            `json:"variant"`
+	Heading       string            `json:"heading"`
+	Message       string            `json:"message"`
+	ProviderKey   string            `json:"provider_key"`
+	ProviderLabel string            `json:"provider_label"`
+	Account       string            `json:"account"`
+	ActionPath    string            `json:"action_path"`
+	ButtonLabel   string            `json:"button_label"`
+	ScopeRows     []decodedScopeRow `json:"scope_rows"`
+	RawScopes     []string          `json:"raw_scopes"`
+	PopupMode     bool              `json:"popup_mode"`
+	ReturnURL     string            `json:"return_url"`
+	ReturnLabel   string            `json:"return_label"`
+	TryAgainURL   string            `json:"try_again_url"`
+	ScrubQuery    bool              `json:"scrub_query"`
+}
+
+func extractState(t *testing.T, body string) decodedState {
+	t.Helper()
+	m := oauthStateRE.FindStringSubmatch(body)
+	require.Len(t, m, 2, "expected embedded oauth-state JSON script")
+	var state decodedState
+	require.NoError(t, json.Unmarshal([]byte(m[1]), &state))
+	return state
+}
 
 func TestThemeAssetsSafeForInlineEmbedding(t *testing.T) {
 	t.Parallel()
@@ -168,27 +206,42 @@ func TestWriteStart_DefaultsAndSecurityHeaders(t *testing.T) {
 	nonce := m[1]
 	assert.Contains(t, csp, "default-src 'none'")
 	assert.Contains(t, csp, "style-src 'nonce-"+nonce+"'")
+	assert.Contains(t, csp, "font-src 'self' data:")
 	assert.Contains(t, csp, "form-action 'self' https:")
 	assert.NotContains(t, csp, "unsafe-inline")
 
 	body := rec.Body.String()
-	assert.Contains(t, body, `nonce="`+nonce+`"`)
-	assert.NotContains(t, body, `style="`)
-	assert.NotContains(t, body, `class="topbar"`)
-	assert.Contains(t, body, `class="pair-mark"`)
-	assert.Contains(t, body, "Connect Google")
-	assert.Contains(t, body, "work@example.com")
-	assert.Contains(t, body, `method="POST" action="/oauth/google/start"`)
-	assert.Contains(t, body, "View your Google Calendar")
-	assert.Contains(t, body, "Send email via Gmail")
-	assert.Contains(t, body, "<summary>Technical details</summary>")
-	assert.Contains(t, body, "calendar.readonly")
-	assert.Contains(t, body, "gmail.send")
-	assert.Contains(t, body, "Continue with Google")
-	assert.NotContains(t, body, "OAuth 2.0 PKCE")
-	assert.NotContains(t, body, "history.replaceState")
-	assert.Contains(t, body, "prefers-reduced-motion: reduce")
-	assert.Equal(t, 1, strings.Count(body, `id="aerial-mark-grad"`))
+	assert.Contains(t, body, `<meta name="theme-color" content="#171324">`)
+	assert.Contains(t, body, `'#ebe5da' : '#171324'`)
+	assert.Contains(t, body, `<div id="root"></div>`)
+	assert.Contains(t, body, `<style nonce="`+nonce+`">`)
+	assert.Contains(t, body, `<script type="module" nonce="`+nonce+`">`)
+	assert.Contains(t, body, `<title>Connect Google — Aerial</title>`)
+
+	cssMatch := styleTagRE.FindStringSubmatch(body)
+	require.Len(t, cssMatch, 2)
+	assert.NotEmpty(t, cssMatch[1])
+	assert.Contains(t, cssMatch[1], "--ae-canvas")
+	assert.NotContains(t, strings.ToLower(cssMatch[1]), "</style")
+
+	jsMatch := moduleTagRE.FindStringSubmatch(body)
+	require.Len(t, jsMatch, 2)
+	assert.NotEmpty(t, jsMatch[1])
+	assert.NotContains(t, strings.ToLower(jsMatch[1]), "</script")
+
+	state := extractState(t, body)
+	assert.Equal(t, "start", state.Variant)
+	assert.Equal(t, "Connect Google", state.Heading)
+	assert.Equal(t, "Authorize Aerial to connect your Google account.", state.Message)
+	assert.Equal(t, "google", state.ProviderKey)
+	assert.Equal(t, "Google", state.ProviderLabel)
+	assert.Equal(t, "work@example.com", state.Account)
+	assert.Equal(t, "/oauth/google/start", state.ActionPath)
+	assert.Equal(t, "Continue with Google", state.ButtonLabel)
+	assert.False(t, state.ScrubQuery)
+	assert.Equal(t, []string{"calendar.readonly", "gmail.send", "drive.readonly", "tasks.readonly"}, state.RawScopes)
+	assert.Contains(t, state.ScopeRows, decodedScopeRow{Label: "View your Google Calendar", IconKey: "calendar"})
+	assert.Contains(t, state.ScopeRows, decodedScopeRow{Label: "Send email via Gmail", IconKey: "mail"})
 }
 
 func TestWriteStart_CombinesXScopes(t *testing.T) {
@@ -199,45 +252,13 @@ func TestWriteStart_CombinesXScopes(t *testing.T) {
 		Provider: "x",
 		Scopes:   []string{"tweet.read", "tweet.write", "dm.read", "dm.write", "users.read", "offline.access"},
 	})
-	body := rec.Body.String()
-	assert.Contains(t, body, "Read &amp; post on X")
-	assert.Contains(t, body, "Read &amp; send direct messages")
-	assert.Contains(t, body, "View your profile")
-	assert.Contains(t, body, "Stay signed in automatically")
-	assert.NotContains(t, body, `style="`)
-}
-
-func TestWriteStart_ProviderMarks(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		provider string
-		wantSVG  string
-	}{
-		{provider: "x", wantSVG: `M18.244 2.25h3.308`},
-		{provider: "twitter", wantSVG: `M18.244 2.25h3.308`},
-		{provider: "google", wantSVG: `M21.35 11.1h-9.18`},
-		{provider: "github", wantSVG: `M12 2C6.477 2 2 6.484`},
-		{provider: "discord", wantSVG: `M20.317 4.37a19.79`},
-		{provider: "bluesky", wantSVG: `M5.202 3.857C7.954`},
-		{provider: "openai", wantSVG: `M20.66 7a5 5 0 0 1-4.33`},
-		{provider: "anthropic", wantSVG: `M14.3 4h2.9l5.3 16h-3`},
-		{provider: "stripe", wantSVG: `M13.98 10.64c0-.88`},
-		{provider: "custom-app", wantSVG: `>C</text>`},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.provider, func(t *testing.T) {
-			t.Parallel()
-			rec := httptest.NewRecorder()
-			oauthpage.WriteStart(rec, http.StatusOK, oauthpage.StartData{
-				Provider: tc.provider,
-			})
-			body := rec.Body.String()
-			assert.Contains(t, body, `class="pair-mark"`)
-			assert.Contains(t, body, tc.wantSVG)
-		})
-	}
+	state := extractState(t, rec.Body.String())
+	assert.Equal(t, []decodedScopeRow{
+		{Label: "Read & post on X", IconKey: "message"},
+		{Label: "Read & send direct messages", IconKey: "mail"},
+		{Label: "View your profile", IconKey: "user"},
+		{Label: "Stay signed in automatically", IconKey: "refresh"},
+	}, state.ScopeRows)
 }
 
 func TestWriteStart_OmitsDefaultAccountAndInvalidAction(t *testing.T) {
@@ -254,16 +275,18 @@ func TestWriteStart_OmitsDefaultAccountAndInvalidAction(t *testing.T) {
 		ButtonLabel: "Custom Button",
 	})
 
-	body := rec.Body.String()
-	assert.Contains(t, body, "Custom Heading")
-	assert.Contains(t, body, "Custom Message")
-	assert.Contains(t, body, "Custom Button")
-	assert.NotContains(t, body, `class="account-pill"`)
-	assert.NotContains(t, body, `class="scopes"`)
-	assert.NotContains(t, body, "evil.example")
+	state := extractState(t, rec.Body.String())
+	assert.Equal(t, "Custom Heading", state.Heading)
+	assert.Equal(t, "Custom Message", state.Message)
+	assert.Equal(t, "Custom Button", state.ButtonLabel)
+	assert.Empty(t, state.Account)
+	assert.Empty(t, state.ActionPath)
+	assert.Empty(t, state.ScopeRows)
+	assert.Empty(t, state.RawScopes)
+	assert.NotContains(t, rec.Body.String(), "evil.example")
 }
 
-func TestWriteSuccess_HeadersQueryScrubbingAndNoDeadCloseButton(t *testing.T) {
+func TestWriteSuccess_HeadersAndQueryScrubbing(t *testing.T) {
 	t.Parallel()
 
 	rec := httptest.NewRecorder()
@@ -274,19 +297,15 @@ func TestWriteSuccess_HeadersQueryScrubbingAndNoDeadCloseButton(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
-	csp := rec.Header().Get("Content-Security-Policy")
-	assert.Contains(t, csp, "form-action 'none'")
+	assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "form-action 'none'")
 
-	body := rec.Body.String()
-	assert.Contains(t, body, "GitHub Connected")
-	assert.Contains(t, body, "personal")
-	assert.NotContains(t, body, "Close Window")
-	assert.NotContains(t, body, "ae-close-btn")
-	assert.Contains(t, body, "history.replaceState")
-	assert.Contains(t, body, "BroadcastChannel('aerial-oauth')")
-	assert.Contains(t, body, "var popupMode = false;")
-	assert.Contains(t, body, `class="check-path"`)
-	assert.NotContains(t, body, `style="`)
+	state := extractState(t, rec.Body.String())
+	assert.Equal(t, "success", state.Variant)
+	assert.Equal(t, "GitHub Connected", state.Heading)
+	assert.Equal(t, "personal", state.Account)
+	assert.False(t, state.PopupMode)
+	assert.True(t, state.ScrubQuery)
+	assert.Empty(t, state.ReturnURL)
 }
 
 func TestWriteSuccess_PopupModeAndSafeReturnURL(t *testing.T) {
@@ -297,33 +316,33 @@ func TestWriteSuccess_PopupModeAndSafeReturnURL(t *testing.T) {
 		popupMode   bool
 		returnURL   string
 		returnLabel string
-		wantHref    string
+		wantURL     string
 		wantLabel   string
 	}{
 		{
 			name:      "discord root deep link",
 			returnURL: "discord://",
-			wantHref:  `href="discord://"`,
+			wantURL:   "discord://",
 			wantLabel: "Return to Discord",
 		},
 		{
 			name:        "discord channel deep link with custom label",
 			returnURL:   "discord://discord.com/channels/123456789012345678/987654321098765432",
 			returnLabel: "Back to #aerial-dev",
-			wantHref:    `href="discord://discord.com/channels/123456789012345678/987654321098765432"`,
+			wantURL:     "discord://discord.com/channels/123456789012345678/987654321098765432",
 			wantLabel:   "Back to #aerial-dev",
 		},
 		{
 			name:      "same origin path",
 			returnURL: "/setup?step=done",
-			wantHref:  `href="/setup?step=done"`,
+			wantURL:   "/setup?step=done",
 			wantLabel: "Return to Aerial",
 		},
 		{
 			name:        "relative parent path",
 			returnURL:   "../../?step=3&github_installed=1&installation_id=98765",
 			returnLabel: "Return to Setup Wizard",
-			wantHref:    `href="../../?step=3&amp;github_installed=1&amp;installation_id=98765"`,
+			wantURL:     "../../?step=3&github_installed=1&installation_id=98765",
 			wantLabel:   "Return to Setup Wizard",
 		},
 		{
@@ -374,18 +393,10 @@ func TestWriteSuccess_PopupModeAndSafeReturnURL(t *testing.T) {
 
 			body := rec.Body.String()
 			assert.NotContains(t, body, "#ZgotmplZ")
-			if tc.popupMode {
-				assert.Contains(t, body, "var popupMode = true;")
-				assert.Contains(t, body, "Closing this window automatically...")
-			} else {
-				assert.Contains(t, body, "var popupMode = false;")
-			}
-			if tc.wantHref != "" {
-				assert.Contains(t, body, tc.wantHref)
-				assert.Contains(t, body, tc.wantLabel)
-			} else {
-				assert.NotContains(t, body, `class="btn btn-primary"`)
-			}
+			state := extractState(t, body)
+			assert.Equal(t, tc.popupMode, state.PopupMode)
+			assert.Equal(t, tc.wantURL, state.ReturnURL)
+			assert.Equal(t, tc.wantLabel, state.ReturnLabel)
 		})
 	}
 }
@@ -396,15 +407,15 @@ func TestWriteError_TryAgainURLValidation(t *testing.T) {
 	tests := []struct {
 		name        string
 		tryAgainURL string
-		wantLink    bool
+		wantURL     string
 	}{
-		{name: "valid relative", tryAgainURL: "/oauth/google/start", wantLink: true},
-		{name: "valid relative with query", tryAgainURL: "/oauth/google/start?account=work", wantLink: true},
-		{name: "empty", tryAgainURL: "", wantLink: false},
-		{name: "protocol relative", tryAgainURL: "//evil.example/phish", wantLink: false},
-		{name: "external https", tryAgainURL: "https://evil.example/phish", wantLink: false},
-		{name: "javascript scheme", tryAgainURL: "javascript:alert(1)", wantLink: false},
-		{name: "crlf injection", tryAgainURL: "/ok\r\nLocation: https://evil.example", wantLink: false},
+		{name: "valid relative", tryAgainURL: "/oauth/google/start", wantURL: "/oauth/google/start"},
+		{name: "valid relative with query", tryAgainURL: "/oauth/google/start?account=work", wantURL: "/oauth/google/start?account=work"},
+		{name: "empty", tryAgainURL: "", wantURL: ""},
+		{name: "protocol relative", tryAgainURL: "//evil.example/phish", wantURL: ""},
+		{name: "external https", tryAgainURL: "https://evil.example/phish", wantURL: ""},
+		{name: "javascript scheme", tryAgainURL: "javascript:alert(1)", wantURL: ""},
+		{name: "crlf injection", tryAgainURL: "/ok\r\nLocation: https://evil.example", wantURL: ""},
 	}
 
 	for _, tc := range tests {
@@ -419,16 +430,12 @@ func TestWriteError_TryAgainURLValidation(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, rec.Code)
 			assert.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
 			assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "form-action 'none'")
-			body := rec.Body.String()
-			assert.Contains(t, body, "Authorization Failed")
-			assert.Contains(t, body, "state mismatch")
-			assert.Contains(t, body, "history.replaceState")
-			assert.NotContains(t, body, `style="`)
-			if tc.wantLink {
-				assert.Contains(t, body, "Try Again")
-			} else {
-				assert.NotContains(t, body, "Try Again")
-			}
+			state := extractState(t, rec.Body.String())
+			assert.Equal(t, "error", state.Variant)
+			assert.Equal(t, "Authorization Failed", state.Heading)
+			assert.Equal(t, "state mismatch", state.Message)
+			assert.True(t, state.ScrubQuery)
+			assert.Equal(t, tc.wantURL, state.TryAgainURL)
 		})
 	}
 }
@@ -448,7 +455,12 @@ func TestWriteError_DefaultMessageAndXSSAutoEscaping(t *testing.T) {
 	body := rec.Body.String()
 	assert.NotContains(t, body, payload)
 	assert.Contains(t, body, `&lt;script&gt;alert(&#34;xss&#34;)&lt;/script&gt;`)
-	assert.Contains(t, body, "Something went wrong while completing authorization.")
+	assert.Contains(t, body, `\u003c/script\u003e`)
+
+	state := extractState(t, body)
+	assert.Equal(t, payload, state.Account)
+	assert.Equal(t, payload, state.Heading)
+	assert.Equal(t, "Something went wrong while completing authorization. Please try again.", state.Message)
 }
 
 func TestWriteStart_UniqueNoncesPerRequest(t *testing.T) {

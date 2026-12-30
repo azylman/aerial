@@ -1,14 +1,29 @@
 load("//build:go_library.bzl", "go_library")
 load("//build:go_test.bzl", "go_test")
 
+genrule(
+    name = "oauth_js",
+    srcs = ["//web/ui:oauth_dist"],
+    outs = ["embed/oauth.js"],
+    cmd = "cp $(execpath //web/ui:oauth_dist)/oauth.js $@",
+)
+
+genrule(
+    name = "oauth_css",
+    srcs = ["//web/ui:oauth_dist"],
+    outs = ["embed/oauth.css"],
+    cmd = "cp $(execpath //web/ui:oauth_dist)/oauth.css $@",
+)
+
 go_library(
     name = "oauthpage",
     srcs = ["page.go"],
+    embedsrcs = [
+        "embed/oauth.css",
+        "embed/oauth.js",
+    ],
     importpath = "github.com/azylman/aerial/pkg/oauthpage",
     visibility = ["//visibility:public"],
-    deps = [
-        "//web/theme:theme_go",
-    ],
 )
 
 go_test(

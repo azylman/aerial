@@ -3,6 +3,7 @@ load("@aspect_rules_js//npm:defs.bzl", "npm_package")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//web/ui:storybook/package_json.bzl", storybook_bin = "bin")
 load("@npm//web/ui:typescript/package_json.bzl", tsc_bin = "bin")
+load("@npm//web/ui:vite/package_json.bzl", vite_bin = "bin")
 load("@npm//web/ui:vitest/package_json.bzl", vitest_bin = "bin")
 
 npm_link_all_packages(name = "node_modules")
@@ -27,6 +28,7 @@ filegroup(
             "node_modules/**",
             "coverage/**",
             "dist-pkg/**",
+            "oauth-dist/**",
             "storybook-static/**",
         ],
     ),
@@ -69,6 +71,39 @@ vitest_bin.vitest_test(
         ":ui_js",
         "//web/theme:theme_js",
     ],
+)
+
+vitest_bin.vitest_test(
+    name = "oauth_test",
+    args = [
+        "run",
+        "--config",
+        "vite.oauth.config.ts",
+        "--coverage",
+    ],
+    chdir = package_name(),
+    data = [
+        ":node_modules",
+        ":ui_js",
+        "//web/theme:theme_js",
+    ],
+)
+
+vite_bin.vite(
+    name = "oauth_dist",
+    srcs = [
+        ":node_modules",
+        ":ui_js",
+        "//web/theme:theme_js",
+    ],
+    args = [
+        "build",
+        "--config",
+        "vite.oauth.config.ts",
+    ],
+    chdir = package_name(),
+    out_dirs = ["oauth-dist"],
+    visibility = ["//visibility:public"],
 )
 
 js_test(

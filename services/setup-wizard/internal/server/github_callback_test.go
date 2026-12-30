@@ -167,7 +167,7 @@ func TestServer_GitHubCallbacksErrorHTMLVsJSON(t *testing.T) {
 				assert.Empty(t, rec.Header().Get("Content-Security-Policy-Report-Only"))
 				assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'nonce-")
 				assert.Contains(t, rec.Body.String(), "GitHub setup failed")
-				assert.Contains(t, rec.Body.String(), `href="/?step=3"`)
+				assert.Contains(t, rec.Body.String(), `"try_again_url":"/?step=3"`)
 			} else {
 				assert.Contains(t, rec.Body.String(), `"error":`)
 			}
@@ -198,7 +198,7 @@ func TestServer_GitHubSetupCallback_PopupHTMLVsRedirect(t *testing.T) {
 		assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
 		assert.Contains(t, rec.Body.String(), "GitHub Connected")
 		assert.Contains(t, rec.Body.String(), "you can close this window and return to Setup Wizard.")
-		assert.Contains(t, rec.Body.String(), `href="../../?step=3&amp;github_installed=1&amp;installation_id=98765"`)
+		assert.Contains(t, rec.Body.String(), `"return_url":"../../?step=3\u0026github_installed=1\u0026installation_id=98765"`)
 		assert.Contains(t, rec.Body.String(), "Return to Setup Wizard")
 		assert.Equal(t, "98765", string(fk.wizardState["GITHUB_APP_INSTALLATION_ID"]))
 	})
