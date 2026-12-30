@@ -7,6 +7,86 @@ function count_newlines(s,    n, p) {
     return n
 }
 
+function read_tag(start_idx, start_line,    t, q, j, tc) {
+    t = ""
+    q = ""
+    cur_line = start_line
+    for (j = start_idx; j <= clen; j++) {
+        tc = substr(clean, j, 1)
+        t = t tc
+        if (tc == "\n") cur_line++
+        if (q != "") {
+            if (tc == q) q = ""
+        } else if (tc == "\"" || tc == "\047") {
+            q = tc
+        } else if (tc == ">") {
+            break
+        }
+    }
+    tag_end_idx = j
+    return t
+}
+
+# Extracts the value and line offset (0-based within tag) of an HTML attribute.
+# Sets attr_found=1, attr_val, attr_line_off.
+function get_attr(tag, wanted,    tlen, p, ch, name, vstart, q, v, nstart) {
+    attr_found = 0
+    attr_val = ""
+    attr_line_off = 0
+    wanted = tolower(wanted)
+    tlen = length(tag)
+    p = 1
+    # Skip opening '<tagname'
+    while (p <= tlen && substr(tag, p, 1) !~ /^[ \t\r\n\/>]$/) p++
+    while (p <= tlen) {
+        ch = substr(tag, p, 1)
+        if (ch ~ /^[ \t\r\n\/]$/) {
+            p++
+            continue
+        }
+        if (ch == ">") break
+        nstart = p
+        name = ""
+        while (p <= tlen && substr(tag, p, 1) !~ /^[ \t\r\n=\/>]$/) {
+            name = name substr(tag, p, 1)
+            p++
+        }
+        if (name == "") {
+            p++
+            continue
+        }
+        while (p <= tlen && substr(tag, p, 1) ~ /^[ \t\r\n]$/) p++
+        v = ""
+        vstart = p
+        if (p <= tlen && substr(tag, p, 1) == "=") {
+            p++
+            while (p <= tlen && substr(tag, p, 1) ~ /^[ \t\r\n]$/) p++
+            vstart = p
+            if (p <= tlen && (substr(tag, p, 1) == "\"" || substr(tag, p, 1) == "\047")) {
+                q = substr(tag, p, 1)
+                p++
+                vstart = p
+                while (p <= tlen && substr(tag, p, 1) != q) {
+                    v = v substr(tag, p, 1)
+                    p++
+                }
+                if (p <= tlen) p++
+            } else {
+                while (p <= tlen && substr(tag, p, 1) !~ /^[ \t\r\n>]$/) {
+                    v = v substr(tag, p, 1)
+                    p++
+                }
+            }
+        }
+        if (tolower(name) == wanted) {
+            attr_found = 1
+            attr_val = v
+            attr_line_off = count_newlines(substr(tag, 1, vstart - 1))
+            return
+        }
+    }
+}
+
 {
     raw = raw $0 "\n"
 }
@@ -38,40 +118,69 @@ END {
         i++
     }
 
-    # Pass 2: inspect every <link ...> tag for fonts.googleapis.com.
+    # Pass 2: inspect <link>, <meta>, and <body> tags.
     errors = 0
     cur_line = 1
     clen = length(clean)
     i = 1
     while (i <= clen) {
         c = substr(clean, i, 1)
-        if (c == "<" && tolower(substr(clean, i, 5)) == "<link") {
-            after = (i + 5 <= clen) ? substr(clean, i + 5, 1) : ""
-            if (after ~ /^[ \t\r\n\/>]$/) {
-                tag_start_line = cur_line
-                tag = ""
-                quote = ""
-                while (i <= clen) {
-                    tc = substr(clean, i, 1)
-                    tag = tag tc
-                    if (tc == "\n") cur_line++
-                    if (quote != "") {
-                        if (tc == quote) quote = ""
-                    } else if (tc == "\"" || tc == "\047") {
-                        quote = tc
-                    } else if (tc == ">") {
-                        break
+        if (c == "<") {
+            low5 = tolower(substr(clean, i, 5))
+            if (low5 == "<link" || low5 == "<meta" || low5 == "<body") {
+                after = (i + 5 <= clen) ? substr(clean, i + 5, 1) : ""
+                if (after ~ /^[ \t\r\n\/>]$/) {
+                    tag_start_line = cur_line
+                    tag = read_tag(i, cur_line)
+                    low_tag = tolower(tag)
+                    if (low5 == "<link") {
+                        if (match(low_tag, /fonts\.googleapis\.com/)) {
+                            hit_line = tag_start_line + count_newlines(substr(low_tag, 1, RSTART - 1))
+                            printf "🚨 [Aerial Verify] %s:%d: external fonts.googleapis.com <link> is forbidden (use self-hosted Geist and Geist Mono from @aerial/ui)\n", file, hit_line > "/dev/stderr"
+                            errors++
+                        }
+                        if (match(low_tag, /fonts\.gstatic\.com/)) {
+                            hit_line = tag_start_line + count_newlines(substr(low_tag, 1, RSTART - 1))
+                            printf "🚨 [Aerial Verify] %s:%d: external fonts.gstatic.com <link> is forbidden (use self-hosted Geist and Geist Mono from @aerial/ui)\n", file, hit_line > "/dev/stderr"
+                            errors++
+                        }
+                    } else if (low5 == "<meta") {
+                        get_attr(tag, "name")
+                        meta_name = tolower(attr_val)
+                        gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", meta_name)
+                        if (attr_found && meta_name == "theme-color") {
+                            get_attr(tag, "content")
+                            if (attr_found) {
+                                meta_content = attr_val
+                                meta_line_off = attr_line_off
+                                low_content = tolower(meta_content)
+                                if (match(low_content, /#(211c30|181825|f8fafc)([^0-9a-f]|$)/)) {
+                                    hit_tok = substr(low_content, RSTART, RLENGTH)
+                                    gsub(/[^#0-9a-f]+$/, "", hit_tok)
+                                    hit_line = tag_start_line + meta_line_off + count_newlines(substr(low_content, 1, RSTART - 1))
+                                    printf "🚨 [Aerial Verify] %s:%d: stale theme-color \"%s\" is forbidden (use #171324 for dark or #ebe5da for light)\n", file, hit_line, hit_tok > "/dev/stderr"
+                                    errors++
+                                }
+                            }
+                        }
+                    } else if (low5 == "<body") {
+                        get_attr(tag, "class")
+                        if (attr_found) {
+                            body_cls = attr_val
+                            body_line_off = attr_line_off
+                            ncls = split(body_cls, cls_arr, /[ \t\r\n]+/)
+                            for (ci = 1; ci <= ncls; ci++) {
+                                if (cls_arr[ci] == "ae-ambient-backdrop") {
+                                    hit_line = tag_start_line + body_line_off
+                                    printf "🚨 [Aerial Verify] %s:%d: redundant \"ae-ambient-backdrop\" class on <body> is forbidden (@aerial/ui/styles/theme.css applies it globally)\n", file, hit_line > "/dev/stderr"
+                                    errors++
+                                }
+                            }
+                        }
                     }
-                    i++
+                    i = tag_end_idx + 1
+                    continue
                 }
-                low_tag = tolower(tag)
-                if (match(low_tag, /fonts\.googleapis\.com/)) {
-                    hit_line = tag_start_line + count_newlines(substr(low_tag, 1, RSTART - 1))
-                    printf "🚨 [Aerial Verify] %s:%d: external fonts.googleapis.com <link> is forbidden (use self-hosted Geist and Geist Mono from @aerial/ui)\n", file, hit_line > "/dev/stderr"
-                    errors++
-                }
-                i++
-                continue
             }
         }
         if (c == "\n") cur_line++
