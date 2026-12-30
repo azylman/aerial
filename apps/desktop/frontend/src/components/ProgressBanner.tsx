@@ -162,7 +162,7 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
       size="sm"
       role="region"
       aria-label="Aerial setup progress"
-      className="w-full gap-2.5 rounded-[10px] border-[0.5px] p-3 text-left"
+      className="w-full gap-2.5 p-3 text-left"
     >
       {stepIndex !== null ? (
         <ol className="m-0 grid list-none grid-cols-3 gap-1.5 p-0" aria-label="Startup steps">
@@ -234,7 +234,7 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
           </span>
         </div>
 
-        <Progress.Track className="border-0 bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)]">
+        <Progress.Track>
           <Progress.Indicator
             data-paused={documentVisible ? 'false' : 'true'}
             className="data-[indeterminate]:origin-left data-[indeterminate]:animate-[ae-indeterminate-slide_1.35s_cubic-bezier(0.4,0,0.2,1)_infinite] data-[indeterminate]:will-change-transform data-[paused=true]:[animation-play-state:paused] motion-reduce:data-[indeterminate]:w-full motion-reduce:data-[indeterminate]:animate-none motion-reduce:data-[indeterminate]:opacity-55"

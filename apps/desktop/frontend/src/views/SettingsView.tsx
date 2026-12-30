@@ -112,7 +112,7 @@ const SETTINGS_ICONS = {
 } as const;
 
 const ROW_CLASSES = 'flex min-w-0 items-center justify-between gap-3 px-3.5 py-2.5';
-const DIVIDED_ROW_CLASSES = `${ROW_CLASSES} border-t-[0.5px] border-[var(--ae-glass-hairline)]`;
+const DIVIDED_ROW_CLASSES = `${ROW_CLASSES} border-t border-border`;
 const COMPACT_BTN_CLASSES = 'h-7 px-2.5';
 
 function formatRepoLabel(rawURL: string): string {
@@ -253,7 +253,7 @@ export default function SettingsView({
 
   return (
     <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 pb-6">
-      <header className="sticky top-0 z-10 -mx-5 flex min-h-[52px] select-none items-center justify-center border-b-[0.5px] border-[var(--ae-glass-hairline)] bg-[rgb(var(--ae-canvas-rgb)/0.84)] px-[88px] [-webkit-app-region:drag] [--wails-draggable:drag]">
+      <header className="sticky top-0 z-10 -mx-5 flex min-h-[52px] select-none items-center justify-center border-b border-border bg-[rgb(var(--ae-canvas-rgb)/0.84)] px-[88px] [-webkit-app-region:drag] [--wails-draggable:drag]">
         <h1 className="m-0 truncate text-sm font-semibold leading-[1.2] tracking-[-0.015em]">
           Aerial Settings
         </h1>
@@ -322,11 +322,7 @@ export default function SettingsView({
 
       <section className="flex flex-col gap-1.5" aria-label="Preferences">
         <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">General</h2>
-        <Card
-          variant="glass"
-          size="sm"
-          className="gap-0 overflow-hidden rounded-[10px] border-[0.5px] p-0"
-        >
+        <Card variant="glass" size="sm" className="gap-0 p-0">
           <div className={ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <span
@@ -453,11 +449,7 @@ export default function SettingsView({
 
       <section className="flex flex-col gap-1.5" aria-label="Updates and maintenance">
         <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Updates &amp; Maintenance</h2>
-        <Card
-          variant="glass"
-          size="sm"
-          className="gap-0 overflow-hidden rounded-[10px] border-[0.5px] p-0"
-        >
+        <Card variant="glass" size="sm" className="gap-0 p-0">
           <div className="flex min-w-0 items-start justify-between gap-3 px-3.5 py-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <span
@@ -610,11 +602,7 @@ export default function SettingsView({
 
       <section className="flex flex-col gap-1.5" aria-label="Reset">
         <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Reset</h2>
-        <Card
-          variant="glass"
-          size="sm"
-          className="gap-0 overflow-hidden rounded-[10px] border-[0.5px] p-0"
-        >
+        <Card variant="glass" size="sm" className="gap-0 p-0">
           <div className={ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <span
@@ -634,9 +622,9 @@ export default function SettingsView({
               <AlertDialog.Trigger
                 render={
                   <Button
-                    variant="secondary"
+                    variant="danger"
                     size="sm"
-                    className="h-7 border-danger bg-transparent px-2.5 text-danger hover:border-danger hover:bg-[rgb(var(--ae-danger-rgb)/0.14)]"
+                    className={COMPACT_BTN_CLASSES}
                     disabled={isBusy}
                   >
                     Reset…
