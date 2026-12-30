@@ -352,7 +352,6 @@ spec:
                 operator: In
                 values:
                   - vmsingle
-                  - gatus
       ports:
         - port: 19001
           protocol: TCP
