@@ -408,9 +408,10 @@ export function UseCaseGallery() {
       >
         {/* Compact scenario selector */}
         <Tabs.List
+          variant="plain"
           activateOnFocus
           aria-label="Use cases navigation"
-          className="flex flex-wrap gap-2 border-b-0"
+          className="flex flex-wrap gap-2"
         >
           {USE_CASE_SCENARIOS.map((scenario) => {
             const isSelected = activeScenario.id === scenario.id;

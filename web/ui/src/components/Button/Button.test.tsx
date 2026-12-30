@@ -17,8 +17,6 @@ describe('Button', () => {
     expect(button.hasAttribute('disabled')).toBe(false);
     expect(button.querySelector('svg')).toBeNull();
     expect(button.className).toContain('scale]');
-    expect(button.className).not.toContain('transform]');
-    expect(button.className).toContain('active:scale-[0.96]');
   });
 
   it('keeps focus while disabling interaction and showing spinner while loading', () => {

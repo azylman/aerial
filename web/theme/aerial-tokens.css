@@ -256,7 +256,7 @@ html.light,
     --ae-control-thumb-shadow: 0 2px 6px rgb(42 35 56 / 0.24), 0 0 0 1px rgb(42 35 56 / 0.20);
     --ae-control-slider-thumb-bg: rgb(255 255 255 / 0.76);
     --ae-control-slider-thumb-bg-drag: rgb(255 255 255 / 0.58);
-    --ae-control-slider-thumb-border: rgb(42 35 56 / 0.28);
+    --ae-control-slider-thumb-border: rgb(42 35 56 / 0.56);
     --ae-control-slider-thumb-shadow: inset 0 1px 1px rgb(255 255 255 / 0.98), 0 3px 10px rgb(42 35 56 / 0.16);
     --ae-control-slider-thumb-shadow-drag: inset 0 1px 2px rgb(255 255 255 / 1), 0 6px 16px rgb(42 35 56 / 0.22);
     --ae-ambient-backdrop: radial-gradient(ellipse 85% 55% at 15% 8%, rgb(255 138 118 / 0.22), transparent 60%), radial-gradient(ellipse 75% 50% at 88% 12%, rgb(var(--ae-accent-rgb) / 0.18), transparent 58%), radial-gradient(ellipse 80% 55% at 50% 92%, rgb(var(--ae-ok-rgb) / 0.14), transparent 62%);

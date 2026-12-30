@@ -107,6 +107,7 @@ describe('Dialog', () => {
 
     const defaultPopup = screen.getByTestId('dialog-popup');
     expect(defaultPopup.getAttribute('data-animated')).toBeNull();
+    expect(defaultPopup.className).toContain('bg-[image:var(--ae-glass-dialog-bg)]');
     expect(defaultPopup.className).toContain('backdrop-blur-[26px]');
     expect(defaultPopup.className).toContain('transition-[opacity,scale]');
     expect(defaultPopup.className).toContain('duration-250');
@@ -140,6 +141,8 @@ describe('Dialog', () => {
     expect(instantPopup.getAttribute('data-animated')).toBe('false');
     expect(instantPopup.getAttribute('data-prevent-screen-swipe')).toBe('true');
     expect(instantPopup.classList.contains('transition-none')).toBe(true);
+    expect(instantPopup.classList.contains('bg-surface')).toBe(true);
+    expect(instantPopup.className).not.toContain('bg-[image:var(--ae-glass-dialog-bg)]');
     expect(instantPopup.className).not.toContain('backdrop-blur-[26px]');
     expect(instantPopup.className).not.toContain('transition-[');
     expect(instantPopup.className).not.toContain('duration-');

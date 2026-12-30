@@ -9,7 +9,10 @@ const TabsSizeContext = createContext<TabsSize>('md');
 export interface TabsRootProps extends BaseTabs.Root.Props {
   size?: TabsSize;
 }
-export type TabsListProps = BaseTabs.List.Props;
+export type TabsListVariant = 'pill' | 'plain';
+export interface TabsListProps extends BaseTabs.List.Props {
+  variant?: TabsListVariant;
+}
 export interface TabsTabProps extends BaseTabs.Tab.Props {
   size?: TabsSize;
 }
@@ -18,8 +21,13 @@ export type TabsPanelProps = BaseTabs.Panel.Props;
 
 const ROOT_CLASSES = 'flex min-w-0 flex-col gap-3 data-[orientation=vertical]:flex-row';
 
-const LIST_CLASSES =
-  'relative inline-flex w-fit items-center gap-1 rounded-full border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-1 backdrop-blur-[18px] backdrop-saturate-[160%] data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:rounded-2xl';
+const LIST_BASE_CLASSES =
+  'relative data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch';
+
+const LIST_VARIANT_CLASSES: Record<TabsListVariant, string> = {
+  pill: 'inline-flex w-fit items-center gap-1 rounded-full border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-1 backdrop-blur-[18px] backdrop-saturate-[160%] data-[orientation=vertical]:rounded-2xl',
+  plain: 'flex items-center gap-1',
+};
 
 const TAB_BASE_CLASSES =
   'relative z-[1] inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full whitespace-nowrap font-medium text-ink-muted select-none transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset data-[active]:text-ink data-[selected]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
@@ -54,8 +62,15 @@ function TabsRoot({ size = 'md', className, ...props }: TabsRootProps) {
   );
 }
 
-function TabsList({ className, ...props }: TabsListProps) {
-  return <BaseTabs.List className={mergeClassName(LIST_CLASSES, className)} {...props} />;
+function TabsList({ variant = 'pill', className, ...props }: TabsListProps) {
+  const baseClasses = cn(LIST_BASE_CLASSES, LIST_VARIANT_CLASSES[variant]);
+  return (
+    <BaseTabs.List
+      data-variant={variant}
+      className={mergeClassName(baseClasses, className)}
+      {...props}
+    />
+  );
 }
 
 function TabsTab({ size, className, ...props }: TabsTabProps) {

@@ -322,6 +322,15 @@ test('aerial-tokens.css switch thumb meets WCAG 1.4.11 3:1 contrast against trac
         );
       }
     }
+    const sliderBorderSpec = parseRgbColor(readProp('--ae-control-slider-thumb-border'), mode);
+    for (const [bgName, bg] of Object.entries(bgs)) {
+      const border = blend(sliderBorderSpec.rgb, sliderBorderSpec.alpha, bg);
+      const ratio = contrastRatio(border, bg);
+      assert.ok(
+        ratio >= 3.0,
+        `${mode} slider thumb border on ${bgName} contrast ${ratio.toFixed(2)}:1 is below 3.0:1`,
+      );
+    }
   }
 });
 

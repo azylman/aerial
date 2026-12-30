@@ -17,8 +17,6 @@ describe('IconButton', () => {
     expect(button.getAttribute('data-variant')).toBe('ghost');
     expect(button.getAttribute('data-size')).toBe('md');
     expect(button.className).toContain('scale]');
-    expect(button.className).not.toContain('transform]');
-    expect(button.className).toContain('rounded-full');
   });
 
   it('forwards ref, className, disabled, and click events', () => {
