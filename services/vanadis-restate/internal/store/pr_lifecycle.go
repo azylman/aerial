@@ -36,6 +36,10 @@ const (
 	statusPROpened = "pr_opened"
 	statusCIFailed = "ci_failed"
 	statusConflict = "conflict"
+	// conflictNoOutcomeBannerSuffix matches the banner suffix FailChunk writes
+	// when pausing a chunk via prflow.ConflictRemediationNoOutcomeReason
+	// ("Chunk <N> failed: <reason>").
+	conflictNoOutcomeBannerSuffix = ": conflict_remediation_no_outcome"
 )
 
 // CompletePRDeployment completes a PR chunk on deploy_success. Action chunks
@@ -441,6 +445,7 @@ func (s *Store) RecordPRCheckStatus(ctx context.Context, chunkID, headSHA, check
       AND target.mode = 'pr'
       AND COALESCE(target.pr_number, 0) > 0
       AND target.status = 'failed'
+      AND RIGHT(COALESCE(target.banner, ''), LENGTH($5)) != $5
       AND COALESCE(target.ci_checks->>'_merge_sha', '') = ''
       AND $2 = 'passed'
       AND (
@@ -471,28 +476,28 @@ SET ci_checks = jsonb_set(
         true
     ),
     status = CASE
-        WHEN c.status IN ('ci_failed', 'conflict', 'failed') AND COALESCE(c.ci_checks->>'_merge_sha', '') = '' AND $2 = 'passed' AND NOT EXISTS (
+        WHEN c.status IN ('ci_failed', 'failed') AND (c.status != 'failed' OR RIGHT(COALESCE(c.banner, ''), LENGTH($5)) != $5) AND COALESCE(c.ci_checks->>'_merge_sha', '') = '' AND $2 = 'passed' AND NOT EXISTS (
             SELECT 1 FROM jsonb_each_text(jsonb_set(COALESCE(c.ci_checks, '{}'::jsonb), ARRAY[$1], to_jsonb($2::text), true))
             WHERE key NOT LIKE '\_%' AND value = 'failed'
         ) THEN 'pr_opened'
         ELSE c.status
     END,
     banner = CASE
-        WHEN c.status IN ('ci_failed', 'conflict', 'failed') AND COALESCE(c.ci_checks->>'_merge_sha', '') = '' AND $2 = 'passed' AND NOT EXISTS (
+        WHEN c.status IN ('ci_failed', 'failed') AND (c.status != 'failed' OR RIGHT(COALESCE(c.banner, ''), LENGTH($5)) != $5) AND COALESCE(c.ci_checks->>'_merge_sha', '') = '' AND $2 = 'passed' AND NOT EXISTS (
             SELECT 1 FROM jsonb_each_text(jsonb_set(COALESCE(c.ci_checks, '{}'::jsonb), ARRAY[$1], to_jsonb($2::text), true))
             WHERE key NOT LIKE '\_%' AND value = 'failed'
         ) THEN ''
         ELSE c.banner
     END,
     ci_fail_count = CASE
-        WHEN c.status = 'failed' AND COALESCE(c.ci_checks->>'_merge_sha', '') = '' AND $2 = 'passed' AND NOT EXISTS (
+        WHEN c.status = 'failed' AND RIGHT(COALESCE(c.banner, ''), LENGTH($5)) != $5 AND COALESCE(c.ci_checks->>'_merge_sha', '') = '' AND $2 = 'passed' AND NOT EXISTS (
             SELECT 1 FROM jsonb_each_text(jsonb_set(COALESCE(c.ci_checks, '{}'::jsonb), ARRAY[$1], to_jsonb($2::text), true))
             WHERE key NOT LIKE '\_%' AND value = 'failed'
         ) THEN 0
         ELSE c.ci_fail_count
     END,
     completed_at = CASE
-        WHEN c.status = 'failed' AND COALESCE(c.ci_checks->>'_merge_sha', '') = '' AND $2 = 'passed' AND NOT EXISTS (
+        WHEN c.status = 'failed' AND RIGHT(COALESCE(c.banner, ''), LENGTH($5)) != $5 AND COALESCE(c.ci_checks->>'_merge_sha', '') = '' AND $2 = 'passed' AND NOT EXISTS (
             SELECT 1 FROM jsonb_each_text(jsonb_set(COALESCE(c.ci_checks, '{}'::jsonb), ARRAY[$1], to_jsonb($2::text), true))
             WHERE key NOT LIKE '\_%' AND value = 'failed'
         ) THEN NULL
@@ -522,7 +527,7 @@ WHERE c.id = $3
           )
       )
   );`
-	tag, err := s.db.Exec(ctx, q, name, strings.TrimSpace(checkState), id, sha)
+	tag, err := s.db.Exec(ctx, q, name, strings.TrimSpace(checkState), id, sha, conflictNoOutcomeBannerSuffix)
 	switch {
 	case err != nil:
 		return oops.In(errDomain).Wrapf(err, "record pr check status")
