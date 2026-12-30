@@ -78,14 +78,14 @@ export function HandbookSearchModal({
       <Dialog.Portal>
         <Dialog.Backdrop
           data-testid="handbook-search-backdrop"
-          className="z-[1200] bg-[rgb(var(--ae-canvas-rgb)/0.72)] backdrop-blur-[6px]"
+          className="z-[1200]"
         />
         <Dialog.Popup
           initialFocus={inputRef}
           finalFocus={() => returnFocusEl}
           aria-label="Search docs"
           data-testid="handbook-search-dialog"
-          className="top-[1rem] z-[1201] max-h-[85vh] w-[min(680px,calc(100vw-1.3rem))] translate-y-0 overflow-hidden bg-[var(--ae-glass-card)] p-0 backdrop-blur-md sm:top-[4.5rem] sm:max-h-[min(76vh,640px)] sm:w-[min(680px,calc(100vw-2rem))]"
+          className="top-[1rem] z-[1201] max-h-[85vh] w-[min(680px,calc(100vw-1.3rem))] translate-y-0 overflow-hidden p-0 sm:top-[4.5rem] sm:max-h-[min(76vh,640px)] sm:w-[min(680px,calc(100vw-2rem))]"
         >
           <Combobox.Root<HandbookSearchHit, false>
             inline
@@ -129,7 +129,7 @@ export function HandbookSearchModal({
               <Dialog.Close
                 aria-label="Close search"
                 data-testid="handbook-search-close"
-                className="h-auto shrink-0 rounded-[0.3rem] border border-border bg-surface-elevated px-2 py-[0.2rem] font-mono text-xs font-normal text-ink-muted hover:border-accent hover:bg-surface-elevated hover:text-ink"
+                className="h-auto rounded-[0.3rem] px-2 py-[0.2rem] font-mono text-xs font-normal text-ink-muted hover:text-ink"
               >
                 Esc
               </Dialog.Close>
@@ -182,7 +182,7 @@ export function HandbookSearchModal({
                       key={`${hit.categoryId}/${hit.pageId}#${hit.sectionId}`}
                       value={hit}
                       data-testid={`handbook-search-item-${idx}`}
-                      className="rounded-lg border border-transparent px-3 py-[0.65rem] text-ink transition-[background-color,border-color] duration-120 ease-out data-[highlighted]:border-[rgb(var(--ae-accent-rgb)/0.55)] data-[highlighted]:bg-surface-elevated data-[highlighted]:text-ink"
+                      className="px-3 py-[0.65rem]"
                     >
                       <div className="flex flex-col gap-[0.2rem] whitespace-normal">
                         <span className="text-xs font-semibold text-accent">
