@@ -100,8 +100,8 @@ jobs:
           echo "Running analysis check on //images:all"
           bazel build --nobuild //images:all
 
-      - name: Test Build Metadata & Lockfile Scripts
-        run: node --test scripts/build-metadata.test.cjs scripts/core-images-lockfile.test.cjs
+      - name: Test Build Metadata, Lockfile & CSS Guard Scripts
+        run: node --test scripts/build-metadata.test.cjs scripts/core-images-lockfile.test.cjs scripts/check-legacy-css.test.cjs
 
       - name: Run Bazel Tests & Coverage Gate
         run: |
