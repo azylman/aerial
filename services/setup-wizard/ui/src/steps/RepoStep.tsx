@@ -57,8 +57,7 @@ const MINI_CHECK_ICON = (
   </svg>
 );
 
-const CARD_SHELL_CLASS =
-  'w-full gap-[1.125rem] rounded-2xl px-[18px] pt-6 pb-5 sm:rounded-3xl sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 const LINK_BTN_SM_SECONDARY =
@@ -206,7 +205,7 @@ export default function RepoStep() {
   if (isAlreadyConnected && bootstrapState.kind === 'idle') {
     return (
       <section aria-labelledby="step-repo-heading">
-        <Card className={CARD_SHELL_CLASS}>
+        <Card padding="lg" className={CARD_SHELL_CLASS}>
           <div className="my-2 mb-[22px] text-center">
             <div
               className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-ok/14 text-ok"
@@ -600,7 +599,6 @@ export default function RepoStep() {
                     <div className="relative flex w-full min-w-0 items-center">
                       <Combobox.Input
                         id="repo-select"
-                        className="pr-9"
                         placeholder="Search repositories…"
                       />
                       <Combobox.Trigger className="absolute right-1" />
@@ -623,10 +621,7 @@ export default function RepoStep() {
                 </div>
               ) : (
                 <Field.Root className="gap-1.5">
-                  <Field.Label
-                    htmlFor="repo-url-input"
-                    className="text-[0.85rem] font-semibold text-ink"
-                  >
+                  <Field.Label htmlFor="repo-url-input">
                     Repository URL
                   </Field.Label>
                   <Field.Control

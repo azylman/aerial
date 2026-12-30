@@ -36,25 +36,27 @@ export function Disclosure({
   panelClassName,
 }: DisclosureProps) {
   return (
-    <Collapsible.Root
-      {...(defaultOpen !== undefined ? { defaultOpen } : {})}
-      {...(open !== undefined ? { open } : {})}
-      {...(onOpenChange !== undefined ? { onOpenChange } : {})}
+    <div
       className={cn(
         'rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-3.5 py-[11px] shadow-[var(--ae-glass-highlight)]',
         className,
       )}
     >
-      <Collapsible.Trigger className="w-full">
-        <span className="min-w-0 text-left">{summary}</span>
-        {CHEVRON_ICON}
-      </Collapsible.Trigger>
-      <Collapsible.Panel
-        keepMounted
-        className={cn('text-[0.85rem] leading-[1.45] text-ink-muted', panelClassName)}
+      <Collapsible.Root
+        {...(defaultOpen !== undefined ? { defaultOpen } : {})}
+        {...(open !== undefined ? { open } : {})}
+        {...(onOpenChange !== undefined ? { onOpenChange } : {})}
       >
-        {children}
-      </Collapsible.Panel>
-    </Collapsible.Root>
+        <Collapsible.Trigger className="w-full">
+          <span className="min-w-0 text-left">{summary}</span>
+          {CHEVRON_ICON}
+        </Collapsible.Trigger>
+        <Collapsible.Panel keepMounted>
+          <div className={cn('text-[0.85rem] leading-[1.45] text-ink-muted', panelClassName)}>
+            {children}
+          </div>
+        </Collapsible.Panel>
+      </Collapsible.Root>
+    </div>
   );
 }

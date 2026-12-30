@@ -24,11 +24,9 @@ import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore } from '../store/wizardStore';
 import { isAddonConfigured } from './AddonsPickerStep';
 
-const CARD_SHELL_CLASS =
-  'w-full gap-[1.125rem] rounded-2xl px-[18px] pt-6 pb-5 sm:rounded-3xl sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+const CARD_SHELL_CLASS = 'w-full';
 
-const CARD_SHELL_CENTERED_CLASS =
-  'w-full gap-[1.125rem] rounded-2xl px-[18px] pt-6 pb-5 text-center sm:rounded-3xl sm:px-[38px] sm:pt-[50px] sm:pb-[38px]';
+const CARD_SHELL_CENTERED_CLASS = 'w-full text-center';
 
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
@@ -720,7 +718,7 @@ export default function AddonConfigStep() {
   if (selectedAddons.length === 0) {
     return (
       <section aria-labelledby="step-addon-config-heading">
-        <Card className={CARD_SHELL_CENTERED_CLASS}>
+        <Card padding="lg" className={CARD_SHELL_CENTERED_CLASS}>
           <div className="my-2 mb-[22px] text-center">
             <div
               className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent/14 text-accent"
@@ -1074,7 +1072,7 @@ export default function AddonConfigStep() {
 
   return (
     <section aria-labelledby="step-addon-config-heading">
-      <Card className={CARD_SHELL_CLASS}>
+      <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           <nav
             className="mb-1 flex max-w-full flex-wrap items-center justify-center gap-1.5"
@@ -1157,7 +1155,6 @@ export default function AddonConfigStep() {
                 <Field.Root className="gap-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Field.Label
-                      className="text-[0.85rem] font-semibold text-ink"
                       htmlFor="google-client-id"
                     >
                       Google OAuth Client ID
@@ -1179,7 +1176,6 @@ export default function AddonConfigStep() {
                 <Field.Root className="gap-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Field.Label
-                      className="text-[0.85rem] font-semibold text-ink"
                       htmlFor="google-client-secret"
                     >
                       Google OAuth Client Secret
@@ -1286,7 +1282,6 @@ export default function AddonConfigStep() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field.Root className="gap-1.5">
                   <Field.Label
-                    className="text-[0.85rem] font-semibold text-ink"
                     htmlFor="google-primary-email"
                   >
                     Primary Email (optional)
@@ -1305,7 +1300,6 @@ export default function AddonConfigStep() {
                 </Field.Root>
                 <Field.Root className="gap-1.5">
                   <Field.Label
-                    className="text-[0.85rem] font-semibold text-ink"
                     htmlFor="google-assistant-email"
                   >
                     Assistant Email (optional)
@@ -1372,7 +1366,6 @@ export default function AddonConfigStep() {
                   {showGoogleEmailFallback ? (
                     <Field.Root className="gap-1.5">
                       <Field.Label
-                        className="text-[0.85rem] font-semibold text-ink"
                         htmlFor="google-auth-email"
                       >
                         Google Account Email
@@ -1395,7 +1388,7 @@ export default function AddonConfigStep() {
                       size="sm"
                       role="status"
                       aria-live="polite"
-                      icon={<Spinner size="sm" className="size-3.5 text-accent" />}
+                      icon={<Spinner size="sm" />}
                     >
                       <div className="flex flex-col gap-2.5">
                         <div className="flex min-w-0 flex-col gap-0.5">
@@ -1490,7 +1483,6 @@ export default function AddonConfigStep() {
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Field.Root className="gap-1.5">
                       <Field.Label
-                        className="text-[0.85rem] font-semibold text-ink"
                         htmlFor={`bsky-alias-${acct.id}`}
                       >
                         Account nickname
@@ -1515,7 +1507,6 @@ export default function AddonConfigStep() {
                     </Field.Root>
                     <Field.Root className="gap-1.5">
                       <Field.Label
-                        className="text-[0.85rem] font-semibold text-ink"
                         htmlFor={`bsky-handle-${acct.id}`}
                       >
                         Handle
@@ -1536,7 +1527,6 @@ export default function AddonConfigStep() {
                     <Field.Root className="field gap-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <Field.Label
-                          className="text-[0.85rem] font-semibold text-ink"
                           htmlFor={`bsky-pw-${acct.id}`}
                         >
                           App Password
@@ -1625,7 +1615,6 @@ export default function AddonConfigStep() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field.Root className="gap-1.5">
                   <Field.Label
-                    className="text-[0.85rem] font-semibold text-ink"
                     htmlFor="x-client-id"
                   >
                     X OAuth Client ID
@@ -1642,7 +1631,6 @@ export default function AddonConfigStep() {
                 <Field.Root className="gap-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Field.Label
-                      className="text-[0.85rem] font-semibold text-ink"
                       htmlFor="x-client-secret"
                     >
                       X OAuth Client Secret
@@ -1694,7 +1682,6 @@ export default function AddonConfigStep() {
                 ) : (
                   <Field.Root className="gap-1.5">
                     <Field.Label
-                      className="text-[0.85rem] font-semibold text-ink"
                       htmlFor="x-callback-base"
                     >
                       HTTPS Callback Base URL
@@ -1788,7 +1775,6 @@ export default function AddonConfigStep() {
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <Field.Root className="gap-1.5">
                         <Field.Label
-                          className="text-[0.85rem] font-semibold text-ink"
                           htmlFor={`x-alias-${acct.id}`}
                         >
                           Account nickname
@@ -1815,7 +1801,7 @@ export default function AddonConfigStep() {
                         <span className="text-[0.85rem] font-semibold text-ink">Permissions</span>
                         <CheckboxGroup
                           size="sm"
-                          className="grid grid-cols-2 gap-x-3 gap-y-2 pt-1"
+                          className="mt-1 grid grid-cols-2 gap-x-3 gap-y-2"
                           aria-label={`X permissions for account ${idx + 1}`}
                         >
                           {X_SCOPE_OPTIONS.map((opt) => {
@@ -1862,7 +1848,6 @@ export default function AddonConfigStep() {
               <Field.Root className="gap-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <Field.Label
-                    className="text-[0.85rem] font-semibold text-ink"
                     htmlFor="ha-token"
                   >
                     Home Assistant Connection URL
@@ -1914,7 +1899,6 @@ export default function AddonConfigStep() {
               <Field.Root className="gap-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <Field.Label
-                    className="text-[0.85rem] font-semibold text-ink"
                     htmlFor="cf-token"
                   >
                     Cloudflare API Token
@@ -1976,7 +1960,6 @@ export default function AddonConfigStep() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field.Root className="gap-1.5">
                   <Field.Label
-                    className="text-[0.85rem] font-semibold text-ink"
                     htmlFor="twilio-account-sid"
                   >
                     Twilio Account SID
@@ -1993,7 +1976,6 @@ export default function AddonConfigStep() {
                 <Field.Root className="gap-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Field.Label
-                      className="text-[0.85rem] font-semibold text-ink"
                       htmlFor="twilio-auth-token"
                     >
                       Twilio Auth Token
@@ -2022,7 +2004,6 @@ export default function AddonConfigStep() {
               <div className={funnelBaseUrl ? undefined : 'grid grid-cols-1 gap-3 sm:grid-cols-2'}>
                 <Field.Root className="gap-1.5">
                   <Field.Label
-                    className="text-[0.85rem] font-semibold text-ink"
                     htmlFor="twilio-from-number"
                   >
                     Twilio Phone Number
@@ -2039,7 +2020,6 @@ export default function AddonConfigStep() {
                 {!funnelBaseUrl ? (
                   <Field.Root className="gap-1.5">
                     <Field.Label
-                      className="text-[0.85rem] font-semibold text-ink"
                       htmlFor="twilio-webhook-url"
                     >
                       Public Webhook Base URL
@@ -2062,7 +2042,6 @@ export default function AddonConfigStep() {
                 <Field.Root className="gap-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Field.Label
-                      className="text-[0.85rem] font-semibold text-ink"
                       htmlFor="twilio-gemini-key"
                     >
                       Gemini API Key
@@ -2089,7 +2068,6 @@ export default function AddonConfigStep() {
                 </Field.Root>
                 <Field.Root className="gap-1.5">
                   <Field.Label
-                    className="text-[0.85rem] font-semibold text-ink"
                     htmlFor="twilio-sms-allowlist"
                   >
                     SMS Reply Allowlist (optional)
@@ -2216,7 +2194,7 @@ export default function AddonConfigStep() {
                       size="sm"
                       role="status"
                       aria-live="polite"
-                      icon={<Spinner size="sm" className="size-3.5 text-accent" />}
+                      icon={<Spinner size="sm" />}
                     >
                       <div className="flex flex-col gap-2.5">
                         <div className="flex min-w-0 flex-col gap-0.5">

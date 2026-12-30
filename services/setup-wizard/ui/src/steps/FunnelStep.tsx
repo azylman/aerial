@@ -31,8 +31,7 @@ const CLOUDFLARED_FQDN_RE =
   /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const MAX_FQDN_LENGTH = 253;
 
-const CARD_SHELL_CLASS =
-  'w-full gap-[1.125rem] rounded-2xl px-[18px] pt-6 pb-5 sm:rounded-3xl sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+const CARD_SHELL_CLASS = 'w-full';
 
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
@@ -219,25 +218,11 @@ export default function FunnelStep() {
     };
   }, [refreshStatus, shouldPollInfisical]);
 
-  const groupClassName =
-    keyValidation.kind === 'invalid'
-      ? 'border-danger/55 bg-danger/8 focus-within:border-danger focus-within:ring-danger/40'
-      : keyValidation.kind === 'valid'
-        ? 'border-ok/55 bg-ok/10 focus-within:border-ok focus-within:ring-ok/40'
-        : undefined;
-
   const inputClassName =
     keyValidation.kind === 'invalid'
       ? 'form-input-danger'
       : keyValidation.kind === 'valid'
         ? 'form-input-ok'
-        : undefined;
-
-  const cloudflaredHostInputClassName =
-    cloudflaredHostnameValidation.kind === 'invalid'
-      ? 'border-danger/55 bg-danger/8 focus-visible:border-danger focus-visible:ring-danger/40'
-      : cloudflaredHostnameValidation.kind === 'valid'
-        ? 'border-ok/55 bg-ok/10 focus-visible:border-ok focus-visible:ring-ok/40'
         : undefined;
 
   function handleSelectProvider(next: WebhookProvider): void {
@@ -411,7 +396,7 @@ export default function FunnelStep() {
 
   return (
     <section aria-labelledby="step-funnel-heading">
-      <Card className={CARD_SHELL_CLASS}>
+      <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           {!isConfigured ? (
             <span className="text-[0.74rem] font-semibold text-info">
@@ -449,12 +434,12 @@ export default function FunnelStep() {
               }
             }}
             aria-label="Webhook provider"
-            className="mx-auto flex w-full max-w-[420px] gap-1 border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-1"
+            className="mx-auto flex w-full max-w-[420px] gap-1"
           >
-            <Toggle value="tailscale" className="h-auto flex-1 px-3 py-2 text-[0.84rem] font-semibold">
+            <Toggle value="tailscale" className="flex-1">
               Tailscale Funnel
             </Toggle>
-            <Toggle value="cloudflared" className="h-auto flex-1 px-3 py-2 text-[0.84rem] font-semibold">
+            <Toggle value="cloudflared" className="flex-1">
               Cloudflare Tunnel
             </Toggle>
           </ToggleGroup>
@@ -612,10 +597,7 @@ export default function FunnelStep() {
           ) : provider === 'cloudflared' ? (
             <>
               <Field.Root className="gap-1.5">
-                <Field.Label
-                  htmlFor="cloudflared-tunnel-token"
-                  className="text-[0.85rem] font-semibold text-ink"
-                >
+                <Field.Label htmlFor="cloudflared-tunnel-token">
                   Cloudflare Tunnel Token
                 </Field.Label>
                 <PasswordField.Root>
@@ -639,10 +621,7 @@ export default function FunnelStep() {
 
               <Field.Root className="gap-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Field.Label
-                    htmlFor="cloudflared-hostname"
-                    className="text-[0.85rem] font-semibold text-ink"
-                  >
+                  <Field.Label htmlFor="cloudflared-hostname">
                     Public Webhook Hostname
                   </Field.Label>
                   {cloudflaredHostnameValidation.kind === 'valid' ? (
@@ -655,7 +634,6 @@ export default function FunnelStep() {
                 <Field.Control
                   id="cloudflared-hostname"
                   type="text"
-                  className={cloudflaredHostInputClassName}
                   value={cloudflaredHostname}
                   onChange={(e) => {
                     const next = e.target.value;
@@ -711,10 +689,7 @@ export default function FunnelStep() {
             <>
               <Field.Root className="gap-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Field.Label
-                    htmlFor="tailscale-authkey"
-                    className="text-[0.85rem] font-semibold text-ink"
-                  >
+                  <Field.Label htmlFor="tailscale-authkey">
                     Tailscale Auth Key
                   </Field.Label>
                   {keyValidation.kind === 'valid' ? (
@@ -725,7 +700,9 @@ export default function FunnelStep() {
                   ) : null}
                 </div>
                 <PasswordField.Root>
-                  <PasswordField.Group className={groupClassName}>
+                  <PasswordField.Group
+                    data-invalid={keyValidation.kind === 'invalid' ? '' : undefined}
+                  >
                     <PasswordField.Input
                       id="tailscale-authkey"
                       className={inputClassName}
@@ -812,10 +789,7 @@ export default function FunnelStep() {
                 <div className="mt-3 flex flex-col gap-3">
                   <Field.Root className="gap-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Field.Label
-                        htmlFor="tailscale-hostname"
-                        className="text-[0.85rem] font-semibold text-ink"
-                      >
+                      <Field.Label htmlFor="tailscale-hostname">
                         Funnel Hostname (optional)
                       </Field.Label>
                       <span className="text-[0.74rem] text-ink-muted">
