@@ -22,10 +22,12 @@ sh_test(
     srcs = ["check-legacy-css_test.sh"],
     data = [
         "check-legacy-css.sh",
-        "lib/check-css-guard.awk",
-        "lib/check-html-guard.awk",
-        "lib/check-tsx-style-guard.awk",
+        "//web/ui:aerial_ui_lint",
     ],
+    env = {
+        "AERIAL_UI_LINT_BIN": "$(rlocationpath //web/ui:aerial_ui_lint)",
+    },
+    tags = ["no-sandbox"],
 )
 
 sh_test(

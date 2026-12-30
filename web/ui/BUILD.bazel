@@ -1,4 +1,4 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_run_binary", "js_test")
 load("@aspect_rules_js//npm:defs.bzl", "npm_package")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//web/ui:storybook/package_json.bzl", storybook_bin = "bin")
@@ -28,6 +28,7 @@ filegroup(
             "node_modules/**",
             "coverage/**",
             "dist-pkg/**",
+            "lint-cli-dist/**",
             "oauth-dist/**",
             "storybook-static/**",
         ],
@@ -103,6 +104,45 @@ vite_bin.vite(
     ],
     chdir = package_name(),
     out_dirs = ["oauth-dist"],
+    visibility = ["//visibility:public"],
+)
+
+js_binary(
+    name = "build_pkg_bin",
+    chdir = package_name(),
+    data = [
+        ":node_modules",
+        ":ui_js",
+    ],
+    entry_point = "scripts/build-pkg.mjs",
+)
+
+js_run_binary(
+    name = "lint_cli_dist",
+    srcs = [
+        ":node_modules",
+        ":ui_js",
+    ],
+    outs = [
+        "lint-cli-dist/go_ast_guard.go",
+        "lint-cli-dist/lint.mjs",
+    ],
+    args = [
+        "--cli-only",
+        "lint-cli-dist",
+    ],
+    chdir = package_name(),
+    tool = ":build_pkg_bin",
+    visibility = ["//visibility:public"],
+)
+
+js_binary(
+    name = "aerial_ui_lint",
+    data = [
+        ":lint-cli-dist/go_ast_guard.go",
+        ":node_modules",
+    ],
+    entry_point = ":lint-cli-dist/lint.mjs",
     visibility = ["//visibility:public"],
 )
 

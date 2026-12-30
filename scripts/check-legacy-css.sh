@@ -1,77 +1,56 @@
 #!/usr/bin/env bash
-# Deterministic design-system CSS, HTML, TSX, and Go guard for first-party apps.
-# Delegates scanning to scripts/lib/check-{css,html,tsx-style}-guard.awk.
+# Deterministic design-system CSS, HTML, TSX, and Go guard powered by aerial-ui-lint.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR/.."
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-CSS_GUARD="$SCRIPT_DIR/lib/check-css-guard.awk"
-HTML_GUARD="$SCRIPT_DIR/lib/check-html-guard.awk"
-TSX_GUARD="$SCRIPT_DIR/lib/check-tsx-style-guard.awk"
+LINT_ARGS=(--root "$REPO_ROOT")
 
-APPS=(
-    "services/console/ui" "services/setup-wizard/ui" "services/preview/ui"
-    "services/docs-service/ui" "apps/desktop/frontend" "web/site" "web/ui/oauth"
-)
-TSX_EXTRA_ROOTS=("web/ui/src/components" "web/ui/src/lib")
-
-check_tsx_tree() {
-    local root="$1" f
-    [ -d "$root" ] || return 0
-    while IFS= read -r -d '' f; do
-        awk -v file="$f" -f "$TSX_GUARD" "$f" || failed=1
-    done < <(find "$root" -type f \( -name '*.tsx' -o -name '*.ts' \) ! -name '*.test.*' ! -name '*.stories.*' -print0 2>/dev/null || true)
-}
-
-failed=0
-for app in "${APPS[@]}"; do
-    app_src="$app/src"
-    if [ -d "$app_src" ]; then
-        legacy_css=$(find "$app_src" -type f -name '*.css' ! -path "$app_src/index.css" 2>/dev/null || true)
-        if [ -n "$legacy_css" ]; then
-            echo "🚨 [Aerial Verify] Legacy CSS files are forbidden (use Tailwind + @aerial/ui): $legacy_css" >&2
-            failed=1
-        fi
-        if [ -f "$app_src/index.css" ]; then
-            if ! grep -Eq '^@import "tailwindcss";' "$app_src/index.css"; then
-                echo "🚨 [Aerial Verify] $app_src/index.css must use @import \"tailwindcss\"; (Preflight), not the temporary shim." >&2
-                failed=1
-            fi
-            awk -v file="$app_src/index.css" -f "$CSS_GUARD" "$app_src/index.css" || failed=1
-        fi
-        check_tsx_tree "$app_src"
-    fi
-    if [ -d "$app/.storybook" ]; then
-        sb_css=$(find "$app/.storybook" -type f -name '*.css' 2>/dev/null || true)
-        if [ -n "$sb_css" ]; then
-            echo "🚨 [Aerial Verify] Extra CSS files under .storybook/ are forbidden (use Tailwind + @aerial/ui): $sb_css" >&2
-            failed=1
-        fi
-    fi
-    [ -f "$app/index.html" ] && { awk -v file="$app/index.html" -f "$HTML_GUARD" "$app/index.html" || failed=1; }
+# Include compiled CSS outputs for the dist gate when present.
+for dist_path in \
+  "$REPO_ROOT/pkg/oauthpage/embed/oauth.css" \
+  "$REPO_ROOT/web/ui/oauth-dist/oauth.css" \
+  "$REPO_ROOT/web/site/dist"; do
+  if [ -e "$dist_path" ]; then
+    LINT_ARGS+=(--dist "$dist_path")
+  fi
 done
 
-for root in "${TSX_EXTRA_ROOTS[@]}"; do
-    check_tsx_tree "$root"
-done
-
-# Guard non-test Go files against hand-written <style> blocks or inline CSS rules.
-# Only pkg/oauthpage/page.go's single-line Vite-built CSS placeholder is permitted.
-GO_ROOTS=()
-for d in services mcp pkg apps; do [ -d "$d" ] && GO_ROOTS+=("$d"); done
-if [ "${#GO_ROOTS[@]}" -gt 0 ]; then
-    find "${GO_ROOTS[@]}" -type f -name '*.go' ! -name '*_test.go' -print0 2>/dev/null | xargs -0 -r awk '
-        /^[ \t]*\/\// { next }
-        {
-            t = $0; gsub(/^[ \t\r]+|[ \t\r]+$/, "", t)
-            if (FILENAME == "pkg/oauthpage/page.go" && t == "<style nonce=\"{{.Nonce}}\">{{.OAuthCSS}}</style>") next
-            l = tolower($0)
-            if (l ~ /<style([ \t>\/]|$)/) { printf "🚨 [Aerial Verify] %s:%d: hand-written <style> block in Go is forbidden\n", FILENAME, FNR > "/dev/stderr"; e++ }
-            if (l ~ /style=(\\"|["\047])/) { printf "🚨 [Aerial Verify] %s:%d: inline HTML style attribute in Go is forbidden\n", FILENAME, FNR > "/dev/stderr"; e++ }
-            if (l ~ /(^|[^a-z0-9_-])(background-color|background|border-color|color|fill|stroke|font-family|box-shadow)[ \t]*:[^=]/) { printf "🚨 [Aerial Verify] %s:%d: inline CSS rule in Go is forbidden\n", FILENAME, FNR > "/dev/stderr"; e++ }
-        }
-        END { exit (e > 0 ? 1 : 0) }
-    ' || failed=1
+# 1. Explicit binary override (used by Bazel sh_test and CI test harnesses).
+if [ -n "${AERIAL_UI_LINT_BIN:-}" ]; then
+  if [ -x "$AERIAL_UI_LINT_BIN" ]; then
+    BAZEL_BINDIR="${BAZEL_BINDIR:-.}" exec "$AERIAL_UI_LINT_BIN" "${LINT_ARGS[@]}" "$@"
+  fi
+  # Resolve Bazel runfiles path when running inside sh_test.
+  if [ -n "${TEST_SRCDIR:-}" ] && [ -x "$TEST_SRCDIR/${TEST_WORKSPACE:-_main}/$AERIAL_UI_LINT_BIN" ]; then
+    BAZEL_BINDIR="${BAZEL_BINDIR:-.}" exec "$TEST_SRCDIR/${TEST_WORKSPACE:-_main}/$AERIAL_UI_LINT_BIN" "${LINT_ARGS[@]}" "$@"
+  fi
+  echo "🚨 [Aerial Verify] AERIAL_UI_LINT_BIN is not executable: $AERIAL_UI_LINT_BIN" >&2
+  exit 1
 fi
 
-exit "$failed"
+# 2. Local built @azylman/aerial-ui package with workspace node_modules.
+LOCAL_CLI="$REPO_ROOT/web/ui/dist-pkg/dist/cli/lint.mjs"
+if [ -f "$LOCAL_CLI" ] && [ -d "$REPO_ROOT/web/ui/node_modules/typescript" ]; then
+  exec node "$LOCAL_CLI" "${LINT_ARGS[@]}" "$@"
+fi
+
+# 3. Globally or locally installed aerial-ui-lint binary.
+if command -v aerial-ui-lint >/dev/null 2>&1; then
+  exec aerial-ui-lint "${LINT_ARGS[@]}" "$@"
+fi
+
+# 4. Hermetic Bazel fallback (works in CI without pnpm install).
+if command -v bazel >/dev/null 2>&1; then
+  BAZEL_ARGS=()
+  if [ -n "${BAZEL_OUTPUT_BASE:-}" ]; then
+    BAZEL_ARGS+=("--output_base=$BAZEL_OUTPUT_BASE")
+  elif [ -n "${BAZEL_SLOT_DIR:-}" ]; then
+    BAZEL_ARGS+=("--output_base=$BAZEL_SLOT_DIR")
+  fi
+  cd "$REPO_ROOT"
+  exec bazel "${BAZEL_ARGS[@]}" run //web/ui:aerial_ui_lint -- "${LINT_ARGS[@]}" "$@"
+fi
+
+echo "🚨 [Aerial Verify] aerial-ui-lint is not available (set AERIAL_UI_LINT_BIN, install @azylman/aerial-ui, or install bazel)." >&2
+exit 1

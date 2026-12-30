@@ -1,3 +1,6 @@
 @import "tailwindcss";
 @import "../../src/styles/theme.css";
 @source "../../src";
+@source not "../../src/lint";
+@source not "../../src/**/*.test.{ts,tsx}";
+@source not "../../src/**/*.stories.{ts,tsx}";

@@ -1,0 +1,176 @@
+// @vitest-environment node
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { parseCliArgs, runLint } from './cli';
+
+const tempDirs: string[] = [];
+
+function makeRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'aerial-ui-lint-test-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
+
+describe('parseCliArgs', () => {
+  it('parses root, config, repeatable dist, skip-go, and help', () => {
+    expect(parseCliArgs(['--root', '/a', '--config', 'c.json', '--dist', 'd1', '--dist', 'd2', '--skip-go'])).toEqual({
+      root: '/a',
+      configPath: 'c.json',
+      distPaths: ['d1', 'd2'],
+      skipGo: true,
+      help: false,
+    });
+    expect(parseCliArgs(['--help']).help).toBe(true);
+  });
+
+  it('rejects missing flag values and unknown flags', () => {
+    expect(() => parseCliArgs(['--root'])).toThrow('--root requires');
+    expect(() => parseCliArgs(['--config'])).toThrow('--config requires');
+    expect(() => parseCliArgs(['--dist'])).toThrow('--dist requires');
+    expect(() => parseCliArgs(['--bogus'])).toThrow('Unknown flag');
+  });
+});
+
+describe('runLint', () => {
+  it('prints usage with --help', async () => {
+    const out: string[] = [];
+    const res = await runLint(['--help'], { stdout: (m) => out.push(m), stderr: () => {} });
+    expect(res.exitCode).toBe(0);
+    expect(out.join('\n')).toContain('Usage: aerial-ui-lint');
+  });
+
+  it('passes clean auto-discovered repo including compiled --dist CSS and token dirs', async () => {
+    const root = makeRepo();
+    mkdirSync(join(root, 'web/theme'), { recursive: true });
+    mkdirSync(join(root, 'app/src'), { recursive: true });
+    mkdirSync(join(root, 'app/dist'), { recursive: true });
+    mkdirSync(join(root, 'node_modules/pkg'), { recursive: true });
+    mkdirSync(join(root, 'deploy/examples'), { recursive: true });
+
+    writeFileSync(join(root, '.aerial-ui-lint.json'), JSON.stringify({ tokenDirs: ['web/theme'] }));
+    writeFileSync(join(root, 'web/theme/tokens.css'), ':root { --ae-canvas: #171324; }\n');
+    writeFileSync(join(root, 'app/src/index.css'), '@import "tailwindcss";\n.a { color: var(--ae-ink); }\n');
+    writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head><meta name="theme-color" content="#171324"></head><body></body></html>\n');
+    writeFileSync(join(root, 'app/src/App.tsx'), 'export const App = () => <div className="bg-surface text-ink" />;\n');
+    writeFileSync(join(root, 'app/src/App.test.tsx'), 'export const t = <div className="bg-[#ff0000]" />;\n');
+    writeFileSync(join(root, 'app/dist/app.css'), ':root{--ae-canvas:#171324}.btn{color:var(--ae-ink)}\n');
+    writeFileSync(join(root, 'node_modules/pkg/bad.css'), '.bad { color: #ff0000; }\n');
+    writeFileSync(join(root, 'deploy/examples/bad.tsx'), 'export const x = <div className="bg-[#ff0000]" />;\n');
+
+    const errors: string[] = [];
+    const res = await runLint(['--root', root, '--dist', 'app/dist', '--dist', 'app/dist/app.css'], {
+      stderr: (m) => errors.push(m),
+    });
+    expect(res.exitCode).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it('catches extra CSS, storybook CSS, multiple entrypoints, HTML/CSS/TSX violations, and dist CSS violations', async () => {
+    const root = makeRepo();
+    mkdirSync(join(root, 'app/src'), { recursive: true });
+    mkdirSync(join(root, 'app/.storybook'), { recursive: true });
+    mkdirSync(join(root, 'out'), { recursive: true });
+
+    writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head><meta name="theme-color" content="#010203"></head><body></body></html>\n');
+    writeFileSync(join(root, 'app/src/index.css'), '@import "tailwindcss";\n.x { color: #ff0000; }\n');
+    writeFileSync(join(root, 'app/src/styles.css'), '@import "tailwindcss";\n');
+    writeFileSync(join(root, 'app/src/extra.css'), '.e {}\n');
+    writeFileSync(join(root, 'app/.storybook/preview.css'), '.sb {}\n');
+    writeFileSync(join(root, 'app/src/Bad.tsx'), 'export const B = () => <div style={{ color: "red" }} />;\n');
+    writeFileSync(join(root, 'out/bundle.css'), '.b { color: #123456; }\n');
+
+    const errors: string[] = [];
+    const res = await runLint(['--root', root, '--dist', 'out'], {
+      stderr: (m) => errors.push(m),
+    });
+    expect(res.exitCode).toBe(1);
+    const rules = new Set(res.violations.map((v) => v.rule));
+    expect(rules.has('css-multiple-entrypoints')).toBe(true);
+    expect(rules.has('css-extra-file')).toBe(true);
+    expect(rules.has('css-storybook-file')).toBe(true);
+    expect(rules.has('css-color-literal')).toBe(true);
+    expect(rules.has('html-theme-color')).toBe(true);
+    expect(rules.has('tsx-inline-style-prop')).toBe(true);
+    expect(rules.has('dist-css-color-literal')).toBe(true);
+    expect(errors.length).toBe(res.violations.length);
+  });
+
+  it('invokes go_ast_guard.go when go.mod exists and respects goExemptions', async () => {
+    const root = makeRepo();
+    writeFileSync(join(root, 'go.mod'), 'module example.com/demo\n\ngo 1.24\n');
+    mkdirSync(join(root, 'pkg/oauthpage'), { recursive: true });
+    writeFileSync(
+      join(root, '.aerial-ui-lint.json'),
+      JSON.stringify({
+        goExemptions: [
+          {
+            file: 'pkg/oauthpage/page.go',
+            line: '<style nonce="{{.Nonce}}">{{.OAuthCSS}}</style>',
+          },
+        ],
+      }),
+    );
+    writeFileSync(
+      join(root, 'pkg/oauthpage/page.go'),
+      'package oauthpage\nconst p = `\n  <style nonce="{{.Nonce}}">{{.OAuthCSS}}</style>\n`\n',
+    );
+    const cleanRes = await runLint(['--root', root], { stderr: () => {} });
+    expect(cleanRes.exitCode).toBe(0);
+
+    mkdirSync(join(root, 'services/demo'), { recursive: true });
+    writeFileSync(
+      join(root, 'services/demo/bad.go'),
+      'package demo\nconst h = `<svg><path fill="#ff0000" /></svg>`\nconst v = `--mm-bg`\n',
+    );
+    const badRes = await runLint(['--root', root], { stderr: () => {} });
+    expect(badRes.exitCode).toBe(1);
+  }, 20_000);
+
+  it('throws on nonexistent --dist path', async () => {
+    const root = makeRepo();
+    await expect(runLint(['--root', root, '--dist', 'missing.css'])).rejects.toThrow(
+      '--dist path does not exist',
+    );
+  });
+
+  it('supports root-level app, ignore rules, explicit --config, and styles.css entrypoint', async () => {
+    const root = makeRepo();
+    mkdirSync(join(root, 'src/lint'), { recursive: true });
+    mkdirSync(join(root, 'ignored-dir'), { recursive: true });
+    mkdirSync(join(root, '.storybook'), { recursive: true });
+    const cfgPath = join(root, 'custom-lint.json');
+    writeFileSync(
+      cfgPath,
+      JSON.stringify({
+        ignore: ['ignored-dir', 'ignored.tsx'],
+        tokenDirs: ['tokens'],
+        canonicalThemeHexFiles: ['src/theme.ts'],
+      }),
+    );
+    writeFileSync(join(root, 'index.html'), '<!doctype html><html><head><meta name="theme-color" content="#171324"></head><body></body></html>\n');
+    writeFileSync(join(root, 'src/styles.css'), '@import "tailwindcss";\n');
+    writeFileSync(join(root, 'src/theme.ts'), 'export const C = "#171324";\n');
+    writeFileSync(join(root, 'src/types.d.ts'), 'export type X = "#ff0000";\n');
+    writeFileSync(join(root, 'src/App.stories.tsx'), 'export const S = "#ff0000";\n');
+    writeFileSync(join(root, 'src/lint/cli.ts'), 'export const L = "#ff0000";\n');
+    writeFileSync(join(root, 'vite.config.ts'), 'export const V = "#ff0000";\n');
+    writeFileSync(join(root, 'ignored.tsx'), 'export const I = "#ff0000";\n');
+    writeFileSync(join(root, 'ignored-dir/bad.tsx'), 'export const B = "#ff0000";\n');
+    writeFileSync(join(root, 'go.mod'), 'module example.com/demo\n\ngo 1.24\n');
+    const res = await runLint(['--root', root, '--config', cfgPath], { stderr: () => {} });
+    expect(res.exitCode).toBe(0);
+    expect(res.violations).toEqual([]);
+
+    writeFileSync(cfgPath, '{}');
+    const emptyRes = await runLint(['--root', root, '--config', cfgPath, '--skip-go'], { stderr: () => {} });
+    expect(emptyRes.exitCode).toBe(1);
+  }, 15_000);
+});
