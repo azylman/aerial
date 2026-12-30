@@ -87,10 +87,6 @@ const CARD_SHELL_CLASS =
   'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
-const STEP_INPUT_CLASS =
-  'h-auto flex-1 min-w-0 rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
-const SECRET_GROUP_CLASS =
-  'h-auto rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated text-ink focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/45';
 const STEP_BADGE_BASE =
   'mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-[0.78rem] font-bold tabular-nums';
 const STEP_BADGE_IDLE = `${STEP_BADGE_BASE} border-border bg-surface text-ink-muted`;
@@ -626,7 +622,7 @@ export default function EnginesStep() {
                   <Radio.Root
                     key={engine.id}
                     value={engine.id}
-                    className="group justify-between gap-2.5 rounded-2xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-4 py-3.5 shadow-[var(--ae-card-highlight)] transition-[border-color,background-color,transform] duration-180 ease-out hover:border-accent/55 hover:bg-[var(--ae-inset-fill)] active:scale-[0.97] data-[checked]:border-accent data-[checked]:bg-accent/10 motion-reduce:active:scale-100"
+                    className="group justify-between gap-2.5 rounded-2xl px-4 py-3.5 active:scale-[0.97] motion-reduce:active:scale-100"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <span
@@ -846,23 +842,24 @@ export default function EnginesStep() {
                                       ref={codeInputRef}
                                       id={`code-${selectedEngine.id}`}
                                       type="text"
-                                      className={STEP_INPUT_CLASS}
+                                      className="flex-1"
                                       value={loginCode}
                                       onChange={(e) => setLoginCode(e.target.value)}
                                       placeholder="Paste the authorization code from the sign-in tab"
                                       autoComplete="off"
                                     />
-                                    <button
+                                    <Button
                                       type="submit"
+                                      variant={openedAuthPage || !activeLogin.auth_url ? 'primary' : 'secondary'}
                                       className={
                                         openedAuthPage || !activeLogin.auth_url
-                                          ? 'btn-primary inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-150 ease-out hover:opacity-95 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100'
-                                          : 'btn-secondary inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[var(--ae-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink transition-[border-color,opacity,transform] duration-150 ease-out hover:border-accent/60 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100'
+                                          ? 'btn-primary rounded-full'
+                                          : 'btn-secondary rounded-full'
                                       }
                                       disabled={submittingCode || !loginCode.trim()}
                                     >
                                       {submittingCode ? 'Submitting…' : 'Submit Code'}
-                                    </button>
+                                    </Button>
                                   </div>
                                 </Field.Root>
                               </form>
@@ -1010,10 +1007,9 @@ export default function EnginesStep() {
                               </span>
                             </div>
                             <PasswordField.Root>
-                              <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                              <PasswordField.Group>
                                 <PasswordField.Input
                                   id={`secret-${selectedEngine.id}-${key}`}
-                                  className="px-[13px] py-[11px] text-[0.93rem] text-ink"
                                   value={secretInputs[key] ?? ''}
                                   onChange={(e) =>
                                     setSecretInputs((prev) => ({ ...prev, [key]: e.target.value }))
@@ -1058,10 +1054,7 @@ export default function EnginesStep() {
                         setDirtyModels((prev) => ({ ...prev, [selectedEngine.id]: true }));
                       }}
                     >
-                      <Select.Trigger
-                        id={`model-${selectedEngine.id}`}
-                        className="h-10 w-full rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated px-3 text-[0.93rem] text-ink"
-                      >
+                      <Select.Trigger id={`model-${selectedEngine.id}`}>
                         <Select.Value placeholder="Select a model" />
                       </Select.Trigger>
                       <Select.Portal>
