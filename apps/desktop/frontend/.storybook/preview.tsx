@@ -25,13 +25,9 @@ const DARK_SCOPED_STYLE: CSSProperties = {
   colorScheme: 'dark',
 };
 
-const LIGHT_SCOPED_STYLE = {
+const LIGHT_SCOPED_STYLE: CSSProperties = {
   colorScheme: 'light',
-  '--ae-segmented-track': 'rgb(0 0 0 / 0.06)',
-  '--ae-segmented-active-bg': 'rgb(var(--ae-surface-rgb) / 0.94)',
-  '--ae-segmented-active-shadow':
-    '0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 0.5px rgb(0 0 0 / 0.06)',
-} as CSSProperties;
+};
 
 function ThemePane({ theme, label, subtitle, panePadding, children }: ThemePaneProps) {
   const [container, setContainer] = useState<HTMLElement | null>(null);

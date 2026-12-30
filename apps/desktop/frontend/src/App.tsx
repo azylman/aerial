@@ -955,7 +955,7 @@ export function App({
               <Toolbar.Root
                 variant="plain"
                 aria-label="Service controls"
-                className="grid grid-cols-2 gap-[3px] rounded-lg border border-border bg-[var(--ae-segmented-track)] p-[3px]"
+                className="grid grid-cols-2 gap-[3px] rounded-lg border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-[3px]"
               >
                 {showStopConfirm ? (
                   <>
@@ -971,7 +971,7 @@ export function App({
                       key="cancel-stop"
                       focusableWhenDisabled={false}
                       autoFocus
-                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-segmented-active-bg)] hover:not-disabled:text-ink hover:not-disabled:shadow-[var(--ae-segmented-active-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-control-segment-bg)] hover:not-disabled:text-ink hover:not-disabled:shadow-[var(--ae-control-segment-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       onClick={() => setConfirmingStop(false)}
                     >
                       Cancel
@@ -982,7 +982,7 @@ export function App({
                     <Toolbar.Button
                       key="restart"
                       focusableWhenDisabled={false}
-                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-segmented-active-bg)] hover:not-disabled:text-ink hover:not-disabled:shadow-[var(--ae-segmented-active-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-control-segment-bg)] hover:not-disabled:text-ink hover:not-disabled:shadow-[var(--ae-control-segment-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => void runAction('restart', () => bridge.restart())}
                     >
