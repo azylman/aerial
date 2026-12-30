@@ -33,9 +33,10 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
   return (
     <Card
       size="sm"
+      interactive
       className={cn(
         m.cardClass,
-        'gap-0 rounded-[6px] border-l-[3px] px-3 py-2.5 transition-[border-color,box-shadow] duration-[250ms] ease-out hover:border-accent/45 hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none',
+        'gap-0 rounded-[6px] border-l-[3px] px-3 py-2.5 transition-[border-color,box-shadow] duration-[250ms] ease-out motion-reduce:transition-none',
         isProcessing
           ? 'border-accent border-l-accent'
           : isPending
@@ -86,7 +87,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
           </Badge>
         </div>
       </div>
-      <div className="task-prompt-box my-3 line-clamp-3 max-h-[4.8rem] overflow-hidden rounded-r-[6px] border border-l-[3px] border-[var(--card-border)] border-l-[var(--accent-primary)] bg-surface-elevated px-4 py-3 font-[family-name:var(--font-mono)] text-[0.82rem] leading-[1.45] text-ink [overflow-wrap:anywhere] break-words">
+      <div className="task-prompt-box my-3 line-clamp-3 max-h-[4.8rem] overflow-hidden rounded-r-[6px] border border-l-[3px] border-[var(--ae-glass-hairline)] border-l-[var(--accent-primary)] bg-surface-elevated px-4 py-3 font-[family-name:var(--font-mono)] text-[0.82rem] leading-[1.45] text-ink [overflow-wrap:anywhere] break-words">
         &gt; {m.summary}
       </div>
     </Card>

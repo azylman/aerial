@@ -74,7 +74,8 @@ function MetricCard({ label, value, sub, id, className = 'value' }: {
   return (
     <Card
       size="sm"
-      className="summary-card gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+      interactive
+      className="summary-card gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     >
       <div className="card-glow" />
       <span className="label mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted">{label}</span>{' '}
@@ -250,7 +251,7 @@ function BuildsSkeleton() {
     <div
       key={i}
       aria-busy="true"
-      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
+      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
     >
       <Skeleton variant="line" className="skeleton-box skeleton-build-title h-[18px] w-[40%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
       <Skeleton variant="block" className="skeleton-box skeleton-build-body my-3 h-[60px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
