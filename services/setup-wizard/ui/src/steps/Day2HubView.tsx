@@ -66,10 +66,10 @@ const ENGINE_PROVIDERS: ReadonlyArray<{ key: string; label: string }> = [
 const CARD_SHELL_CLASS = 'w-full';
 
 const TONE_ICON_CLASSES: Record<HubCardItem['tone'], string> = {
-  accent: 'border-accent/30 bg-accent/14 text-accent',
-  info: 'border-info/30 bg-info/14 text-info',
-  ok: 'border-ok/30 bg-ok/14 text-ok',
-  warn: 'border-warn/30 bg-warn/14 text-warn',
+  accent: 'border-accent-border bg-accent-soft text-accent',
+  info: 'border-info-border bg-info-soft text-info',
+  ok: 'border-ok-border bg-ok-soft text-ok',
+  warn: 'border-warn-border bg-warn-soft text-warn',
 };
 
 function formatRepoLabel(url: string | undefined): string | null {
@@ -242,19 +242,19 @@ export function Day2HubView() {
           </p>
         </div>
 
-        <div className="flex flex-col overflow-hidden rounded-2xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] shadow-[var(--ae-glass-highlight)]">
+        <div className="flex flex-col overflow-hidden rounded-2xl border-[0.5px] border-glass-hairline bg-glass-inset">
           {cards.map((card, index) => (
             <button
               key={card.id}
               type="button"
-              className={`group flex w-full cursor-pointer appearance-none items-center gap-3.5 rounded-none border-0 bg-transparent px-4 py-3.5 text-left text-ink transition-[background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-accent/8 active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100 ${
-                index > 0 ? 'border-t-[0.5px] border-[var(--ae-glass-hairline)]' : ''
+              className={`group flex w-full cursor-pointer appearance-none items-center gap-3.5 rounded-none border-0 bg-transparent px-4 py-3.5 text-left text-ink transition-[background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-accent-soft active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100 ${
+                index > 0 ? 'border-t-[0.5px] border-glass-hairline' : ''
               }`}
               data-configured={card.configured ? 'true' : 'false'}
               onClick={() => openStepFromHub(card.targetStep)}
             >
               <span
-                className={`grid size-10 shrink-0 place-items-center rounded-xl border-[0.5px] shadow-[var(--ae-glass-highlight)] ${TONE_ICON_CLASSES[card.tone]}`}
+                className={`grid size-10 shrink-0 place-items-center rounded-xl border-[0.5px] ${TONE_ICON_CLASSES[card.tone]}`}
                 data-tone={card.tone}
               >
                 {card.icon}

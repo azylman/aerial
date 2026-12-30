@@ -110,19 +110,19 @@ const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 const STEP_SECTION_CLASS =
-  'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-glass-hairline)] first:border-t-0 first:pt-0';
+  'flex flex-col gap-2.5 border-t-[0.5px] border-glass-hairline first:border-t-0 first:pt-0';
 const STEP_DONE_ROW_CLASS =
-  'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-3.5 py-2.5';
+  'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok-soft px-3.5 py-2.5';
 const STEP_DONE_BADGE_CLASS =
-  'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok/45 bg-ok/16 text-[0.85rem] font-bold text-ok tabular-nums';
+  'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-[0.85rem] font-bold text-ok tabular-nums';
 const STEP_NUM_CLASS =
-  'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/16 text-[0.78rem] font-bold text-accent tabular-nums';
+  'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-[0.78rem] font-bold text-accent tabular-nums';
 const STEP_INPUT_CLASS = 'flex-1 min-w-0';
 const SECRET_GROUP_CLASS = 'flex-1 min-w-0';
 const LINK_BTN_SM_OK =
-  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok no-underline transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
+  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok-border bg-ok-soft px-3.5 text-xs font-semibold text-ok no-underline transition-[background-color,border-color] duration-150 ease-out hover:border-ok hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const INVITE_CALLOUT_CLASS =
-  'mt-2 flex flex-col gap-2.5 rounded-xl border-[0.5px] border-warn/35 bg-[var(--ae-glass-inset)] px-3.5 py-3 shadow-[var(--ae-glass-highlight)]';
+  'mt-2 flex flex-col gap-2.5 rounded-xl border-[0.5px] border-warn-border bg-glass-inset px-3.5 py-3';
 const READINESS_ITEM_CLASS =
   'flex min-w-0 flex-wrap items-center gap-2 px-3.5 py-2.5 text-[0.84rem] leading-[1.35] text-ink';
 
@@ -616,7 +616,7 @@ export default function DiscordStep() {
 
   const readinessChecklist = (
     <ul
-      className="m-0 flex list-none flex-col overflow-hidden rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-0 shadow-[var(--ae-glass-highlight)]"
+      className="m-0 flex list-none flex-col overflow-hidden rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset p-0"
       aria-label="Discord setup readiness"
     >
       <li className={READINESS_ITEM_CLASS} data-state="done">
@@ -626,7 +626,7 @@ export default function DiscordStep() {
         <span className="font-medium">Bot connected</span>
       </li>
       <li
-        className={`${READINESS_ITEM_CLASS} border-t-[0.5px] border-[var(--ae-glass-hairline)]`}
+        className={`${READINESS_ITEM_CLASS} border-t-[0.5px] border-glass-hairline`}
         data-state={isIntentDisabled ? 'warn' : 'done'}
       >
         <span
@@ -665,7 +665,7 @@ export default function DiscordStep() {
         ) : null}
       </li>
       <li
-        className={`${READINESS_ITEM_CLASS} border-t-[0.5px] border-[var(--ae-glass-hairline)]`}
+        className={`${READINESS_ITEM_CLASS} border-t-[0.5px] border-glass-hairline`}
         data-state={resolvedChannel !== null ? 'done' : 'pending'}
       >
         <span
@@ -793,7 +793,7 @@ export default function DiscordStep() {
         </div>
       ) : channelLookup.kind === 'resolved' && isFirstBoot && !hasChannelOptions ? (
         <div
-          className="mt-2 flex items-center gap-2 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-3.5 py-2.5 text-[0.84rem] leading-[1.4] font-semibold text-ok"
+          className="mt-2 flex items-center gap-2 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok-soft px-3.5 py-2.5 text-[0.84rem] leading-[1.4] font-semibold text-ok"
           role="status"
         >
           {STRIP_CHECK_ICON}
@@ -850,7 +850,7 @@ export default function DiscordStep() {
         <div className="my-2 mb-[22px] text-center">
           <div
             className={`mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl ${
-              isDiscordReady ? 'bg-ok/14 text-ok' : 'bg-info/14 text-info'
+              isDiscordReady ? 'bg-ok-soft text-ok' : 'bg-info-soft text-info'
             }`}
             aria-hidden="true"
           >
@@ -874,7 +874,7 @@ export default function DiscordStep() {
                       <img
                         src={activeBot.avatar_url}
                         alt={`${activeBot.username} avatar`}
-                        className="size-7 shrink-0 rounded-full border border-ok/45 bg-surface object-cover"
+                        className="size-7 shrink-0 rounded-full border border-ok-border bg-surface object-cover"
                         width={28}
                         height={28}
                       />
