@@ -24,6 +24,7 @@ describe('Card', () => {
     ['surface', true],
     ['elevated', true],
     ['glass', false],
+    ['recessed', false],
   ] as const)('applies surface sheen for variant=%s: %s', (variant, sheen) => {
     render(<Card data-testid="card" variant={variant} />);
     expect(
