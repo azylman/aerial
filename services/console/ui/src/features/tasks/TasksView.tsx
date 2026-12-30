@@ -13,7 +13,7 @@ const selectTasks = (s: ConsoleState): readonly ActiveTaskStatus[] => s.status.c
 const selectServices = (s: ConsoleState): readonly ServiceStatus[] | null => s.status.cluster.data?.services ?? null;
 
 const SUMMARY_CARD_CLASS =
-  'summary-card gap-0 border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.85rem] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+  'summary-card gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
 
 const SUMMARY_LABEL_CLASS = 'summary-label mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
 const SUMMARY_VALUE_CLASS =
@@ -29,14 +29,14 @@ const QueueKpis = memo(function QueueKpis() {
   const workersToneClass = kpis.workersClass.includes('text-cyan') ? 'text-accent' : 'text-ok';
   return (
     <>
-      <Card size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
         <span className={SUMMARY_LABEL_CLASS}>Queue Concurrency</span>
         {' '}
         <span className={`${kpis.workersClass} ${cn(SUMMARY_VALUE_CLASS, workersToneClass)}`}>{kpis.workers}</span>
         {' '}
         <span className={SUMMARY_SUB_CLASS}>{kpis.workersSub}</span>
       </Card>
-      <Card size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
         <span className={SUMMARY_LABEL_CLASS}>Queued Backlog</span>
         {' '}
         <span className={cn(SUMMARY_VALUE_CLASS, 'text-warn')}>{kpis.queued}</span>
@@ -59,7 +59,7 @@ const ClusterHealthKpi = memo(function ClusterHealthKpi() {
         : cn(SUMMARY_VALUE_CLASS, 'text-ok');
   const subLabel = services === null ? 'Awaiting cluster status' : `${score.percent}% services healthy`;
   return (
-    <Card size="sm" className={SUMMARY_CARD_CLASS}>
+    <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
       <span className={SUMMARY_LABEL_CLASS}>Cluster Health</span>
       {' '}
       <span className={valueClass}>{score.label}</span>
@@ -78,7 +78,7 @@ const RetryingTurnsKpi = memo(function RetryingTurnsKpi() {
     [allTasks, selectedAgent],
   );
   return (
-    <Card size="sm" className={SUMMARY_CARD_CLASS}>
+    <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
       <span className={SUMMARY_LABEL_CLASS}>Retrying Turns</span>
       {' '}
       <span className={cn(SUMMARY_VALUE_CLASS, retrying > 0 ? 'text-warn' : 'text-ok')}>
@@ -100,7 +100,7 @@ export default function TasksView() {
         <RetryingTurnsKpi />
       </section>
 
-      <section className="active-tasks-section mb-10 border-b border-dashed border-[var(--card-border)] pb-6">
+      <section className="active-tasks-section mb-10 border-b border-dashed border-[var(--ae-glass-hairline)] pb-6">
         <div className="section-title-bar mb-4 flex items-center justify-between border-b-[0.5px] border-[var(--ae-glass-hairline)] pb-2">
           <div className="section-title flex items-center gap-2.5">
             <span className="title-icon text-[1.1rem]">
