@@ -20,6 +20,9 @@ const ICON_ACCENT_CLASS: Readonly<Record<ServiceCardAccent, string>> = {
   accent: 'text-accent',
 };
 
+const CARD_LINK_CLASS =
+  "flex min-w-0 flex-1 items-center gap-2.5 text-ink no-underline transition-colors duration-150 ease-out after:absolute after:inset-0 after:content-[''] hover:text-accent group-hover:text-accent focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-accent focus-visible:after:ring-inset motion-reduce:transition-none";
+
 function isHealthyStatus(status: string): boolean {
   const normalized = status.toLowerCase();
   return normalized === 'up' || normalized === 'ok' || normalized === 'healthy';
@@ -185,7 +188,7 @@ export const ServiceCard = memo(function ServiceCard({
           href={card.href}
           target={external ? '_blank' : undefined}
           rel={external ? 'noopener noreferrer' : undefined}
-          className="flex min-w-0 flex-1 items-center gap-2.5 text-ink no-underline transition-colors duration-150 ease-out after:absolute after:inset-0 after:content-[''] hover:text-accent group-hover:text-accent focus-visible:outline-none motion-reduce:transition-none"
+          className={CARD_LINK_CLASS}
         >
           <span
             className={cn(
@@ -216,7 +219,7 @@ export const ServiceCard = memo(function ServiceCard({
         href={card.href}
         target={external ? '_blank' : undefined}
         rel={external ? 'noopener noreferrer' : undefined}
-        className="flex min-w-0 flex-1 items-center gap-2.5 text-ink no-underline transition-colors duration-150 ease-out after:absolute after:inset-0 after:content-[''] hover:text-accent group-hover:text-accent focus-visible:outline-none motion-reduce:transition-none"
+        className={CARD_LINK_CLASS}
       >
         <span
           className={cn(

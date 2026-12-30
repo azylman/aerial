@@ -158,6 +158,7 @@ export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const prevKey = mobile ? 'ArrowLeft' : 'ArrowUp';
       const nextKey = mobile ? 'ArrowRight' : 'ArrowDown';
       const activeTab = useConsoleStore.getState().ui.activeTab;
