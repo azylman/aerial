@@ -1,0 +1,250 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const SCRIPT_SRC = path.join(__dirname, 'check-legacy-css.sh');
+const APPS = [
+  'services/console/ui',
+  'services/setup-wizard/ui',
+  'services/preview/ui',
+  'services/docs-service/ui',
+  'apps/desktop/frontend',
+  'web/site',
+];
+
+function createFixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-legacy-css-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'scripts', 'lib'), { recursive: true });
+  const scriptDst = path.join(dir, 'scripts', 'check-legacy-css.sh');
+  fs.copyFileSync(SCRIPT_SRC, scriptDst);
+  fs.chmodSync(scriptDst, 0o755);
+  for (const lib of ['check-css-guard.awk', 'check-html-guard.awk']) {
+    fs.copyFileSync(path.join(__dirname, 'lib', lib), path.join(dir, 'scripts', 'lib', lib));
+  }
+  for (const app of APPS) {
+    fs.mkdirSync(path.join(dir, app, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(dir, app, 'src', 'index.css'), '@import "tailwindcss";\n');
+    fs.writeFileSync(
+      path.join(dir, app, 'index.html'),
+      '<!doctype html><html><head><style>:root { color-scheme: dark; background: #171324; }</style></head><body></body></html>\n',
+    );
+  }
+  return { dir, scriptDst };
+}
+
+function runGuard(scriptDst) {
+  return spawnSync(scriptDst, [], { encoding: 'utf8' });
+}
+
+test('passes on valid layout, token references, reduced-motion !important, keyframes, and anti-FOUC style', (t) => {
+  const { dir, scriptDst } = createFixture(t);
+  const css = [
+    '@import "tailwindcss";',
+    '@import "@aerial/ui/styles/theme.css";',
+    '',
+    '#root {',
+    '  isolation: isolate;',
+    '}',
+    '',
+    '/* Comments mentioning --ae-bad: 1, #ff0000, rgb(1, 2, 3), !important, .ae-foo, --bg-base are ignored */',
+    '@keyframes ae-indeterminate-slide {',
+    '  0% { transform: translateX(-100%); }',
+    '  100% { transform: translateX(100%); }',
+    '}',
+    '',
+    '@layer base {',
+    '  body {',
+    '    background-color: rgb(var(--ae-canvas-rgb) / 0.84);',
+    '    color: var(--ae-ink);',
+    '    border-color: rgba(var(--ae-accent-rgb), 0.45);',
+    '    content: "#ff0000 rgb(0,0,0) !important";',
+    '  }',
+    '',
+    '  @media (prefers-reduced-motion: reduce) {',
+    '    *, *::before, *::after {',
+    '      animation: none !important;',
+    '      transition: none !important;',
+    '    }',
+    '  }',
+    '}',
+    '',
+    '@media (prefers-reduced-motion: reduce) {',
+    '  .step-stage {',
+    '    animation: none !important;',
+    '  }',
+    '}',
+    '',
+    '/* <!-- commented link ignored in HTML below --> */',
+  ].join('\n');
+  fs.writeFileSync(path.join(dir, 'services/console/ui/src/index.css'), `${css}\n`);
+  fs.writeFileSync(
+    path.join(dir, 'services/console/ui/index.html'),
+    [
+      '<!doctype html>',
+      '<html><head>',
+      '<style>:root { color-scheme: dark; background: #171324; }</style>',
+      '<!-- <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist"> -->',
+      '<link rel="icon" type="image/svg+xml" href="./favicon.svg">',
+      '</head><body></body></html>',
+    ].join('\n'),
+  );
+
+  const res = runGuard(scriptDst);
+  assert.equal(res.status, 0, res.stderr);
+});
+
+test('fails on extra CSS files and missing @import "tailwindcss";', (t) => {
+  const f1 = createFixture(t);
+  fs.writeFileSync(path.join(f1.dir, 'services/console/ui/src/extra.css'), 'a { color: inherit; }\n');
+  const r1 = runGuard(f1.scriptDst);
+  assert.equal(r1.status, 1);
+  assert.match(r1.stderr, /Legacy CSS files are forbidden/);
+
+  const f2 = createFixture(t);
+  fs.writeFileSync(
+    path.join(f2.dir, 'apps/desktop/frontend/src/index.css'),
+    '@import "tailwindcss/theme.css" layer(theme);\n',
+  );
+  const r2 = runGuard(f2.scriptDst);
+  assert.equal(r2.status, 1);
+  assert.match(r2.stderr, /must use @import "tailwindcss";/);
+});
+
+test('fails with file:line on --ae-* custom property declarations', (t) => {
+  const { dir, scriptDst } = createFixture(t);
+  const rel = 'services/setup-wizard/ui/src/index.css';
+  fs.writeFileSync(
+    path.join(dir, rel),
+    ['@import "tailwindcss";', ':root {', '  --ae-custom-token: var(--ae-ink);', '}'].join('\n'),
+  );
+  const res = runGuard(scriptDst);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, new RegExp(`${rel}:3:.*--ae-custom-token:`));
+});
+
+test('fails with file:line on .ae-* selectors', (t) => {
+  const { dir, scriptDst } = createFixture(t);
+  const rel = 'services/preview/ui/src/index.css';
+  fs.writeFileSync(
+    path.join(dir, rel),
+    ['@import "tailwindcss";', '.wrapper .ae-card {', '  color: var(--ae-ink);', '}'].join('\n'),
+  );
+  const res = runGuard(scriptDst);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, new RegExp(`${rel}:2:.*\\.ae-card`));
+});
+
+test('fails with file:line on hardcoded hex, rgb, rgba, hsl, and hsla literals', (t) => {
+  const { dir, scriptDst } = createFixture(t);
+  const rel = 'services/docs-service/ui/src/index.css';
+  fs.writeFileSync(
+    path.join(dir, rel),
+    [
+      '@import "tailwindcss";',
+      '.a {',
+      '  color: #abc;',
+      '  background: #171324;',
+      '  border-color: rgb(255, 0, 128);',
+      '  outline-color: rgba(10, 20, 30, 0.5);',
+      '  fill: hsl(200, 50%, 50%);',
+      '  stroke: hsla(200, 50%, 50%, 0.25);',
+      '}',
+    ].join('\n'),
+  );
+  const res = runGuard(scriptDst);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, new RegExp(`${rel}:3:.*#abc`));
+  assert.match(res.stderr, new RegExp(`${rel}:4:.*#171324`));
+  assert.match(res.stderr, new RegExp(`${rel}:5:.*rgb\\(255`));
+  assert.match(res.stderr, new RegExp(`${rel}:6:.*rgba\\(10`));
+  assert.match(res.stderr, new RegExp(`${rel}:7:.*hsl\\(200`));
+  assert.match(res.stderr, new RegExp(`${rel}:8:.*hsla\\(200`));
+});
+
+test('fails on !important outside reduced-motion and on negated or mixed reduced-motion media queries', (t) => {
+  const { dir, scriptDst } = createFixture(t);
+  const rel = 'web/site/src/index.css';
+  fs.writeFileSync(
+    path.join(dir, rel),
+    [
+      '@import "tailwindcss";',
+      '.a { color: var(--ae-ink) !important; }',
+      '@media not (prefers-reduced-motion: reduce) {',
+      '  .b { animation: none !important; }',
+      '}',
+      '@media (prefers-reduced-motion: reduce), screen {',
+      '  .c { transition: none !important; }',
+      '}',
+      '@media (prefers-reduced-motion: reduce) {',
+      '  .d { animation: none !important; }',
+      '}',
+      '.e { opacity: 1 !IMPORTANT; }',
+    ].join('\n'),
+  );
+  const res = runGuard(scriptDst);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, new RegExp(`${rel}:2:.*!important`));
+  assert.match(res.stderr, new RegExp(`${rel}:4:.*!important`));
+  assert.match(res.stderr, new RegExp(`${rel}:7:.*!important`));
+  assert.doesNotMatch(res.stderr, new RegExp(`${rel}:10:`));
+  assert.match(res.stderr, new RegExp(`${rel}:12:.*!important`));
+});
+
+test('fails with file:line on legacy Console aliases and classes', (t) => {
+  const { dir, scriptDst } = createFixture(t);
+  const rel = 'services/console/ui/src/index.css';
+  fs.writeFileSync(
+    path.join(dir, rel),
+    [
+      '@import "tailwindcss";',
+      '.ok-wrapper {',
+      '  background: var(--bg-base);',
+      '  color: var(--accent-primary);',
+      '  border-color: var(--text-primary);',
+      '}',
+      '.cyber-input { width: 100%; }',
+      '.cat-pill { display: inline-flex; }',
+      '.summary-card { padding: 1rem; }',
+      '.cat-pillar { margin: 0; }',
+      '.cyber-input.cat-pill { color: inherit; }',
+    ].join('\n'),
+  );
+  const res = runGuard(scriptDst);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, new RegExp(`${rel}:3:.*--bg-base`));
+  assert.match(res.stderr, new RegExp(`${rel}:4:.*--accent-primary`));
+  assert.match(res.stderr, new RegExp(`${rel}:5:.*--text-primary`));
+  assert.match(res.stderr, new RegExp(`${rel}:7:.*\\.cyber-input`));
+  assert.match(res.stderr, new RegExp(`${rel}:8:.*\\.cat-pill`));
+  assert.match(res.stderr, new RegExp(`${rel}:9:.*\\.summary-card`));
+  assert.doesNotMatch(res.stderr, new RegExp(`${rel}:10:`));
+  assert.match(res.stderr, new RegExp(`${rel}:11:.*\\.cyber-input`));
+  assert.match(res.stderr, new RegExp(`${rel}:11:.*\\.cat-pill`));
+});
+
+test('fails with file:line on external fonts.googleapis.com <link> tags in app index.html', (t) => {
+  const { dir, scriptDst } = createFixture(t);
+  const rel = 'web/site/index.html';
+  fs.writeFileSync(
+    path.join(dir, rel),
+    [
+      '<!doctype html>',
+      '<html>',
+      '<head>',
+      '  <link',
+      '    rel="stylesheet"',
+      '    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap"',
+      '  >',
+      '</head>',
+      '<body></body>',
+      '</html>',
+    ].join('\n'),
+  );
+  const res = runGuard(scriptDst);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, new RegExp(`${rel}:6:.*fonts\\.googleapis\\.com`));
+});

@@ -20,7 +20,11 @@ exports_files(
 sh_test(
     name = "check_legacy_css_test",
     srcs = ["check-legacy-css_test.sh"],
-    data = ["check-legacy-css.sh"],
+    data = [
+        "check-legacy-css.sh",
+        "lib/check-css-guard.awk",
+        "lib/check-html-guard.awk",
+    ],
 )
 
 sh_test(
