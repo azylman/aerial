@@ -173,6 +173,16 @@ export {
   type CollapsibleTriggerProps,
 } from './components/Collapsible/Collapsible';
 export {
+  Meter,
+  type MeterIndicatorProps,
+  type MeterLabelProps,
+  type MeterRootProps,
+  type MeterSize,
+  type MeterTone,
+  type MeterTrackProps,
+  type MeterValueProps,
+} from './components/Meter/Meter';
+export {
   Progress,
   type ProgressIndicatorProps,
   type ProgressLabelProps,

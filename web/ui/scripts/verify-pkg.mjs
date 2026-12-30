@@ -543,6 +543,11 @@ async function verifyThemeBridgeTailwindScan() {
       'theme bridge consumer CSS must emit component utilities via @source directives',
     );
     assert.ok(
+      compiled.includes('data-\\[indeterminate\\]\\:ae-progress-indeterminate[data-indeterminate]') &&
+        compiled.includes('@keyframes ae-progress-indeterminate'),
+      'theme bridge consumer CSS must emit data-[indeterminate]:ae-progress-indeterminate and keyframes',
+    );
+    assert.ok(
       !BODY_AMBIENT_COMPILED_RE.test(compiled),
       'theme bridge consumer CSS must not inject ambient backdrop on body',
     );

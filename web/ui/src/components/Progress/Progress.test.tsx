@@ -29,6 +29,7 @@ describe('Progress', () => {
     const indicator = document.querySelector('.prog-indicator');
     expect(track?.getAttribute('data-size')).toBe('md');
     expect(indicator?.getAttribute('data-tone')).toBe('accent');
+    expect(indicator?.hasAttribute('data-indeterminate')).toBe(false);
   });
 
   it('supports indeterminate state', () => {
@@ -53,6 +54,8 @@ describe('Progress', () => {
 
     const indicator = document.querySelector('.ind-active');
     expect(indicator).not.toBeNull();
+    expect(indicator?.hasAttribute('data-indeterminate')).toBe(true);
+    expect(indicator?.className).toContain('data-[indeterminate]:ae-progress-indeterminate');
   });
 
   it('supports slot overrides and complete state callback className', () => {

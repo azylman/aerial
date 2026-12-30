@@ -29,6 +29,7 @@
     "./icon-button": "./src/components/IconButton/IconButton.tsx",
     "./kbd": "./src/components/Kbd/Kbd.tsx",
     "./menu": "./src/components/Menu/Menu.tsx",
+    "./meter": "./src/components/Meter/Meter.tsx",
     "./number-field": "./src/components/NumberField/NumberField.tsx",
     "./password-field": "./src/components/PasswordField/PasswordField.tsx",
     "./popover": "./src/components/Popover/Popover.tsx",

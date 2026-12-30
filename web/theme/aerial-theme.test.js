@@ -190,6 +190,13 @@ test('aerial-tokens.css defines frosted glass, soft surface, and ambient backdro
     '--ae-control-slider-thumb-border',
     '--ae-control-slider-thumb-shadow',
     '--ae-control-slider-thumb-shadow-drag',
+    '--ae-control-well-bg',
+    '--ae-control-well-border',
+    '--ae-control-well-shadow',
+    '--ae-control-fill-rim',
+    '--ae-control-fill-sheen',
+    '--ae-control-fill-glow-alpha',
+    '--ae-control-fill-glow-sm-alpha',
     '--ae-ambient-backdrop',
   ];
 
