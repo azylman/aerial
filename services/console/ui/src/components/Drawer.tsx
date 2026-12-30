@@ -14,6 +14,7 @@ import { taskDrawerTitle } from '../features/docket/model';
 import { buildDrawerLabel } from '../store/selectors';
 import { type ConsoleState, type DrawerState, useConsoleStore } from '../store/store';
 import { Icon, type IconName } from './Icon';
+import { useIsDesktop } from './Header';
 
 export type OpenDrawer = Exclude<DrawerState, { readonly kind: 'closed' }>;
 
@@ -47,9 +48,6 @@ export function drawerTitle(
   }
 }
 
-const TITLE_CLASS =
-  'font-sans text-[1.2rem] font-bold tracking-normal';
-
 /** The header reads only the open target's detail slice, so only it re-renders when a poll lands. */
 function DrawerHeading({ drawer, id }: { readonly drawer: OpenDrawer; readonly id: string }) {
   const title = useConsoleStore((s: ConsoleState) =>
@@ -59,11 +57,7 @@ function DrawerHeading({ drawer, id }: { readonly drawer: OpenDrawer; readonly i
       drawer.kind === 'task' ? s.docket.detail.data : null,
     ),
   );
-  return (
-    <UiDrawer.Title render={<h3 id={id} />} className={TITLE_CLASS}>
-      {title}
-    </UiDrawer.Title>
-  );
+  return <UiDrawer.Title render={<h3 id={id} />}>{title}</UiDrawer.Title>;
 }
 
 const closeDrawer = (): void => useConsoleStore.getState().closeDrawer();
@@ -88,11 +82,9 @@ function DrawerBody({ drawer, panels }: { readonly drawer: OpenDrawer; readonly 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 const prefersReducedMotion = (): boolean => window.matchMedia?.(REDUCED_MOTION).matches === true;
 
-const BACKDROP_CLASS =
-  'drawer-overlay z-[200] transition-opacity duration-300';
+const BACKDROP_CLASS = 'drawer-overlay z-[200]';
 
-const POPUP_CLASS =
-  'diagnostic-drawer z-[201] rounded-l-xl max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:h-auto max-md:max-h-[82vh] max-md:w-full max-md:max-w-full max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-r max-md:data-[starting-style]:translate-x-0 max-md:data-[ending-style]:translate-x-0 max-md:data-[closed]:translate-x-0 max-md:data-[starting-style]:translate-y-6 max-md:data-[ending-style]:translate-y-6 max-md:data-[closed]:translate-y-6 max-md:data-[open]:translate-y-0';
+const POPUP_CLASS = 'diagnostic-drawer z-[201]';
 
 function DrawerPanel({
   drawer,
@@ -105,6 +97,7 @@ function DrawerPanel({
   readonly panels: DrawerPanels;
   readonly onClosed: () => void;
 }) {
+  const isDesktop = useIsDesktop();
   const titleId = useId();
   const [panelEl, setPanelEl] = useState<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
@@ -158,25 +151,22 @@ function DrawerPanel({
     >
       <UiDrawer.Portal keepMounted>
         <UiDrawer.Backdrop
-          className={cn(
-            BACKDROP_CLASS,
-            open ? 'active pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
-          )}
+          className={cn(BACKDROP_CLASS, open ? 'active pointer-events-auto' : 'pointer-events-none')}
           aria-hidden="true"
           hidden={!open && drawer === null}
           onClick={closeDrawer}
         />
         <UiDrawer.Popup
           ref={setPanelEl}
-          side="right"
+          side={isDesktop ? 'right' : 'bottom'}
           size="md"
           initialFocus={false}
           finalFocus={false}
           className={cn(
             POPUP_CLASS,
             open
-              ? 'active pointer-events-auto visible translate-x-0 opacity-100 max-md:translate-y-0'
-              : 'pointer-events-none invisible translate-x-full opacity-0 max-md:translate-x-0 max-md:translate-y-6',
+              ? 'active pointer-events-auto visible translate-x-0 max-md:translate-y-0'
+              : 'pointer-events-none invisible translate-x-full max-md:translate-x-0 max-md:translate-y-6',
           )}
           aria-modal="true"
           aria-labelledby={titleId}
@@ -190,7 +180,7 @@ function DrawerPanel({
             className="sheet-handle hidden max-md:mx-auto max-md:mt-[10px] max-md:mb-1 max-md:block max-md:h-1 max-md:w-[38px] max-md:shrink-0 max-md:rounded-full max-md:bg-[var(--ae-border)]"
             aria-hidden="true"
           />
-          <UiDrawer.Header className="drawer-header px-6 py-5">
+          <UiDrawer.Header className="drawer-header">
             <div className="drawer-title flex min-w-0 items-center gap-[0.8rem]">
               <span className="drawer-icon inline-flex text-accent">
                 <Icon name={drawer ? DRAWER_ICON[drawer.kind] : 'bolt'} size={16} />
@@ -198,7 +188,7 @@ function DrawerPanel({
               {drawer ? (
                 <DrawerHeading drawer={drawer} id={titleId} />
               ) : (
-                <UiDrawer.Title render={<h3 id={titleId} />} className={TITLE_CLASS} />
+                <UiDrawer.Title render={<h3 id={titleId} />} />
               )}
             </div>
             <UiDrawer.Close
@@ -207,7 +197,7 @@ function DrawerPanel({
               onClick={closeDrawer}
             />
           </UiDrawer.Header>
-          <UiDrawer.Body className="drawer-body px-6 py-5 text-[0.85rem] leading-[1.6] text-ink-muted">
+          <UiDrawer.Body className="drawer-body">
             {drawer && (
               <Suspense fallback={null}>
                 <DrawerBody drawer={drawer} panels={panels} />

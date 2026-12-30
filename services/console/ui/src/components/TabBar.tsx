@@ -1,5 +1,5 @@
-import { cn, StatusDot, Tabs } from '@aerial/ui';
-import { memo, useCallback } from 'react';
+import { cn, StatusDot } from '@aerial/ui';
+import { type KeyboardEvent, memo, useCallback } from 'react';
 import { type ConsoleState, type TabId, useConsoleStore } from '../store/store';
 import { buildsBadgeCount, memoryBadgeCount, schedulesBadgeCount, tasksBadgeCount } from '../store/selectors';
 import { Icon, type IconName } from './Icon';
@@ -22,9 +22,6 @@ export const TABS: readonly TabMeta[] = [
   { id: 'docket', label: 'Docket', icon: 'checklist', badge: null },
 ];
 
-const TAB_ID_SET: ReadonlySet<string> = new Set(TABS.map((t) => t.id));
-const isTabId = (value: unknown): value is TabId => typeof value === 'string' && TAB_ID_SET.has(value);
-
 export const tabButtonId = (tab: TabId, mobile = false): string =>
   mobile ? `tab-${tab}-btn-mobile` : `tab-${tab}-btn`;
 export const tabPanelId = (tab: TabId): string => `${tab}-view`;
@@ -43,7 +40,9 @@ export function formatCompactBadge(count: number): string {
 }
 
 const noBadge = (): null => null;
-const selectActiveTab = (s: ConsoleState): TabId => s.ui.activeTab;
+
+const TAB_BUTTON_BASE_CLASS =
+  'view-tab-btn relative z-[1] inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap font-sans font-medium text-ink-muted no-underline select-none transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset motion-reduce:transition-none';
 
 /**
  * One button per tab, each subscribed to just its own `active` flag and badge count (both
@@ -53,23 +52,27 @@ const TabButton = memo(function TabButton({
   tab,
   mobile,
   collapsed,
+  onSelect,
 }: {
   readonly tab: TabMeta;
   readonly mobile: boolean;
   readonly collapsed: boolean;
+  readonly onSelect: (id: TabId) => void;
 }) {
   const active = useConsoleStore((s) => s.ui.activeTab === tab.id);
   const count = useConsoleStore(tab.badge ?? noBadge);
-  const setActiveTab = useConsoleStore((s) => s.setActiveTab);
   const collapsedTitle = count === null ? tab.label : `${tab.label} (${count})`;
   return (
-    <Tabs.Tab
-      value={tab.id}
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      tabIndex={active ? 0 : -1}
       id={tabButtonId(tab.id, mobile)}
       aria-controls={tabPanelId(tab.id)}
       {...(!mobile && collapsed ? { title: collapsedTitle } : {})}
       className={cn(
-        'view-tab-btn font-sans no-underline',
+        TAB_BUTTON_BASE_CLASS,
         mobile
           ? 'min-h-12 min-w-0 flex-col gap-[3px] rounded-md px-0.5 py-1 text-[0.65rem]'
           : collapsed
@@ -81,10 +84,7 @@ const TabButton = memo(function TabButton({
             : 'active bg-surface-elevated text-ink shadow-[inset_2px_0_0_var(--ae-accent)]'
           : 'hover:bg-surface-elevated/60',
       )}
-      onClick={() => {
-        setActiveTab(tab.id);
-        if (window.scrollY !== 0) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-      }}
+      onClick={() => onSelect(tab.id)}
     >
       {mobile ? (
         <>
@@ -139,7 +139,7 @@ const TabButton = memo(function TabButton({
           ) : null}
         </>
       )}
-    </Tabs.Tab>
+    </button>
   );
 });
 
@@ -151,34 +151,57 @@ export interface TabBarProps {
 }
 
 export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }: TabBarProps) {
-  const activeTab = useConsoleStore(selectActiveTab);
-  const handleValueChange = useCallback((value: unknown) => {
-    if (isTabId(value)) {
-      useConsoleStore.getState().setActiveTab(value);
-      if (window.scrollY !== 0) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    }
+  const selectTab = useCallback((id: TabId) => {
+    useConsoleStore.getState().setActiveTab(id);
+    if (window.scrollY !== 0) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, []);
+
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const prevKey = mobile ? 'ArrowLeft' : 'ArrowUp';
+      const nextKey = mobile ? 'ArrowRight' : 'ArrowDown';
+      const activeTab = useConsoleStore.getState().ui.activeTab;
+      const idx = TABS.findIndex((t) => t.id === activeTab);
+      let nextIdx = -1;
+      if (event.key === nextKey) nextIdx = (idx + 1) % TABS.length;
+      else if (event.key === prevKey) nextIdx = (idx - 1 + TABS.length) % TABS.length;
+      else if (event.key === 'Home') nextIdx = 0;
+      else if (event.key === 'End') nextIdx = TABS.length - 1;
+      if (nextIdx === -1) return;
+      const targetTab = TABS[nextIdx];
+      if (!targetTab) return;
+      event.preventDefault();
+      selectTab(targetTab.id);
+      document.getElementById(tabButtonId(targetTab.id, mobile))?.focus();
+    },
+    [mobile, selectTab],
+  );
+
   return (
-    <Tabs.Root
-      value={activeTab}
-      onValueChange={handleValueChange}
-      orientation={mobile ? 'horizontal' : 'vertical'}
-      className={mobile ? 'gap-0 md:hidden' : 'w-full gap-0 max-md:hidden data-[orientation=vertical]:flex-col'}
-    >
-      <Tabs.List
-        variant="plain"
+    <div className={mobile ? 'flex min-w-0 flex-col md:hidden' : 'flex w-full min-w-0 flex-col max-md:hidden'}>
+      <div
+        role="tablist"
+        aria-orientation={mobile ? 'horizontal' : 'vertical'}
         id={mobile ? undefined : 'command-rail-nav'}
+        onKeyDown={handleKeyDown}
         className={
           mobile
-            ? 'hud-view-tabs hud-view-tabs-mobile fixed inset-x-0 bottom-0 z-[150] grid min-h-16 w-full grid-cols-6 rounded-none border-0 border-t-[0.5px] border-solid border-t-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-1.5 pt-1 pb-[calc(4px+env(safe-area-inset-bottom,0px))] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[16px] md:hidden'
-            : 'hud-view-tabs w-full border-0 bg-transparent p-0 data-[orientation=vertical]:border-r-0'
+            ? 'hud-view-tabs hud-view-tabs-mobile fixed inset-x-0 bottom-0 z-[150] grid min-h-16 w-full grid-cols-6 border-0 border-t-[0.5px] border-solid border-t-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-1.5 pt-1 pb-[calc(4px+env(safe-area-inset-bottom,0px))] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[16px] md:hidden'
+            : 'hud-view-tabs relative flex w-full flex-col items-stretch gap-1'
         }
         aria-label={mobile ? 'Command Center Views (Mobile)' : 'Command Center Views'}
       >
         {TABS.map((tab) => (
-          <TabButton key={tab.id} tab={tab} mobile={mobile} collapsed={mobile ? false : collapsed} />
+          <TabButton
+            key={tab.id}
+            tab={tab}
+            mobile={mobile}
+            collapsed={mobile ? false : collapsed}
+            onSelect={selectTab}
+          />
         ))}
-      </Tabs.List>
-    </Tabs.Root>
+      </div>
+    </div>
   );
 });

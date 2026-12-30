@@ -446,6 +446,9 @@ describe('ServiceCard states', () => {
     const link = screen.getByRole('link', { name: 'Plain' });
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link.className).toContain('focus-visible:after:ring-2');
+    expect(link.className).toContain('focus-visible:after:ring-accent');
+    expect(link.className).toContain('focus-visible:after:ring-inset');
     expect(screen.queryByRole('status')).toBeNull();
   });
 
@@ -517,6 +520,9 @@ describe('ServiceCard states', () => {
     const link = screen.getByRole('link', { name: /Quick App/ });
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link.className).toContain('focus-visible:after:ring-2');
+    expect(link.className).toContain('focus-visible:after:ring-accent');
+    expect(link.className).toContain('focus-visible:after:ring-inset');
     expect(within(link).queryByRole('status')).toBeNull();
     expect(link.querySelector('span')?.className).toContain('text-warn');
     const dot = screen.getByRole('status', { name: 'Quick App: ok (15ms)' });

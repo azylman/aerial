@@ -1,4 +1,4 @@
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClusterResponse } from '../api/types';
 import { useConsoleStore } from '../store/store';
@@ -93,5 +93,48 @@ describe('TabBar', () => {
     expect(memoryCollapsed?.querySelector('.tab-badge-dot')).not.toBeNull();
     expect(tasksCollapsed?.querySelector('.tab-badge-dot')).toBeNull();
     expect(overviewCollapsed?.querySelector('.tab-badge-dot')).toBeNull();
+  });
+
+  it('supports keyboard arrow, Home, and End navigation on desktop and mobile', () => {
+    const { rerender } = render(<TabBar />);
+    const nav = document.getElementById('command-rail-nav')!;
+
+    fireEvent.keyDown(nav, { key: 'ArrowDown' });
+    expect(useConsoleStore.getState().ui.activeTab).toBe('tasks');
+    expect(document.activeElement?.id).toBe(tabButtonId('tasks'));
+    fireEvent.keyDown(nav, { key: 'ArrowUp' });
+    expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
+    expect(document.activeElement?.id).toBe(tabButtonId('telemetry'));
+    fireEvent.keyDown(nav, { key: 'End' });
+    expect(useConsoleStore.getState().ui.activeTab).toBe('docket');
+    expect(document.activeElement?.id).toBe(tabButtonId('docket'));
+    fireEvent.keyDown(nav, { key: 'Home' });
+    expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
+    expect(document.activeElement?.id).toBe(tabButtonId('telemetry'));
+    fireEvent.keyDown(nav, { key: 'Escape' });
+    expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
+
+    for (const modifier of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+      const event = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true, ...modifier });
+      nav.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
+      expect(document.activeElement?.id).toBe(tabButtonId('telemetry'));
+    }
+
+    rerender(<TabBar mobile />);
+    const mobileList = document.querySelector('[role="tablist"]')!;
+    fireEvent.keyDown(mobileList, { key: 'ArrowRight' });
+    expect(useConsoleStore.getState().ui.activeTab).toBe('tasks');
+    expect(document.activeElement?.id).toBe(tabButtonId('tasks', true));
+    fireEvent.keyDown(mobileList, { key: 'ArrowLeft' });
+    expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
+    expect(document.activeElement?.id).toBe(tabButtonId('telemetry', true));
+
+    const altLeft = new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true });
+    mobileList.dispatchEvent(altLeft);
+    expect(altLeft.defaultPrevented).toBe(false);
+    expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
+    expect(document.activeElement?.id).toBe(tabButtonId('telemetry', true));
   });
 });

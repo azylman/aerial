@@ -21,11 +21,7 @@ export function StatusChip({ status }: { readonly status: string }) {
     <Badge
       tone={tone}
       size="sm"
-      className={cn(
-        'docket-status',
-        `docket-status-${status}`,
-        'px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.66rem] font-bold leading-normal tracking-[0.04em]',
-      )}
+      className={cn('docket-status', `docket-status-${status}`)}
     >
       {statusLabel(status)}
     </Badge>
@@ -54,11 +50,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: CardTa
       <span className="docket-card-meta col-span-2 flex min-w-0 flex-wrap gap-1.5 sm:col-span-1">
         <StatusChip status={task.status} />
         {blockers > 0 ? (
-          <Badge
-            tone="warn"
-            size="sm"
-            className="docket-blocked px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.66rem] font-bold leading-normal tracking-[0.04em]"
-          >
+          <Badge tone="warn" size="sm" className="docket-blocked">
             BLOCKED BY {blockers}
           </Badge>
         ) : null}

@@ -34,14 +34,10 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
     <Card
       size="sm"
       interactive
+      tone={isProcessing ? 'accent' : isPending ? 'warn' : 'default'}
       className={cn(
         m.cardClass,
-        'gap-0 rounded-md border-l-[3px] px-3 py-2.5 transition-[border-color,box-shadow] duration-[250ms] ease-out motion-reduce:transition-none',
-        isProcessing
-          ? 'border-accent border-l-accent'
-          : isPending
-            ? 'border-warn border-l-warn'
-            : 'border-l-accent',
+        'gap-0 transition-[border-color,box-shadow] duration-[250ms] ease-out motion-reduce:transition-none',
       )}
     >
       <div className="task-card-header mb-3 flex flex-wrap items-center justify-between gap-3 max-md:flex-col max-md:items-start">
@@ -49,11 +45,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
           <Badge
             tone={TRIGGER_TONE[trigger.css] ?? 'neutral'}
             size="sm"
-            className={cn(
-              'task-trigger-badge',
-              trigger.css,
-              'font-bold uppercase tracking-[0.5px]',
-            )}
+            className={cn('task-trigger-badge', trigger.css)}
             data-trigger={trigger.css}
           >
             <Glyph name={trigger.icon} /> {trigger.text}
@@ -66,7 +58,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
             <Badge
               tone="danger"
               size="sm"
-              className="task-retry-badge font-bold"
+              className="task-retry-badge"
               title="Retry Attempt"
             >
               <Glyph name="refresh" /> RETRY #{m.retry}
@@ -78,10 +70,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
           <Badge
             tone={m.processing ? 'accent' : 'warn'}
             size="sm"
-            className={cn(
-              m.pillClass,
-              'gap-1 font-bold tracking-[0.5px]',
-            )}
+            className={cn(m.pillClass, 'gap-1')}
           >
             <GlyphText icon={m.pillIcon} text={m.pillText} />
           </Badge>
@@ -103,7 +92,7 @@ function TaskIdleCard() {
       icon={<StatusDot tone="ok" size="sm" />}
       title={<span className="font-normal text-ok">ALL WORKERS IDLE // NO PENDING TURNS</span>}
       action={<div className="text-ink-muted">DISPATCH POLLING QUEUE (1s)</div>}
-      className="task-idle-card p-6 text-[0.85rem] tracking-[0.5px] max-md:flex-col max-md:items-start max-md:gap-2"
+      className="task-idle-card max-md:flex-col max-md:items-start max-md:gap-2"
     />
   );
 }
@@ -128,12 +117,7 @@ export const QueueBadge = memo(function QueueBadge({ id }: { readonly id: string
   const badge = queueBadge(useQueueCounts());
   const tone: BadgeTone = badge.className.includes('active') || badge.className.includes('building') ? 'accent' : 'neutral';
   return (
-    <Badge
-      tone={tone}
-      size="sm"
-      className={cn(badge.className, 'px-2.5 py-1 text-[0.75rem] font-bold leading-normal')}
-      id={id}
-    >
+    <Badge tone={tone} size="sm" className={badge.className} id={id}>
       <GlyphText icon={badge.icon} text={badge.text} />
     </Badge>
   );

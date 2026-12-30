@@ -20,15 +20,12 @@ const ICON_ACCENT_CLASS: Readonly<Record<ServiceCardAccent, string>> = {
   accent: 'text-accent',
 };
 
+const CARD_LINK_CLASS =
+  "flex min-w-0 flex-1 items-center gap-2.5 text-ink no-underline transition-colors duration-150 ease-out after:absolute after:inset-0 after:content-[''] hover:text-accent group-hover:text-accent focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-accent focus-visible:after:ring-inset motion-reduce:transition-none";
+
 function isHealthyStatus(status: string): boolean {
   const normalized = status.toLowerCase();
   return normalized === 'up' || normalized === 'ok' || normalized === 'healthy';
-}
-
-function healthRingClass(healthy: boolean): string {
-  return healthy
-    ? 'shadow-[0_0_0_2px_rgb(var(--ae-ok-rgb)/0.22)]'
-    : 'shadow-[0_0_0_2px_rgb(var(--ae-danger-rgb)/0.22)]';
 }
 
 function describeHealth(cardName: string, health: StartpageHealthResult): string {
@@ -54,9 +51,10 @@ function HealthDot({
         role="status"
         tone={healthy ? 'ok' : 'danger'}
         size="md"
+        ring
         aria-label={label}
         title={label}
-        className={cn('relative z-10', healthRingClass(healthy))}
+        className="relative z-10"
       />
     );
   }
@@ -69,9 +67,10 @@ function HealthDot({
       role="status"
       tone="danger"
       size="md"
+      ring
       aria-label={unavailableLabel}
       title={unavailableLabel}
-      className={cn('relative z-10', healthRingClass(false))}
+      className="relative z-10"
     />
   );
 }
@@ -183,13 +182,13 @@ export const ServiceCard = memo(function ServiceCard({
         interactive
         data-card-id={card.id}
         data-layout="tile"
-        className="group h-full flex-row items-center justify-between gap-2.5 px-3 py-2.5 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent motion-reduce:transition-none"
+        className="group h-full flex-row items-center justify-between gap-2.5 motion-reduce:transition-none"
       >
         <a
           href={card.href}
           target={external ? '_blank' : undefined}
           rel={external ? 'noopener noreferrer' : undefined}
-          className="flex min-w-0 flex-1 items-center gap-2.5 text-ink no-underline transition-colors duration-150 ease-out after:absolute after:inset-0 after:content-[''] hover:text-accent group-hover:text-accent focus-visible:outline-none motion-reduce:transition-none"
+          className={CARD_LINK_CLASS}
         >
           <span
             className={cn(
@@ -214,33 +213,43 @@ export const ServiceCard = memo(function ServiceCard({
   const hasWidget = card.widget_type !== undefined;
   const hasBody = card.description !== undefined || hasWidget;
 
+  const headerContent = (
+    <>
+      <a
+        href={card.href}
+        target={external ? '_blank' : undefined}
+        rel={external ? 'noopener noreferrer' : undefined}
+        className={CARD_LINK_CLASS}
+      >
+        <span
+          className={cn(
+            'inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated',
+            iconToneClass,
+          )}
+        >
+          <StartpageIcon name={card.icon} size={16} />
+        </span>
+        <span className="min-w-0 truncate text-sm font-semibold">{card.name}</span>
+      </a>
+      {card.has_health ? <HealthDot name={card.name} health={health} loading={widgetsLoading} /> : null}
+    </>
+  );
+
   return (
     <Card
       size="sm"
       interactive
       data-card-id={card.id}
       data-layout="widget"
-      className="group h-full focus-within:border-accent focus-within:ring-1 focus-within:ring-accent motion-reduce:transition-none"
+      className="group h-full motion-reduce:transition-none"
     >
-      <CardHeader size="sm" {...(hasBody ? {} : { className: 'border-b-0 pb-0' })}>
-        <a
-          href={card.href}
-          target={external ? '_blank' : undefined}
-          rel={external ? 'noopener noreferrer' : undefined}
-          className="flex min-w-0 flex-1 items-center gap-2.5 text-ink no-underline transition-colors duration-150 ease-out after:absolute after:inset-0 after:content-[''] hover:text-accent group-hover:text-accent focus-visible:outline-none motion-reduce:transition-none"
-        >
-          <span
-            className={cn(
-              'inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated',
-              iconToneClass,
-            )}
-          >
-            <StartpageIcon name={card.icon} size={16} />
-          </span>
-          <span className="min-w-0 truncate text-sm font-semibold">{card.name}</span>
-        </a>
-        {card.has_health ? <HealthDot name={card.name} health={health} loading={widgetsLoading} /> : null}
-      </CardHeader>
+      {hasBody ? (
+        <CardHeader size="sm">{headerContent}</CardHeader>
+      ) : (
+        <div className="flex min-w-0 items-center justify-between gap-2 font-semibold text-ink">
+          {headerContent}
+        </div>
+      )}
       {hasBody ? (
         <CardBody size="sm" className="flex flex-col gap-2.5">
           {card.description !== undefined ? (

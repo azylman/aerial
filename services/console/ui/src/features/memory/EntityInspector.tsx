@@ -48,7 +48,7 @@ export const EntityInspector = memo(function EntityInspector({
               Select an entity node in the graph to inspect its aliases, relationships, and linked facts.
             </span>
           }
-          className="entity-inspector-empty h-full items-start justify-center px-2 py-6 text-left"
+          className="entity-inspector-empty h-full items-start justify-center text-left"
         />
       </aside>
     );
@@ -66,7 +66,7 @@ export const EntityInspector = memo(function EntityInspector({
           <Badge
             tone={KIND_BADGE_TONE[kindKey] ?? 'accent'}
             size="sm"
-            className={`entity-kind-badge kind-${kindKey} shrink-0 px-[0.55rem] py-[0.18rem] text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.05em]`}
+            className={`entity-kind-badge kind-${kindKey} shrink-0`}
           >
             {entity.kind}
           </Badge>
@@ -114,11 +114,7 @@ export const EntityInspector = memo(function EntityInspector({
                 className="entity-relation-item flex flex-col gap-[0.3rem] rounded-lg border border-border bg-surface-elevated px-[0.7rem] py-[0.55rem]"
               >
                 <div className="entity-relation-row flex flex-wrap items-center gap-[0.4rem]">
-                  <Badge
-                    tone="info"
-                    size="sm"
-                    className="entity-relation-tag px-[0.45rem] py-[0.12rem] text-[0.7rem] font-bold leading-normal"
-                  >
+                  <Badge tone="info" size="sm" className="entity-relation-tag">
                     {edge.relation}
                   </Badge>
                   <button
@@ -157,11 +153,7 @@ export const EntityInspector = memo(function EntityInspector({
                   >
                     {edge.source_name || `Entity #${edge.source_entity_id}`}
                   </button>
-                  <Badge
-                    tone="info"
-                    size="sm"
-                    className="entity-relation-tag px-[0.45rem] py-[0.12rem] text-[0.7rem] font-bold leading-normal"
-                  >
+                  <Badge tone="info" size="sm" className="entity-relation-tag">
                     {edge.relation}
                   </Badge>
                 </div>

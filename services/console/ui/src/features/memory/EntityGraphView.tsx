@@ -123,7 +123,7 @@ export default function EntityGraphView() {
     <div className="entity-graph-view flex min-w-0 max-w-full flex-col gap-2">
       <Card
         size="sm"
-        className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 px-[0.85rem] py-[0.6rem]"
+        className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3"
       >
         <SearchInput
           size="md"
@@ -135,7 +135,7 @@ export default function EntityGraphView() {
           value={search}
           onValueChange={setSearch}
           onClear={() => setSearch('')}
-          className="min-w-[min(280px,100%)] flex-1 border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)]"
+          className="min-w-[min(280px,100%)] flex-1"
         />
         <div className="toolbar-actions flex items-center gap-2">
           <Button variant="secondary" size="sm" title="Sync entity graph" onClick={refresh}>
@@ -164,7 +164,7 @@ export default function EntityGraphView() {
             value={kind}
             variant="pill"
             size="sm"
-            className="h-auto min-h-0 gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold"
+            className="gap-[0.4rem]"
           >
             {kind.toUpperCase()}{' '}
             <span
@@ -191,7 +191,7 @@ export default function EntityGraphView() {
         <Banner
           tone="danger"
           size="sm"
-          className="entity-graph-inline-alert items-center rounded-lg text-[0.82rem]"
+          className="entity-graph-inline-alert items-center"
           action={
             <Button variant="secondary" size="sm" onClick={refresh}>
               Retry
@@ -204,8 +204,8 @@ export default function EntityGraphView() {
 
       {phase === 'loading' ? (
         <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" role="status" aria-busy="true">
-          <Skeleton variant="block" className="min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
-          <Skeleton variant="block" className="min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
+          <Skeleton variant="block" className="min-h-[540px] max-[900px]:min-h-[400px]" />
+          <Skeleton variant="block" className="min-h-[540px] max-[900px]:min-h-[400px]" />
         </div>
       ) : null}
 
@@ -240,7 +240,7 @@ export default function EntityGraphView() {
                 : 'Try clearing your search query or selecting ALL entity kinds.'}
             </span>
           }
-          className="col-span-full px-6 py-12 text-ink-muted"
+          className="col-span-full"
         />
       ) : null}
 
