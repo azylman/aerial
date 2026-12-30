@@ -1,16 +1,32 @@
+import { createContext, useContext } from 'react';
 import { Accordion as BaseAccordion } from '@base-ui/react/accordion';
 import { cn } from '../../lib/cn';
 
-export type AccordionRootProps = BaseAccordion.Root.Props;
+export type AccordionVariant = 'default' | 'separated';
+
+const AccordionVariantContext = createContext<AccordionVariant>('default');
+
+export interface AccordionRootProps extends BaseAccordion.Root.Props {
+  variant?: AccordionVariant;
+}
 export type AccordionItemProps = BaseAccordion.Item.Props;
 export type AccordionHeaderProps = BaseAccordion.Header.Props;
 export type AccordionTriggerProps = BaseAccordion.Trigger.Props;
 export type AccordionPanelProps = BaseAccordion.Panel.Props;
 
-const ROOT_CLASSES =
-  'flex w-full min-w-0 flex-col divide-y divide-border rounded-xl border border-border bg-surface text-ink';
+const ROOT_VARIANT_CLASSES: Record<AccordionVariant, string> = {
+  default:
+    'flex w-full min-w-0 flex-col divide-y divide-border rounded-xl border border-border bg-surface text-ink',
+  separated: 'flex w-full min-w-0 flex-col gap-3',
+};
 
-const ITEM_CLASSES = 'min-w-0';
+const ITEM_BASE_CLASSES = 'min-w-0';
+
+const ITEM_VARIANT_CLASSES: Record<AccordionVariant, string> = {
+  default: '',
+  separated:
+    'rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[14px] overflow-hidden',
+};
 
 const HEADER_CLASSES = 'flex min-w-0';
 
@@ -46,12 +62,28 @@ function mergeClassName<S>(
   return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
 }
 
-function AccordionRoot({ className, ...props }: AccordionRootProps) {
-  return <BaseAccordion.Root className={mergeClassName(ROOT_CLASSES, className)} {...props} />;
+function AccordionRoot({ variant = 'default', className, ...props }: AccordionRootProps) {
+  return (
+    <AccordionVariantContext.Provider value={variant}>
+      <BaseAccordion.Root
+        data-variant={variant}
+        className={mergeClassName(ROOT_VARIANT_CLASSES[variant], className)}
+        {...props}
+      />
+    </AccordionVariantContext.Provider>
+  );
 }
 
 function AccordionItem({ className, ...props }: AccordionItemProps) {
-  return <BaseAccordion.Item className={mergeClassName(ITEM_CLASSES, className)} {...props} />;
+  const variant = useContext(AccordionVariantContext);
+  const itemClasses = cn(ITEM_BASE_CLASSES, ITEM_VARIANT_CLASSES[variant]);
+  return (
+    <BaseAccordion.Item
+      data-variant={variant}
+      className={mergeClassName(itemClasses, className)}
+      {...props}
+    />
+  );
 }
 
 function AccordionHeader({ className, ...props }: AccordionHeaderProps) {

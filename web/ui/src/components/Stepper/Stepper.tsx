@@ -4,6 +4,7 @@ import { cn } from '../../lib/cn';
 export type StepStatus = 'done' | 'active' | 'pending' | 'blocked';
 export type StepperOrientation = 'horizontal' | 'vertical';
 export type StepperVariant = 'default' | 'pills';
+export type StepperSize = 'sm' | 'md';
 
 export interface StepperItem {
   id: string;
@@ -18,6 +19,7 @@ export interface StepperProps extends Omit<ComponentPropsWithRef<'nav'>, 'childr
   steps: readonly StepperItem[];
   orientation?: StepperOrientation;
   variant?: StepperVariant;
+  size?: StepperSize;
   onStepSelect?: (stepId: string, step: StepperItem, index: number) => void;
 }
 
@@ -49,9 +51,14 @@ const LABEL_STATUS_CLASSES: Record<StepStatus, string> = {
   blocked: 'text-danger',
 };
 
-function DoneIcon() {
+function DoneIcon({ small }: { small: boolean }) {
   return (
-    <svg aria-hidden="true" className="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none">
+    <svg
+      aria-hidden="true"
+      className={cn('shrink-0', small ? 'size-3' : 'size-3.5')}
+      viewBox="0 0 24 24"
+      fill="none"
+    >
       <path
         d="m5 12.5 4.5 4.5L19 7"
         stroke="currentColor"
@@ -63,9 +70,14 @@ function DoneIcon() {
   );
 }
 
-function BlockedIcon() {
+function BlockedIcon({ small }: { small: boolean }) {
   return (
-    <svg aria-hidden="true" className="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none">
+    <svg
+      aria-hidden="true"
+      className={cn('shrink-0', small ? 'size-3' : 'size-3.5')}
+      viewBox="0 0 24 24"
+      fill="none"
+    >
       <path
         d="m15 9-6 6m0-6 6 6"
         stroke="currentColor"
@@ -77,23 +89,45 @@ function BlockedIcon() {
   );
 }
 
-function StepMarker({ step, index, compact }: { step: StepperItem; index: number; compact: boolean }) {
+const MARKER_SIZE_CLASSES: Record<'pills' | 'default', Record<StepperSize, string>> = {
+  pills: {
+    sm: 'size-4 text-[10px]',
+    md: 'size-5 text-[11px]',
+  },
+  default: {
+    sm: 'size-6 text-[11px]',
+    md: 'size-7 text-xs',
+  },
+};
+
+function StepMarker({
+  step,
+  index,
+  isPills,
+  size,
+}: {
+  step: StepperItem;
+  index: number;
+  isPills: boolean;
+  size: StepperSize;
+}) {
+  const smallIcon = isPills && size === 'sm';
   return (
     <span
       aria-hidden="true"
       data-slot="step-indicator"
       className={cn(
         'inline-flex shrink-0 items-center justify-center rounded-full border font-mono font-semibold tabular-nums',
-        compact ? 'size-5 text-[11px]' : 'size-7 text-xs',
+        MARKER_SIZE_CLASSES[isPills ? 'pills' : 'default'][size],
         INDICATOR_STATUS_CLASSES[step.status],
       )}
     >
       {step.icon !== undefined ? (
         step.icon
       ) : step.status === 'done' ? (
-        <DoneIcon />
+        <DoneIcon small={smallIcon} />
       ) : step.status === 'blocked' ? (
-        <BlockedIcon />
+        <BlockedIcon small={smallIcon} />
       ) : (
         index + 1
       )}
@@ -105,6 +139,7 @@ export function Stepper({
   steps,
   orientation = 'horizontal',
   variant = 'default',
+  size = 'md',
   onStepSelect,
   className,
   'aria-label': ariaLabel = 'Progress',
@@ -112,7 +147,10 @@ export function Stepper({
 }: StepperProps) {
   const isVertical = orientation === 'vertical';
   const isPills = variant === 'pills';
+  const isSmall = size === 'sm';
   const isInteractive = onStepSelect !== undefined;
+  const labelSizeClass = isSmall ? 'text-xs leading-4' : 'text-sm leading-5';
+  const descriptionSizeClass = isSmall ? 'text-[11px] leading-4' : 'text-xs leading-4';
 
   return (
     <nav
@@ -120,6 +158,7 @@ export function Stepper({
       data-slot="stepper"
       data-orientation={orientation}
       data-variant={variant}
+      data-size={size}
       className={cn('min-w-0', className)}
       {...props}
     >
@@ -128,8 +167,8 @@ export function Stepper({
           'm-0 list-none p-0',
           isPills
             ? isVertical
-              ? 'flex flex-col items-stretch gap-2'
-              : 'flex flex-wrap items-center gap-2'
+              ? cn('flex flex-col items-stretch', isSmall ? 'gap-1.5' : 'gap-2')
+              : cn('flex flex-wrap items-center', isSmall ? 'gap-1.5' : 'gap-2')
             : isVertical
               ? 'flex flex-col'
               : 'flex w-full items-start',
@@ -147,21 +186,23 @@ export function Stepper({
 
           const body = isPills ? (
             <>
-              <StepMarker step={step} index={index} compact />
+              <StepMarker step={step} index={index} isPills size={size} />
               <span className="min-w-0">
-                <span className={cn('block text-sm leading-5 font-medium', isActive && 'font-semibold')}>
+                <span className={cn('block font-medium', labelSizeClass, isActive && 'font-semibold')}>
                   {step.label}
                 </span>
                 {srStatusNode}
                 {hasDescription ? (
-                  <span className="block text-xs leading-4 text-ink-muted">{step.description}</span>
+                  <span className={cn('block text-ink-muted', descriptionSizeClass)}>
+                    {step.description}
+                  </span>
                 ) : null}
               </span>
             </>
           ) : isVertical ? (
             <>
               <div className="flex flex-col items-center self-stretch">
-                <StepMarker step={step} index={index} compact={false} />
+                <StepMarker step={step} index={index} isPills={false} size={size} />
                 {!isLast ? (
                   <span
                     aria-hidden="true"
@@ -173,20 +214,29 @@ export function Stepper({
                   />
                 ) : null}
               </div>
-              <div className={cn('min-w-0 flex-1 pt-0.5', !isLast && 'pb-5')}>
-                <span className={cn('block text-sm leading-5 font-medium', LABEL_STATUS_CLASSES[step.status])}>
+              <div
+                className={cn(
+                  'min-w-0 flex-1 pt-0.5',
+                  !isLast && (isSmall ? 'pb-3.5' : 'pb-5'),
+                )}
+              >
+                <span
+                  className={cn('block font-medium', labelSizeClass, LABEL_STATUS_CLASSES[step.status])}
+                >
                   {step.label}
                 </span>
                 {srStatusNode}
                 {hasDescription ? (
-                  <span className="mt-0.5 block text-xs leading-4 text-ink-muted">{step.description}</span>
+                  <span className={cn('mt-0.5 block text-ink-muted', descriptionSizeClass)}>
+                    {step.description}
+                  </span>
                 ) : null}
               </div>
             </>
           ) : (
             <>
               <div className="flex w-full items-center gap-2">
-                <StepMarker step={step} index={index} compact={false} />
+                <StepMarker step={step} index={index} isPills={false} size={size} />
                 {!isLast ? (
                   <span
                     aria-hidden="true"
@@ -198,13 +248,17 @@ export function Stepper({
                   />
                 ) : null}
               </div>
-              <div className={cn('mt-2 min-w-0', !isLast && 'pr-3')}>
-                <span className={cn('block text-sm leading-5 font-medium', LABEL_STATUS_CLASSES[step.status])}>
+              <div className={cn('min-w-0', isSmall ? 'mt-1.5' : 'mt-2', !isLast && 'pr-3')}>
+                <span
+                  className={cn('block font-medium', labelSizeClass, LABEL_STATUS_CLASSES[step.status])}
+                >
                   {step.label}
                 </span>
                 {srStatusNode}
                 {hasDescription ? (
-                  <span className="mt-0.5 block text-xs leading-4 text-ink-muted">{step.description}</span>
+                  <span className={cn('mt-0.5 block text-ink-muted', descriptionSizeClass)}>
+                    {step.description}
+                  </span>
                 ) : null}
               </div>
             </>
@@ -212,7 +266,8 @@ export function Stepper({
 
           const innerClasses = isPills
             ? cn(
-                'inline-flex min-w-0 items-center gap-2 rounded-full border px-3 py-1.5 text-left transition-[background-color,border-color,color,opacity] duration-150 ease-out motion-reduce:transition-none',
+                'inline-flex min-w-0 items-center rounded-full border text-left transition-[background-color,border-color,color,opacity] duration-150 ease-out motion-reduce:transition-none',
+                isSmall ? 'gap-1.5 px-2.5 py-1' : 'gap-2 px-3 py-1.5',
                 isVertical && 'w-full',
                 PILL_STATUS_CLASSES[step.status],
                 isInteractive && isReachable && 'cursor-pointer hover:border-accent/60',

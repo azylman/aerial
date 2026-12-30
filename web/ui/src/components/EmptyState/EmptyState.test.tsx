@@ -106,4 +106,60 @@ describe('EmptyState', () => {
     );
     expect(screen.getByRole('button', { name: 'Create' })).toBeTruthy();
   });
+
+  it('defaults to default tone and applies danger styling for dashed and inline variants', () => {
+    const { container, rerender } = render(
+      <EmptyState
+        data-testid="empty"
+        icon={<svg data-testid="icon" />}
+        pulse
+        title="Failed to load"
+        description="Retry in a moment."
+      />,
+    );
+    const defaultEl = screen.getByTestId('empty');
+    expect(defaultEl.getAttribute('data-tone')).toBe('default');
+    expect(defaultEl.className).not.toContain('border-danger/45');
+    expect(screen.getByText('Failed to load').className).toContain('text-ink');
+    expect(container.querySelector('[data-slot="pulse-dot"]')?.getAttribute('data-tone')).toBe(
+      'accent',
+    );
+
+    rerender(
+      <EmptyState
+        data-testid="empty"
+        tone="danger"
+        icon={<svg data-testid="icon" />}
+        pulse
+        title="Failed to load"
+        description="Retry in a moment."
+      />,
+    );
+    const dangerDashed = screen.getByTestId('empty');
+    expect(dangerDashed.getAttribute('data-tone')).toBe('danger');
+    expect(dangerDashed.className).toContain('border-danger/45');
+    expect(dangerDashed.className).toContain('bg-danger-soft');
+    expect(screen.getByText('Failed to load').className).toContain('text-danger');
+    expect(screen.getByTestId('icon').parentElement?.parentElement?.className).toContain(
+      'text-danger',
+    );
+    expect(container.querySelector('[data-slot="pulse-dot"]')?.getAttribute('data-tone')).toBe(
+      'danger',
+    );
+
+    rerender(
+      <EmptyState
+        data-testid="empty"
+        variant="inline"
+        tone="danger"
+        icon={<svg data-testid="icon" />}
+        title="Inline error"
+      />,
+    );
+    const dangerInline = screen.getByTestId('empty');
+    expect(dangerInline.getAttribute('data-tone')).toBe('danger');
+    expect(dangerInline.className).toContain('border-transparent');
+    expect(dangerInline.className).toContain('bg-transparent');
+    expect(screen.getByText('Inline error').className).toContain('text-danger');
+  });
 });
