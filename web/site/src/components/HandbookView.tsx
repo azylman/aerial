@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Banner, type BannerTone, cn, CopyButton } from '@aerial/ui';
+import { Badge, Banner, type BannerTone, cn, CopyButton } from '@aerial/ui';
 import {
   type ChapterCallout,
   type CodeSnippet,
@@ -141,7 +141,7 @@ export function HandbookView({
       >
         {/* Sticky 2-Level Sidebar Navigation */}
         <aside
-          className="static max-h-none overflow-y-visible py-1 [scrollbar-color:var(--ae-border)_transparent] [scrollbar-width:thin] min-[901px]:sticky min-[901px]:top-[7.25rem] min-[901px]:max-h-[calc(100vh-8.5rem)] min-[901px]:overflow-y-auto min-[901px]:pr-3 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5"
+          className="static max-h-none overflow-y-visible py-1 [scrollbar-width:thin] min-[901px]:sticky min-[901px]:top-[7.25rem] min-[901px]:max-h-[calc(100vh-8.5rem)] min-[901px]:overflow-y-auto min-[901px]:pr-3 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5"
           aria-label="Docs navigation"
         >
           <div className="mb-4 border-b border-border pb-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
@@ -170,8 +170,8 @@ export function HandbookView({
                           className={cn(
                             'handbook-nav-link flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[0.8125rem] no-underline transition-[color,background-color] duration-150 ease-out hover:no-underline',
                             isActive
-                              ? 'active bg-[rgb(var(--ae-accent-rgb)/0.14)] font-semibold text-ink hover:bg-[rgb(var(--ae-accent-rgb)/0.18)] hover:text-ink dark:text-accent dark:hover:text-accent'
-                              : 'font-medium text-ink-muted hover:bg-surface/60 hover:text-ink'
+                              ? 'active bg-accent-soft font-semibold text-ink hover:bg-accent-soft hover:text-ink dark:text-accent dark:hover:text-accent'
+                              : 'font-medium text-ink-muted hover:bg-surface-muted hover:text-ink'
                           )}
                           aria-current={isActive ? 'page' : undefined}
                           data-testid={`handbook-nav-link-${cat.id}-${page.id}`}
@@ -192,12 +192,14 @@ export function HandbookView({
           className="min-w-0 max-w-[72ch] py-1 sm:py-2"
           data-testid="handbook-article"
         >
-          <div
-            className="mb-4 inline-block rounded-full border border-[rgb(var(--ae-accent-rgb)/0.28)] bg-[rgb(var(--ae-accent-rgb)/0.14)] px-3 py-1 font-mono text-xs font-semibold text-ink dark:text-accent"
+          <Badge
+            tone="accent"
+            size="md"
+            className="mb-4"
             data-testid="handbook-category-badge"
           >
             {displayCategory.number}. {displayCategory.title.toUpperCase()}
-          </div>
+          </Badge>
           <h1 className="mb-6 text-[2rem] font-extrabold leading-[1.2] tracking-[-0.02em] text-ink">
             {displayPage.title}
           </h1>
@@ -272,7 +274,7 @@ export function HandbookView({
                     renderCallout(sec.id, sec.callout)}
 
                   {sec.steps && sec.steps.length > 0 && (
-                    <ol className="section-steps m-0 my-5 mb-7 list-none p-0 leading-[1.65] text-ink [counter-reset:handbook-step] [&>li]:relative [&>li]:pb-[1.1rem] [&>li]:pl-10 [&>li]:[counter-increment:handbook-step] [&>li:last-child]:pb-0 [&>li]:before:absolute [&>li]:before:top-[0.1rem] [&>li]:before:left-0 [&>li]:before:inline-flex [&>li]:before:size-[1.65rem] [&>li]:before:items-center [&>li]:before:justify-center [&>li]:before:rounded-full [&>li]:before:border [&>li]:before:border-[rgb(var(--ae-accent-rgb)/0.45)] [&>li]:before:bg-[rgb(var(--ae-accent-rgb)/0.14)] [&>li]:before:font-mono [&>li]:before:text-xs [&>li]:before:font-bold [&>li]:before:text-accent [&>li]:before:content-[counter(handbook-step)] [&>li:not(:last-child)]:after:absolute [&>li:not(:last-child)]:after:top-[1.9rem] [&>li:not(:last-child)]:after:bottom-[0.15rem] [&>li:not(:last-child)]:after:left-[0.8rem] [&>li:not(:last-child)]:after:w-[1.5px] [&>li:not(:last-child)]:after:bg-border [&>li:not(:last-child)]:after:content-['']">
+                    <ol className="section-steps m-0 my-5 mb-7 list-none p-0 leading-[1.65] text-ink [counter-reset:handbook-step] [&>li]:relative [&>li]:pb-[1.1rem] [&>li]:pl-10 [&>li]:[counter-increment:handbook-step] [&>li:last-child]:pb-0 [&>li]:before:absolute [&>li]:before:top-[0.1rem] [&>li]:before:left-0 [&>li]:before:inline-flex [&>li]:before:size-[1.65rem] [&>li]:before:items-center [&>li]:before:justify-center [&>li]:before:rounded-full [&>li]:before:border [&>li]:before:border-accent-border [&>li]:before:bg-accent-soft [&>li]:before:font-mono [&>li]:before:text-xs [&>li]:before:font-bold [&>li]:before:text-accent [&>li]:before:content-[counter(handbook-step)] [&>li:not(:last-child)]:after:absolute [&>li:not(:last-child)]:after:top-[1.9rem] [&>li:not(:last-child)]:after:bottom-[0.15rem] [&>li:not(:last-child)]:after:left-[0.8rem] [&>li:not(:last-child)]:after:w-[1.5px] [&>li:not(:last-child)]:after:bg-border [&>li:not(:last-child)]:after:content-['']">
                       {sec.steps.map((step, idx) => (
                         <li key={idx}>
                           <RichInlineText text={step} />
@@ -299,7 +301,7 @@ export function HandbookView({
                         className="my-6 overflow-x-auto rounded-xl border border-border bg-surface"
                         data-testid={`table-${sec.id}-${tIdx}`}
                       >
-                        <table className="w-full border-collapse text-left text-sm leading-[1.5] tabular-nums [&_caption]:border-b [&_caption]:border-border [&_caption]:bg-surface-elevated [&_caption]:px-4 [&_caption]:py-2.5 [&_caption]:text-left [&_caption]:font-mono [&_caption]:text-[11px] [&_caption]:font-semibold [&_caption]:uppercase [&_caption]:tracking-[0.08em] [&_caption]:text-ink-muted [&_caption]:[caption-side:top] [&_tbody_tr:hover]:bg-[rgb(var(--ae-surface-elevated-rgb)/0.6)] [&_tbody_tr:last-child_td]:border-b-0 [&_td]:border-b [&_td]:border-border [&_td]:px-4 [&_td]:py-2.5 [&_td]:align-top [&_th]:border-b [&_th]:border-border [&_th]:px-4 [&_th]:py-2.5 [&_th]:align-top [&_thead_th]:whitespace-nowrap [&_thead_th]:bg-surface-elevated [&_thead_th]:font-semibold [&_thead_th]:text-ink">
+                        <table className="w-full border-collapse text-left text-sm leading-[1.5] tabular-nums [&_caption]:border-b [&_caption]:border-border [&_caption]:bg-surface-elevated [&_caption]:px-4 [&_caption]:py-2.5 [&_caption]:text-left [&_caption]:font-mono [&_caption]:text-[11px] [&_caption]:font-semibold [&_caption]:uppercase [&_caption]:tracking-[0.08em] [&_caption]:text-ink-muted [&_caption]:[caption-side:top] [&_tbody_tr:hover]:bg-surface-muted [&_tbody_tr:last-child_td]:border-b-0 [&_td]:border-b [&_td]:border-border [&_td]:px-4 [&_td]:py-2.5 [&_td]:align-top [&_th]:border-b [&_th]:border-border [&_th]:px-4 [&_th]:py-2.5 [&_th]:align-top [&_thead_th]:whitespace-nowrap [&_thead_th]:bg-surface-elevated [&_thead_th]:font-semibold [&_thead_th]:text-ink">
                           {table.caption && (
                             <caption>
                               <RichInlineText text={table.caption} />

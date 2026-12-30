@@ -61,13 +61,13 @@ const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 const LINK_BTN_SM_SECONDARY =
-  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 text-xs font-semibold text-ink no-underline transition-[border-color,background-color] duration-150 ease-out hover:border-accent/60 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
+  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 text-xs font-semibold text-ink no-underline transition-[border-color,background-color] duration-150 ease-out hover:border-accent-border hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const LINK_BTN_SM_OK =
-  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok no-underline transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
+  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok-border bg-ok-soft px-3.5 text-xs font-semibold text-ok no-underline transition-[background-color,border-color] duration-150 ease-out hover:border-ok hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const STEP_SECTION_CLASS =
-  'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-glass-hairline)] first:border-t-0 first:pt-0';
+  'flex flex-col gap-2.5 border-t-[0.5px] border-glass-hairline first:border-t-0 first:pt-0';
 const STEP_DONE_ROW_CLASS =
-  'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-3.5 py-2.5';
+  'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok-soft px-3.5 py-2.5';
 
 interface PendingManifestForm {
   actionUrl: string;
@@ -208,7 +208,7 @@ export default function RepoStep() {
         <Card padding="lg" className={CARD_SHELL_CLASS}>
           <div className="my-2 mb-[22px] text-center">
             <div
-              className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-ok/14 text-ok"
+              className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-ok-soft text-ok"
               aria-hidden="true"
             >
               {GITHUB_HERO_ICON}
@@ -221,7 +221,7 @@ export default function RepoStep() {
             </p>
           </div>
 
-          <div className="flex items-start gap-3 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-4 py-3.5">
+          <div className="flex items-start gap-3 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok-soft px-4 py-3.5">
             {CONNECTED_CHECK_ICON}
             <div className="flex min-w-0 flex-col gap-1">
               <strong className="text-ink">GitHub Repository Connected</strong>
@@ -360,7 +360,7 @@ export default function RepoStep() {
       <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           <div
-            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent/14 text-accent"
+            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent-soft text-accent"
             aria-hidden="true"
           >
             {GITHUB_HERO_ICON}
@@ -397,7 +397,7 @@ export default function RepoStep() {
             <div className={STEP_DONE_ROW_CLASS}>
               <div className="flex min-w-0 items-center gap-2.5">
                 <span
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok/45 bg-ok/16 text-[0.85rem] font-bold text-ok tabular-nums"
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-[0.85rem] font-bold text-ok tabular-nums"
                   aria-hidden="true"
                 >
                   {MINI_CHECK_ICON}
@@ -412,7 +412,7 @@ export default function RepoStep() {
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <span
-                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/16 text-[0.78rem] font-bold text-accent tabular-nums"
+                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-[0.78rem] font-bold text-accent tabular-nums"
                     aria-hidden="true"
                   >
                     1
@@ -443,7 +443,7 @@ export default function RepoStep() {
             <div className={STEP_DONE_ROW_CLASS}>
               <div className="flex min-w-0 items-center gap-2.5">
                 <span
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok/45 bg-ok/16 text-[0.85rem] font-bold text-ok tabular-nums"
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-[0.85rem] font-bold text-ok tabular-nums"
                   aria-hidden="true"
                 >
                   {MINI_CHECK_ICON}
@@ -463,15 +463,15 @@ export default function RepoStep() {
             </div>
           ) : (
             <div
-              className={`${STEP_SECTION_CLASS} py-4${appConfigured ? ' border-t-ok/25' : ''}`}
+              className={`${STEP_SECTION_CLASS} py-4${appConfigured ? ' border-t-ok-border' : ''}`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <span
                     className={
                       appConfigured
-                        ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok/45 bg-ok/16 text-[0.85rem] font-bold text-ok tabular-nums'
-                        : 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/16 text-[0.78rem] font-bold text-accent tabular-nums'
+                        ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-[0.85rem] font-bold text-ok tabular-nums'
+                        : 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-[0.78rem] font-bold text-accent tabular-nums'
                     }
                     aria-hidden="true"
                   >
@@ -521,15 +521,15 @@ export default function RepoStep() {
 
           {step3Expanded ? (
             <div
-              className={`${STEP_SECTION_CLASS} py-4${bootstrapState.kind === 'done' ? ' border-t-ok/25' : ''}`}
+              className={`${STEP_SECTION_CLASS} py-4${bootstrapState.kind === 'done' ? ' border-t-ok-border' : ''}`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <span
                     className={
                       bootstrapState.kind === 'done'
-                        ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok/45 bg-ok/16 text-[0.85rem] font-bold text-ok tabular-nums'
-                        : 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/16 text-[0.78rem] font-bold text-accent tabular-nums'
+                        ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-[0.85rem] font-bold text-ok tabular-nums'
+                        : 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-[0.78rem] font-bold text-accent tabular-nums'
                     }
                     aria-hidden="true"
                   >
