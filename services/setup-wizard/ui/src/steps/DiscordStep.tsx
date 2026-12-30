@@ -109,7 +109,7 @@ const CHECKLIST_PENDING_ICON = (
 const CARD_SHELL_CLASS =
   'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
 const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+  "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 const STEP_SECTION_CLASS =
   'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-glass-hairline)] first:border-t-0 first:pt-0';
 const STEP_DONE_ROW_CLASS =
