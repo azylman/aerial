@@ -38,7 +38,7 @@ export function Disclosure({
   return (
     <div
       className={cn(
-        'rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-3.5 py-[11px] shadow-[var(--ae-glass-highlight)]',
+        'rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset px-3.5 py-[11px]',
         className,
       )}
     >

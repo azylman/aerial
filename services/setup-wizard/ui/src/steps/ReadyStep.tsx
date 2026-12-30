@@ -43,10 +43,10 @@ const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 
 const PRIMARY_LINK_CLASS =
-  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),var(--ae-glass-shadow-sm)] transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),var(--ae-glass-shadow)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent-border bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas no-underline shadow-glass-sm transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline hover:shadow-glass active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const SECONDARY_LINK_CLASS =
-  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/60 hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-glass-hairline bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const ITEM_ICON_BASE =
   'mt-px inline-flex size-[22px] shrink-0 items-center justify-center rounded-full';
@@ -392,7 +392,7 @@ export default function ReadyStep() {
       <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           <div
-            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-ok/14 text-ok"
+            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-ok-soft text-ok"
             aria-hidden="true"
           >
             {READY_HERO_ICON}
@@ -416,8 +416,8 @@ export default function ReadyStep() {
                 type="button"
                 className={`cursor-pointer appearance-none rounded-full border-[0.5px] px-3 py-1.5 text-[0.8rem] leading-[1.3] transition-[border-color,background-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:not-disabled:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${
                   copiedPrompt === prompt
-                    ? 'border-ok/50 bg-ok/14 text-ok'
-                    : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] text-ink hover:border-accent/55'
+                    ? 'border-ok-border bg-ok-soft text-ok'
+                    : 'border-glass-hairline bg-glass-inset text-ink hover:border-accent-border'
                 }`}
                 onClick={() => void handleCopyPrompt(prompt)}
               >
@@ -476,7 +476,7 @@ export default function ReadyStep() {
           </div>
         ) : null}
 
-        <div className="flex w-full flex-col gap-3.5 rounded-2xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-[18px] py-4 text-left">
+        <div className="flex w-full flex-col gap-3.5 rounded-2xl border-[0.5px] border-glass-hairline bg-glass-inset px-[18px] py-4 text-left">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <span className="text-[0.875rem] font-semibold tracking-[-0.015em] text-ink">
               What&apos;s Active
@@ -491,8 +491,8 @@ export default function ReadyStep() {
               <span
                 className={
                   introState.kind === 'error'
-                    ? `ready-item-check-error ${ITEM_ICON_BASE} bg-danger/16 text-danger`
-                    : `${ITEM_ICON_BASE} bg-ok/16 text-ok`
+                    ? `ready-item-check-error ${ITEM_ICON_BASE} bg-danger-soft text-danger`
+                    : `${ITEM_ICON_BASE} bg-ok-soft text-ok`
                 }
                 aria-hidden="true"
               >
@@ -507,7 +507,7 @@ export default function ReadyStep() {
             </li>
 
             <li className="flex min-w-0 items-start gap-2.5">
-              <span className={`${ITEM_ICON_BASE} bg-ok/16 text-ok`} aria-hidden="true">
+              <span className={`${ITEM_ICON_BASE} bg-ok-soft text-ok`} aria-hidden="true">
                 {ITEM_CHECK_ICON}
               </span>
               <div className="flex min-w-0 flex-col gap-0.5">
@@ -519,7 +519,7 @@ export default function ReadyStep() {
             </li>
 
             <li className="flex min-w-0 items-start gap-2.5">
-              <span className={`${ITEM_ICON_BASE} bg-ok/16 text-ok`} aria-hidden="true">
+              <span className={`${ITEM_ICON_BASE} bg-ok-soft text-ok`} aria-hidden="true">
                 {ITEM_CHECK_ICON}
               </span>
               <div className="flex min-w-0 flex-col gap-0.5">
@@ -536,8 +536,8 @@ export default function ReadyStep() {
               <span
                 className={
                   connectedApps.length > 0
-                    ? `${ITEM_ICON_BASE} bg-ok/16 text-ok`
-                    : `${ITEM_ICON_BASE} bg-ink-muted/14 text-ink-muted`
+                    ? `${ITEM_ICON_BASE} bg-ok-soft text-ok`
+                    : `${ITEM_ICON_BASE} bg-surface-muted text-ink-muted`
                 }
                 aria-hidden="true"
               >
@@ -557,8 +557,8 @@ export default function ReadyStep() {
               <span
                 className={
                   isFunnelActive
-                    ? `${ITEM_ICON_BASE} bg-ok/16 text-ok`
-                    : `${ITEM_ICON_BASE} bg-ink-muted/14 text-ink-muted`
+                    ? `${ITEM_ICON_BASE} bg-ok-soft text-ok`
+                    : `${ITEM_ICON_BASE} bg-surface-muted text-ink-muted`
                 }
                 aria-hidden="true"
               >
@@ -578,8 +578,8 @@ export default function ReadyStep() {
               <span
                 className={
                   routinesState.kind === 'error'
-                    ? `ready-item-check-error ${ITEM_ICON_BASE} bg-danger/16 text-danger`
-                    : `${ITEM_ICON_BASE} bg-ok/16 text-ok`
+                    ? `ready-item-check-error ${ITEM_ICON_BASE} bg-danger-soft text-danger`
+                    : `${ITEM_ICON_BASE} bg-ok-soft text-ok`
                 }
                 aria-hidden="true"
               >
@@ -597,7 +597,7 @@ export default function ReadyStep() {
           </ul>
         </div>
 
-        <div className="ready-tip-bar flex w-full items-center gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-accent bg-accent/8 px-3.5 py-2.5 text-left text-[0.8125rem] leading-[1.4] text-ink-muted">
+        <div className="ready-tip-bar flex w-full items-center gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-accent bg-accent-soft px-3.5 py-2.5 text-left text-[0.8125rem] leading-[1.4] text-ink-muted">
           <span className="inline-flex shrink-0 items-center justify-center text-accent" aria-hidden="true">
             {TIP_INFO_ICON}
           </span>

@@ -38,28 +38,28 @@ const CONFIGURED_STATUS_CLASS =
   "inline-flex items-center gap-[5px] text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
 
 const LINK_PRIMARY_SM_CLASS =
-  'btn-primary inline-flex items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent/85 bg-accent px-3.5 py-1.5 text-[0.8rem] font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),var(--ae-glass-shadow-sm)] transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+  'btn-primary inline-flex items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent-border bg-accent px-3.5 py-1.5 text-[0.8rem] font-semibold text-canvas no-underline shadow-glass-sm transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const LINK_SECONDARY_SM_CLASS =
-  'inline-flex items-center justify-center gap-1.5 rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-surface-elevated px-3.5 py-1.5 text-[0.8rem] font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/60 hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex items-center justify-center gap-1.5 rounded-full border-[0.5px] border-glass-hairline bg-surface-elevated px-3.5 py-1.5 text-[0.8rem] font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const SUBSTEP_BASE_CLASS =
-  'inline-flex min-w-0 cursor-pointer appearance-none items-center gap-1.5 rounded-full border-[0.5px] px-2.5 py-[5px] text-[0.78rem] leading-[1.2] font-semibold transition-[background-color,border-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/55 hover:text-ink active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex min-w-0 cursor-pointer appearance-none items-center gap-1.5 rounded-full border-[0.5px] px-2.5 py-[5px] text-[0.78rem] leading-[1.2] font-semibold transition-[background-color,border-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:text-ink active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const OAUTH_PANEL_CLASS =
-  'flex flex-col gap-3 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-4 py-3 text-[0.8125rem] text-ink-muted';
+  'flex flex-col gap-3 rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset px-4 py-3 text-[0.8125rem] text-ink-muted';
 
 const SWITCH_GROUP_CLASS =
-  'flex flex-col overflow-hidden rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] shadow-[var(--ae-glass-highlight)]';
+  'flex flex-col overflow-hidden rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset';
 
 const SWITCH_ROW_CLASS =
   'flex cursor-pointer select-none items-center justify-between gap-3 px-3.5 py-[11px] font-normal';
 
 const CALLBACK_PREVIEW_CLASS =
-  'mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2.5 py-2';
+  'mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border-[0.5px] border-glass-hairline bg-glass-inset px-2.5 py-2';
 
 const ACCOUNT_CARD_CLASS =
-  'flex flex-col gap-3 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-4';
+  'flex flex-col gap-3 rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset p-4';
 
 interface BlueskyAccountDraft {
   id: number;
@@ -721,7 +721,7 @@ export default function AddonConfigStep() {
         <Card padding="lg" className={CARD_SHELL_CENTERED_CLASS}>
           <div className="my-2 mb-[22px] text-center">
             <div
-              className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent/14 text-accent"
+              className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent-soft text-accent"
               aria-hidden="true"
             >
               {DEFAULT_ADDON_LOGO}
@@ -1084,10 +1084,10 @@ export default function AddonConfigStep() {
               const shortTitle = ADDON_SHORT_TITLES[addon] ?? ADDON_TITLES[addon] ?? addon;
               const icon = ADDON_LOGOS[addon] ?? DEFAULT_ADDON_LOGO;
               const stateClass = isActive
-                ? 'border-accent/65 bg-accent/16 text-ink'
+                ? 'border-accent-border bg-accent-soft text-ink'
                 : isDone
-                  ? 'border-ok/45 bg-ok/10 text-ink'
-                  : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] text-ink-muted';
+                  ? 'border-ok-border bg-ok-soft text-ink'
+                  : 'border-glass-hairline bg-glass-inset text-ink-muted';
               return (
                 <button
                   key={addon}
@@ -1127,7 +1127,7 @@ export default function AddonConfigStep() {
             })}
           </nav>
           <div
-            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent/14 text-accent"
+            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent-soft text-accent"
             aria-hidden="true"
           >
             {heroIcon}
@@ -1329,7 +1329,7 @@ export default function AddonConfigStep() {
                   />
                 </label>
                 <label
-                  className={`${SWITCH_ROW_CLASS} border-t-[0.5px] border-[var(--ae-glass-hairline)]`}
+                  className={`${SWITCH_ROW_CLASS} border-t-[0.5px] border-glass-hairline`}
                 >
                   <span className="text-[0.88rem] text-ink">Enable Calendar</span>
                   <Switch
@@ -1592,7 +1592,7 @@ export default function AddonConfigStep() {
                       />
                     </label>
                     <label
-                      className={`${SWITCH_ROW_CLASS} border-t-[0.5px] border-[var(--ae-glass-hairline)]`}
+                      className={`${SWITCH_ROW_CLASS} border-t-[0.5px] border-glass-hairline`}
                     >
                       <span className="text-[0.88rem] text-ink">Watch mentions</span>
                       <Switch
@@ -2124,7 +2124,7 @@ export default function AddonConfigStep() {
           ) : null}
 
           {currentAddon === 'custom' ? (
-            <div className="flex flex-col gap-2.5 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-4 py-3.5 text-left shadow-[var(--ae-glass-highlight)]">
+            <div className="flex flex-col gap-2.5 rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset px-4 py-3.5 text-left">
               <div className="flex items-center justify-between gap-2 text-[0.92rem]">
                 <strong>Ask {assistantName} to add it</strong>
                 <span className="text-[0.74rem] font-semibold text-info">
@@ -2135,7 +2135,7 @@ export default function AddonConfigStep() {
                 Once setup finishes, send a message like this in Discord and {assistantName} will
                 walk you through the process.
               </p>
-              <pre className="my-3 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-[18px] text-left text-[0.94rem] leading-[1.55] whitespace-pre-wrap shadow-[var(--ae-glass-highlight)] [overflow-wrap:anywhere]">
+              <pre className="my-3 rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset p-[18px] text-left text-[0.94rem] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {customPrompt}
               </pre>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -2242,7 +2242,7 @@ export default function AddonConfigStep() {
                 </div>
               ) : null}
               {submitState.response.pr?.url ? (
-                <div className="flex flex-col gap-1.5 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-4 py-3.5 text-[0.8125rem] break-words text-ink">
+                <div className="flex flex-col gap-1.5 rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset px-4 py-3.5 text-[0.8125rem] break-words text-ink">
                   <div>
                     <strong>Config Pull Request:</strong>{' '}
                     <a href={submitState.response.pr.url} target="_blank" rel="noreferrer">

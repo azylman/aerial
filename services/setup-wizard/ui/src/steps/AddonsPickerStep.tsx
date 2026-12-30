@@ -25,9 +25,9 @@ const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 
 const TILE_BASE_CLASS =
-  'group relative flex cursor-pointer appearance-none rounded-2xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] text-ink shadow-[var(--ae-glass-highlight)] transition-[border-color,background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/55 active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+  'group relative flex cursor-pointer appearance-none rounded-2xl border-[0.5px] border-glass-hairline bg-glass-inset text-ink transition-[border-color,background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
-const TILE_SELECTED_CLASS = 'border-accent bg-accent/12';
+const TILE_SELECTED_CLASS = 'border-accent bg-accent-soft';
 
 const APPS_HERO_ICON = (
   <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -168,7 +168,7 @@ export default function AddonsPickerStep() {
       <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           <div
-            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-info/14 text-info"
+            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-info-soft text-info"
             aria-hidden="true"
           >
             {APPS_HERO_ICON}

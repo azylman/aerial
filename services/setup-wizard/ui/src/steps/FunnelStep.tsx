@@ -37,7 +37,7 @@ const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 
 const COMPARE_CARD_CLASS =
-  'flex min-w-0 flex-col gap-2 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-4 py-3.5 shadow-[var(--ae-glass-highlight)]';
+  'flex min-w-0 flex-col gap-2 rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset px-4 py-3.5';
 
 const COMPARE_LIST_CLASS =
   'm-0 flex list-disc flex-col gap-[5px] pl-[18px] text-[0.82rem] leading-[1.4] text-ink-muted';
@@ -405,7 +405,7 @@ export default function FunnelStep() {
           ) : null}
           <div
             className={`mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl ${
-              isConfigured ? 'bg-ok/14 text-ok' : 'mt-3 bg-info/14 text-info'
+              isConfigured ? 'bg-ok-soft text-ok' : 'mt-3 bg-info-soft text-info'
             }`}
             aria-hidden="true"
           >
@@ -458,7 +458,7 @@ export default function FunnelStep() {
                 <li>Private web dashboards on your local network</li>
               </ul>
             </div>
-            <div className={`${COMPARE_CARD_CLASS} border-info/36 bg-info/8`}>
+            <div className={`${COMPARE_CARD_CLASS} border-info-border bg-info-soft`}>
               <h2 className="m-0 text-[0.9rem] font-semibold tracking-[-0.015em] text-ink">
                 Unlocks with Funnel
               </h2>
@@ -490,12 +490,12 @@ export default function FunnelStep() {
           {isCollapsedSaved ? (
             <>
               <div
-                className="flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-3.5 py-2.5"
+                className="flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok-soft px-3.5 py-2.5"
                 role="status"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span
-                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok/45 bg-ok/16 text-[0.85rem] font-bold text-ok tabular-nums"
+                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-[0.85rem] font-bold text-ok tabular-nums"
                     aria-hidden="true"
                   >
                     {CHECK_ICON}
@@ -541,7 +541,7 @@ export default function FunnelStep() {
               {submitState.kind === 'success' ? (
                 submitState.response.pr_skipped ? (
                   <div
-                    className="mt-2 flex items-start gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-warn bg-warn/10 px-3.5 py-[11px] text-[0.82rem] leading-[1.45] text-ink"
+                    className="mt-2 flex items-start gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-warn bg-warn-soft px-3.5 py-[11px] text-[0.82rem] leading-[1.45] text-ink"
                     role="status"
                     aria-live="polite"
                   >
@@ -578,7 +578,7 @@ export default function FunnelStep() {
                 />
               ) : provider === 'cloudflared' && !prSkipped ? (
                 <div
-                  className="mt-2 flex items-start gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-info bg-info/10 px-3.5 py-[11px] text-[0.82rem] leading-[1.45] text-ink"
+                  className="mt-2 flex items-start gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-info bg-info-soft px-3.5 py-[11px] text-[0.82rem] leading-[1.45] text-ink"
                   role="status"
                   aria-live="polite"
                 >
