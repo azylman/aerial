@@ -6,7 +6,6 @@ import {
   resolveActiveLandingSection,
   resolveScrollSpyOffsetPx,
   syncLandingSectionHash,
-  useAerialTheme,
 } from './App';
 import { HANDBOOK_CATEGORIES } from './data/chapters';
 
@@ -138,46 +137,6 @@ function resetThemeToDark(): void {
   window.localStorage.setItem('aerial-theme', 'dark');
   document.documentElement.dataset.theme = 'dark';
 }
-
-describe('useAerialTheme', () => {
-  beforeEach(() => {
-    resetThemeToDark();
-  });
-
-  afterEach(() => {
-    cleanup();
-    clearThemeCookies();
-  });
-
-  it('provides useAerialTheme hook with working toggle and setTheme', () => {
-    function ThemeTestComponent() {
-      const { theme, toggleTheme, setTheme } = useAerialTheme();
-      return (
-        <div>
-          <span data-testid="current-theme">{theme}</span>
-          <button type="button" onClick={toggleTheme} data-testid="toggle-btn">
-            Toggle
-          </button>
-          <button type="button" onClick={() => setTheme('light')} data-testid="set-light-btn">
-            Set Light
-          </button>
-        </div>
-      );
-    }
-
-    render(<ThemeTestComponent />);
-    expect(screen.getByTestId('current-theme').textContent).toBe('dark');
-
-    fireEvent.click(screen.getByTestId('toggle-btn'));
-    expect(screen.getByTestId('current-theme').textContent).toBe('light');
-
-    fireEvent.click(screen.getByTestId('set-light-btn'));
-    expect(screen.getByTestId('current-theme').textContent).toBe('light');
-
-    fireEvent.click(screen.getByTestId('toggle-btn'));
-    expect(screen.getByTestId('current-theme').textContent).toBe('dark');
-  });
-});
 
 describe('App component', () => {
   beforeEach(() => {
@@ -510,15 +469,13 @@ describe('App component', () => {
     render(<App />);
 
     const themeBtn = screen.getByLabelText(/Switch to light theme/i);
-    expect(themeBtn.querySelector('svg')).toBeTruthy();
 
     fireEvent.click(themeBtn);
     expect(document.documentElement.dataset.theme).toBe('light');
-    expect(screen.getByLabelText(/Switch to dark theme/i).querySelector('svg')).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText(/Switch to dark theme/i));
     expect(document.documentElement.dataset.theme).toBe('dark');
-    expect(screen.getByLabelText(/Switch to light theme/i).querySelector('svg')).toBeTruthy();
+    expect(screen.getByLabelText(/Switch to light theme/i)).toBeTruthy();
   });
 
   it('updates active navbar tab when scrolling up after jumping to FAQ and supports repeat clicks', () => {

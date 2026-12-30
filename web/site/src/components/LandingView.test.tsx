@@ -184,6 +184,42 @@ describe('FactoryStepper Component', () => {
     const skillsLink = screen.getByTestId('factory-skills-link');
     expect(skillsLink.getAttribute('href')).toBe('#skill-refinement');
   });
+
+  it('scrolls the active stage into view inside the horizontal stepper container on narrow viewports', () => {
+    const origClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const origOffsetLeft = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetLeft');
+    const origOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 200 });
+    Object.defineProperty(HTMLElement.prototype, 'offsetLeft', {
+      configurable: true,
+      get(this: HTMLElement) {
+        const stepId = this.dataset.stepId;
+        return stepId ? (Number(stepId) - 1) * 160 : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 160 });
+
+    try {
+      render(<FactoryStepper />);
+      const scrollBox = screen.getByTestId('factory-stepper-scroll');
+      scrollBox.scrollLeft = 0;
+
+      // Advance to Stage 3 (offsetLeft 320, right 480 > viewport right 200) -> scrolls right
+      fireEvent.click(screen.getByTestId('next-stage-btn'));
+      fireEvent.click(screen.getByTestId('next-stage-btn'));
+      expect(scrollBox.scrollLeft).toBe(280);
+
+      // Jump back to Stage 1 (offsetLeft 0 < scrollLeft 280) -> scrolls left
+      fireEvent.click(screen.getByTestId('prev-stage-btn'));
+      fireEvent.click(screen.getByTestId('prev-stage-btn'));
+      expect(scrollBox.scrollLeft).toBe(0);
+    } finally {
+      if (origClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', origClientWidth);
+      if (origOffsetLeft) Object.defineProperty(HTMLElement.prototype, 'offsetLeft', origOffsetLeft);
+      if (origOffsetWidth) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', origOffsetWidth);
+    }
+  });
 });
 
 describe('SkillEvalSection Component', () => {

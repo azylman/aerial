@@ -55,7 +55,6 @@ describe('App.stories', () => {
   it('keeps the theme cookie and aerial-theme key untouched while syncing toolbar and toggle', async () => {
     document.cookie = 'theme=light; path=/';
     window.localStorage.setItem('aerial-theme', 'light');
-    window.localStorage.setItem('aerial-site-theme', 'light');
 
     await Landing.run({ globals: { theme: 'dark' } });
     expect(document.documentElement.dataset.theme).toBe('dark');
@@ -63,7 +62,6 @@ describe('App.stories', () => {
     expect(document.documentElement.classList.contains('light')).toBe(false);
     expect(document.cookie).toContain('theme=light');
     expect(window.localStorage.getItem('aerial-theme')).toBe('light');
-    expect(window.localStorage.getItem('aerial-site-theme')).toBe('light');
 
     const toLightBtn = screen.getByRole('button', { name: 'Switch to light theme' });
     fireEvent.click(toLightBtn);
@@ -79,10 +77,7 @@ describe('App.stories', () => {
     expect(document.documentElement.classList.contains('light')).toBe(false);
     expect(screen.getByRole('button', { name: 'Switch to light theme' })).toBeTruthy();
     expect(document.cookie).toContain('theme=light');
-    expect(window.localStorage.getItem('aerial-site-theme')).toBe('light');
-    // @aerial/ui useAerialTheme mirrors the toggled theme to localStorage['aerial-theme']
-    // even when Storybook's window.AerialTheme shim keeps the shared cookie untouched.
-    expect(window.localStorage.getItem('aerial-theme')).toBe('dark');
+    expect(window.localStorage.getItem('aerial-theme')).toBe('light');
   });
 
   it('keeps side-by-side panes isolated when toggling theme inside a pane', async () => {

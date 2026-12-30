@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge, Button, Card, IconBadge, Stepper, type StepperItem } from '@aerial/ui';
 
 export interface FactoryStage {
@@ -136,6 +136,21 @@ const LOOP_ICON: ReactNode = (
 export function FactoryStepper() {
   const [activeStageId, setActiveStageId] = useState<number>(1);
   const [remediationMode, setRemediationMode] = useState<boolean>(false);
+  const stepperScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const container = stepperScrollRef.current!;
+    const activeStep = container.querySelector<HTMLElement>(`[data-step-id="${activeStageId}"]`)!;
+    const stepLeft = activeStep.offsetLeft;
+    const stepRight = stepLeft + activeStep.offsetWidth;
+    const viewLeft = container.scrollLeft;
+    const viewRight = viewLeft + container.clientWidth;
+    if (stepLeft < viewLeft) {
+      container.scrollLeft = stepLeft;
+    } else if (stepRight > viewRight) {
+      container.scrollLeft = stepRight - container.clientWidth;
+    }
+  }, [activeStageId]);
 
   const currentStage = FACTORY_STAGES.find((s) => s.id === activeStageId) ?? FACTORY_STAGES[0]!;
   const stepperItems: readonly StepperItem[] = FACTORY_STAGES.map((stage) => {
@@ -236,12 +251,18 @@ export function FactoryStepper() {
       ) : null}
 
       {/* Stepper Progress Bar & Details */}
-      <Stepper
-        aria-label="Software Factory Stages"
-        steps={stepperItems}
-        onStepSelect={(stepId) => setActiveStageId(Number(stepId))}
-        className="w-full overflow-x-auto pb-1 [&_ol]:min-w-[640px]"
-      />
+      <div
+        ref={stepperScrollRef}
+        className="w-full overflow-x-auto pb-1"
+        data-testid="factory-stepper-scroll"
+      >
+        <Stepper
+          aria-label="Software Factory Stages"
+          steps={stepperItems}
+          onStepSelect={(stepId) => setActiveStageId(Number(stepId))}
+          className="[&_ol]:min-w-[640px]"
+        />
+      </div>
 
       {/* Stage Inspection Details Card */}
       <Card

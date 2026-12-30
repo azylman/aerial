@@ -1,6 +1,6 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import aerialTileSvg from '@aerial-theme/aerial-tile.svg';
-import { Badge, Button, cn, Kbd, ThemeToggle, Toggle, ToggleGroup, useAerialTheme } from '@aerial/ui';
+import { Badge, Button, cn, Kbd, ThemeToggle, Toggle, ToggleGroup } from '@aerial/ui';
 import '@aerial-theme/aerial-theme.js';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
@@ -11,8 +11,6 @@ import {
   findPageBySection,
   resolveHandbookRoute,
 } from './data/chapters';
-
-export { useAerialTheme };
 
 export type RouteView = 'landing' | 'docs' | 'changelog';
 
