@@ -80,7 +80,7 @@ function SidebarNavList({ nodes, activeFilePath, depth, onLinkClick }: NavListPr
               className={cn(
                 'flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-sm leading-5 transition-[background-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none',
                 isActive
-                  ? 'bg-accent/15 font-medium text-accent'
+                  ? 'bg-accent-soft font-medium text-accent'
                   : 'text-ink-muted hover:bg-surface-elevated hover:text-ink',
               )}
             >
@@ -185,7 +185,7 @@ export function Sidebar({
     <>
       <aside
         aria-label="Sidebar"
-        className="sticky top-0 hidden h-screen w-72 shrink-0 border-r border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] lg:block"
+        className="sticky top-0 hidden h-screen w-72 shrink-0 border-r border-glass-hairline bg-glass-inset lg:block"
       >
         <SidebarContent
           nodes={nodes}

@@ -235,7 +235,7 @@ export function DocView({
     <div className="flex min-w-0 flex-1 flex-col">
       <header
         aria-label="Page navigation"
-        className="sticky top-0 z-20 border-b border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:px-6 lg:px-10"
+        className="sticky top-0 z-20 border-b border-border bg-glass-card px-4 py-3 backdrop-blur-sm sm:px-6 lg:px-10"
       >
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -260,7 +260,7 @@ export function DocView({
               >
                 Aerial Docs
               </a>
-              <span aria-hidden="true" className="text-ink-muted/60">
+              <span aria-hidden="true" className="text-ink-subtle">
                 /
               </span>
               <span className="min-w-0 truncate font-semibold text-ink">{pageTitle}</span>
@@ -300,8 +300,8 @@ export function DocView({
                   className={cn(
                     'shrink-0 cursor-pointer rounded-full border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none',
                     isActive
-                      ? 'border-accent/40 bg-accent/15 text-accent'
-                      : 'border-border bg-surface-elevated text-ink-muted hover:border-accent/40 hover:text-ink',
+                      ? 'border-accent-border bg-accent-soft text-accent'
+                      : 'border-border bg-surface-elevated text-ink-muted hover:border-accent-border hover:text-ink',
                   )}
                 >
                   {heading.text}
@@ -332,7 +332,7 @@ export function DocView({
         ) : (
           <article
             onClick={handleArticleClick}
-            className="rounded-2xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-6 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] sm:p-8 lg:p-10"
+            className="rounded-2xl border border-glass-hairline bg-glass-card p-6 shadow-glass-sm sm:p-8 lg:p-10"
           >
             {state.notFound ? (
               <div className="mb-4 flex items-center gap-2">

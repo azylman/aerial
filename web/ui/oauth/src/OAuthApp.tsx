@@ -469,11 +469,11 @@ export function OAuthApp({ state }: OAuthAppProps) {
       />
 
       <main className="w-full max-w-[420px]">
-        <Card className="gap-5 rounded-3xl p-7 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)]">
+        <Card padding="lg">
           <section className="flex flex-col items-center gap-3 text-center">
             {state.variant === 'start' ? (
               <div className="mb-1 inline-flex items-center justify-center gap-2.5" aria-hidden="true">
-                <IconBadge tone="neutral" size="lg" className="rounded-2xl shadow-[var(--ae-glass-highlight)]">
+                <IconBadge tone="neutral" size="lg">
                   <BrandMark variant="flat" size="sm" />
                 </IconBadge>
                 <svg
@@ -489,8 +489,10 @@ export function OAuthApp({ state }: OAuthAppProps) {
                   <path d="m16 7 5 5-5 5" />
                   <path d="M3 12h18" />
                 </svg>
-                <IconBadge tone="neutral" size="lg" className="rounded-2xl text-ink shadow-[var(--ae-glass-highlight)]">
-                  <ProviderMark providerKey={state.providerKey} label={state.providerLabel} />
+                <IconBadge tone="neutral" size="lg">
+                  <span className="inline-flex text-ink">
+                    <ProviderMark providerKey={state.providerKey} label={state.providerLabel} />
+                  </span>
                 </IconBadge>
               </div>
             ) : state.variant === 'success' ? (
@@ -560,7 +562,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
           {state.variant === 'start' && state.scopeRows.length > 0 ? (
             <section
               aria-label="Permissions requested"
-              className="flex flex-col gap-2 rounded-2xl border border-border bg-surface-elevated/70 p-4 text-left"
+              className="flex flex-col gap-2 rounded-2xl border border-border bg-surface-muted p-4 text-left"
             >
               <span className="text-xs font-semibold text-ink-muted">Aerial will be able to</span>
               <ul className="divide-y divide-border">

@@ -369,7 +369,7 @@ export function ResourceSettingsSection({
                 <Slider.Control>
                   <div
                     aria-hidden="true"
-                    className="resource-zone-track pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full border border-[var(--ae-control-well-border)] shadow-[var(--ae-control-well-shadow)]"
+                    className="resource-zone-track pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full"
                     style={cpuZoneStyle}
                   />
                   <Slider.Track variant="transparent">
@@ -378,7 +378,7 @@ export function ResourceSettingsSection({
                       <span
                         key={pip.value}
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-y-0 w-px bg-[rgb(var(--ae-ink-rgb)/0.35)]"
+                        className="pointer-events-none absolute inset-y-0 w-px bg-ink-subtle"
                         style={{ left: `${pip.pct}%` }}
                       />
                     ))}
@@ -433,7 +433,7 @@ export function ResourceSettingsSection({
                 <Slider.Control>
                   <div
                     aria-hidden="true"
-                    className="resource-zone-track pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full border border-[var(--ae-control-well-border)] shadow-[var(--ae-control-well-shadow)]"
+                    className="resource-zone-track pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full"
                     style={memZoneStyle}
                   />
                   <Slider.Track variant="transparent">
@@ -442,7 +442,7 @@ export function ResourceSettingsSection({
                       <span
                         key={pip.value}
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-y-0 w-px bg-[rgb(var(--ae-ink-rgb)/0.35)]"
+                        className="pointer-events-none absolute inset-y-0 w-px bg-ink-subtle"
                         style={{ left: `${pip.pct}%` }}
                       />
                     ))}

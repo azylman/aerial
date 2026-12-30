@@ -252,7 +252,7 @@ export default function SettingsView({
 
   return (
     <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 pb-6">
-      <header className="sticky top-0 z-10 -mx-5 flex min-h-[52px] select-none items-center justify-center border-b border-border bg-[rgb(var(--ae-canvas-rgb)/0.84)] px-[88px] [-webkit-app-region:drag] [--wails-draggable:drag]">
+      <header className="sticky top-0 z-10 -mx-5 flex min-h-[52px] select-none items-center justify-center border-b border-border bg-scrim px-[88px] [-webkit-app-region:drag] [--wails-draggable:drag]">
         <h1 className="m-0 truncate text-sm font-semibold leading-[1.2] tracking-[-0.015em]">
           Aerial Settings
         </h1>
