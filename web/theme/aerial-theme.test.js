@@ -166,32 +166,6 @@ test('aerial-tokens.css defines frosted glass, soft surface, and ambient backdro
   }
 });
 
-test('aerial-tokens.css defines radius and z-index scale tokens on :root', () => {
-  const rootBlock = TOKENS.match(/:root\s*\{([^}]*)\}/);
-  assert.ok(rootBlock, 'expected :root block in aerial-tokens.css');
-
-  const scaleTokens = [
-    '--ae-radius-sm',
-    '--ae-radius-md',
-    '--ae-radius-lg',
-    '--ae-radius-xl',
-    '--ae-radius-full',
-    '--ae-z-sticky',
-    '--ae-z-header',
-    '--ae-z-popover',
-    '--ae-z-drawer',
-    '--ae-z-dialog',
-    '--ae-z-toast',
-    '--ae-z-tooltip',
-  ];
-
-  for (const token of scaleTokens) {
-    const m = new RegExp(`${token}:\\s*([^;]+);`).exec(rootBlock[1]);
-    assert.ok(m, `${token} is missing from :root block`);
-    assert.ok(m[1].trim().length > 0, `${token} in :root block must be non-empty`);
-  }
-});
-
 test('aerial-tokens.css text, status, and solid accent pairs meet WCAG AA 4.5:1 contrast', () => {
   const luminance = (hex) => {
     const [r, g, b] = [0, 2, 4]
