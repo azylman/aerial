@@ -130,7 +130,7 @@ test('aerial-tokens.css RGB triplets match their hex colours', () => {
   }
 });
 
-test('aerial-tokens.css defines frosted glass and ambient backdrop tokens for dark and light themes', () => {
+test('aerial-tokens.css defines frosted glass, soft surface, and ambient backdrop tokens for dark and light themes', () => {
   const darkBlock = TOKENS.match(/:root,\s*:root\[data-theme="dark"\],\s*html\.dark,\s*\[data-theme="dark"\]\s*\{([^}]*)\}/);
   const lightBlock = TOKENS.match(/:root\[data-theme="light"\],\s*html\.light,\s*\[data-theme="light"\]\s*\{([^}]*)\}/);
   assert.ok(darkBlock, 'expected dark semantic block in aerial-tokens.css');
@@ -140,6 +140,11 @@ test('aerial-tokens.css defines frosted glass and ambient backdrop tokens for da
     '--ae-accent-solid',
     '--ae-accent-solid-hover',
     '--ae-accent-fg',
+    '--ae-accent-soft',
+    '--ae-ok-soft',
+    '--ae-info-soft',
+    '--ae-warn-soft',
+    '--ae-danger-soft',
     '--ae-glass-card',
     '--ae-glass-hairline',
     '--ae-glass-inset',
@@ -158,6 +163,34 @@ test('aerial-tokens.css defines frosted glass and ambient backdrop tokens for da
       assert.ok(m, `${token} is missing from ${themeName} semantic block`);
       assert.ok(m[1].trim().length > 0, `${token} in ${themeName} semantic block must be non-empty`);
     }
+  }
+});
+
+test('aerial-tokens.css defines radius and z-index scale tokens on :root', () => {
+  const rootBlock = TOKENS.match(/:root\s*\{([^}]*)\}/);
+  assert.ok(rootBlock, 'expected :root block in aerial-tokens.css');
+
+  const scaleTokens = [
+    '--ae-radius-xs',
+    '--ae-radius-sm',
+    '--ae-radius-md',
+    '--ae-radius-lg',
+    '--ae-radius-xl',
+    '--ae-radius-2xl',
+    '--ae-radius-full',
+    '--ae-z-sticky',
+    '--ae-z-header',
+    '--ae-z-popover',
+    '--ae-z-drawer',
+    '--ae-z-dialog',
+    '--ae-z-toast',
+    '--ae-z-tooltip',
+  ];
+
+  for (const token of scaleTokens) {
+    const m = new RegExp(`${token}:\\s*([^;]+);`).exec(rootBlock[1]);
+    assert.ok(m, `${token} is missing from :root block`);
+    assert.ok(m[1].trim().length > 0, `${token} in :root block must be non-empty`);
   }
 });
 

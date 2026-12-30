@@ -43,6 +43,7 @@ function buildPublishedExports() {
     './styles.css': './dist/styles.css',
     './fonts.css': './dist/fonts.css',
     './tokens.css': './dist/tokens.css',
+    './theme.css': './dist/theme.css',
   };
 
   const componentsDir = join(SRC_DIR, 'components');
@@ -83,9 +84,29 @@ function buildPublishedExports() {
 const FONT_FACE_RE = /@font-face\s*\{[^}]*\}/g;
 const FONT_URL_RE = /url\((['"]?)\.\.\/assets\/fonts\/([^'")]+)\1\)/g;
 const TOKENS_IMPORT_RE = /@import\s+["']@aerial-theme\/aerial-tokens\.css["'];/;
+const BODY_AMBIENT_RULE_RE = /body(?::not\(\[data-ambient="none"\]\))?\s*\{[^}]*--ae-ambient-backdrop[^}]*\}/g;
 const REL_DTS_SPECIFIER_RE =
   /((?:from\s+|import\s*\(\s*|import\s+)(['"]))(\.\.?\/[^'"]+)(\2)/g;
 const EXPLICIT_EXT_RE = /\.(?:[cm]?js|json|css)$/;
+
+function stripBalancedAtBlock(css, headerPattern) {
+  const match = headerPattern.exec(css);
+  if (!match) return css;
+  const start = match.index;
+  const openBrace = css.indexOf('{', start);
+  if (openBrace === -1) return css;
+  let depth = 0;
+  for (let i = openBrace; i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return `${css.slice(0, start)}${css.slice(i + 1)}`;
+      }
+    }
+  }
+  return css;
+}
 
 const GENERATED_README = `# ${PUBLISHED_PACKAGE_NAME}
 
@@ -101,7 +122,8 @@ npm install ${PUBLISHED_PACKAGE_NAME} react react-dom
 
 Choose only what your application needs:
 
-- \`${PUBLISHED_PACKAGE_NAME}/styles.css\` — compiled design tokens and Tailwind v4 utilities used by the components (no embedded \`@font-face\` declarations).
+- \`${PUBLISHED_PACKAGE_NAME}/styles.css\` — compiled design tokens and Tailwind v4 utilities used by the components (no embedded \`@font-face\` declarations or unconditional \`body\` ambient backdrop).
+- \`${PUBLISHED_PACKAGE_NAME}/theme.css\` — raw Tailwind v4 bridge (\`@import "./tokens.css"\`, \`@custom-variant dark\`, \`@theme inline\` mappings, and opt-in backdrop/safe-area utilities, without \`@font-face\` or base \`body\` resets).
 - \`${PUBLISHED_PACKAGE_NAME}/fonts.css\` — optional self-hosted Geist and Geist Mono \`@font-face\` declarations and \`.woff2\` files.
 - \`${PUBLISHED_PACKAGE_NAME}/tokens.css\` — raw CSS custom property theme tokens only.
 
@@ -231,13 +253,29 @@ async function emitCssEntrypoints() {
   copyFileSync(FONT_LICENSE_PATH, join(FONTS_DIST_DIR, 'OFL.txt'));
   writeFileSync(join(DIST_DIR, 'fonts.css'), fontsCss, 'utf8');
 
-  // 3. Compiled font-free styles.css (tokens + Tailwind v4 utilities used by components)
+  // 3. Raw Tailwind v4 bridge theme.css (no @font-face, no @layer base body resets)
   assert.ok(
     TOKENS_IMPORT_RE.test(themeSource),
     `Expected @import "@aerial-theme/aerial-tokens.css"; in ${THEME_CSS_PATH}`,
   );
+  const rawThemeBridge = stripBalancedAtBlock(
+    themeSource.replace(FONT_FACE_RE, '').replace(TOKENS_IMPORT_RE, '@import "./tokens.css";'),
+    /@layer\s+base\s*\{/,
+  )
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  assert.ok(rawThemeBridge.includes('@import "./tokens.css";'), 'theme.css must import ./tokens.css');
+  assert.ok(rawThemeBridge.includes('@custom-variant dark'), 'theme.css must include @custom-variant dark');
+  assert.ok(rawThemeBridge.includes('@theme inline'), 'theme.css must include @theme inline');
+  assert.ok(rawThemeBridge.includes('.safe-pb') && rawThemeBridge.includes('.safe-pt'), 'theme.css must include .safe-pb and .safe-pt utilities');
+  assert.ok(!rawThemeBridge.includes('@font-face'), 'theme.css must not include @font-face declarations');
+  assert.ok(!/@layer\s+base/.test(rawThemeBridge), 'theme.css must not include @layer base resets');
+  writeFileSync(join(DIST_DIR, 'theme.css'), `${rawThemeBridge}\n`, 'utf8');
+
+  // 4. Compiled font-free styles.css (tokens + Tailwind v4 utilities used by components, no unconditional body ambient backdrop)
   const strippedTheme = themeSource
     .replace(FONT_FACE_RE, '')
+    .replace(BODY_AMBIENT_RULE_RE, '')
     .replace(
       TOKENS_IMPORT_RE,
       [
@@ -283,6 +321,16 @@ async function emitCssEntrypoints() {
     assert.ok(
       !compiledCss.includes('@font-face'),
       'Compiled styles.css must not contain @font-face declarations',
+    );
+    assert.ok(
+      compiledCss.includes('.ae-ambient-backdrop'),
+      'Compiled styles.css must include opt-in .ae-ambient-backdrop utility',
+    );
+    assert.ok(
+      !/body(?::not\(\[data-ambient=[^]]+\]\))?\{[^}]*background-image:var\(--ae-ambient-backdrop\)/.test(
+        compiledCss,
+      ),
+      'Compiled styles.css must not inject ambient backdrop on body',
     );
     writeFileSync(join(DIST_DIR, 'styles.css'), compiledCss, 'utf8');
   } finally {
