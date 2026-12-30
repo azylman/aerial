@@ -17,7 +17,6 @@ describe('DiscordStep', () => {
       discordChannelId: '',
       discordChannelName: '',
       selectedAddons: [],
-      theme: 'dark',
       banner: null,
     });
   });

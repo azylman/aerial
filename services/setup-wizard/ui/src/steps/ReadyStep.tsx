@@ -469,7 +469,6 @@ export default function ReadyStep() {
             <Button
               variant="secondary"
               size="sm"
-              className="rounded-full"
               onClick={handleRetry}
               disabled={introState.kind === 'pending' || routinesState.kind === 'pending'}
             >

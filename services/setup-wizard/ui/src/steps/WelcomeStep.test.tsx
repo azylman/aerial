@@ -30,7 +30,6 @@ describe('WelcomeStep', () => {
       assistantName: 'Nova',
       avatarUrl: null,
       selectedAddons: [],
-      theme: 'dark',
       banner: null,
     });
   });

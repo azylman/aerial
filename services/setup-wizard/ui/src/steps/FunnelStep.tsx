@@ -537,7 +537,6 @@ export default function FunnelStep() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="rounded-full"
                   onClick={() => {
                     webhookSync.cancel();
                     setAuthKey('');
@@ -849,7 +848,6 @@ export default function FunnelStep() {
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
             <Button
               variant="ghost"
-              className="rounded-full"
               onClick={() => setStep(4)}
             >
               ← Back
@@ -858,7 +856,6 @@ export default function FunnelStep() {
               {isCollapsedSaved ? (
                 <Button
                   variant="primary"
-                  className="rounded-full"
                   onClick={() => setStep(6)}
                 >
                   Continue →
@@ -869,7 +866,6 @@ export default function FunnelStep() {
                   : authKey.trim() === '') ? (
                   <Button
                     variant="secondary"
-                    className="rounded-full"
                     onClick={handleSkip}
                   >
                     Skip for now →
@@ -878,7 +874,6 @@ export default function FunnelStep() {
                   <Button
                     type="submit"
                     variant="primary"
-                    className="rounded-full"
                     disabled={
                       submitState.kind === 'submitting' ||
                       (provider === 'cloudflared'
@@ -897,7 +892,6 @@ export default function FunnelStep() {
                 <>
                   <Button
                     variant="ghost"
-                    className="rounded-full"
                     onClick={() => {
                       setAuthKey('');
                       setTunnelToken('');
@@ -921,7 +915,6 @@ export default function FunnelStep() {
                   <Button
                     type="submit"
                     variant="primary"
-                    className="rounded-full"
                     disabled={
                       submitState.kind === 'submitting' ||
                       (provider === 'cloudflared'

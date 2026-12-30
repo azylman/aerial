@@ -1,4 +1,4 @@
-import { Card } from '@aerial/ui';
+import { Card, StatusDot } from '@aerial/ui';
 import type { ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { StatusResponse } from '../api/schemas';
@@ -269,12 +269,11 @@ export function Day2HubView() {
                 </span>
               </span>
               <span className="inline-flex shrink-0 items-center gap-2.5">
-                <span
-                  className={`size-2 rounded-full ${
-                    card.configured ? 'bg-ok' : 'bg-ink-muted/35'
-                  }`}
+                <StatusDot
+                  tone={card.configured ? 'ok' : 'neutral'}
+                  size="sm"
+                  className={card.configured ? undefined : 'opacity-35'}
                   data-configured={card.configured ? 'true' : 'false'}
-                  aria-hidden="true"
                 />
                 <span className="inline-flex items-center text-ink-muted transition-[transform,color] duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-accent motion-reduce:transition-none">
                   {CHEVRON_ICON}

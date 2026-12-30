@@ -561,7 +561,7 @@ export default function DiscordStep() {
           <Button
             type="submit"
             variant="secondary"
-            className="h-auto rounded-full px-5"
+            className="h-auto px-5"
             disabled={verifying}
           >
             {verifying ? 'Verifying…' : 'Verify'}
@@ -595,7 +595,7 @@ export default function DiscordStep() {
         </Field.Root>
         <Button
           variant="secondary"
-          className="h-auto rounded-full px-5"
+          className="h-auto px-5"
           disabled={!hasValidChannelId || savingChannel}
           onClick={() => void persistChannel(trimmedChannelId, isFirstBoot)}
         >
@@ -663,7 +663,6 @@ export default function DiscordStep() {
               <Button
                 variant="secondary"
                 size="sm"
-                className="rounded-full"
                 disabled={intentChecking || verifying}
                 onClick={() => void recheckIntent()}
               >
@@ -753,7 +752,7 @@ export default function DiscordStep() {
             </Combobox.Root>
             <Button
               variant="secondary"
-              className="h-auto rounded-full px-5"
+              className="h-auto px-5"
               disabled={channelsLoading}
               onClick={() => setChannelsNonce((n) => n + 1)}
             >
@@ -790,7 +789,6 @@ export default function DiscordStep() {
             <Button
               variant="secondary"
               size="sm"
-              className="rounded-full"
               disabled={channelsLoading}
               onClick={() => setChannelsNonce((n) => n + 1)}
             >
@@ -843,7 +841,6 @@ export default function DiscordStep() {
             <Button
               variant="secondary"
               size="sm"
-              className="rounded-full"
               onClick={() => setLookupNonce((n) => n + 1)}
             >
               Check again
@@ -942,7 +939,7 @@ export default function DiscordStep() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="rounded-full text-[0.78rem] text-[var(--ae-subtle-ink)]"
+                      className="text-[0.78rem] text-[var(--ae-subtle-ink)]"
                       onClick={() => setChannelEditorOpen(true)}
                     >
                       Change
@@ -963,7 +960,7 @@ export default function DiscordStep() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="rounded-full text-[0.78rem] text-[var(--ae-subtle-ink)]"
+                          className="text-[0.78rem] text-[var(--ae-subtle-ink)]"
                           onClick={() => setChannelEditorOpen(false)}
                         >
                           Done
@@ -1102,12 +1099,11 @@ export default function DiscordStep() {
           )}
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
-            <Button variant="ghost" className="rounded-full" onClick={() => setStep(1)}>
+            <Button variant="ghost" onClick={() => setStep(1)}>
               ← Back
             </Button>
             <Button
               variant="primary"
-              className="rounded-full"
               disabled={!canContinue}
               title={continueTitle}
               onClick={() => setStep(3)}
