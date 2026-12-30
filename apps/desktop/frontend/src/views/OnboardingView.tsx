@@ -99,7 +99,6 @@ export default function OnboardingView({
         </p>
 
         <Card
-          variant="glass"
           size="sm"
           className="w-full gap-0 overflow-hidden rounded-[10px] border-[0.5px] p-0 text-left"
         >

@@ -224,7 +224,6 @@ export function SkillEvalSection() {
 
       {/* Featured Engineering Skills Catalog */}
       <Card
-        variant="glass"
         size="md"
         className="gap-5 p-6"
         data-testid="skill-eval-catalog"
@@ -371,7 +370,6 @@ export function SkillEvalSection() {
           {SKILL_EVAL_STAGES.map((stage) => (
             <Card
               key={stage.id}
-              variant="glass"
               size="md"
               interactive
               role="article"

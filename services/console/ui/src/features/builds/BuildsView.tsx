@@ -73,7 +73,6 @@ function MetricCard({ label, value, sub, id, className = 'value' }: {
 }) {
   return (
     <Card
-      variant="glass"
       size="sm"
       className="summary-card gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     >
@@ -136,7 +135,6 @@ interface ToolbarProps {
 const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
     <Card
-      variant="surface"
       size="sm"
       className="builds-toolbar-card mb-3 flex-row flex-wrap items-center justify-between gap-3 px-[0.85rem] py-[0.6rem]"
     >
@@ -264,7 +262,6 @@ function BuildsSkeleton() {
 function BuildsUnavailable({ error }: { readonly error: string }) {
   return (
     <Card
-      variant="glass"
       size="sm"
       className="task-idle-card builds-error-card flex-row items-center justify-between border-dashed p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"
       role="alert"

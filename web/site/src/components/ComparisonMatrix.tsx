@@ -84,7 +84,6 @@ export function ComparisonMatrix() {
         {CATEGORY_BOUNDARIES.map((cat) => (
           <Card
             key={cat.id}
-            variant="glass"
             size="md"
             role="article"
             className="gap-0 rounded-xl p-0"
@@ -157,7 +156,6 @@ export function ComparisonMatrix() {
       </div>
 
       <Card
-        variant="glass"
         size="md"
         tone="accent"
         className="gap-0 rounded-xl p-0"

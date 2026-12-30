@@ -206,7 +206,7 @@ export default function RepoStep() {
   if (isAlreadyConnected && bootstrapState.kind === 'idle') {
     return (
       <section aria-labelledby="step-repo-heading">
-        <Card variant="glass" className={CARD_SHELL_CLASS}>
+        <Card className={CARD_SHELL_CLASS}>
           <div className="my-2 mb-[22px] text-center">
             <div
               className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-ok/14 text-ok"
@@ -358,7 +358,7 @@ export default function RepoStep() {
 
   return (
     <section aria-labelledby="step-repo-heading">
-      <Card variant="glass" className={CARD_SHELL_CLASS}>
+      <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           <div
             className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-accent/14 text-accent"

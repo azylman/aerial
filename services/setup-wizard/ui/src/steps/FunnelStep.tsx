@@ -414,7 +414,7 @@ export default function FunnelStep() {
 
   return (
     <section aria-labelledby="step-funnel-heading">
-      <Card variant="glass" className={CARD_SHELL_CLASS}>
+      <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           {!isConfigured ? (
             <span className="text-[0.74rem] font-semibold text-info">

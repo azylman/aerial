@@ -233,7 +233,7 @@ export function Day2HubView() {
 
   return (
     <section>
-      <Card variant="glass" className={CARD_SHELL_CLASS}>
+      <Card className={CARD_SHELL_CLASS}>
         <div className="flex flex-col gap-1.5">
           <h1 className="m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]">
             Settings &amp; Connections

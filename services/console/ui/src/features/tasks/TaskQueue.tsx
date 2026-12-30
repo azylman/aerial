@@ -32,7 +32,6 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
   const isPending = m.cardClass.includes('pending');
   return (
     <Card
-      variant="elevated"
       size="sm"
       className={cn(
         m.cardClass,

@@ -179,7 +179,6 @@ export const ServiceCard = memo(function ServiceCard({
   if (isTile) {
     return (
       <Card
-        variant="surface"
         size="sm"
         interactive
         data-card-id={card.id}
@@ -217,7 +216,6 @@ export const ServiceCard = memo(function ServiceCard({
 
   return (
     <Card
-      variant="glass"
       size="sm"
       interactive
       data-card-id={card.id}

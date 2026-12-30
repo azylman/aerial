@@ -72,7 +72,6 @@ interface KpiCardProps {
 function KpiCard({ kpiId, label, value, sublabel, icon, iconClassName }: KpiCardProps) {
   return (
     <Card
-      variant="surface"
       size="sm"
       data-kpi={kpiId}
       className="overview-kpi-card gap-2.5 p-4 transition-[border-color] duration-200 ease-out hover:border-accent/45 motion-reduce:transition-none"
@@ -224,7 +223,6 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
 
   return (
     <Card
-      variant="surface"
       className={cn(
         'hud-section bento-cell overview-bento-section',
         BENTO_CELL_CLASS,
@@ -397,7 +395,6 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
 
   return (
     <Card
-      variant="surface"
       className={cn(
         'hud-section bento-cell overview-bento-section',
         BENTO_CELL_CLASS,
@@ -509,7 +506,6 @@ export default function TelemetryView() {
           <OverviewBuildsSection />
 
           <Card
-            variant="surface"
             className={cn(
               'hud-section bento-cell services-grid-section',
               BENTO_CELL_CLASS,
@@ -528,7 +524,6 @@ export default function TelemetryView() {
           </Card>
 
           <Card
-            variant="surface"
             className={cn(
               'hud-section bento-cell deployment-pipeline-section',
               BENTO_CELL_CLASS,
@@ -551,7 +546,6 @@ export default function TelemetryView() {
 
         <div className="overview-secondary-col flex min-w-0 flex-col gap-4">
           <Card
-            variant="surface"
             className={cn(
               'hud-section bento-cell active-tasks-section',
               BENTO_CELL_CLASS,

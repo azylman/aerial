@@ -66,7 +66,6 @@ export default function WelcomeStep() {
   return (
     <section aria-labelledby="step-welcome-heading">
       <Card
-        variant="glass"
         className="w-full gap-[1.125rem] rounded-[20px] px-[18px] py-6 text-center sm:rounded-[26px] sm:px-[38px] sm:pt-[50px] sm:pb-[38px]"
       >
         <div

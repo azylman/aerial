@@ -84,7 +84,7 @@ describe('Card', () => {
     const footerRef = createRef<HTMLDivElement>();
 
     render(
-      <Card ref={cardRef} variant="glass" size="md" className="c-root">
+      <Card ref={cardRef} variant="default" size="md" className="c-root">
         <CardHeader ref={headerRef} size="sm" className="c-head">
           Header
         </CardHeader>

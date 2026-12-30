@@ -281,7 +281,7 @@ export function ResourceSettingsSection({
   return (
     <section className="flex flex-col gap-1.5" aria-label="Performance">
       <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Performance</h2>
-      <Card variant="glass" size="sm" className="gap-0 p-0">
+      <Card size="sm" className="gap-0 p-0">
         {supportsResourceProfile ? (
           <div className="flex min-w-0 flex-col items-stretch gap-2.5 px-3.5 py-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2.5">

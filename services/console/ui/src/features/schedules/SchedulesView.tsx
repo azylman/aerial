@@ -92,7 +92,7 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
       : 'text-ok';
   return (
     <section className="summary-bar mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
-      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>ACTIVE CRONS</span>{' '}
         <span className={SUMMARY_VALUE_CLASS} id="schedules-crons-count">
@@ -104,7 +104,7 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
         </span>{' '}
         <span className={SUMMARY_SUB_CLASS}>RECURRING ROUTINES</span>
       </Card>
-      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>PENDING ONCE</span>{' '}
         <span className={SUMMARY_VALUE_CLASS} id="schedules-oneshot-count">
@@ -116,12 +116,12 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
         </span>{' '}
         <span className={SUMMARY_SUB_CLASS}>ONE-SHOT REMINDERS</span>
       </Card>
-      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>NEXT TRIGGER</span> <NextTriggerValue target={next} />{' '}
         <span className={SUMMARY_SUB_CLASS}>UPCOMING RUN</span>
       </Card>
-      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>24H SUCCESS RATE</span>{' '}
         <span
@@ -357,7 +357,6 @@ interface ToolbarProps {
 const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
     <Card
-      variant="glass"
       size="sm"
       className="schedules-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 px-[0.85rem] py-[0.6rem]"
     >

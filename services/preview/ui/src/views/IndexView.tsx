@@ -155,7 +155,7 @@ export function IndexView({ theme, onToggleTheme }: IndexViewProps) {
       {state.status === 'loading' ? (
         <div role="status" aria-live="polite" className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
           {[0, 1, 2].map((slot) => (
-            <Card key={slot} variant="surface" size="sm" className="h-[116px] animate-pulse motion-reduce:animate-none">
+            <Card key={slot} size="sm" className="h-[116px] animate-pulse motion-reduce:animate-none">
               <div className="h-4 w-2/3 rounded bg-surface-elevated" />
               <div className="h-3 w-1/3 rounded bg-surface-elevated" />
               <div className="mt-auto flex justify-between">
@@ -190,7 +190,6 @@ export function IndexView({ theme, onToggleTheme }: IndexViewProps) {
               className="group block rounded-[14px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               <Card
-                variant="glass"
                 size="md"
                 tone="accent"
                 interactive
@@ -227,7 +226,6 @@ export function IndexView({ theme, onToggleTheme }: IndexViewProps) {
                     className="group block rounded-[14px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   >
                     <Card
-                      variant="surface"
                       size="sm"
                       interactive
                       className="h-full motion-reduce:transition-none"

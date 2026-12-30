@@ -98,7 +98,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
   const metrics = memoryMetrics(data, index);
   return (
     <section className="summary-bar mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
-      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>TOTAL MEMORY NODES</span>{' '}
         <span className={SUMMARY_VALUE_CLASS} id="memory-total-count">
@@ -106,7 +106,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
         </span>{' '}
         <span className={SUMMARY_SUB_CLASS}>{metrics.reinforced}</span>
       </Card>
-      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>PERMET SYNAPSE STORE</span>{' '}
         <span className={failed ? `text-danger ${SUMMARY_VALUE_CLASS}` : `text-success ${SUMMARY_VALUE_CLASS}`}>
@@ -116,7 +116,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
           {data === null ? 'SYNCED' : `SYNCED ${new Date(syncedAt).toLocaleTimeString()}`}
         </span>
       </Card>
-      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>AVG REINFORCEMENTS</span>{' '}
         <span className={SUMMARY_VALUE_CLASS} id="memory-avg-importance">
@@ -124,7 +124,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
         </span>{' '}
         <span className={SUMMARY_SUB_CLASS}>EMPIRICAL ACTIVATION</span>
       </Card>
-      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>VECTOR EMBEDDING MODEL</span>{' '}
         <span className={SUMMARY_VALUE_CLASS}>SENSES</span>{' '}
@@ -145,7 +145,6 @@ interface ToolbarProps {
 const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
     <Card
-      variant="glass"
       size="sm"
       className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 px-[0.85rem] py-[0.6rem]"
     >

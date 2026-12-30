@@ -103,7 +103,6 @@ export function SecuritySection() {
         {SECURITY_PILLARS.map((pillar) => (
           <Card
             key={pillar.id}
-            variant="glass"
             size="md"
             role="article"
             className="gap-[0.9rem] rounded-xl p-6 transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55"

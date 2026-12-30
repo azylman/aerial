@@ -511,7 +511,7 @@ describe('ServiceCard states', () => {
 
     const root = container.querySelector('[data-card-id="tile-1"]');
     expect(root?.getAttribute('data-layout')).toBe('tile');
-    expect(root?.getAttribute('data-variant')).toBe('surface');
+    expect(root?.getAttribute('data-variant')).toBe('default');
     expect(screen.queryByText('Hidden')).toBeNull();
     expect(screen.getByText('Fast single-line launcher description').className).toContain('truncate');
     const link = screen.getByRole('link', { name: /Quick App/ });

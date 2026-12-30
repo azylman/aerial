@@ -40,7 +40,7 @@ const CARD_CLASS =
 
 export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSchedule }) {
   return (
-    <Card variant="glass" size="md" className={`${CARD_CLASS} cron-card`}>
+    <Card size="md" className={`${CARD_CLASS} cron-card`}>
       <div className="schedule-card-header flex items-center justify-between [&>*]:min-w-0">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
           <Badge
@@ -100,7 +100,7 @@ function ThreadRef({ threadId }: { readonly threadId: string }) {
 
 export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly oneShot: OneShotSchedule }) {
   return (
-    <Card variant="glass" size="md" className={`${CARD_CLASS} oneshot-card`}>
+    <Card size="md" className={`${CARD_CLASS} oneshot-card`}>
       <div className="schedule-card-header flex items-center justify-between [&>*]:min-w-0">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
           <Badge

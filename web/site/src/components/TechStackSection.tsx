@@ -124,7 +124,6 @@ export function TechStackSection() {
         {TECH_STACK_LAYERS.map((layer) => (
           <Card
             key={layer.id}
-            variant="glass"
             size="md"
             interactive
             role="article"

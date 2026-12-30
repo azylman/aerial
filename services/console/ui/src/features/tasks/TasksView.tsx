@@ -29,14 +29,14 @@ const QueueKpis = memo(function QueueKpis() {
   const workersToneClass = kpis.workersClass.includes('text-cyan') ? 'text-accent' : 'text-ok';
   return (
     <>
-      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" className={SUMMARY_CARD_CLASS}>
         <span className={SUMMARY_LABEL_CLASS}>Queue Concurrency</span>
         {' '}
         <span className={`${kpis.workersClass} ${cn(SUMMARY_VALUE_CLASS, workersToneClass)}`}>{kpis.workers}</span>
         {' '}
         <span className={SUMMARY_SUB_CLASS}>{kpis.workersSub}</span>
       </Card>
-      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
+      <Card size="sm" className={SUMMARY_CARD_CLASS}>
         <span className={SUMMARY_LABEL_CLASS}>Queued Backlog</span>
         {' '}
         <span className={cn(SUMMARY_VALUE_CLASS, 'text-warn')}>{kpis.queued}</span>
@@ -59,7 +59,7 @@ const ClusterHealthKpi = memo(function ClusterHealthKpi() {
         : cn(SUMMARY_VALUE_CLASS, 'text-ok');
   const subLabel = services === null ? 'Awaiting cluster status' : `${score.percent}% services healthy`;
   return (
-    <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
+    <Card size="sm" className={SUMMARY_CARD_CLASS}>
       <span className={SUMMARY_LABEL_CLASS}>Cluster Health</span>
       {' '}
       <span className={valueClass}>{score.label}</span>
@@ -78,7 +78,7 @@ const RetryingTurnsKpi = memo(function RetryingTurnsKpi() {
     [allTasks, selectedAgent],
   );
   return (
-    <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
+    <Card size="sm" className={SUMMARY_CARD_CLASS}>
       <span className={SUMMARY_LABEL_CLASS}>Retrying Turns</span>
       {' '}
       <span className={cn(SUMMARY_VALUE_CLASS, retrying > 0 ? 'text-warn' : 'text-ok')}>
