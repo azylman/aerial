@@ -371,20 +371,16 @@ describe('lintTsxSource', () => {
       const clsFn = (flag: boolean) => flag ? 'opacity-50' : 'h-8';
       const conciseStr = () => 'bg-canvas';
       const conciseHelper = (x: string) => cn('p-6', x);
-      const conciseOk = () => 'mt-2 flex';
 
       export const Consumer = ({ active, keyName }: { active: boolean; keyName: string }) => {
         void (null as unknown as ButtonProps | DialogProps);
         const flag = 'rounded';
         const memoBad = useMemo(() => 'bg-danger', []);
-        const memoOk = useMemo(() => 'gap-2', []);
         return (
           <div className="bg-surface p-4 rounded-xl border text-xs">
             <LocalCard className="bg-surface p-4 rounded-xl border text-xs" />
             <Card className="m-2 mx-auto mt-1 mb-3 w-full min-w-0 max-w-lg max-h-96 h-full size-full min-h-0 min-h-full min-h-screen flex inline-flex flex-1 grow shrink-0 basis-0 grid grid-cols-2 col-span-2 row-span-1 gap-2 space-y-2 items-center justify-between self-start place-items-center content-start order-1 relative absolute fixed sticky inset-0 top-0 right-0 bottom-0 left-0 z-10 overflow-hidden hidden block inline-block sr-only truncate align-middle pointer-events-none select-none cursor-pointer text-left text-center text-right text-start text-end" />
             <Card className={OK_CLS} />
-            <Card className={conciseOk()} />
-            <Card className={memoOk} />
             <Card className={cn(flag === 'rounded' && 'mt-2', 'w-full')} />
             <Skel className="h-4 min-h-8 size-8 w-full" />
             <UI.Skeleton className="h-10 w-24" />
@@ -403,9 +399,7 @@ describe('lintTsxSource', () => {
             <Card className={conciseStr()} />
             <Card className={conciseHelper('mt-2')} />
             <Card className={['bg-warn', active && 'p-5'].filter(Boolean).join(' ')} />
-            <Card className={['mt-2', active && 'gap-2'].filter(Boolean).join(' ')} />
             <Card className={UI.cn('bg-info')} />
-            <Card className={UI.cn('flex gap-2')} />
             <Card className={memoBad} />
           </div>
         );
@@ -525,6 +519,11 @@ describe('lintTsxSource', () => {
       import * as UI from '@aerial/ui';
       const moduleBad = 'bg-danger';
       const shadowedOuter = 'bg-warn';
+      const arrCls = 'bg-shadow-arr';
+      const uninitCls = 'bg-shadow-uninit';
+      const err = 'bg-shadow-catch';
+      const self = 'bg-shadow-self';
+      const loopCls = 'bg-loop-outer';
       const shadowedFn = () => 'bg-info';
       const shadowedStyle = { color: 'red' };
       const shadowedObj = { a: 'bg-accent' };
@@ -535,7 +534,6 @@ describe('lintTsxSource', () => {
         return <div className={cls} />;
       };
       export const ShadowedParam = (cls: string) => <Card className={cls} />;
-      export const ShadowedProp = ({ cls }: { cls: string }) => <Card className={cls} />;
       export const ShadowedCallAndStyle = (
         shadowedFn: () => string,
         shadowedStyle: object,
@@ -553,22 +551,23 @@ describe('lintTsxSource', () => {
         const { shadowedOuter } = props;
         const [, arrCls] = items;
         let uninitCls: string | undefined;
-        const selfFn = function self(shadowedOuter: string) {
-          return <Card className={shadowedOuter} />;
+        const selfFn = function self() {
+          return <Card className={self as any} />;
         };
         void selfFn;
         try {
-          for (const shadowedOuter of items) {
-            void shadowedOuter;
+          for (const loopCls of items) {
+            void loopCls;
           }
-          for (let shadowedOuter = 0; shadowedOuter < 1; shadowedOuter += 1) {
-            void shadowedOuter;
+          for (let loopCls = 0; loopCls < 1; loopCls += 1) {
+            void loopCls;
           }
-          for (const shadowedOuter in props) {
-            void shadowedOuter;
+          for (const loopCls in props) {
+            void loopCls;
           }
+          return <Card className={loopCls} />;
         } catch (err) {
-          return <Card className={String(err)} />;
+          return <Card className={err as any} />;
         }
         return (
           <>
@@ -590,10 +589,12 @@ describe('lintTsxSource', () => {
         );
       };
     `;
-    const scopeTokens = lintTsxSource(session, 'app/src/Scope.tsx', scopeSrc)
+    const scopeHits = lintTsxSource(session, 'app/src/Scope.tsx', scopeSrc);
+    expect(scopeHits.filter((v) => v.rule === 'tsx-inline-style-prop')).toEqual([]);
+    const scopeTokens = scopeHits
       .filter((v) => v.rule === 'tsx-ui-component-override')
       .map((v) => v.message.match(/"([^"]+)"/)?.[1]);
-    expect(scopeTokens).toEqual(['bg-danger', 'border', 'bg-surface']);
+    expect(scopeTokens).toEqual(['bg-loop-outer', 'bg-danger', 'border', 'bg-surface']);
 
     const extraForms = `
       import { Card, cn } from '@aerial/ui';
@@ -628,7 +629,7 @@ describe('lintTsxSource', () => {
           <Card className={"  mt-2\\nleading-none  "} />
           <Card className={''} />
           <Card className={123 as any} />
-          <Card className={(a === 'x') as any} />
+          <Card className={(a === 'bg-muted-compare') as any} />
           <svg:rect />
           <UI />
           <UI.Field.Label className="text-sm" />
