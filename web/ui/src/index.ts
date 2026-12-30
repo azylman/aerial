@@ -308,6 +308,12 @@ export {
   type BrandMarkVariant,
 } from './components/BrandMark/BrandMark';
 export {
+  CodeBlock,
+  InlineCode,
+  type CodeBlockProps,
+  type InlineCodeProps,
+} from './components/CodeBlock/CodeBlock';
+export {
   IconBadge,
   type IconBadgeProps,
   type IconBadgeShape,
@@ -320,11 +326,25 @@ export {
   type KbdSize,
 } from './components/Kbd/Kbd';
 export {
+  SearchInput,
+  type SearchInputProps,
+  type SearchInputShape,
+  type SearchInputSize,
+} from './components/SearchInput/SearchInput';
+export {
   StatusDot,
   type StatusDotProps,
   type StatusDotSize,
   type StatusDotTone,
 } from './components/StatusDot/StatusDot';
+export {
+  Stepper,
+  type StepStatus,
+  type StepperItem,
+  type StepperOrientation,
+  type StepperProps,
+  type StepperVariant,
+} from './components/Stepper/Stepper';
 export {
   ThemeToggle,
   type ThemeToggleProps,

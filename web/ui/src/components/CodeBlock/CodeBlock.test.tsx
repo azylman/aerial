@@ -1,0 +1,126 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createRef } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CodeBlock, InlineCode } from './CodeBlock';
+
+afterEach(cleanup);
+
+describe('InlineCode', () => {
+  it('renders styled inline code with ref and className', () => {
+    const ref = createRef<HTMLElement>();
+    render(
+      <InlineCode ref={ref} className="custom-inline">
+        npm test
+      </InlineCode>,
+    );
+    const el = screen.getByText('npm test');
+    expect(el.tagName).toBe('CODE');
+    expect(el.getAttribute('data-slot')).toBe('inline-code');
+    expect(el.className).toContain('custom-inline');
+    expect(ref.current).toBe(el);
+  });
+});
+
+describe('CodeBlock', () => {
+  it('renders header with label, language, wrap, maxHeight, and copies code text', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const onCopy = vi.fn();
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+      writable: true,
+    });
+
+    const ref = createRef<HTMLDivElement>();
+    const { container } = render(
+      <CodeBlock
+        ref={ref}
+        label="deploy.yaml"
+        language="yaml"
+        code="kind: Deployment"
+        wrap
+        maxHeight={200}
+        copyLabel="Copy YAML"
+        copiedLabel="Copied YAML"
+        onCopy={onCopy}
+        className="custom-block"
+      />,
+    );
+
+    const root = container.querySelector('[data-slot="code-block"]');
+    expect(ref.current).toBe(root);
+    expect(root?.getAttribute('data-language')).toBe('yaml');
+    expect(root?.className).toContain('custom-block');
+    expect(screen.getByText('deploy.yaml')).toBeTruthy();
+    expect(screen.getByText('yaml')).toBeTruthy();
+
+    const pre = container.querySelector('pre');
+    expect(pre?.style.maxHeight).toBe('200px');
+    expect(pre?.className).toContain('overflow-y-auto');
+
+    const codeEl = container.querySelector('code');
+    expect(codeEl?.className).toContain('whitespace-pre-wrap');
+    expect(codeEl?.className).toContain('language-yaml');
+
+    const copyBtn = screen.getByRole('button', { name: 'Copy YAML' });
+    await act(async () => {
+      fireEvent.click(copyBtn);
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledWith('kind: Deployment');
+    expect(onCopy).toHaveBeenCalledWith(true);
+    expect(copyBtn.textContent).toBe('Copied YAML');
+    expect(copyBtn.getAttribute('aria-label')).toBe('Copied YAML');
+  });
+
+  it('extracts text recursively from children and supports copyText override', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+      writable: true,
+    });
+
+    const { rerender, container } = render(
+      <CodeBlock maxHeight="12rem">
+        <span>const </span>
+        <strong>x</strong>
+        {' = '}
+        {42}
+        {null}
+        {false}
+        <br />
+      </CodeBlock>,
+    );
+
+    const pre = container.querySelector('pre');
+    expect(pre?.style.maxHeight).toBe('12rem');
+
+    const copyBtn = screen.getByRole('button', { name: 'Copy code' });
+    await act(async () => {
+      fireEvent.click(copyBtn);
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledWith('const x = 42');
+
+    writeText.mockClear();
+    rerender(
+      <CodeBlock copyText="explicit text" copyable={false}>
+        <span>ignored</span>
+      </CodeBlock>,
+    );
+    expect(container.querySelector('[data-slot="code-block-header"]')).toBeNull();
+
+    rerender(
+      <CodeBlock copyText="override text" language="sh">
+        <span>$ echo hi</span>
+      </CodeBlock>,
+    );
+    const overrideBtn = screen.getByRole('button', { name: 'Copy sh code' });
+    await act(async () => {
+      fireEvent.click(overrideBtn);
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledWith('override text');
+  });
+});
