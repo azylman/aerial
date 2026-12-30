@@ -6,15 +6,15 @@ import { useServerNow } from './clock';
 
 const DEFAULT_COUNTDOWN_STYLE = {
   tone: 'accent' as BadgeTone,
-  extra: 'border-[rgb(var(--ae-accent-rgb)/0.25)] bg-[rgb(var(--ae-accent-rgb)/0.1)]',
+  extra: 'border-accent/25 bg-accent-soft',
 };
 
 const COUNTDOWN_STYLE: Readonly<Record<string, { readonly tone: BadgeTone; readonly extra: string }>> = {
-  'countdown-urgent': { tone: 'warn', extra: 'border-[var(--accent-amber)] bg-[rgb(var(--ae-warn-rgb)/0.15)]' },
-  'countdown-triggering': { tone: 'accent', extra: 'border-[var(--accent-primary)] bg-[rgb(var(--ae-accent-rgb)/0.18)]' },
+  'countdown-urgent': { tone: 'warn', extra: 'border-warn bg-warn-soft' },
+  'countdown-triggering': { tone: 'accent', extra: 'border-accent bg-accent-soft' },
   'countdown-overdue': {
     tone: 'neutral',
-    extra: 'border-dashed border-[var(--ae-glass-hairline)] bg-surface-elevated text-[var(--text-dim)]',
+    extra: 'border-dashed border-glass-hairline bg-surface-elevated text-ink-muted',
   },
 };
 
@@ -32,7 +32,7 @@ export const CountdownBadge = memo(function CountdownBadge({ target }: { readonl
       className={cn(
         'schedule-countdown-badge',
         cd.cssClass,
-        'px-2 py-[3px] font-[family-name:var(--font-mono)] text-[0.72rem] font-bold leading-normal tracking-[0.5px] transition-[background-color,border-color,color] duration-300 ease-out tabular-nums motion-reduce:transition-none',
+        'px-2 py-[3px] font-mono text-[0.72rem] font-bold leading-normal tracking-[0.5px] transition-[background-color,border-color,color] duration-300 ease-out tabular-nums motion-reduce:transition-none',
         style.extra,
       )}
     >
@@ -47,7 +47,7 @@ export const NextTriggerValue = memo(function NextTriggerValue({ target }: { rea
   if (target === null) {
     return (
       <span
-        className="value font-[family-name:var(--font-heading)] text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums"
+        className="font-sans text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums"
         id="schedules-next-trigger"
       >
         NO UPCOMING
@@ -58,9 +58,8 @@ export const NextTriggerValue = memo(function NextTriggerValue({ target }: { rea
   return (
     <span
       className={cn(
-        'value',
         cd.cssClass,
-        'font-[family-name:var(--font-heading)] text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums',
+        'font-sans text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums',
       )}
       id="schedules-next-trigger"
     >

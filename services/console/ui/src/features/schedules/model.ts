@@ -153,9 +153,9 @@ export function successRate(summary: ScheduleSummaryMetrics | null): SuccessRate
   const reported: unknown = summary?.success_rate_24h;
   const rate = typeof reported === 'number' ? reported : 100;
   const text = `${rate.toFixed(1)}%`;
-  if (rate >= 90) return { text, className: 'value text-success' };
-  if (rate >= 75) return { text, className: 'value schedules-rate-amber' };
-  return { text, className: 'value text-danger' };
+  if (rate >= 90) return { text, className: 'text-ok' };
+  if (rate >= 75) return { text, className: 'text-warn' };
+  return { text, className: 'text-danger' };
 }
 
 /** Sub-label under the success rate. */

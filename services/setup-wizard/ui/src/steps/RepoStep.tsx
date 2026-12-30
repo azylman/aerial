@@ -62,9 +62,9 @@ const CARD_SHELL_CLASS =
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 const LINK_BTN_SM_SECONDARY =
-  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 text-xs font-semibold text-ink! no-underline! transition-[border-color,background-color] duration-150 ease-out hover:border-accent/60 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
+  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 text-xs font-semibold text-ink no-underline transition-[border-color,background-color] duration-150 ease-out hover:border-accent/60 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const LINK_BTN_SM_OK =
-  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok! no-underline! transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
+  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok no-underline transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const STEP_SECTION_CLASS =
   'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-glass-hairline)] first:border-t-0 first:pt-0';
 const STEP_DONE_ROW_CLASS =
@@ -217,7 +217,7 @@ export default function RepoStep() {
             <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
               Connect GitHub
             </h1>
-            <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+            <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
               Your private GitHub repository is already connected and syncing automatically.
             </p>
           </div>
@@ -231,7 +231,7 @@ export default function RepoStep() {
                   {status.mode_info.config_repo_url}
                 </span>
               ) : (
-                <span className="m-0 text-[0.82rem] text-[var(--ae-subtle-ink)]">
+                <span className="m-0 text-[0.82rem] text-ink-muted">
                   Automatic sync is active.
                 </span>
               )}
@@ -369,7 +369,7 @@ export default function RepoStep() {
           <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
             Connect GitHub
           </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
             Create a private repository from{' '}
             <a
               href="https://github.com/azylman/aerial-config-example"
@@ -423,7 +423,7 @@ export default function RepoStep() {
                   </h2>
                 </div>
               </div>
-              <p className="m-0 text-[0.82rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+              <p className="m-0 text-[0.82rem] leading-[1.45] text-ink-muted">
                 Your assistant&apos;s settings, persona, and schedules live here. Already have one?
                 Skip to step 2.
               </p>
@@ -456,7 +456,7 @@ export default function RepoStep() {
                   href={installationsData.install_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="whitespace-nowrap text-[0.8rem] font-semibold text-[var(--ae-subtle-ink)]! no-underline! hover:text-ink! hover:underline!"
+                  className="whitespace-nowrap text-[0.8rem] font-semibold text-ink-muted no-underline hover:text-ink hover:underline"
                 >
                   Manage ↗
                 </a>
@@ -483,7 +483,7 @@ export default function RepoStep() {
                   </h2>
                 </div>
               </div>
-              <p className="m-0 text-[0.82rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+              <p className="m-0 text-[0.82rem] leading-[1.45] text-ink-muted">
                 {appConfigured
                   ? 'Choose "Only select repositories" and pick your private repository.'
                   : 'Grants scoped access only to your private repository.'}
@@ -558,7 +558,7 @@ export default function RepoStep() {
               </div>
 
               {loadingInstallations ? (
-                <p className="m-0 text-[0.82rem] text-[var(--ae-subtle-ink)]" role="status">
+                <p className="m-0 text-[0.82rem] text-ink-muted" role="status">
                   Loading GitHub repositories…
                 </p>
               ) : null}
@@ -639,7 +639,7 @@ export default function RepoStep() {
                     autoComplete="off"
                   />
                   {manualUrlOpen && !appConfigured ? (
-                    <p className="m-0 text-[0.82rem] text-[var(--ae-subtle-ink)]">
+                    <p className="m-0 text-[0.82rem] text-ink-muted">
                       Requires connecting a GitHub App in Step 2 to authenticate.
                     </p>
                   ) : null}
@@ -647,7 +647,7 @@ export default function RepoStep() {
               )}
 
               {bootstrapState.kind === 'running' ? (
-                <div className="mt-2 text-[0.84rem] text-[var(--ae-subtle-ink)]" role="status">
+                <div className="mt-2 text-[0.84rem] text-ink-muted" role="status">
                   Connecting your repository and saving initial settings…
                 </div>
               ) : bootstrapState.kind === 'done' ? (
@@ -663,7 +663,7 @@ export default function RepoStep() {
                       </li>
                     ))}
                   </ul>
-                  <p className="m-0 text-[0.82rem] text-[var(--ae-subtle-ink)]">
+                  <p className="m-0 text-[0.82rem] text-ink-muted">
                     Moving to AI Engines…
                   </p>
                 </div>
@@ -684,7 +684,7 @@ export default function RepoStep() {
                   </h2>
                 </div>
                 {loadingInstallations ? (
-                  <span className="m-0 text-[0.82rem] text-[var(--ae-subtle-ink)]" role="status">
+                  <span className="m-0 text-[0.82rem] text-ink-muted" role="status">
                     Loading…
                   </span>
                 ) : (
