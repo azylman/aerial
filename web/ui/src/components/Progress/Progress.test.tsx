@@ -30,6 +30,59 @@ describe('Progress', () => {
     expect(track?.getAttribute('data-size')).toBe('md');
     expect(indicator?.getAttribute('data-tone')).toBe('accent');
     expect(indicator?.hasAttribute('data-indeterminate')).toBe(false);
+    expect(indicator?.hasAttribute('data-active')).toBe(true);
+    expect(indicator?.className).toContain('ae-progress-active-pulse');
+    expect(indicator?.querySelector('.ae-progress-pulse-halo')).not.toBeNull();
+    expect(indicator?.querySelector('.ae-progress-pulse-sheen')).not.toBeNull();
+    expect(indicator?.querySelector('.ae-progress-shimmer-beam')).not.toBeNull();
+  });
+
+  it('stops active pulse and shimmer at 0% and 100%', () => {
+    const { rerender } = render(
+      <Progress.Root value={0}>
+        <Progress.Label>Queued</Progress.Label>
+        <Progress.Track>
+          <Progress.Indicator className="prog-rest" />
+        </Progress.Track>
+      </Progress.Root>,
+    );
+
+    let indicator = document.querySelector('.prog-rest');
+    expect(indicator?.hasAttribute('data-active')).toBe(false);
+    expect(indicator?.className).not.toContain('ae-progress-active-pulse');
+    expect(indicator?.querySelector('.ae-progress-shimmer-beam')).toBeNull();
+
+    rerender(
+      <Progress.Root value={100}>
+        <Progress.Label>Done</Progress.Label>
+        <Progress.Track>
+          <Progress.Indicator className="prog-rest" />
+        </Progress.Track>
+      </Progress.Root>,
+    );
+
+    indicator = document.querySelector('.prog-rest');
+    expect(indicator?.hasAttribute('data-active')).toBe(false);
+    expect(indicator?.className).not.toContain('ae-progress-active-pulse');
+    expect(indicator?.querySelector('.ae-progress-pulse-halo')).toBeNull();
+  });
+
+  it('disables active pulse and shimmer when active={false} on a determinate bar', () => {
+    render(
+      <Progress.Root value={85} active={false}>
+        <Progress.Label>Degraded</Progress.Label>
+        <Progress.Track>
+          <Progress.Indicator className="prog-inactive" />
+        </Progress.Track>
+      </Progress.Root>,
+    );
+
+    const indicator = document.querySelector('.prog-inactive');
+    expect(indicator?.hasAttribute('data-active')).toBe(false);
+    expect(indicator?.className).not.toContain('ae-progress-active-pulse');
+    expect(indicator?.querySelector('.ae-progress-pulse-halo')).toBeNull();
+    expect(indicator?.querySelector('.ae-progress-pulse-sheen')).toBeNull();
+    expect(indicator?.querySelector('.ae-progress-shimmer-beam')).toBeNull();
   });
 
   it('supports indeterminate state', () => {

@@ -273,9 +273,25 @@ describe('Deployments', () => {
     expect([...card.querySelectorAll('.step-icon')].map((e) => e.textContent)).toEqual(['⚙️', '🔄']);
     expect([...card.querySelectorAll('.matrix-chip')].map((e) => e.textContent?.trim())).toEqual(['lint (31s)', 'aerial-console']);
     expect((card.querySelector('.deploy-progress-fill') as HTMLElement).style.width).toBe('90%');
+    expect(card.querySelector('.deploy-progress-fill')?.hasAttribute('data-active')).toBe(true);
+    expect(card.querySelector('.ae-progress-shimmer-beam')).not.toBeNull();
     expect(within(card).getByText('"feat: shell"')).toBeTruthy();
     expect([...container.querySelectorAll('.compact-title')].map((e) => e.textContent)).toEqual(['eri • fix(eri): retry', 'coven']);
     expect([...container.querySelectorAll('.compact-badge')].map((e) => e.textContent?.trim())).toEqual(['LIVE', 'FAILED']);
+  });
+
+  it.each([
+    { stage: 'degraded', progress: 85 },
+    { stage: 'failed', progress: 40 },
+  ])('disables active pulse and shimmer on a %s deployment card', ({ stage, progress }) => {
+    const { container } = render(<Deployments />);
+    seed(cluster({
+      deployments: [{ id: `dep-${stage}`, service: 'console', commit: 'a1b2c3d', stage, progress, steps: null, started_at: '2026-11-08T11:57:00Z' }],
+    }));
+    const fill = container.querySelector('.deploy-progress-fill') as HTMLElement;
+    expect(fill.style.width).toBe(`${progress}%`);
+    expect(fill.hasAttribute('data-active')).toBe(false);
+    expect(fill.querySelector('.ae-progress-shimmer-beam')).toBeNull();
   });
 
   it.each([
