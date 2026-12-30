@@ -14,7 +14,7 @@ const COUNTDOWN_STYLE: Readonly<Record<string, { readonly tone: BadgeTone; reado
   'countdown-triggering': { tone: 'accent', extra: 'border-[var(--accent-primary)] bg-[rgb(var(--ae-accent-rgb)/0.18)]' },
   'countdown-overdue': {
     tone: 'neutral',
-    extra: 'border-dashed border-[var(--card-border)] bg-surface-elevated text-[var(--text-dim)]',
+    extra: 'border-dashed border-[var(--ae-glass-hairline)] bg-surface-elevated text-[var(--text-dim)]',
   },
 };
 
