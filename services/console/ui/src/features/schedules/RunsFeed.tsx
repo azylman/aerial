@@ -37,7 +37,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
       className={cn(
         'run-card',
         `run-${status.key}`,
-        'gap-[0.65rem] rounded-[10px] border-[var(--card-border)] px-5 py-4 shadow-[var(--accent-glow)] transition-[border-color,box-shadow] duration-[250ms] ease-out hover:border-[var(--card-border-hover)] hover:shadow-[0_4px_12px_rgba(20,20,19,0.08)] motion-reduce:transition-none',
+        'gap-[0.65rem] rounded-[10px] px-5 py-4 transition-[border-color,box-shadow] duration-[250ms] ease-out hover:border-[var(--card-border-hover)] hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none',
         RUN_BORDER[status.key],
       )}
     >
@@ -50,8 +50,6 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
               'run-status-chip',
               status.chipClass,
               'rounded-[4px] px-[7px] py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.5px]',
-              status.chipClass === 'chip-running' && 'border-[var(--accent-primary)]',
-              status.chipClass === 'chip-failed' && 'border-[var(--accent-crimson)]',
             )}
           >
             <Glyph name={status.icon} /> {status.label}
@@ -68,7 +66,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
             <Badge
               tone="accent"
               size="sm"
-              className="run-duration-badge rounded-[4px] border-[rgb(var(--ae-accent-rgb)/0.25)] bg-[rgb(var(--ae-accent-rgb)/0.1)] px-1.5 py-0.5 text-[0.7rem] font-bold leading-normal tabular-nums"
+              className="run-duration-badge rounded-[4px] px-1.5 py-0.5 text-[0.7rem] font-bold leading-normal tabular-nums"
             >
               <Glyph name="timer" /> {formatDuration(run.duration_ms)}
             </Badge>

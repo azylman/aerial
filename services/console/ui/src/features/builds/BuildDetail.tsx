@@ -56,35 +56,18 @@ const NODE_STYLE_MAP: Readonly<Record<string, { readonly card: string; readonly 
   conflict: NODE_FAIL,
 };
 
-const CHUNK_DONE: { readonly tone: BadgeTone; readonly extra: string } = {
-  tone: 'ok',
-  extra: 'border-[var(--dag-node-done-border)] bg-[var(--dag-node-done-bg)] text-[var(--dag-node-done-ink)]',
-};
-const CHUNK_RUN: { readonly tone: BadgeTone; readonly extra: string } = {
-  tone: 'info',
-  extra: 'border-[var(--dag-node-run-border)] bg-[var(--dag-node-run-bg)] text-[var(--dag-node-run-ink)]',
-};
-const CHUNK_FAIL: { readonly tone: BadgeTone; readonly extra: string } = {
-  tone: 'danger',
-  extra: 'border-[var(--dag-node-fail-border)] bg-[var(--dag-node-fail-bg)] text-[var(--dag-node-fail-ink)]',
-};
-const CHUNK_PEND: { readonly tone: BadgeTone; readonly extra: string } = {
-  tone: 'neutral',
-  extra: 'border-[var(--card-border)] bg-[var(--card-elevated)] text-ink-muted',
-};
-
-const CHUNK_STATUS_MAP: Readonly<Record<string, { readonly tone: BadgeTone; readonly extra: string }>> = {
-  completed: CHUNK_DONE,
-  merged: CHUNK_DONE,
-  running: CHUNK_RUN,
-  in_progress: CHUNK_RUN,
-  coding: CHUNK_RUN,
-  pr_opened: CHUNK_RUN,
-  deploying: CHUNK_RUN,
-  failed: CHUNK_FAIL,
-  ci_failed: CHUNK_FAIL,
-  deploy_failed: CHUNK_FAIL,
-  conflict: CHUNK_FAIL,
+const CHUNK_STATUS_MAP: Readonly<Record<string, BadgeTone>> = {
+  completed: 'ok',
+  merged: 'ok',
+  running: 'info',
+  in_progress: 'info',
+  coding: 'info',
+  pr_opened: 'info',
+  deploying: 'info',
+  failed: 'danger',
+  ci_failed: 'danger',
+  deploy_failed: 'danger',
+  conflict: 'danger',
 };
 
 function TagSection({ label, tags, className }: { readonly label: string; readonly tags: readonly string[]; readonly className: string }) {
@@ -259,7 +242,7 @@ export const ChunkCard = memo(function ChunkCard({
 }) {
   const number = chunkNumber(chunk, position);
   const status = chunkStatusBadge(chunk.status);
-  const statusStyle = CHUNK_STATUS_MAP[(chunk.status || 'pending').toLowerCase()] ?? CHUNK_PEND;
+  const statusTone = CHUNK_STATUS_MAP[(chunk.status || 'pending').toLowerCase()] ?? 'neutral';
   const prUrl = chunkPrUrl(chunk);
   const files = chunk.target_files ?? [];
   const symbols = chunk.target_symbols ?? [];
@@ -268,7 +251,7 @@ export const ChunkCard = memo(function ChunkCard({
     <Card
       variant="glass"
       size="sm"
-      className="chunk-card gap-2 rounded-lg border-[var(--card-border)] p-3 shadow-[var(--accent-glow)]"
+      className="chunk-card gap-2 rounded-lg p-3"
       data-chunk-index={number}
     >
       <div className="chunk-header flex flex-wrap items-start justify-between gap-2 max-md:flex-col max-md:gap-1.5">
@@ -300,12 +283,11 @@ export const ChunkCard = memo(function ChunkCard({
             </Badge>
           ) : null}
           <Badge
-            tone={statusStyle.tone}
+            tone={statusTone}
             size="sm"
             className={cn(
               status.className,
               'rounded-[4px] px-1.5 py-px font-[family-name:var(--font-mono)] text-[0.62rem] font-bold leading-[1.4]',
-              statusStyle.extra,
             )}
           >
             {status.label}
@@ -326,7 +308,7 @@ export const ChunkCard = memo(function ChunkCard({
         {chunk.instructions ? (
           <Collapsible.Root
             defaultOpen={Boolean(defaultOpen)}
-            className="chunk-section chunk-instructions-details gap-1 rounded-[6px] border border-[var(--card-border)] bg-surface-elevated px-2.5 py-1.5"
+            className="chunk-section chunk-instructions-details gap-1 rounded-[6px] border border-border bg-surface px-2.5 py-1.5"
           >
             <Collapsible.Trigger className="chunk-section-label chunk-instructions-toggle flex w-full cursor-pointer items-center justify-start gap-1.5 rounded-none p-0 font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-[var(--accent-indigo)] select-none hover:bg-transparent focus-visible:ring-offset-0 after:ml-auto after:text-[0.6rem] after:text-[var(--text-dim)] after:content-['EXPAND'] data-[panel-open]:after:content-['COLLAPSE']">
               <span className="chunk-instructions-chevron inline-block transition-transform duration-200 group-data-[panel-open]:rotate-90 motion-reduce:transition-none">
@@ -433,7 +415,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
                   <Button
                     variant="secondary"
                     size="sm"
-                    className="chunk-back-btn h-auto self-start rounded-[6px] border-[var(--card-border)] bg-surface-elevated px-2.5 py-1 font-[family-name:var(--font-mono)] text-[0.75rem] font-semibold text-accent hover:border-[var(--accent-primary)] hover:bg-[var(--card-bg)]"
+                    className="chunk-back-btn h-auto self-start rounded-[6px] px-2.5 py-1 font-[family-name:var(--font-mono)] text-[0.75rem] font-semibold text-accent"
                     onClick={() => useConsoleStore.getState().openDrawer({ kind: 'build', id: build.id })}
                   >
                     ← Back to Build DAG
