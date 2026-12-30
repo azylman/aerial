@@ -26,6 +26,14 @@ interface AstNode {
   readonly templateSpans?: readonly AstNode[];
   readonly literal?: AstNode;
   readonly argumentExpression?: AstNode;
+  readonly importClause?: AstNode;
+  readonly moduleSpecifier?: AstNode;
+  readonly isTypeOnly?: boolean;
+  readonly namedBindings?: AstNode;
+  readonly elements?: readonly AstNode[];
+  readonly propertyName?: AstNode;
+  readonly tagName?: AstNode;
+  readonly attributes?: AstNode;
   readonly getStart?: (sourceFile?: AstSourceFile) => number;
   readonly forEachChild?: (visitor: (node: AstNode) => void) => void;
 }
@@ -47,13 +55,25 @@ interface SyntaxKindMap {
   readonly JsxText: number;
   readonly JsxAttribute: number;
   readonly JsxExpression: number;
+  readonly JsxOpeningElement: number;
+  readonly JsxSelfClosingElement: number;
+  readonly ImportDeclaration: number;
+  readonly ImportClause: number;
+  readonly NamedImports: number;
+  readonly ImportSpecifier: number;
+  readonly NamespaceImport: number;
   readonly ObjectLiteralExpression: number;
+  readonly ArrayLiteralExpression: number;
   readonly PropertyAssignment: number;
   readonly ShorthandPropertyAssignment: number;
   readonly SpreadAssignment: number;
   readonly ComputedPropertyName: number;
   readonly BinaryExpression: number;
   readonly EqualsToken: number;
+  readonly AmpersandAmpersandToken: number;
+  readonly BarBarToken: number;
+  readonly QuestionQuestionToken: number;
+  readonly PlusToken: number;
   readonly PropertyAccessExpression: number;
   readonly ElementAccessExpression: number;
   readonly CallExpression: number;
@@ -141,6 +161,147 @@ const PROSE_REF_RE =
   /(^|[^a-z0-9_-])(pr|order|issue|ticket|task|run|build|step|chunk|item|case|ref|no\.?)\s+$/i;
 const DEFAULT_CANONICAL_HEX_FILES = new Set(['web/ui/src/lib/useAerialTheme.ts']);
 const CANONICAL_THEME_HEXES = new Set(['#171324', '#ebe5da']);
+const AERIAL_UI_IMPORT_RE = /^@(?:aerial\/ui|azylman\/aerial-ui)(?:\/|$)/;
+const CLASS_HELPER_CALLS = new Set(['cn', 'clsx', 'classNames', 'twMerge', 'cx']);
+const ALLOWED_TEXT_ALIGN_CLASSES = new Set([
+  'text-left',
+  'text-center',
+  'text-right',
+  'text-start',
+  'text-end',
+]);
+const ALLOWED_HEIGHT_CLASSES = new Set([
+  'h-full',
+  'h-screen',
+  'h-dvh',
+  'h-svh',
+  'h-lvh',
+]);
+const ALLOWED_MIN_HEIGHT_CLASSES = new Set([
+  'min-h-0',
+  'min-h-full',
+  'min-h-screen',
+]);
+const DISALLOWED_EXACT_UI_CLASSES = new Set([
+  'border',
+  'ring',
+  'outline',
+  'rounded',
+  'shadow',
+  'drop-shadow',
+  'inset-shadow',
+  'uppercase',
+  'lowercase',
+  'capitalize',
+  'normal-case',
+  'italic',
+  'not-italic',
+  'underline',
+  'line-through',
+  'no-underline',
+  'antialiased',
+]);
+const DISALLOWED_UI_CLASS_PREFIXES: ReadonlyArray<readonly [string, string]> = [
+  ['bg-', 'background override'],
+  ['from-', 'gradient override'],
+  ['via-', 'gradient override'],
+  ['to-', 'gradient override'],
+  ['border-', 'border override'],
+  ['divide-', 'divider override'],
+  ['ring-', 'ring override'],
+  ['outline-', 'outline override'],
+  ['rounded-', 'border-radius override'],
+  ['shadow-', 'shadow override'],
+  ['drop-shadow-', 'drop-shadow override'],
+  ['inset-shadow-', 'inset-shadow override'],
+  ['backdrop-', 'backdrop override'],
+  ['p-', 'internal padding override'],
+  ['px-', 'internal padding override'],
+  ['py-', 'internal padding override'],
+  ['pt-', 'internal padding override'],
+  ['pr-', 'internal padding override'],
+  ['pb-', 'internal padding override'],
+  ['pl-', 'internal padding override'],
+  ['ps-', 'internal padding override'],
+  ['pe-', 'internal padding override'],
+  ['font-', 'typography override'],
+  ['leading-', 'typography override'],
+  ['tracking-', 'typography override'],
+  ['fill-', 'SVG fill override'],
+  ['stroke-', 'SVG stroke override'],
+  ['opacity-', 'opacity override'],
+];
+
+function stripImportant(token: string): string {
+  let out = token;
+  if (out.startsWith('!')) out = out.slice(1);
+  if (out.endsWith('!')) out = out.slice(0, -1);
+  return out;
+}
+
+function splitTailwindVariants(rawToken: string): { variants: string[]; base: string } {
+  const token = stripImportant(rawToken);
+  const variants: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < token.length; i += 1) {
+    const ch = token[i]!;
+    if (ch === '[') {
+      depth += 1;
+    } else if (ch === ']') {
+      if (depth > 0) depth -= 1;
+    } else if (ch === ':' && depth === 0) {
+      variants.push(stripImportant(token.slice(start, i)));
+      start = i + 1;
+    }
+  }
+  return { variants, base: stripImportant(token.slice(start)) };
+}
+
+export function classifyDisallowedUiOverride(rawToken: string, isSkeleton: boolean): string | null {
+  const token = rawToken.trim();
+  if (!token) return null;
+  const { variants, base } = splitTailwindVariants(token);
+  if (variants.some((variant) => variant.includes('[&'))) {
+    return 'arbitrary child selector';
+  }
+  if (!base) return null;
+  if (DISALLOWED_EXACT_UI_CLASSES.has(base)) {
+    return 'visual skinning override';
+  }
+  if (base.startsWith('text-')) {
+    return ALLOWED_TEXT_ALIGN_CLASSES.has(base) ? null : 'typography/text override';
+  }
+  if (!isSkeleton) {
+    if (base.startsWith('h-') && !ALLOWED_HEIGHT_CLASSES.has(base)) {
+      return 'fixed height override';
+    }
+    if (base.startsWith('min-h-') && !ALLOWED_MIN_HEIGHT_CLASSES.has(base)) {
+      return 'min-height override';
+    }
+  }
+  for (const [prefix, reason] of DISALLOWED_UI_CLASS_PREFIXES) {
+    if (base.startsWith(prefix)) return reason;
+  }
+  return null;
+}
+
+interface UiComponentBinding {
+  readonly exportedName: string;
+}
+
+function resolveJsxTagChain(node: AstNode, k: SyntaxKindMap): string[] | undefined {
+  if (node.kind === k.Identifier && node.text) {
+    return [node.text];
+  }
+  if (node.kind === k.PropertyAccessExpression && node.name?.kind === k.Identifier && node.name.text && node.expression) {
+    const prefix = resolveJsxTagChain(node.expression, k);
+    if (!prefix) return undefined;
+    prefix.push(node.name.text);
+    return prefix;
+  }
+  return undefined;
+}
 
 function kebabToCamel(prop: string): string {
   return prop.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
@@ -388,12 +549,16 @@ export function lintTsxSource(
 ): LintViolation[] {
   const canonicalFiles = options.canonicalThemeHexFiles ?? DEFAULT_CANONICAL_HEX_FILES;
   const isCanonicalThemeFile = canonicalFiles.has(file);
+  const normalizedFile = file.replace(/\\/g, '/').replace(/^\.\//, '');
+  const isUiLibraryInternal = normalizedFile.startsWith('web/ui/src/');
   const k = session.syntaxKind;
   const out: LintViolation[] = [];
   const { sourceFile, release } = session.parse(file, content);
 
   try {
     const localBindings = new Map<string, AstNode[]>();
+    const uiComponents = new Map<string, UiComponentBinding>();
+    const uiNamespaces = new Set<string>();
     const checkedStyleNodes = new WeakSet<AstNode>();
     const fragmentNodes = new WeakSet<AstNode>();
 
@@ -407,6 +572,33 @@ export function lintTsxSource(
     };
 
     const indexWalk = (node: AstNode) => {
+      if (
+        !isUiLibraryInternal &&
+        node.kind === k.ImportDeclaration &&
+        node.moduleSpecifier?.kind === k.StringLiteral &&
+        node.moduleSpecifier.text &&
+        AERIAL_UI_IMPORT_RE.test(node.moduleSpecifier.text) &&
+        node.importClause &&
+        !node.importClause.isTypeOnly
+      ) {
+        const clause = node.importClause;
+        const bindings = clause.namedBindings;
+        if (bindings?.kind === k.NamedImports && bindings.elements) {
+          for (const el of bindings.elements) {
+            if (el.kind === k.ImportSpecifier && !el.isTypeOnly && el.name?.kind === k.Identifier && el.name.text) {
+              const localName = el.name.text;
+              const exportedName =
+                el.propertyName?.kind === k.Identifier && el.propertyName.text
+                  ? el.propertyName.text
+                  : localName;
+              uiComponents.set(localName, { exportedName });
+            }
+          }
+        } else if (bindings?.kind === k.NamespaceImport && bindings.name?.kind === k.Identifier && bindings.name.text) {
+          uiNamespaces.add(bindings.name.text);
+        }
+      }
+
       if (node.kind === k.VariableDeclaration && node.name?.kind === k.Identifier && node.name.text && node.initializer) {
         const init = unwrapExpr(node.initializer, k);
         if (init) {
@@ -565,7 +757,213 @@ export function lintTsxSource(
       }
     };
 
+    const resolveUiComponent = (
+      tagNode: AstNode | undefined,
+    ): { displayName: string; isSkeleton: boolean } | null => {
+      if (!tagNode) return null;
+      const chain = resolveJsxTagChain(tagNode, k);
+      if (!chain) return null;
+      const rootName = chain[0]!;
+      if (uiNamespaces.has(rootName) && chain.length >= 2) {
+        return {
+          displayName: chain.join('.'),
+          isSkeleton: chain.length === 2 && chain[1] === 'Skeleton',
+        };
+      }
+      const direct = uiComponents.get(rootName);
+      if (direct) {
+        return {
+          displayName: chain.join('.'),
+          isSkeleton: chain.length === 1 && direct.exportedName === 'Skeleton',
+        };
+      }
+      return null;
+    };
+
+    const collectObjectPropFragments = (
+      objExpr: AstNode,
+      propKey: string | undefined,
+      visited: Set<AstNode | string>,
+      acc: Array<{ text: string; line: number }>,
+    ) => {
+      for (const target of collectStyleTargets(objExpr, new Set())) {
+        const unwrapped = unwrapExpr(target, k);
+        if (unwrapped?.kind !== k.ObjectLiteralExpression || !unwrapped.properties) continue;
+        for (const prop of unwrapped.properties) {
+          if (prop.kind !== k.PropertyAssignment) continue;
+          if (propKey === undefined || getPropertyNameText(prop.name, k) === propKey) {
+            collectClassFragments(prop.initializer, visited, false, acc);
+          }
+        }
+      }
+    };
+
+    const collectClassFragments = (
+      rawNode: AstNode | undefined,
+      visited: Set<AstNode | string>,
+      inClassHelper: boolean,
+      acc: Array<{ text: string; line: number }>,
+    ) => {
+      const node = unwrapExpr(rawNode, k);
+      if (!node || visited.has(node)) return;
+      visited.add(node);
+
+      if (
+        node.kind === k.StringLiteral ||
+        node.kind === k.NoSubstitutionTemplateLiteral
+      ) {
+        if (node.text) {
+          acc.push({ text: node.text, line: nodeLine(sourceFile, node) });
+        }
+        return;
+      }
+
+      if (node.kind === k.TemplateExpression) {
+        if (node.head?.text) {
+          acc.push({ text: node.head.text, line: nodeLine(sourceFile, node.head) });
+        }
+        for (const span of node.templateSpans ?? []) {
+          collectClassFragments(span.expression, visited, false, acc);
+          if (span.literal?.text) {
+            acc.push({ text: span.literal.text, line: nodeLine(sourceFile, span.literal) });
+          }
+        }
+        return;
+      }
+
+      if (node.kind === k.ConditionalExpression) {
+        collectClassFragments(node.whenTrue, visited, inClassHelper, acc);
+        collectClassFragments(node.whenFalse, visited, inClassHelper, acc);
+        return;
+      }
+
+      if (node.kind === k.BinaryExpression) {
+        const op = node.operatorToken?.kind;
+        if (op === k.AmpersandAmpersandToken) {
+          collectClassFragments(node.right, visited, inClassHelper, acc);
+        } else if (op === k.BarBarToken || op === k.QuestionQuestionToken || op === k.PlusToken) {
+          collectClassFragments(node.left, visited, inClassHelper, acc);
+          collectClassFragments(node.right, visited, inClassHelper, acc);
+        }
+        return;
+      }
+
+      if (node.kind === k.ArrayLiteralExpression && node.elements) {
+        for (const el of node.elements) {
+          collectClassFragments(el, visited, inClassHelper, acc);
+        }
+        return;
+      }
+
+      if (node.kind === k.ObjectLiteralExpression && node.properties) {
+        if (inClassHelper) {
+          for (const prop of node.properties) {
+            if (prop.kind === k.PropertyAssignment || prop.kind === k.ShorthandPropertyAssignment) {
+              const key = getPropertyNameText(prop.name, k);
+              if (key) {
+                acc.push({ text: key, line: nodeLine(sourceFile, prop.name!) });
+              }
+            } else if (prop.kind === k.SpreadAssignment) {
+              collectClassFragments(prop.expression, visited, true, acc);
+            }
+          }
+        }
+        return;
+      }
+
+      if (node.kind === k.PropertyAccessExpression && node.expression && node.name?.kind === k.Identifier) {
+        collectObjectPropFragments(node.expression, node.name.text, visited, acc);
+        return;
+      }
+
+      if (node.kind === k.ElementAccessExpression && node.expression) {
+        const keyNode = unwrapExpr(node.argumentExpression, k);
+        const staticKey =
+          keyNode &&
+          (keyNode.kind === k.StringLiteral || keyNode.kind === k.NoSubstitutionTemplateLiteral)
+            ? keyNode.text
+            : undefined;
+        collectObjectPropFragments(node.expression, staticKey, visited, acc);
+        return;
+      }
+
+      if (node.kind === k.CallExpression) {
+        const callee = unwrapExpr(node.expression, k);
+        if (callee?.kind === k.Identifier && callee.text && CLASS_HELPER_CALLS.has(callee.text)) {
+          for (const arg of node.arguments ?? []) {
+            collectClassFragments(arg, visited, true, acc);
+          }
+          return;
+        }
+        if (
+          callee?.kind === k.PropertyAccessExpression &&
+          callee.name?.kind === k.Identifier &&
+          callee.name.text === 'join'
+        ) {
+          collectClassFragments(callee.expression, visited, false, acc);
+          return;
+        }
+        if (callee?.kind === k.Identifier && callee.text && !visited.has(callee.text)) {
+          visited.add(callee.text);
+          for (const target of localBindings.get(callee.text) ?? []) {
+            collectClassFragments(target, visited, false, acc);
+          }
+        }
+        return;
+      }
+
+      if (node.kind === k.Identifier && node.text && !visited.has(node.text)) {
+        visited.add(node.text);
+        for (const target of localBindings.get(node.text) ?? []) {
+          collectClassFragments(target, visited, inClassHelper, acc);
+        }
+      }
+    };
+
+    const checkUiComponentClassName = (node: AstNode) => {
+      if (isUiLibraryInternal || (uiComponents.size === 0 && uiNamespaces.size === 0) || !node.tagName) return;
+      const target = resolveUiComponent(node.tagName);
+      if (!target) return;
+      const props = node.attributes?.properties;
+      if (!props) return;
+      for (const attr of props) {
+        if (
+          attr.kind === k.JsxAttribute &&
+          attr.name?.kind === k.Identifier &&
+          attr.name.text === 'className' &&
+          attr.initializer
+        ) {
+          const fragments: Array<{ text: string; line: number }> = [];
+          const init =
+            attr.initializer.kind === k.JsxExpression
+              ? attr.initializer.expression
+              : attr.initializer;
+          collectClassFragments(init, new Set(), false, fragments);
+          for (const frag of fragments) {
+            const lines = frag.text.split('\n');
+            for (let li = 0; li < lines.length; li += 1) {
+              for (const tok of lines[li]!.split(/\s+/)) {
+                const reason = classifyDisallowedUiOverride(tok, target.isSkeleton);
+                if (reason) {
+                  out.push({
+                    file,
+                    line: frag.line + li,
+                    rule: 'tsx-ui-component-override',
+                    message: `visual className override "${tok}" (${reason}) is forbidden on @aerial/ui component <${target.displayName}> (use component props or a plain semantic HTML element)`,
+                  });
+                }
+              }
+            }
+          }
+        }
+      }
+    };
+
     const walk = (node: AstNode) => {
+      if (node.kind === k.JsxOpeningElement || node.kind === k.JsxSelfClosingElement) {
+        checkUiComponentClassName(node);
+      }
+
       if (
         node.kind === k.StringLiteral ||
         node.kind === k.NoSubstitutionTemplateLiteral ||
