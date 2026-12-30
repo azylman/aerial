@@ -37,6 +37,8 @@
 
 @layer components {
   .resource-zone-track {
+    border: 1px solid var(--ae-control-well-border);
+    box-shadow: var(--ae-control-well-shadow);
     background-image: linear-gradient(
       to right,
       rgb(var(--ae-ok-rgb) / 0.24) 0% var(--zone-warn-pct),

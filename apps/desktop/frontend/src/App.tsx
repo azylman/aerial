@@ -839,7 +839,7 @@ export function App({
                       type="button"
                       tabIndex={effectiveQuickFocusIndex === 0 ? 0 : -1}
                       onFocus={() => setQuickFocusIndex(0)}
-                      className="flex min-w-0 cursor-pointer flex-col items-stretch justify-start gap-2.5 rounded-xl border border-accent/35 bg-accent/10 p-2.5 text-left whitespace-normal text-ink transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-accent/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-55 motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      className="flex min-w-0 cursor-pointer flex-col items-stretch justify-start gap-2.5 rounded-xl border border-accent-border bg-accent-soft p-2.5 text-left whitespace-normal text-ink transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-55 motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => void openLink('open console', () => bridge.openConsole(), true)}
                     >
@@ -897,7 +897,7 @@ export function App({
                   <Card size="sm" padding="none">
                     <button
                       type="button"
-                      className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2.5 border-0 bg-transparent px-2.5 py-2 text-left text-[13px] font-medium text-ink transition-[background-color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.99] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
+                      className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2.5 border-0 bg-transparent px-2.5 py-2 text-left text-[13px] font-medium text-ink transition-[background-color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-surface-muted motion-safe:active:not-disabled:scale-[0.99] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() =>
                         void openLink('manage connections', () => bridge.openConnections(), true)
@@ -946,7 +946,7 @@ export function App({
                 role="toolbar"
                 aria-label="Service controls"
                 onKeyDown={(event) => handleRovingToolbarKeyDown(event, setServiceFocusIndex)}
-                className="grid min-w-0 grid-cols-2 gap-[3px] rounded-lg border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-[3px]"
+                className="grid min-w-0 grid-cols-2 gap-[3px] rounded-lg border border-border bg-glass-inset p-[3px]"
               >
                 {showStopConfirm ? (
                   <>
@@ -955,7 +955,7 @@ export function App({
                       key="confirm-stop"
                       tabIndex={serviceFocusIndex === 0 ? 0 : -1}
                       onFocus={() => setServiceFocusIndex(0)}
-                      className="cursor-pointer rounded-md border-0 bg-danger px-2.5 py-1.5 text-xs font-semibold text-canvas transition-[background-color,color,transform,opacity] duration-120 ease-out hover:bg-danger/90 hover:text-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      className="cursor-pointer rounded-md border-0 bg-danger px-2.5 py-1.5 text-xs font-semibold text-canvas transition-[background-color,color,transform,opacity] duration-120 ease-out hover:bg-danger hover:opacity-90 hover:text-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       onClick={() => void runAction('stop', () => bridge.stop())}
                     >
                       Confirm Stop
@@ -966,7 +966,7 @@ export function App({
                       autoFocus
                       tabIndex={serviceFocusIndex === 1 ? 0 : -1}
                       onFocus={() => setServiceFocusIndex(1)}
-                      className="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-control-segment-bg)] hover:not-disabled:text-ink hover:not-disabled:shadow-[var(--ae-control-segment-shadow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      className="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-surface-elevated hover:not-disabled:text-ink hover:not-disabled:shadow-glass-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       onClick={() => {
                         setConfirmingStop(false);
                         setServiceFocusIndex(0);
@@ -982,7 +982,7 @@ export function App({
                       key="restart"
                       tabIndex={serviceFocusIndex === 0 ? 0 : -1}
                       onFocus={() => setServiceFocusIndex(0)}
-                      className="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-control-segment-bg)] hover:not-disabled:text-ink hover:not-disabled:shadow-[var(--ae-control-segment-shadow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      className="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-surface-elevated hover:not-disabled:text-ink hover:not-disabled:shadow-glass-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => void runAction('restart', () => bridge.restart())}
                     >
@@ -993,7 +993,7 @@ export function App({
                       key="stop"
                       tabIndex={serviceFocusIndex === 1 ? 0 : -1}
                       onFocus={() => setServiceFocusIndex(1)}
-                      className="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-danger transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-danger-rgb)/0.16)] hover:not-disabled:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      className="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-danger transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-danger-soft hover:not-disabled:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => {
                         setServiceFocusIndex(1);
@@ -1021,12 +1021,12 @@ export function App({
       ) : null}
 
       <nav
-        className="flex flex-col gap-0.5 border-t-[0.5px] border-[var(--ae-glass-hairline)] pt-2"
+        className="flex flex-col gap-0.5 border-t-[0.5px] border-glass-hairline pt-2"
         aria-label="Application menu"
       >
         <button
           type="button"
-          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-surface-muted motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           onClick={() => void openLink('open settings', () => bridge.showSettings(), true)}
         >
           <span className="inline-flex min-w-0 items-center gap-2">
@@ -1044,7 +1044,7 @@ export function App({
         </button>
         <button
           type="button"
-          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-danger-rgb)/0.14)] hover:not-disabled:text-danger motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-danger-soft hover:not-disabled:text-danger motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           onClick={() => void openLink('quit Aerial', () => bridge.quit())}
         >
           <span className="inline-flex min-w-0 items-center gap-2">
