@@ -347,12 +347,10 @@ function CircleCheckIcon({
   tone?: 'ok' | 'warn';
 }) {
   const gradId = useId();
-  const topStop = tone === 'warn' ? 'var(--ae-warn)' : 'var(--ae-ok)';
-  const bottomStop = tone === 'warn' ? 'rgb(var(--ae-warn-rgb) / 0.78)' : 'rgb(var(--ae-ok-rgb) / 0.78)';
 
   return (
     <svg
-      className={className}
+      className={cn(tone === 'warn' ? 'text-warn' : 'text-ok', className)}
       width="16"
       height="16"
       viewBox="0 0 16 16"
@@ -361,15 +359,15 @@ function CircleCheckIcon({
     >
       <defs>
         <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={topStop} />
-          <stop offset="100%" stopColor={bottomStop} />
+          <stop offset="0%" stopColor="currentColor" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0.78" />
         </linearGradient>
       </defs>
       <circle cx="8" cy="8" r="7" fill={`url(#${gradId})`} />
-      <circle cx="8" cy="8" r="6.5" stroke="var(--ae-accent-fg)" strokeOpacity="0.22" strokeWidth="0.75" />
+      <circle cx="8" cy="8" r="6.5" className="stroke-accent-fg" strokeOpacity="0.22" strokeWidth="0.75" />
       <path
         d="M5 8.2L7 10.2L11.2 6"
-        stroke="var(--ae-accent-fg)"
+        className="stroke-accent-fg"
         strokeWidth="1.75"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -456,7 +454,7 @@ export function UseCaseGallery() {
                   <>
                     <div className="flex items-start gap-[0.85rem]">
                       <div
-                        className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/18 font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
+                        className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
                         aria-hidden="true"
                       >
                         A
@@ -488,7 +486,7 @@ export function UseCaseGallery() {
                                 className={cn(
                                   'inline-flex items-center gap-[0.35rem] rounded-md border px-[0.7rem] py-[0.35rem] text-[0.78rem] font-semibold',
                                   opt.selected
-                                    ? 'border-accent/55 bg-accent/16 text-ink'
+                                    ? 'border-accent-border bg-accent-soft text-ink'
                                     : 'border-border bg-surface-elevated text-ink-muted',
                                 )}
                                 data-testid={`usecase-option-${opt.id}`}
@@ -553,7 +551,7 @@ export function UseCaseGallery() {
                 {/* (c) Aerial progress-checklist embed row */}
                 <div className="flex items-start gap-[0.85rem]">
                   <div
-                    className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/18 font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
+                    className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
                     aria-hidden="true"
                   >
                     A
@@ -580,7 +578,7 @@ export function UseCaseGallery() {
                         {scenario.steps.map((step, idx) => (
                           <li
                             key={idx}
-                            className="flex flex-col gap-[0.2rem] py-[0.55rem] text-sm leading-[1.45] text-ink first:pt-0 last:pb-0 [&+&]:border-t [&+&]:border-border/45"
+                            className="flex flex-col gap-[0.2rem] py-[0.55rem] text-sm leading-[1.45] text-ink first:pt-0 last:pb-0 [&+&]:border-t [&+&]:border-border"
                             data-testid={`usecase-step-${idx}`}
                           >
                             <div className="flex items-start gap-[0.55rem]">
@@ -634,7 +632,7 @@ export function UseCaseGallery() {
                 {/* (d) Aerial separate final reply row */}
                 <div className="flex items-start gap-[0.85rem]">
                   <div
-                    className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/18 font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
+                    className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
                     aria-hidden="true"
                   >
                     A
@@ -647,7 +645,7 @@ export function UseCaseGallery() {
                       </Badge>
                     </div>
                     <div
-                      className="rounded-lg border border-ok/30 bg-ok/[0.09] px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                      className="rounded-lg border border-ok-border bg-ok-soft px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
                       data-testid="usecase-outcome"
                     >
                       {scenario.reply}

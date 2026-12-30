@@ -58,7 +58,7 @@ export default function WelcomeStep() {
     <section aria-labelledby="step-welcome-heading">
       <Card padding="lg" className="w-full text-center">
         <div
-          className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent/14 text-accent"
+          className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent-soft text-accent"
           aria-hidden="true"
         >
           <BrandMark variant="monochrome" size="lg" />
@@ -154,7 +154,7 @@ export default function WelcomeStep() {
             ) : (
               <button
                 type="button"
-                className="inline-flex cursor-pointer appearance-none items-center gap-2 rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-3 py-1.5 text-[0.8rem] text-ink shadow-[var(--ae-glass-highlight)] transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
+                className="inline-flex cursor-pointer appearance-none items-center gap-2 rounded-full border-[0.5px] border-glass-hairline bg-glass-inset px-3 py-1.5 text-[0.8rem] text-ink transition-[border-color,background-color] duration-150 ease-out hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
                 onClick={() => setEditingTimezone(true)}
               >
                 <span className="font-medium text-ink-muted">Timezone</span>

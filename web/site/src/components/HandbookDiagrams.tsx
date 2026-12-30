@@ -1,3 +1,4 @@
+import { cn } from '@aerial/ui';
 import type { HandbookDiagram, HandbookDiagramId } from '../data/handbook/types';
 import { RichInlineText } from './HandbookRichText';
 
@@ -26,12 +27,12 @@ interface DiagramSpec {
   readonly arrows: readonly DiagramArrow[];
 }
 
-function strokeForAccent(accent?: DiagramBox['accent']): string {
-  if (accent === 'ok') return 'var(--ae-ok)';
-  if (accent === 'info') return 'var(--ae-info)';
-  if (accent === 'warn') return 'var(--ae-warn)';
-  if (accent === 'accent') return 'var(--ae-accent)';
-  return 'var(--ae-border)';
+function strokeClassForAccent(accent?: DiagramBox['accent']): string {
+  if (accent === 'ok') return 'stroke-ok';
+  if (accent === 'info') return 'stroke-info';
+  if (accent === 'warn') return 'stroke-warn';
+  if (accent === 'accent') return 'stroke-accent';
+  return 'stroke-border';
 }
 
 const DIAGRAM_SPECS: Record<HandbookDiagramId, DiagramSpec> = {
@@ -349,7 +350,7 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
             markerHeight="6"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--ae-ink-muted)" />
+            <path d="M 0 1 L 10 5 L 0 9 z" className="fill-ink-muted" />
           </marker>
         </defs>
 
@@ -360,7 +361,7 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
               y1={arrow.y1}
               x2={arrow.x2}
               y2={arrow.y2}
-              stroke="var(--ae-ink-muted)"
+              className="stroke-ink-muted"
               strokeWidth="1.75"
               markerEnd={`url(#${markerId})`}
             />
@@ -369,7 +370,7 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
                 x={(arrow.x1 + arrow.x2) / 2}
                 y={(arrow.y1 + arrow.y2) / 2 - 8}
                 textAnchor="middle"
-                fill="var(--ae-ink-muted)"
+                className="fill-ink-muted"
                 fontSize="11"
                 fontWeight="600"
               >
@@ -387,15 +388,14 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
               width={box.w}
               height={box.h}
               rx="10"
-              fill="var(--ae-surface-elevated)"
-              stroke={strokeForAccent(box.accent)}
+              className={cn('fill-surface-elevated', strokeClassForAccent(box.accent))}
               strokeWidth="1.75"
             />
             <text
               x={box.x + box.w / 2}
               y={box.y + 28}
               textAnchor="middle"
-              fill="var(--ae-ink)"
+              className="fill-ink"
               fontSize="13"
               fontWeight="700"
             >
@@ -405,7 +405,7 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
               x={box.x + box.w / 2}
               y={box.y + 48}
               textAnchor="middle"
-              fill="var(--ae-ink-muted)"
+              className="fill-ink-muted"
               fontSize="11"
             >
               {box.subtitle}
