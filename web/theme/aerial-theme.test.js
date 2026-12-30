@@ -212,31 +212,68 @@ test('aerial-tokens.css defines frosted glass, soft surface, and ambient backdro
   }
 });
 
+const srgbToLin = (c) => {
+  const v = c / 255;
+  return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+};
+const rgbLuminance = ([r, g, b]) => 0.2126 * srgbToLin(r) + 0.7152 * srgbToLin(g) + 0.0722 * srgbToLin(b);
+const contrastRatioRgb = (a, b) => {
+  const la = rgbLuminance(a);
+  const lb = rgbLuminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+};
+const blendRgb = (fg, alpha, bg) => fg.map((v, i) => v * alpha + bg[i] * (1 - alpha));
+const parseHexRgb = (hex) => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const resolveHexToken = (name, seen = new Set()) => {
+  assert.ok(!seen.has(name), `cyclic CSS variable reference: ${name}`);
+  seen.add(name);
+  const hexMatch = new RegExp(`${name}:\\s*#([0-9a-f]{6});`, 'i').exec(TOKENS);
+  if (hexMatch) return hexMatch[1].toLowerCase();
+  const refMatch = new RegExp(`${name}:\\s*var\\((--[a-z0-9-]+)\\);`, 'i').exec(TOKENS);
+  assert.ok(refMatch, `${name} token is missing`);
+  return resolveHexToken(refMatch[1], seen);
+};
+const resolveRgbTriplet = (name, seen = new Set()) => {
+  assert.ok(!seen.has(name), `cyclic CSS variable reference: ${name}`);
+  seen.add(name);
+  const literal = new RegExp(`${name}:\\s*([0-9]+)\\s+([0-9]+)\\s+([0-9]+);`).exec(TOKENS);
+  if (literal) return [Number(literal[1]), Number(literal[2]), Number(literal[3])];
+  const refMatch = new RegExp(`${name}:\\s*var\\((--[a-z0-9-]+)\\);`, 'i').exec(TOKENS);
+  assert.ok(refMatch, `${name} token is missing`);
+  return resolveRgbTriplet(refMatch[1], seen);
+};
+const parseColorExpr = (expr, mode) => {
+  const hexMatch = /^#([0-9a-f]{6})$/i.exec(expr.trim());
+  if (hexMatch) return { rgb: parseHexRgb(hexMatch[1]), alpha: 1 };
+  const rgbMatch = /^rgb\(\s*([^/]+?)\s*\/\s*([0-9.]+)\s*\)$/i.exec(expr.trim());
+  assert.ok(rgbMatch, `unsupported color expression: ${expr}`);
+  const ch = rgbMatch[1].trim();
+  const alpha = parseFloat(rgbMatch[2]);
+  const varMatch = /^var\(--ae-([a-z-]+)-rgb\)$/.exec(ch);
+  if (varMatch) {
+    return { rgb: resolveRgbTriplet(`--ae-${mode}-${varMatch[1]}-rgb`), alpha };
+  }
+  const nums = ch.split(/\s+/).map(Number);
+  assert.equal(nums.length, 3, `expected 3 RGB channels in ${expr}`);
+  return { rgb: nums, alpha };
+};
+const semanticBlocks = () => {
+  const darkBlock = TOKENS.match(/:root,\s*:root\[data-theme="dark"\],\s*html\.dark,\s*\[data-theme="dark"\]\s*\{([^}]*)\}/);
+  const lightBlock = TOKENS.match(/:root\[data-theme="light"\],\s*html\.light,\s*\[data-theme="light"\]\s*\{([^}]*)\}/);
+  assert.ok(darkBlock && lightBlock, 'expected dark and light semantic blocks');
+  return { dark: darkBlock[1], light: lightBlock[1] };
+};
+const readBlockProp = (block, prop, mode) => {
+  const m = new RegExp(`${prop}:\\s*([^;]+);`).exec(block);
+  assert.ok(m, `${prop} is missing from ${mode} semantic block`);
+  return m[1].trim();
+};
+
 test('aerial-tokens.css text, status, and solid accent pairs meet WCAG AA 4.5:1 contrast', () => {
-  const luminance = (hex) => {
-    const [r, g, b] = [0, 2, 4]
-      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const contrastRatio = (a, b) => {
-    const la = luminance(a);
-    const lb = luminance(b);
-    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-  };
-  const resolveToken = (name, seen = new Set()) => {
-    assert.ok(!seen.has(name), `cyclic CSS variable reference: ${name}`);
-    seen.add(name);
-    const hexMatch = new RegExp(`${name}:\\s*#([0-9a-f]{6});`, 'i').exec(TOKENS);
-    if (hexMatch) return hexMatch[1].toLowerCase();
-    const refMatch = new RegExp(`${name}:\\s*var\\((--[a-z0-9-]+)\\);`, 'i').exec(TOKENS);
-    assert.ok(refMatch, `${name} token is missing`);
-    return resolveToken(refMatch[1], seen);
-  };
   const assertAA = (fgName, bgName) => {
-    const fg = resolveToken(fgName);
-    const bg = resolveToken(bgName);
-    const ratio = contrastRatio(fg, bg);
+    const fg = resolveHexToken(fgName);
+    const bg = resolveHexToken(bgName);
+    const ratio = contrastRatioRgb(parseHexRgb(fg), parseHexRgb(bg));
     assert.ok(ratio >= 4.5, `${fgName} (#${fg}) on ${bgName} (#${bg}) contrast ${ratio.toFixed(2)}:1 is below 4.5:1`);
   };
 
@@ -257,87 +294,58 @@ test('aerial-tokens.css text, status, and solid accent pairs meet WCAG AA 4.5:1 
     }
   }
 
+  const { light } = semanticBlocks();
+  for (const role of ['accent', 'ok', 'info', 'warn', 'danger']) {
+    const fgHex = resolveHexToken(`--ae-light-${role}`);
+    const fg = parseHexRgb(fgHex);
+    const soft = parseColorExpr(readBlockProp(light, `--ae-${role}-soft`, 'light'), 'light');
+    for (const bg of ['canvas', 'surface', 'surface-elevated']) {
+      const baseHex = resolveHexToken(`--ae-light-${bg}`);
+      const composited = blendRgb(soft.rgb, soft.alpha, parseHexRgb(baseHex));
+      const ratio = contrastRatioRgb(fg, composited);
+      assert.ok(
+        ratio >= 4.5,
+        `--ae-light-${role} (#${fgHex}) on --ae-${role}-soft over --ae-light-${bg} (#${baseHex}) contrast ${ratio.toFixed(2)}:1 is below 4.5:1`,
+      );
+    }
+  }
+
   assert.notEqual(
-    resolveToken('--ae-dark-ink-muted'),
-    resolveToken('--ae-dark-mauve'),
+    resolveHexToken('--ae-dark-ink-muted'),
+    resolveHexToken('--ae-dark-mauve'),
     'dark muted ink must stay distinct from dark accent so hover states remain visible',
   );
 });
 
 test('aerial-tokens.css switch thumb meets WCAG 1.4.11 3:1 contrast against track in all states and themes', () => {
-  const srgbToLin = (c) => {
-    const v = c / 255;
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  };
-  const lum = ([r, g, b]) => 0.2126 * srgbToLin(r) + 0.7152 * srgbToLin(g) + 0.0722 * srgbToLin(b);
-  const contrastRatio = (a, b) => {
-    const la = lum(a);
-    const lb = lum(b);
-    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-  };
-  const blend = (fg, alpha, bg) => fg.map((v, i) => v * alpha + bg[i] * (1 - alpha));
-  const parseHex = (hex) => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  const resolveHex = (name) => {
-    const m = new RegExp(`${name}:\\s*#([0-9a-f]{6});`, 'i').exec(TOKENS);
-    assert.ok(m, `${name} hex token is missing`);
-    return parseHex(m[1]);
-  };
-  const parseRgbColor = (expr, mode) => {
-    const hexMatch = /^#([0-9a-f]{6})$/i.exec(expr.trim());
-    if (hexMatch) return { rgb: parseHex(hexMatch[1]), alpha: 1 };
-    const rgbMatch = /^rgb\(\s*([^/]+?)\s*\/\s*([0-9.]+)\s*\)$/i.exec(expr.trim());
-    assert.ok(rgbMatch, `unsupported color expression: ${expr}`);
-    const ch = rgbMatch[1].trim();
-    const alpha = parseFloat(rgbMatch[2]);
-    const varMatch = /^var\(--ae-([a-z-]+)-rgb\)$/.exec(ch);
-    if (varMatch) {
-      const m = new RegExp(`--ae-${mode}-${varMatch[1]}-rgb:\\s*([0-9]+)\\s+([0-9]+)\\s+([0-9]+);`).exec(TOKENS);
-      assert.ok(m, `--ae-${mode}-${varMatch[1]}-rgb is missing`);
-      return { rgb: [Number(m[1]), Number(m[2]), Number(m[3])], alpha };
-    }
-    const nums = ch.split(/\s+/).map(Number);
-    assert.equal(nums.length, 3, `expected 3 RGB channels in ${expr}`);
-    return { rgb: nums, alpha };
-  };
+  const blocks = semanticBlocks();
 
-  const darkBlock = TOKENS.match(/:root,\s*:root\[data-theme="dark"\],\s*html\.dark,\s*\[data-theme="dark"\]\s*\{([^}]*)\}/);
-  const lightBlock = TOKENS.match(/:root\[data-theme="light"\],\s*html\.light,\s*\[data-theme="light"\]\s*\{([^}]*)\}/);
-  assert.ok(darkBlock && lightBlock, 'expected dark and light semantic blocks');
-
-  for (const [mode, block] of [
-    ['dark', darkBlock[1]],
-    ['light', lightBlock[1]],
-  ]) {
-    const readProp = (prop) => {
-      const m = new RegExp(`${prop}:\\s*([^;]+);`).exec(block);
-      assert.ok(m, `${prop} is missing from ${mode} semantic block`);
-      return m[1].trim();
-    };
-    const thumb = parseRgbColor(readProp('--ae-control-thumb-bg'), mode);
+  for (const [mode, block] of Object.entries(blocks)) {
+    const thumb = parseColorExpr(readBlockProp(block, '--ae-control-thumb-bg', mode), mode);
     assert.equal(thumb.alpha, 1, `${mode} thumb colour must be opaque`);
     const bgs = {
-      canvas: resolveHex(`--ae-${mode}-canvas`),
-      surface: resolveHex(`--ae-${mode}-surface`),
-      'surface-elevated': resolveHex(`--ae-${mode}-surface-elevated`),
+      canvas: parseHexRgb(resolveHexToken(`--ae-${mode}-canvas`)),
+      surface: parseHexRgb(resolveHexToken(`--ae-${mode}-surface`)),
+      'surface-elevated': parseHexRgb(resolveHexToken(`--ae-${mode}-surface-elevated`)),
     };
     for (const [state, prop] of [
       ['unchecked', '--ae-control-switch-bg'],
       ['checked', '--ae-control-switch-checked-bg'],
     ]) {
-      const trackSpec = parseRgbColor(readProp(prop), mode);
+      const trackSpec = parseColorExpr(readBlockProp(block, prop, mode), mode);
       for (const [bgName, bg] of Object.entries(bgs)) {
-        const track = blend(trackSpec.rgb, trackSpec.alpha, bg);
-        const ratio = contrastRatio(thumb.rgb, track);
+        const track = blendRgb(trackSpec.rgb, trackSpec.alpha, bg);
+        const ratio = contrastRatioRgb(thumb.rgb, track);
         assert.ok(
           ratio >= 3.0,
           `${mode} ${state} switch thumb on ${bgName} contrast ${ratio.toFixed(2)}:1 is below 3.0:1`,
         );
       }
     }
-    const sliderBorderSpec = parseRgbColor(readProp('--ae-control-slider-thumb-border'), mode);
+    const sliderBorderSpec = parseColorExpr(readBlockProp(block, '--ae-control-slider-thumb-border', mode), mode);
     for (const [bgName, bg] of Object.entries(bgs)) {
-      const border = blend(sliderBorderSpec.rgb, sliderBorderSpec.alpha, bg);
-      const ratio = contrastRatio(border, bg);
+      const border = blendRgb(sliderBorderSpec.rgb, sliderBorderSpec.alpha, bg);
+      const ratio = contrastRatioRgb(border, bg);
       assert.ok(
         ratio >= 3.0,
         `${mode} slider thumb border on ${bgName} contrast ${ratio.toFixed(2)}:1 is below 3.0:1`,

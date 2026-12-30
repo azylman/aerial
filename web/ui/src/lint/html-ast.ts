@@ -24,10 +24,10 @@ const ALLOWED_FAVICON_HEXES = new Set([
   '#5c5f77',
   '#1655d6',
   '#1145b3',
-  '#25731a',
-  '#7c32df',
-  '#915800',
-  '#be0d33',
+  '#236d19',
+  '#7a2ede',
+  '#895300',
+  '#ba0d32',
 ]);
 const EXTERNAL_FONT_HOSTS = [
   'fonts.googleapis.com',

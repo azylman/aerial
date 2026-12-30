@@ -80,16 +80,16 @@
     --ae-light-surface-elevated: #e6e9ef;
     --ae-light-border: #ccd0da;
     --ae-light-ink: #4c4f69;
-    /* Deepened light text and status primitives meet WCAG AA 4.5:1 on canvas, surface, and elevated layers. */
+    /* Deepened light text and status primitives meet WCAG AA 4.5:1 on canvas, surface, elevated, and 10% -soft layers. */
     --ae-light-ink-muted: #5c5f77;
     --ae-light-cobalt: #1655d6;
     --ae-light-accent-solid: #1655d6;
     --ae-light-accent-solid-hover: #1145b3;
     --ae-light-accent-fg: #ffffff;
-    --ae-light-emerald: #25731a;
-    --ae-light-info: #7c32df;
-    --ae-light-amber: #915800;
-    --ae-light-red: #be0d33;
+    --ae-light-emerald: #236d19;
+    --ae-light-info: #7a2ede;
+    --ae-light-amber: #895300;
+    --ae-light-red: #ba0d32;
 
     --ae-light-canvas-rgb: 239 241 245;
     --ae-light-surface-rgb: 255 255 255;
@@ -101,10 +101,10 @@
     --ae-light-accent-solid-rgb: 22 85 214;
     --ae-light-accent-solid-hover-rgb: 17 69 179;
     --ae-light-accent-fg-rgb: 255 255 255;
-    --ae-light-emerald-rgb: 37 115 26;
-    --ae-light-info-rgb: 124 50 223;
-    --ae-light-amber-rgb: 145 88 0;
-    --ae-light-red-rgb: 190 13 51;
+    --ae-light-emerald-rgb: 35 109 25;
+    --ae-light-info-rgb: 122 46 222;
+    --ae-light-amber-rgb: 137 83 0;
+    --ae-light-red-rgb: 186 13 50;
 
     /* Light roles */
     --ae-light-accent: var(--ae-light-cobalt);
