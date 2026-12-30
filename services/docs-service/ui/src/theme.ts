@@ -5,7 +5,7 @@ export type ThemeMode = 'dark' | 'light';
 export const THEME_STORAGE_KEY = 'aerial-theme';
 
 export const THEME_COLOR: Readonly<Record<ThemeMode, string>> = {
-  dark: '#211c30',
+  dark: '#171324',
   light: '#ebe5da',
 };
 

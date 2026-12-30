@@ -10,7 +10,7 @@ const PROBE_COOKIE = '__aerial_theme_probe';
 const THEME_COOKIE_RE = /(?:^|;\s*)theme=(dark|light)(?=;|\s|$)/;
 
 const THEME_COLORS: Record<ThemeMode, string> = {
-  dark: '#211c30',
+  dark: '#171324',
   light: '#ebe5da',
 };
 

@@ -47,7 +47,7 @@ interface ApplyThemeRow {
 }
 
 const applyThemeRows: readonly ApplyThemeRow[] = [
-  { name: 'applies dark theme to DOM, localStorage and the shared cookie', theme: 'dark', wantMetaColor: '#211c30', wantCookie: 'dark' },
+  { name: 'applies dark theme to DOM, localStorage and the shared cookie', theme: 'dark', wantMetaColor: '#171324', wantCookie: 'dark' },
   { name: 'applies light theme to DOM, localStorage and the shared cookie', theme: 'light', wantMetaColor: '#ebe5da', wantCookie: 'light' },
   {
     name: 'applies theme to DOM and cookie even when localStorage setItem throws',
@@ -111,7 +111,7 @@ describe('theme', () => {
     }
     metaTag = document.createElement('meta');
     metaTag.setAttribute('name', 'theme-color');
-    metaTag.setAttribute('content', '#211c30');
+    metaTag.setAttribute('content', '#171324');
     document.head.appendChild(metaTag);
   });
 
