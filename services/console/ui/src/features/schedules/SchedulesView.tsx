@@ -186,7 +186,7 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
           <span
             className={cn(
               'rounded-lg px-1.5 py-px text-[0.65rem] tabular-nums',
-              pill.id === filter ? 'bg-white/20 text-inherit' : 'bg-glass-inset text-inherit',
+              pill.id === filter ? 'bg-glass-inset text-inherit' : 'bg-surface-muted text-inherit',
             )}
           >
             {counts[pill.id]}
@@ -226,7 +226,7 @@ function SchedulesSkeleton() {
     <div
       key={i}
       aria-busy="true"
-      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-glass-hairline bg-glass-card p-5 backdrop-blur-md after:absolute after:inset-0 after:-translate-x-full after:bg-[linear-gradient(90deg,transparent,rgb(var(--ae-ink-rgb)/0.06),transparent)] after:content-['']"
+      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-glass-hairline bg-glass-card p-5 backdrop-blur-md after:absolute after:inset-0 after:-translate-x-full after:bg-gradient-to-r after:from-transparent after:via-glass-inset after:to-transparent after:content-['']"
     >
       <Skeleton variant="line" className="h-[18px] w-[40%]" />
       <Skeleton variant="block" className="my-3 h-[60px] w-full" />
@@ -239,7 +239,7 @@ function SchedulesError({ message, onRetry }: { readonly message: string; readon
   return (
     <div
       role="alert"
-      className="col-span-full rounded-xl border border-danger bg-danger-soft px-6 py-10 text-center shadow-[0_1px_4px_rgb(var(--ae-danger-rgb)/0.08)]"
+      className="col-span-full rounded-xl border border-danger bg-danger-soft px-6 py-10 text-center shadow-glass-sm"
     >
       <h3 className="mb-2 font-sans text-[1.25rem] tracking-[0.5px] text-danger">
         <Glyph name="bolt" /> Unable to reach scheduler

@@ -37,11 +37,11 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: CardTa
   return (
     <button
       type="button"
-      className="docket-card grid min-h-[44px] w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-[0.4rem] rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.85rem] text-left font-[inherit] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] transition-[border-color,box-shadow] duration-200 ease-out hover:border-accent/50 hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] focus-visible:border-accent/50 focus-visible:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] focus-visible:outline-none sm:grid-cols-[auto_minmax(0,1fr)_auto] motion-reduce:transition-none"
+      className="docket-card grid min-h-[44px] w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-[0.4rem] rounded-xl border border-glass-hairline bg-glass-card px-4 py-[0.85rem] text-left font-[inherit] text-ink shadow-glass-sm transition-[border-color,box-shadow] duration-200 ease-out hover:border-accent-border hover:shadow-glass focus-visible:border-accent-border focus-visible:shadow-glass focus-visible:outline-none sm:grid-cols-[auto_minmax(0,1fr)_auto] motion-reduce:transition-none"
       data-task-id={task.id}
       onClick={() => openTask(task.id)}
     >
-      <span className="docket-card-id font-[family-name:var(--font-mono)] text-[0.78rem] text-accent tabular-nums">
+      <span className="docket-card-id font-mono text-[0.78rem] text-accent tabular-nums">
         #{task.id}
       </span>
       <span className="docket-card-title min-w-0 font-semibold [overflow-wrap:anywhere]">

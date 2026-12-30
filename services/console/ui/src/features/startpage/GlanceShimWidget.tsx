@@ -21,7 +21,7 @@ export const GlanceShimWidget = memo(function GlanceShimWidget({ widget, loading
   }
   if (widget.status !== 'ok') {
     return (
-      <div role="alert" className="rounded-lg border border-danger/35 bg-danger/10 px-2.5 py-1.5 text-xs text-danger">
+      <div role="alert" className="rounded-lg border border-danger-border bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
         {widget.error ?? 'Widget unavailable'}
       </div>
     );

@@ -50,7 +50,7 @@ const UpCountIndicator = memo(function UpCountIndicator() {
       role="status"
       aria-label={label}
       title={label}
-      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2.5 py-1 font-mono text-[11px] font-semibold text-ink tabular-nums"
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-glass-hairline bg-glass-inset px-2.5 py-1 font-mono text-[11px] font-semibold text-ink tabular-nums"
     >
       <StatusDot tone={dotTone} size="sm" ring />
       <span>{summary} up</span>
@@ -96,7 +96,7 @@ export function StartpageApp() {
 
   return (
     <div className="startpage-shell relative z-[1] flex min-h-screen w-full flex-col gap-4 pt-3 pb-6 max-md:gap-3 max-md:pt-2 max-md:pb-5">
-      <header className="sticky top-3 z-[100] mx-auto w-[calc(100%-2rem)] max-w-[1380px] rounded-xl border-[0.5px] border-solid border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-2.5 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[18px] [contain:layout_style] max-md:top-2 max-md:w-[calc(100%-1.5rem)] max-md:px-3 max-md:py-2">
+      <header className="sticky top-3 z-[100] mx-auto w-[calc(100%-2rem)] max-w-[1380px] rounded-xl border-[0.5px] border-solid border-glass-hairline bg-glass-card px-4 py-2.5 shadow-glass-sm backdrop-blur-[18px] [contain:layout_style] max-md:top-2 max-md:w-[calc(100%-1.5rem)] max-md:px-3 max-md:py-2">
         <div className="flex w-full flex-wrap items-center justify-between gap-2.5 max-md:gap-2">
           <div className="flex min-w-0 shrink-0 items-center gap-2.5 max-md:order-1">
             <BrandMark size="sm" />

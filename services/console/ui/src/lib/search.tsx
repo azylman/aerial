@@ -54,7 +54,7 @@ export const Highlight = memo(function Highlight({ text, query }: HighlightProps
   if (!query) return text;
   return highlightSegments(text, query).map((seg, i) =>
     seg.match ? (
-      <mark key={i} className="cyber-highlight rounded-xs bg-[rgb(var(--ae-accent-rgb)/0.16)] px-[3px] text-ink">
+      <mark key={i} className="cyber-highlight rounded-xs bg-accent-soft px-[3px] text-ink">
         {seg.text}
       </mark>
     ) : (

@@ -21,60 +21,60 @@ const EMPTY_DEPLOYS: readonly DeploymentStatus[] = Object.freeze([]);
 const selectDeploys = (s: ConsoleState): readonly DeploymentStatus[] => s.status.cluster.data?.deployments ?? EMPTY_DEPLOYS;
 
 const DEPLOY_CARD_STAGE_CLASS: Readonly<Record<string, string>> = {
-  'stage-live': 'border-[rgb(var(--ae-ok-rgb)/0.4)] hover:border-[rgb(var(--ae-ok-rgb)/0.4)]',
-  'stage-swapping': 'border-[rgb(var(--ae-info-rgb)/0.4)] hover:border-[rgb(var(--ae-info-rgb)/0.4)]',
-  'stage-awaiting_pull': 'border-[rgb(var(--ae-accent-rgb)/0.4)] hover:border-[rgb(var(--ae-accent-rgb)/0.4)]',
-  'stage-pulling': 'border-[rgb(var(--ae-accent-rgb)/0.4)] hover:border-[rgb(var(--ae-accent-rgb)/0.4)]',
-  'stage-active': 'border-[rgb(var(--ae-accent-rgb)/0.4)] hover:border-[rgb(var(--ae-accent-rgb)/0.4)]',
-  'stage-building': 'border-[rgb(var(--ae-accent-rgb)/0.4)] hover:border-[rgb(var(--ae-accent-rgb)/0.4)]',
+  'stage-live': 'border-ok-border hover:border-ok-border',
+  'stage-swapping': 'border-info-border hover:border-info-border',
+  'stage-awaiting_pull': 'border-accent-border hover:border-accent-border',
+  'stage-pulling': 'border-accent-border hover:border-accent-border',
+  'stage-active': 'border-accent-border hover:border-accent-border',
+  'stage-building': 'border-accent-border hover:border-accent-border',
   'stage-failed': 'border-danger hover:border-danger',
   'stage-degraded': 'border-danger hover:border-danger',
 };
 
 const COMPACT_STAGE_CLASS: Readonly<Record<string, string>> = {
-  'stage-live': 'border-[rgb(var(--ae-ok-rgb)/0.3)] hover:border-[rgb(var(--ae-ok-rgb)/0.3)]',
-  'stage-swapping': 'border-[rgb(var(--ae-info-rgb)/0.3)] hover:border-[rgb(var(--ae-info-rgb)/0.3)]',
-  'stage-pulling': 'border-[rgb(var(--ae-accent-rgb)/0.3)] hover:border-[rgb(var(--ae-accent-rgb)/0.3)]',
-  'stage-awaiting_pull': 'border-[rgb(var(--ae-accent-rgb)/0.3)] hover:border-[rgb(var(--ae-accent-rgb)/0.3)]',
-  'stage-failed': 'border-[rgb(var(--ae-danger-rgb)/0.4)] hover:border-[rgb(var(--ae-danger-rgb)/0.4)]',
-  'stage-degraded': 'border-[rgb(var(--ae-danger-rgb)/0.4)] hover:border-[rgb(var(--ae-danger-rgb)/0.4)]',
+  'stage-live': 'border-ok-border hover:border-ok-border',
+  'stage-swapping': 'border-info-border hover:border-info-border',
+  'stage-pulling': 'border-accent-border hover:border-accent-border',
+  'stage-awaiting_pull': 'border-accent-border hover:border-accent-border',
+  'stage-failed': 'border-danger-border hover:border-danger-border',
+  'stage-degraded': 'border-danger-border hover:border-danger-border',
 };
 
 const COMPACT_BADGE_CLASS: Readonly<Record<string, string>> = {
-  live: 'border border-[rgb(var(--ae-ok-rgb)/0.3)] bg-[rgb(var(--ae-ok-rgb)/0.12)] text-ok',
-  swapping: 'border border-[rgb(var(--ae-info-rgb)/0.3)] bg-[rgb(var(--ae-info-rgb)/0.12)] text-info',
-  pulling: 'border border-[rgb(var(--ae-accent-rgb)/0.3)] bg-[rgb(var(--ae-accent-rgb)/0.12)] text-accent',
-  failed: 'border border-[rgb(var(--ae-danger-rgb)/0.4)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-danger',
-  active: 'border border-[rgb(var(--ae-accent-rgb)/0.3)] bg-[rgb(var(--ae-accent-rgb)/0.12)] text-accent',
+  live: 'border border-ok-border bg-ok-soft text-ok',
+  swapping: 'border border-info-border bg-info-soft text-info',
+  pulling: 'border border-accent-border bg-accent-soft text-accent',
+  failed: 'border border-danger-border bg-danger-soft text-danger',
+  active: 'border border-accent-border bg-accent-soft text-accent',
 };
 
 const STAGE_BADGE_CLASS: Readonly<Record<string, string>> = {
-  live: 'border-ok bg-[rgb(var(--ae-ok-rgb)/0.12)] text-ok',
-  swapping: 'border-info bg-[rgb(var(--ae-info-rgb)/0.12)] text-info',
-  pulling: 'border-accent bg-[rgb(var(--ae-accent-rgb)/0.12)] text-accent',
-  failed: 'border-danger bg-[rgb(var(--ae-danger-rgb)/0.12)] text-danger',
-  active: 'border-accent bg-[rgb(var(--ae-accent-rgb)/0.12)] text-accent',
+  live: 'border-ok bg-ok-soft text-ok',
+  swapping: 'border-info bg-info-soft text-info',
+  pulling: 'border-accent bg-accent-soft text-accent',
+  failed: 'border-danger bg-danger-soft text-danger',
+  active: 'border-accent bg-accent-soft text-accent',
 };
 
 const STEP_PANEL_CLASS: Readonly<Record<string, string>> = {
-  'step-completed': 'border-[rgb(var(--ae-ok-rgb)/0.35)] bg-[rgb(var(--ae-ok-rgb)/0.08)] hover:border-[rgb(var(--ae-ok-rgb)/0.35)]',
-  'step-active': 'border-accent bg-[rgb(var(--ae-accent-rgb)/0.08)] shadow-[0_0_0_2px_rgb(var(--ae-accent-rgb)/0.12)] hover:border-accent',
-  'step-failed': 'border-danger bg-[rgb(var(--ae-danger-rgb)/0.08)] hover:border-danger',
+  'step-completed': 'border-ok-border bg-ok-soft hover:border-ok-border',
+  'step-active': 'border-accent bg-accent-soft ring-2 ring-accent-ring hover:border-accent',
+  'step-failed': 'border-danger bg-danger-soft hover:border-danger',
   'step-pending': 'border-dashed opacity-45',
 };
 
 const STEP_STATUS_CLASS: Readonly<Record<string, string>> = {
   'step-completed': 'text-ok',
   'step-active': 'text-accent',
-  'step-failed': 'rounded border border-danger bg-[rgb(var(--ae-danger-rgb)/0.12)] px-1 text-danger',
+  'step-failed': 'rounded border border-danger bg-danger-soft px-1 text-danger',
   'step-pending': 'text-ink-muted',
 };
 
 const CHIP_CLASS: Readonly<Record<string, string>> = {
-  'chip-done': 'border border-[rgb(var(--ae-ok-rgb)/0.3)] bg-[rgb(var(--ae-ok-rgb)/0.12)] text-ok',
-  'chip-running': 'border border-warn bg-[rgb(var(--ae-warn-rgb)/0.12)] text-warn',
-  'chip-queued': 'border border-[var(--ae-glass-hairline)] bg-surface-elevated text-ink-muted',
-  'chip-failed': 'border border-danger bg-[rgb(var(--ae-danger-rgb)/0.12)] text-danger',
+  'chip-done': 'border border-ok-border bg-ok-soft text-ok',
+  'chip-running': 'border border-warn bg-warn-soft text-warn',
+  'chip-queued': 'border border-glass-hairline bg-surface-elevated text-ink-muted',
+  'chip-failed': 'border border-danger bg-danger-soft text-danger',
 };
 
 function suffixToken(className: string): string {
@@ -88,7 +88,7 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
   return (
     <span
       className={`${chip.className} ${cn(
-        'relative inline-flex min-h-[24px] cursor-pointer touch-manipulation select-none items-center gap-1 rounded-sm px-2 py-[3px] text-[0.62rem] font-bold uppercase tracking-[0.5px] transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:shadow-[var(--ae-glass-shadow-sm)] after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\'] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+        'relative inline-flex min-h-[24px] cursor-pointer touch-manipulation select-none items-center gap-1 rounded-sm px-2 py-[3px] text-[0.62rem] font-bold uppercase tracking-[0.5px] transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:shadow-glass-sm after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\'] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
         CHIP_CLASS[styleKey],
       )}`}
       role="button"
@@ -110,7 +110,7 @@ function StepPanel({ step }: { readonly step: StepModel }) {
   return (
     <div
       className={`${step.className} ${cn(
-        'flex flex-col gap-[0.4rem] rounded-lg border border-[var(--ae-glass-hairline)] bg-surface-elevated p-3 transition-[background-color,border-color,box-shadow] duration-[250ms] ease-out hover:border-accent/50 motion-reduce:transition-none',
+        'flex flex-col gap-[0.4rem] rounded-lg border border-glass-hairline bg-surface-elevated p-3 transition-[background-color,border-color,box-shadow] duration-[250ms] ease-out hover:border-accent-border motion-reduce:transition-none',
         STEP_PANEL_CLASS[statusKey],
       )}`}
     >
@@ -145,7 +145,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
   return (
     <div
       className={`${m.className} ${cn(
-        'relative overflow-hidden rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-6 py-5 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] transition-[border-color,box-shadow] duration-[250ms] ease-out hover:border-accent/50 hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none',
+        'relative overflow-hidden rounded-xl border border-glass-hairline bg-glass-card px-6 py-5 shadow-glass-sm transition-[border-color,box-shadow] duration-[250ms] ease-out hover:border-accent-border hover:shadow-glass motion-reduce:transition-none',
         DEPLOY_CARD_STAGE_CLASS[stageKey],
       )}`}
     >
@@ -153,14 +153,14 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
         <div className="deploy-target flex min-w-0 flex-wrap items-center gap-[0.6rem]">
           {m.repo === null ? null : (
             <span
-              className="deploy-repo-badge inline-flex max-w-[180px] items-center gap-1 overflow-hidden text-ellipsis whitespace-nowrap rounded-sm border border-[rgb(var(--ae-info-rgb)/0.25)] bg-[rgb(var(--ae-info-rgb)/0.1)] px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.78rem] font-bold text-info max-md:max-w-[130px]"
+              className="deploy-repo-badge inline-flex max-w-[180px] items-center gap-1 overflow-hidden text-ellipsis whitespace-nowrap rounded-sm border border-info-border bg-info-soft px-2 py-0.5 font-mono text-[0.78rem] font-bold text-info max-md:max-w-[130px]"
               title={`Repository: ${m.repo}`}
             >
               <Glyph name="package" /> {m.repo}
             </span>
           )}
           {m.commitUrl === null ? (
-            <span className="deploy-commit rounded-sm border border-[rgb(var(--ae-accent-rgb)/0.25)] bg-[rgb(var(--ae-accent-rgb)/0.1)] px-2 py-0.5 text-[0.8rem] text-accent">
+            <span className="deploy-commit rounded-sm border border-accent-border bg-accent-soft px-2 py-0.5 text-[0.8rem] text-accent">
               {m.commit}
             </span>
           ) : (
@@ -168,7 +168,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
               href={m.commitUrl}
               target="_blank"
               rel="noopener"
-              className="deploy-commit-link inline-flex items-center gap-1 rounded-sm border border-[rgb(var(--ae-accent-rgb)/0.25)] bg-[rgb(var(--ae-accent-rgb)/0.1)] px-2 py-0.5 text-[0.8rem] font-bold text-accent no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-accent hover:bg-[rgb(var(--ae-accent-rgb)/0.18)] hover:text-ink motion-reduce:transition-none"
+              className="deploy-commit-link inline-flex items-center gap-1 rounded-sm border border-accent-border bg-accent-soft px-2 py-0.5 text-[0.8rem] font-bold text-accent no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-accent hover:bg-accent-soft hover:text-ink motion-reduce:transition-none"
               title="View commit on GitHub"
             >
               {m.commit} ↗
@@ -176,7 +176,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           )}
           {m.commitTime === null ? null : (
             <span
-              className="deploy-commit-time inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-[var(--ae-glass-hairline)] bg-surface-elevated px-[7px] py-0.5 font-[family-name:var(--font-mono)] text-[0.75rem] text-ink-muted"
+              className="deploy-commit-time inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-glass-hairline bg-surface-elevated px-[7px] py-0.5 font-mono text-[0.75rem] text-ink-muted"
               title={`Committed: ${m.commitTime.iso}`}
             >
               <Glyph name="clock" /> {m.commitTime.text}
@@ -187,7 +187,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
               href={m.runUrl}
               target="_blank"
               rel="noopener"
-              className="deploy-run-link inline-flex items-center gap-1 rounded-sm border border-[rgb(var(--ae-warn-rgb)/0.3)] bg-[rgb(var(--ae-warn-rgb)/0.1)] px-2 py-0.5 text-[0.75rem] font-bold text-warn no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-warn hover:bg-[rgb(var(--ae-warn-rgb)/0.2)] hover:text-ink motion-reduce:transition-none"
+              className="deploy-run-link inline-flex items-center gap-1 rounded-sm border border-warn-border bg-warn-soft px-2 py-0.5 text-[0.75rem] font-bold text-warn no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-warn hover:bg-warn-soft hover:text-ink motion-reduce:transition-none"
               title="Open GitHub Actions Run"
             >
               RUN LOGS ↗
@@ -244,11 +244,11 @@ export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { read
   return (
     <div
       className={`${m.className} ${cn(
-        'mb-2 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3.5 py-2 text-[0.8rem] transition-[background-color,border-color,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/50 hover:bg-surface-elevated motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+        'mb-2 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-glass-hairline bg-glass-card px-3.5 py-2 text-[0.8rem] transition-[background-color,border-color,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent-border hover:bg-surface-elevated motion-reduce:transition-none motion-reduce:hover:translate-y-0',
         COMPACT_STAGE_CLASS[stageKey],
       )}`}
     >
-      <span className="compact-commit font-[family-name:var(--font-mono)] font-bold text-accent">
+      <span className="compact-commit font-mono font-bold text-accent">
         {m.commit}
       </span>
       <span className="compact-title min-w-0 flex-1 truncate text-ink-muted">{m.title}</span>

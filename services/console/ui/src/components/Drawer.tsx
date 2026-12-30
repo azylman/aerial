@@ -177,7 +177,7 @@ function DrawerPanel({
           onTransitionCancel={onTransitionDone}
         >
           <div
-            className="sheet-handle hidden max-md:mx-auto max-md:mt-[10px] max-md:mb-1 max-md:block max-md:h-1 max-md:w-[38px] max-md:shrink-0 max-md:rounded-full max-md:bg-[var(--ae-border)]"
+            className="sheet-handle hidden max-md:mx-auto max-md:mt-[10px] max-md:mb-1 max-md:block max-md:h-1 max-md:w-[38px] max-md:shrink-0 max-md:rounded-full max-md:bg-border"
             aria-hidden="true"
           />
           <UiDrawer.Header className="drawer-header">

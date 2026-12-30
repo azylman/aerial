@@ -81,8 +81,8 @@ const TabButton = memo(function TabButton({
         active
           ? mobile
             ? 'active bg-surface-elevated text-ink'
-            : 'active bg-surface-elevated text-ink shadow-[inset_2px_0_0_var(--ae-accent)]'
-          : 'hover:bg-surface-elevated/60',
+            : 'active bg-surface-elevated text-ink before:pointer-events-none before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-full before:bg-accent'
+          : 'hover:bg-surface-muted',
       )}
       onClick={() => onSelect(tab.id)}
     >
@@ -99,7 +99,7 @@ const TabButton = memo(function TabButton({
                   'tab-badge rounded-sm px-[3px] py-px font-mono text-[0.5625rem] font-semibold leading-[1.1] whitespace-nowrap tabular-nums',
                   active
                     ? 'bg-surface text-ink'
-                    : 'bg-[var(--ae-glass-inset)] text-ink-muted',
+                    : 'bg-glass-inset text-ink-muted',
                 )}
               >
                 {formatCompactBadge(count)}
@@ -124,7 +124,7 @@ const TabButton = memo(function TabButton({
                 !collapsed &&
                   (active
                     ? 'bg-surface text-ink'
-                    : 'bg-[var(--ae-glass-inset)] text-ink-muted'),
+                    : 'bg-glass-inset text-ink-muted'),
               )}
             >
               {count}
@@ -187,7 +187,7 @@ export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }
         onKeyDown={handleKeyDown}
         className={
           mobile
-            ? 'hud-view-tabs hud-view-tabs-mobile fixed inset-x-0 bottom-0 z-[150] grid min-h-16 w-full grid-cols-6 border-0 border-t-[0.5px] border-solid border-t-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-1.5 pt-1 pb-[calc(4px+env(safe-area-inset-bottom,0px))] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[16px] md:hidden'
+            ? 'hud-view-tabs hud-view-tabs-mobile fixed inset-x-0 bottom-0 z-[150] grid min-h-16 w-full grid-cols-6 border-0 border-t-[0.5px] border-solid border-t-glass-hairline bg-glass-card px-1.5 pt-1 pb-[calc(4px+env(safe-area-inset-bottom,0px))] shadow-glass-sm backdrop-blur-[16px] md:hidden'
             : 'hud-view-tabs relative flex w-full flex-col items-stretch gap-1'
         }
         aria-label={mobile ? 'Command Center Views (Mobile)' : 'Command Center Views'}

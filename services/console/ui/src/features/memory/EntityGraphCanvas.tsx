@@ -518,10 +518,10 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                 const kindCls = kindClassName(entity.kind);
                 const accentFillClass = KIND_ACCENT_FILL_CLASS[normalizeEntityKind(entity.kind)] ?? 'fill-ink-muted';
                 const rectClass = isSelected
-                  ? 'entity-node-rect fill-[var(--ae-surface-elevated)] stroke-[var(--ae-accent)] stroke-[2.5px]'
+                  ? 'entity-node-rect fill-surface-elevated stroke-accent stroke-[2.5px]'
                   : isNeighbor
-                    ? 'entity-node-rect fill-[var(--ae-surface)] stroke-[var(--ae-info)] stroke-[2px] group-hover:stroke-[var(--ae-accent)] group-focus-visible:stroke-[var(--ae-accent)]'
-                    : 'entity-node-rect fill-[var(--ae-surface)] stroke-[var(--ae-border)] stroke-[1.5px] group-hover:stroke-[var(--ae-accent)] group-hover:stroke-[2px] group-focus-visible:stroke-[var(--ae-accent)] group-focus-visible:stroke-[2px]';
+                    ? 'entity-node-rect fill-surface stroke-info stroke-[2px] group-hover:stroke-accent group-focus-visible:stroke-accent'
+                    : 'entity-node-rect fill-surface stroke-border stroke-[1.5px] group-hover:stroke-accent group-hover:stroke-[2px] group-focus-visible:stroke-accent group-focus-visible:stroke-[2px]';
                 return (
                   <g
                     key={entity.id}
