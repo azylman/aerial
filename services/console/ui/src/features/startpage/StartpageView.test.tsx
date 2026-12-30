@@ -627,7 +627,7 @@ describe('StartpageView', () => {
     expect(screen.getByText('Node A')).toBeTruthy();
     expect(screen.queryByText('No services in this group')).toBeNull();
     expect(screen.queryByText('No bookmarks')).toBeNull();
-    const bookmarksRegion = screen.getByRole('region', { name: 'Bookmarks' });
+    const bookmarksRegion = screen.getByRole('region', { name: 'External links' });
     const statusLink = within(bookmarksRegion).getByRole('link', { name: /Status/ });
     expect(within(statusLink).getByText('ST')).toBeTruthy();
     expect(statusLink.getAttribute('target')).toBe('_blank');
@@ -673,7 +673,7 @@ describe('StartpageView', () => {
         bookmarks: [],
       }),
     );
-    expect(screen.queryByRole('region', { name: 'Bookmarks' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'External links' })).toBeNull();
 
     act(() => useConsoleStore.getState().failStartpageWidgets('refresh failed'));
     expect(screen.getByText('Showing last known startpage data')).toBeTruthy();
@@ -872,14 +872,14 @@ describe('StartpageView', () => {
     expect(compactSlot?.className).toContain('lg:col-span-3');
     expect(compactSlot?.querySelector('dl')?.className).not.toContain('sm:grid-cols-3');
 
-    // Quick launch dock: non-widget cards sorted by group.order with tile layout.
-    const dockSection = screen.getByRole('region', { name: 'Quick launch' });
+    // Services dock: non-widget cards sorted by group.order with tile layout.
+    const dockSection = screen.getByRole('region', { name: 'Services' });
     const dockCards = Array.from(dockSection.querySelectorAll('[data-card-id]'));
     expect(dockCards.map((el) => el.getAttribute('data-card-id'))).toEqual(['tile-a', 'tile-b']);
     expect(dockCards.every((el) => el.getAttribute('data-layout') === 'tile')).toBe(true);
 
-    // Bookmarks ribbon: ordered by group.order with external rel protection.
-    const bookmarksSection = screen.getByRole('region', { name: 'Bookmarks' });
+    // External links ribbon: ordered by group.order with external rel protection.
+    const bookmarksSection = screen.getByRole('region', { name: 'External links' });
     const bookmarkLinks = within(bookmarksSection).getAllByRole('link');
     expect(bookmarkLinks.map((a) => a.textContent)).toEqual(['Docs', 'Logs']);
     expect(bookmarkLinks[0]?.getAttribute('rel')).toBe('noopener noreferrer');
@@ -891,7 +891,7 @@ describe('StartpageView', () => {
     useConsoleStore.getState().setStartpageWidgets(SAMPLE_WIDGETS);
 
     const { rerender } = render(<StartpageView showHeader={false} searchQuery="plain" />);
-    expect(screen.getByRole('region', { name: 'Bookmarks' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'External links' })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Plain Link/ })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Live telemetry' })).toBeNull();
 
@@ -909,7 +909,45 @@ describe('StartpageView', () => {
     rerender(<StartpageView showHeader={false} searchQuery="zzznomatch" />);
     expect(screen.getByText('No matches for "zzznomatch"')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Live telemetry' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Quick launch' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Bookmarks' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Services' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'External links' })).toBeNull();
+  });
+
+  it('uses lg:grid-cols-3 for 9 non-widget tiles and lg:grid-cols-4 for 8 non-widget tiles', () => {
+    const makeTiles = (count: number): StartpageConfigResponse => ({
+      title: 'Homelab',
+      weather_enabled: false,
+      groups: [
+        {
+          name: 'Services',
+          order: 1,
+          columns: 4,
+          items: Array.from({ length: count }, (_, idx) => ({
+            id: `svc-${idx + 1}`,
+            name: `Service ${idx + 1}`,
+            href: `https://svc-${idx + 1}.example.test`,
+            has_health: false,
+          })),
+        },
+      ],
+      bookmarks: [],
+    });
+
+    useConsoleStore.getState().setStartpageConfig(makeTiles(9));
+    useConsoleStore.getState().setStartpageWidgets({ fetched_at: 't1', health: {}, widgets: {} });
+    const { rerender } = render(<StartpageView showHeader={false} />);
+
+    const nineSection = screen.getByRole('region', { name: 'Services' });
+    const nineGrid = nineSection.querySelector('.grid');
+    expect(nineGrid?.className).toContain('lg:grid-cols-3');
+    expect(nineGrid?.className).not.toContain('lg:grid-cols-4');
+
+    useConsoleStore.getState().setStartpageConfig(makeTiles(8));
+    rerender(<StartpageView showHeader={false} />);
+
+    const eightSection = screen.getByRole('region', { name: 'Services' });
+    const eightGrid = eightSection.querySelector('.grid');
+    expect(eightGrid?.className).toContain('lg:grid-cols-4');
+    expect(eightGrid?.className).not.toContain('lg:grid-cols-3');
   });
 });
