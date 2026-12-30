@@ -2,28 +2,6 @@
 @import "@aerial/ui/styles/theme.css";
 @source "../../../../web/ui/src";
 
-:root {
-  --ae-inset-fill: rgb(255 255 255 / 0.032);
-  --ae-device-code-bg: rgb(255 255 255 / 0.032);
-  --ae-subtle-ink: #b4bcd0;
-  --ae-squircle-specular: inset 0 1px 0 rgb(255 255 255 / 0.14);
-  --wizard-backdrop:
-    radial-gradient(760px 520px at 18% 8%, rgb(var(--ae-dark-mauve-rgb) / 0.22), transparent 68%),
-    radial-gradient(680px 480px at 84% 22%, rgb(var(--ae-dark-sapphire-rgb) / 0.16), transparent 68%),
-    radial-gradient(620px 420px at 50% 94%, rgb(var(--ae-dark-mauve-rgb) / 0.08), transparent 72%);
-}
-
-:root[data-theme='light'],
-html.light {
-  --ae-inset-fill: var(--ae-glass-inset);
-  --ae-device-code-bg: rgb(255 255 255 / 0.78);
-  --ae-subtle-ink: #475569;
-  --wizard-backdrop:
-    radial-gradient(780px 520px at 16% 6%, rgb(var(--ae-light-cobalt-rgb) / 0.15), transparent 68%),
-    radial-gradient(700px 480px at 86% 20%, rgb(129 140 248 / 0.15), transparent 68%),
-    radial-gradient(640px 440px at 52% 94%, rgb(56 189 248 / 0.12), transparent 72%);
-}
-
 @layer base {
   html {
     color-scheme: dark light;
@@ -37,8 +15,6 @@ html.light {
   body {
     min-height: 100dvh;
     background-color: var(--ae-canvas);
-    background-image: var(--wizard-backdrop);
-    background-attachment: fixed;
     color: var(--ae-ink);
     overscroll-behavior: contain;
   }

@@ -125,9 +125,9 @@ const COMBOBOX_INPUT_CLASS =
 const SECRET_GROUP_CLASS =
   'h-auto flex-1 min-w-0 border-[var(--ae-glass-hairline)] bg-surface-elevated text-ink focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/45';
 const LINK_BTN_SM_OK =
-  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok! no-underline! transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
+  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok no-underline transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const INVITE_CALLOUT_CLASS =
-  'mt-2 flex flex-col gap-2.5 rounded-xl border-[0.5px] border-warn/35 bg-[var(--ae-inset-fill)] px-3.5 py-3 shadow-[var(--ae-glass-highlight)]';
+  'mt-2 flex flex-col gap-2.5 rounded-xl border-[0.5px] border-warn/35 bg-[var(--ae-glass-inset)] px-3.5 py-3 shadow-[var(--ae-glass-highlight)]';
 const READINESS_ITEM_CLASS =
   'flex min-w-0 flex-wrap items-center gap-2 px-3.5 py-2.5 text-[0.84rem] leading-[1.35] text-ink';
 
@@ -532,7 +532,7 @@ export default function DiscordStep() {
             Discord Bot Token
           </Field.Label>
           <div className="flex items-center gap-1.5">
-            <span className="text-[0.74rem] text-[var(--ae-subtle-ink)]">Saved securely</span>
+            <span className="text-[0.74rem] text-ink-muted">Saved securely</span>
             {isConfigured ? (
               <Badge tone="ok" size="sm">
                 Configured
@@ -577,7 +577,7 @@ export default function DiscordStep() {
         <label htmlFor="discord-channel-id" className="text-[0.85rem] font-semibold text-ink">
           Default Discord Channel ID
         </label>
-        <span className="text-[0.74rem] text-[var(--ae-subtle-ink)]">Required</span>
+        <span className="text-[0.74rem] text-ink-muted">Required</span>
       </div>
       <div className="flex items-stretch gap-2">
         <Field.Root className="flex-1 min-w-0 gap-0">
@@ -627,7 +627,7 @@ export default function DiscordStep() {
 
   const readinessChecklist = (
     <ul
-      className="m-0 flex list-none flex-col overflow-hidden rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] p-0 shadow-[var(--ae-glass-highlight)]"
+      className="m-0 flex list-none flex-col overflow-hidden rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-0 shadow-[var(--ae-glass-highlight)]"
       aria-label="Discord setup readiness"
     >
       <li className={READINESS_ITEM_CLASS} data-state="done">
@@ -656,7 +656,7 @@ export default function DiscordStep() {
                 href={intentPortalUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="whitespace-nowrap text-[0.8rem] font-semibold text-warn! underline!"
+                className="whitespace-nowrap text-[0.8rem] font-semibold text-warn underline"
               >
                 Enable in Developer Portal ↗
               </a>
@@ -669,7 +669,7 @@ export default function DiscordStep() {
                 {intentChecking ? 'Checking…' : 'Recheck'}
               </Button>
             </div>
-            <p className="mt-0.5 mr-0 mb-0 ml-[23px] basis-full text-[0.78rem] leading-[1.4] text-[var(--ae-subtle-ink)]">
+            <p className="mt-0.5 mr-0 mb-0 ml-[23px] basis-full text-[0.78rem] leading-[1.4] text-ink-muted">
               Toggle Message Content Intent on, click <strong>Save Changes</strong>, then return here.
             </p>
           </>
@@ -704,7 +704,7 @@ export default function DiscordStep() {
             <label htmlFor="discord-channel-select" className="text-[0.85rem] font-semibold text-ink">
               Default Discord Channel
             </label>
-            <span className="text-[0.74rem] text-[var(--ae-subtle-ink)]">Required</span>
+            <span className="text-[0.74rem] text-ink-muted">Required</span>
           </div>
           <div className="flex items-stretch gap-2">
             <Combobox.Root
@@ -762,7 +762,7 @@ export default function DiscordStep() {
         </>
       ) : channelsLoading && !channelsLoaded ? (
         <div
-          className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.82rem] text-[var(--ae-subtle-ink)]"
+          className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.82rem] text-ink-muted"
           role="status"
         >
           Loading Discord servers and channels…
@@ -773,7 +773,7 @@ export default function DiscordStep() {
             <p className="m-0 text-[0.86rem] leading-[1.35] font-semibold text-ink">
               {botName} isn&apos;t in any Discord server yet.
             </p>
-            <p className="m-0 text-[0.82rem] leading-[1.4] text-[var(--ae-subtle-ink)]">
+            <p className="m-0 text-[0.82rem] leading-[1.4] text-ink-muted">
               Invite the bot to your server and return here—channels will appear automatically.
             </p>
           </div>
@@ -799,7 +799,7 @@ export default function DiscordStep() {
       ) : null}
       {channelLookup.kind === 'loading' ? (
         <div
-          className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.82rem] text-[var(--ae-subtle-ink)]"
+          className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.82rem] text-ink-muted"
           role="status"
         >
           Checking channel…
@@ -821,7 +821,7 @@ export default function DiscordStep() {
             <p className="m-0 text-[0.86rem] leading-[1.35] font-semibold text-ink">
               {botName} isn&apos;t in that server or can&apos;t access this channel yet.
             </p>
-            <p className="m-0 text-[0.82rem] leading-[1.4] text-[var(--ae-subtle-ink)]">
+            <p className="m-0 text-[0.82rem] leading-[1.4] text-ink-muted">
               {activeBot?.invite_url
                 ? 'Open the invite link to add the bot to your server (and grant channel access if it is a private channel), then check again.'
                 : 'Add the bot to your server (and grant channel access if it is a private channel), then check again.'}
@@ -848,7 +848,7 @@ export default function DiscordStep() {
           </div>
         </div>
       ) : null}
-      <p className="m-0 text-[0.82rem] text-[var(--ae-subtle-ink)]">
+      <p className="m-0 text-[0.82rem] text-ink-muted">
         Used for system alerts, test messages, starter routines, and app notifications.
       </p>
       <Disclosure summary="Enter channel ID manually">
@@ -872,7 +872,7 @@ export default function DiscordStep() {
           <h1 id="step-discord-heading" className={HERO_TITLE_CLASS}>
             {heroHeading}
           </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
             {heroSubtitle}
           </p>
         </div>
@@ -900,7 +900,7 @@ export default function DiscordStep() {
                       <span className="text-[0.88rem] font-semibold text-ok">
                         {activeBot.global_name || activeBot.username}
                       </span>
-                      <span className="font-mono text-[0.8rem] font-medium text-[var(--ae-subtle-ink)]">
+                      <span className="font-mono text-[0.8rem] font-medium text-ink-muted">
                         @{activeBot.username}
                       </span>
                     </div>
@@ -939,7 +939,7 @@ export default function DiscordStep() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="text-[0.78rem] text-[var(--ae-subtle-ink)]"
+                      className="text-[0.78rem] text-ink-muted"
                       onClick={() => setChannelEditorOpen(true)}
                     >
                       Change
@@ -960,7 +960,7 @@ export default function DiscordStep() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="text-[0.78rem] text-[var(--ae-subtle-ink)]"
+                          className="text-[0.78rem] text-ink-muted"
                           onClick={() => setChannelEditorOpen(false)}
                         >
                           Done
@@ -983,7 +983,7 @@ export default function DiscordStep() {
                             #{resolvedChannel.name}
                             {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
                           </span>
-                          <span className="font-mono text-[0.8rem] font-medium text-[var(--ae-subtle-ink)]">
+                          <span className="font-mono text-[0.8rem] font-medium text-ink-muted">
                             {trimmedChannelId}
                           </span>
                         </div>
@@ -1048,7 +1048,7 @@ export default function DiscordStep() {
                 {tokenForm}
 
                 <Disclosure summary="Need help getting a Discord bot token?">
-                  <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-[var(--ae-subtle-ink)]">
+                  <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-ink-muted">
                     <li>
                       Open the{' '}
                       <a
