@@ -573,7 +573,7 @@ export default function EnginesStep() {
           <h1 id="step-engines-heading" className={HERO_TITLE_CLASS}>
             Choose Your AI Brain
           </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
             Pick your default AI engine and sign in with your browser, or paste a credential manually.
             Your credentials are saved securely and never shown again.
           </p>
@@ -639,7 +639,7 @@ export default function EnginesStep() {
                             </Badge>
                           ) : null}
                         </div>
-                        <div className="text-[0.78rem] text-[var(--ae-subtle-ink)]">
+                        <div className="text-[0.78rem] text-ink-muted">
                           {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
                         </div>
                       </div>
@@ -703,7 +703,7 @@ export default function EnginesStep() {
 
                     {isSelectedSignedIn ? (
                       <>
-                        <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                        <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
                           {isSelectedBrowserSignedIn
                             ? `Browser sign-in completed for ${selectedEngine.display_name}. Your credentials are saved securely.`
                             : `Credentials are saved securely for ${selectedEngine.display_name}.`}
@@ -735,7 +735,7 @@ export default function EnginesStep() {
                             <p className="m-0 text-[0.88rem] leading-[1.35] font-bold text-ink">
                               {expired ? 'Sign-in link expired' : 'Sign-in could not be completed'}
                             </p>
-                            <p className="m-0 text-[0.82rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                            <p className="m-0 text-[0.82rem] leading-[1.45] text-ink-muted">
                               {expired
                                 ? selectedEngine.id === 'agy'
                                   ? 'Antigravity sign-in links expire after 60 seconds. Start a fresh sign-in link to continue.'
@@ -796,7 +796,7 @@ export default function EnginesStep() {
                                 {openedAuthPage ? '✓' : '1'}
                               </span>
                               <div className="flex min-w-0 flex-1 flex-col gap-2">
-                                <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                                <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
                                   Open the sign-in page and approve access in the new tab.
                                 </p>
                                 <div className="flex flex-wrap items-center gap-2.5">
@@ -806,8 +806,8 @@ export default function EnginesStep() {
                                     rel="noopener noreferrer"
                                     className={
                                       openedAuthPage
-                                        ? 'btn-secondary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--ae-glass-hairline)] bg-surface-elevated px-3.5 text-xs font-semibold text-ink! no-underline! transition-[border-color,opacity,transform] duration-150 ease-out hover:border-accent/60 hover:no-underline! active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
-                                        : 'btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas! no-underline! shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-150 ease-out hover:opacity-95 hover:no-underline! active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
+                                        ? 'btn-secondary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--ae-glass-hairline)] bg-surface-elevated px-3.5 text-xs font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-150 ease-out hover:border-accent/60 hover:no-underline active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
+                                        : 'btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-150 ease-out hover:opacity-95 hover:no-underline active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
                                     }
                                     onClick={() => setOpenedAuthPage(true)}
                                   >
@@ -829,7 +829,7 @@ export default function EnginesStep() {
                               {activeLogin.auth_url ? '2' : '1'}
                             </span>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
-                              <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                              <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
                                 Copy the authorization code shown after signing in and paste it here:
                               </p>
                               <form
@@ -882,10 +882,10 @@ export default function EnginesStep() {
                               {copiedDeviceStep ? '✓' : '1'}
                             </span>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
-                              <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                              <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
                                 Copy this one-time code:
                               </p>
-                              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-device-code-bg)] px-3.5 py-3">
+                              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-3.5 py-3">
                                 <span className="font-mono text-[1.25rem] font-bold tracking-[0.14em] text-ink">
                                   {deviceCode}
                                 </span>
@@ -914,7 +914,7 @@ export default function EnginesStep() {
                               2
                             </span>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
-                              <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                              <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
                                 Open the sign-in page and enter the code above.
                               </p>
                               {activeLogin.auth_url ? (
@@ -923,7 +923,7 @@ export default function EnginesStep() {
                                     href={activeLogin.auth_url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas! no-underline! shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-95 hover:no-underline!"
+                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-95 hover:no-underline"
                                   >
                                     Open Sign-In Page ↗
                                   </a>
@@ -948,7 +948,7 @@ export default function EnginesStep() {
                               1
                             </span>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
-                              <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                              <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
                                 Open the sign-in page and approve access in the new tab.
                               </p>
                               {activeLogin.auth_url ? (
@@ -957,7 +957,7 @@ export default function EnginesStep() {
                                     href={activeLogin.auth_url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas! no-underline! shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-95 hover:no-underline!"
+                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-95 hover:no-underline"
                                   >
                                     Open Sign-In Page ↗
                                   </a>
@@ -978,7 +978,7 @@ export default function EnginesStep() {
                       )
                     ) : (
                       <>
-                        <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                        <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
                           Sign in directly in your browser. Your credentials are saved securely and
                           never shown again.
                         </p>
@@ -1016,7 +1016,7 @@ export default function EnginesStep() {
                               >
                                 {label}
                               </Field.Label>
-                              <span className="text-[0.74rem] text-[var(--ae-subtle-ink)]">
+                              <span className="text-[0.74rem] text-ink-muted">
                                 Saved securely
                               </span>
                             </div>

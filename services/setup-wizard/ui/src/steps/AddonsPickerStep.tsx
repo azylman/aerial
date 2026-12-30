@@ -26,7 +26,7 @@ const HERO_TITLE_CLASS =
   "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 
 const TILE_BASE_CLASS =
-  'group relative flex cursor-pointer appearance-none rounded-2xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] text-ink shadow-[var(--ae-glass-highlight)] transition-[border-color,background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/55 active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+  'group relative flex cursor-pointer appearance-none rounded-2xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] text-ink shadow-[var(--ae-glass-highlight)] transition-[border-color,background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/55 active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const TILE_SELECTED_CLASS = 'border-accent bg-accent/12';
 
@@ -177,7 +177,7 @@ export default function AddonsPickerStep() {
           <h1 id="step-addons-picker-heading" className={HERO_TITLE_CLASS}>
             Connect Your Apps
           </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
             Select any apps you want to set up now — you can change this at any time, or ask{' '}
             {assistantName.trim() || 'Aerial'} to set it up for you when we finish. We&apos;ll walk
             through them one by one.
@@ -235,7 +235,7 @@ export default function AddonsPickerStep() {
                     <span className="text-[0.9rem] font-semibold tracking-[-0.015em]">
                       {addon.display_name}
                     </span>
-                    <span className="text-[0.75rem] text-[var(--ae-subtle-ink)]">{sub}</span>
+                    <span className="text-[0.75rem] text-ink-muted">{sub}</span>
                     {configured ? (
                       <span className="inline-flex items-center gap-[5px] text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']">
                         Configured
@@ -273,7 +273,7 @@ export default function AddonsPickerStep() {
                 <span className="text-[0.9rem] font-semibold tracking-[-0.015em]">
                   Add your own
                 </span>
-                <span className="text-[0.75rem] text-[var(--ae-subtle-ink)]">
+                <span className="text-[0.75rem] text-ink-muted">
                   Custom app or integration
                 </span>
               </span>

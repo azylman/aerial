@@ -217,17 +217,17 @@ const summary = (success_rate_24h: number, total_runs_24h: number): ScheduleSumm
 
 describe('successRate', () => {
   it.each([
-    { name: 'before data', summary: null, want: { text: '100.0%', className: 'value text-success' } },
+    { name: 'before data', summary: null, want: { text: '100.0%', className: 'text-ok' } },
     {
       name: 'partial summary',
       summary: { total_active: 3 } as ScheduleSummaryMetrics,
-      want: { text: '100.0%', className: 'value text-success' },
+      want: { text: '100.0%', className: 'text-ok' },
     },
-    { name: 'healthy', summary: summary(94, 50), want: { text: '94.0%', className: 'value text-success' } },
-    { name: 'boundary 90', summary: summary(90, 50), want: { text: '90.0%', className: 'value text-success' } },
-    { name: 'amber', summary: summary(80.25, 50), want: { text: '80.3%', className: 'value schedules-rate-amber' } },
-    { name: 'boundary 75', summary: summary(75, 50), want: { text: '75.0%', className: 'value schedules-rate-amber' } },
-    { name: 'failing', summary: summary(40, 50), want: { text: '40.0%', className: 'value text-danger' } },
+    { name: 'healthy', summary: summary(94, 50), want: { text: '94.0%', className: 'text-ok' } },
+    { name: 'boundary 90', summary: summary(90, 50), want: { text: '90.0%', className: 'text-ok' } },
+    { name: 'amber', summary: summary(80.25, 50), want: { text: '80.3%', className: 'text-warn' } },
+    { name: 'boundary 75', summary: summary(75, 50), want: { text: '75.0%', className: 'text-warn' } },
+    { name: 'failing', summary: summary(40, 50), want: { text: '40.0%', className: 'text-danger' } },
   ])('$name', ({ summary: s, want }) => {
     expect(successRate(s)).toEqual(want);
   });

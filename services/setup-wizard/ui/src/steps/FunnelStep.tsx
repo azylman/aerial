@@ -38,10 +38,10 @@ const HERO_TITLE_CLASS =
   "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 
 const COMPARE_CARD_CLASS =
-  'flex min-w-0 flex-col gap-2 rounded-[14px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] px-4 py-3.5 shadow-[var(--ae-glass-highlight)]';
+  'flex min-w-0 flex-col gap-2 rounded-[14px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-4 py-3.5 shadow-[var(--ae-glass-highlight)]';
 
 const COMPARE_LIST_CLASS =
-  'm-0 flex list-disc flex-col gap-[5px] pl-[18px] text-[0.82rem] leading-[1.4] text-[var(--ae-subtle-ink)]';
+  'm-0 flex list-disc flex-col gap-[5px] pl-[18px] text-[0.82rem] leading-[1.4] text-ink-muted';
 
 export function validateTailscaleAuthKey(raw: string): KeyValidation {
   const trimmed = raw.trim();
@@ -429,7 +429,7 @@ export default function FunnelStep() {
           <h1 id="step-funnel-heading" className={HERO_TITLE_CLASS}>
             Public Webhooks
           </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
             {isCollapsedSaved
               ? 'Your assistant has a secure public HTTPS address for incoming webhooks without exposing private dashboards.'
               : provider === 'cloudflared'
@@ -449,7 +449,7 @@ export default function FunnelStep() {
               }
             }}
             aria-label="Webhook provider"
-            className="mx-auto flex w-full max-w-[420px] gap-1 border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] p-1"
+            className="mx-auto flex w-full max-w-[420px] gap-1 border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-1"
           >
             <Toggle value="tailscale" className="h-auto flex-1 px-3 py-2 text-[0.84rem] font-semibold">
               Tailscale Funnel
@@ -682,7 +682,7 @@ export default function FunnelStep() {
               </Field.Root>
 
               <Disclosure summary="Need help creating a Cloudflare Tunnel?">
-                <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-[var(--ae-subtle-ink)]">
+                <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-ink-muted">
                   <li>
                     Open{' '}
                     <a href="https://one.dash.cloudflare.com/" target="_blank" rel="noreferrer">
@@ -759,10 +759,10 @@ export default function FunnelStep() {
               </Field.Root>
 
               <Disclosure summary="Need help getting a Tailscale auth key?">
-                <p className="mt-2.5 mb-0 text-[0.82rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                <p className="mt-2.5 mb-0 text-[0.82rem] leading-[1.45] text-ink-muted">
                   New to Tailscale? A free account works out of the box.
                 </p>
-                <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-[var(--ae-subtle-ink)]">
+                <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-ink-muted">
                   <li>
                     <strong>Sign in &amp; enable HTTPS:</strong> Open{' '}
                     <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer">
@@ -818,7 +818,7 @@ export default function FunnelStep() {
                       >
                         Funnel Hostname (optional)
                       </Field.Label>
-                      <span className="text-[0.74rem] text-[var(--ae-subtle-ink)]">
+                      <span className="text-[0.74rem] text-ink-muted">
                         Defaults to {DEFAULT_HOSTNAME}
                       </span>
                     </div>
