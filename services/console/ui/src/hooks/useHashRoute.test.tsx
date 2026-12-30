@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type TabId, useConsoleStore } from '../store/store';
 import { hashForTab, initRouteFromLocation, isConsoleRoute, tabFromHash, useHashRoute } from './useHashRoute';
 
@@ -92,5 +92,44 @@ describe('useHashRoute', () => {
     // After unmount neither direction is wired up any more.
     act(() => useConsoleStore.getState().setActiveTab(wantTab === 'tasks' ? 'memory' : 'tasks'));
     expect(window.location.hash).toBe(wantHash);
+  });
+
+  it('canonicalises empty mount hash via replaceState without pushing a history entry', () => {
+    window.history.replaceState({ from: 'startpage' }, '', '/console/?foo=1');
+    const historyLengthBefore = window.history.length;
+    const replaceSpy = vi.spyOn(window.history, 'replaceState');
+    initRouteFromLocation();
+
+    const { unmount } = renderHook(() => useHashRoute());
+
+    expect(window.location.pathname).toBe('/console/');
+    expect(window.location.search).toBe('?foo=1');
+    expect(window.location.hash).toBe('#telemetry');
+    expect(window.history.length).toBe(historyLengthBefore);
+    expect(replaceSpy).toHaveBeenCalledWith({ from: 'startpage' }, '', '/console/?foo=1#telemetry');
+
+    replaceSpy.mockRestore();
+    unmount();
+  });
+
+  it('canonicalises unknown hashchange via replaceState without pushing a history entry', () => {
+    window.history.replaceState(null, '', '/console/#tasks');
+    initRouteFromLocation();
+    const { result, unmount } = renderHook(() => useHashRoute());
+    const historyLengthBefore = window.history.length;
+    const replaceSpy = vi.spyOn(window.history, 'replaceState');
+
+    act(() => {
+      window.history.replaceState(null, '', '/console/#junk');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+    expect(result.current).toBe('telemetry');
+    expect(window.location.hash).toBe('#telemetry');
+    expect(window.history.length).toBe(historyLengthBefore);
+    expect(replaceSpy).toHaveBeenLastCalledWith(null, '', '/console/#telemetry');
+
+    replaceSpy.mockRestore();
+    unmount();
   });
 });
