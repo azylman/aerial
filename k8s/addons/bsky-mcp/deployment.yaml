@@ -128,7 +128,6 @@ spec:
                   - eri
                   - eri-restate
                   - agentgateway
-                  - gatus
                   - vmsingle
       ports:
         - port: 8080

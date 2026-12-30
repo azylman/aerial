@@ -122,7 +122,6 @@ spec:
                   - eri
                   - eri-restate
                   - coven
-                  - gatus
                   - vmsingle
         - podSelector:
             matchLabels:
@@ -155,9 +154,6 @@ spec:
         - podSelector:
             matchLabels:
               gateway.networking.k8s.io/gateway-name: lan-gateway
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: gatus
       ports:
         - port: 3000
           protocol: TCP

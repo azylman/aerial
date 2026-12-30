@@ -147,7 +147,6 @@ spec:
                   - prospera
                   - setup-wizard
                   - vmsingle
-                  - gatus
       ports:
         - port: 8000
           protocol: TCP

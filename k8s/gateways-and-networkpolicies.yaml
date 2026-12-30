@@ -376,8 +376,6 @@ spec:
                   - kernel-browser
                   - console
                   - perses
-                  - vision
-                  - gatus
                   - prospera
                   - egress-proxy
                   - preview
@@ -420,9 +418,6 @@ spec:
               app.kubernetes.io/name: cloudflared
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: gatus
-        - podSelector:
-            matchLabels:
               app.kubernetes.io/name: tailscale-funnel
       ports:
         - port: 4021
@@ -441,7 +436,7 @@ spec:
 # collector-only. The HTTP port (10428) serves both OTLP HTTP ingest and the
 # query API, so it is limited to the collector plus read-only consumers:
 # Perses, victoriatraces-mcp, the lan-gateway data plane (vtraces.lan), the
-# vmsingle scraper, and the gatus/console health probes.
+# vmsingle scraper, and the console health probes.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -466,7 +461,6 @@ spec:
                   - perses
                   - victoriatraces-mcp
                   - vmsingle
-                  - gatus
                   - console
         - podSelector:
             matchLabels:
@@ -498,9 +492,6 @@ spec:
                   - console
                   - prospera
                   - vmsingle
-                  - vision
-                  - vision-restate
-                  - gatus
                   - eri
                   - eri-restate
                   - transcripts
@@ -510,22 +501,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: coverage-ingest
-      ports:
-        - port: 8080
-          protocol: TCP
-    - from:
-        - podSelector:
-            matchLabels:
               app.kubernetes.io/name: setup-wizard
-      ports:
-        - port: 8080
-          protocol: TCP
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: runner
-              actions.github.com/scale-set-name: deploy-runner-aerial-config
       ports:
         - port: 8080
           protocol: TCP
@@ -566,8 +542,6 @@ spec:
                   - eri-restate
                   - coven
                   - vmsingle
-                  - gatus
-                  - coverage-ingest
       ports:
         - port: 4030
           protocol: TCP
@@ -611,9 +585,7 @@ spec:
                   - agentgateway
                   - console
                   - prospera
-                  - gatus
                   - vmsingle
-                  - coverage-ingest
       ports:
         - port: 4008
           protocol: TCP
@@ -638,7 +610,6 @@ spec:
                 values:
                   - agentgateway
                   - vmsingle
-                  - gatus
       ports:
         - port: 8080
           protocol: TCP
@@ -663,7 +634,6 @@ spec:
                 values:
                   - agentgateway
                   - vmsingle
-                  - gatus
       ports:
         - port: 8080
           protocol: TCP
@@ -694,7 +664,6 @@ spec:
                 values:
                   - agentgateway
                   - vmsingle
-                  - gatus
       ports:
         - port: 8080
           protocol: TCP
@@ -737,9 +706,7 @@ spec:
                   - vanadis-restate
                   - vanadis-nats
                   - console
-                  - gatus
                   - vmsingle
-                  - coverage-ingest
   podSelector:
     matchLabels:
       app.kubernetes.io/name: vanadis
@@ -781,11 +748,7 @@ spec:
                   - synapse
                   - coven
                   - console
-                  - vision
-                  - vision-restate
-                  - gatus
                   - vmsingle
-                  - coverage-ingest
                   - setup-wizard
   podSelector:
     matchLabels:
@@ -824,8 +787,6 @@ spec:
                 values:
                   - eri
                   - vmsingle
-                  - gatus
-                  - coverage-ingest
                   - setup-wizard
       ports:
         - port: 4028
@@ -885,10 +846,7 @@ spec:
                   - synapse
                   - eri
                   - console
-                  - vision
-                  - vision-restate
                   - vmsingle
-                  - gatus
                   - eri-restate
         - namespaceSelector: {}
           podSelector:
@@ -969,8 +927,6 @@ spec:
                 operator: In
                 values:
                   - vmsingle
-                  - gatus
-                  - coverage-ingest
       ports:
         - port: 4031
           protocol: TCP
@@ -1053,7 +1009,6 @@ spec:
                   - coven
                   - docket-mcp
                   - vmsingle
-                  - gatus
       ports:
         - port: 8080
           protocol: TCP
@@ -1107,6 +1062,4 @@ spec:
                   - eri
                   - eri-restate
                   - vmsingle
-                  - gatus
                   - console
-                  - coverage-ingest
