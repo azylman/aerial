@@ -434,7 +434,7 @@ export const OperationsDashboard: Story = {
 
           <div className="flex flex-col gap-4">
             <EmptyState
-              variant="card"
+              variant="dashed"
               size="sm"
               icon={EMPTY_ALERTS_ICON}
               title="Zero active incidents"

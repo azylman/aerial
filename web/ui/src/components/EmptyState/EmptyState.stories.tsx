@@ -18,7 +18,7 @@ const meta: Meta<typeof EmptyState> = {
   title: 'Primitives/EmptyState',
   component: EmptyState,
   args: {
-    variant: 'card',
+    variant: 'dashed',
     size: 'md',
     title: 'No schedules found',
     description: 'Create a recurring schedule or one-shot reminder to see it listed here.',
@@ -26,7 +26,7 @@ const meta: Meta<typeof EmptyState> = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['card', 'inline', 'dashed'],
+      options: ['dashed', 'inline'],
     },
     size: {
       control: 'select',
@@ -66,7 +66,7 @@ export const DashedFilterEmpty: Story = {
 
 export const HorizontalIdleCard: Story = {
   args: {
-    variant: 'card',
+    variant: 'dashed',
     layout: 'horizontal',
     size: 'sm',
     pulse: true,

@@ -6,7 +6,7 @@ import { EmptyState, type EmptyStateVariant } from './EmptyState';
 afterEach(cleanup);
 
 describe('EmptyState', () => {
-  it('renders vertical card defaults with md size and no status role', () => {
+  it('renders vertical dashed defaults with md size and no status role', () => {
     render(
       <EmptyState
         data-testid="empty"
@@ -15,7 +15,7 @@ describe('EmptyState', () => {
       />,
     );
     const el = screen.getByTestId('empty');
-    expect(el.getAttribute('data-variant')).toBe('card');
+    expect(el.getAttribute('data-variant')).toBe('dashed');
     expect(el.getAttribute('data-size')).toBe('md');
     expect(el.getAttribute('data-layout')).toBe('vertical');
     expect(el.getAttribute('role')).toBeNull();
@@ -25,7 +25,6 @@ describe('EmptyState', () => {
   });
 
   it.each<[EmptyStateVariant, string]>([
-    ['card', 'vertical'],
     ['dashed', 'vertical'],
     ['inline', 'horizontal'],
   ])('maps variant=%s default layout to %s', (variant, expectedLayout) => {

@@ -292,7 +292,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                   key={build.id}
                   value={build.id}
                   className={cn(
-                    'overview-build-row box-border flex w-full cursor-default flex-col items-stretch rounded-[10px] border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/45 hover:bg-surface hover:shadow-[var(--ae-card-shadow-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    'overview-build-row box-border flex w-full cursor-default flex-col items-stretch rounded-[10px] border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/45 hover:bg-surface hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
                     i === 0 && 'dag-box border-l-[3px] border-l-accent',
                     expanded && 'expanded border-accent hover:border-accent',
                   )}
@@ -439,7 +439,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                   key={item.id}
                   value={item.id}
                   className={cn(
-                    'overview-schedule-row box-border flex w-full flex-col items-stretch rounded-[10px] border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/45 hover:bg-surface hover:shadow-[var(--ae-card-shadow-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    'overview-schedule-row box-border flex w-full flex-col items-stretch rounded-[10px] border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/45 hover:bg-surface hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
                     expanded && 'expanded border-accent hover:border-accent',
                   )}
                 >

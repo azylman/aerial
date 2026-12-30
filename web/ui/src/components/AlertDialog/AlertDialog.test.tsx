@@ -113,6 +113,7 @@ describe('AlertDialog', () => {
 
     const defaultPopup = screen.getByTestId('alert-popup');
     expect(defaultPopup.getAttribute('data-animated')).toBeNull();
+    expect(defaultPopup.className).toContain('backdrop-blur-md');
     expect(defaultPopup.className).toContain('transition-[opacity,scale]');
     expect(defaultPopup.className).toContain('duration-200');
     expect(defaultPopup.className).toContain('ease-out');
@@ -144,6 +145,7 @@ describe('AlertDialog', () => {
     expect(instantPopup.getAttribute('data-animated')).toBe('false');
     expect(instantPopup.getAttribute('data-prevent-screen-swipe')).toBe('true');
     expect(instantPopup.classList.contains('transition-none')).toBe(true);
+    expect(instantPopup.className).not.toContain('backdrop-blur-md');
     expect(instantPopup.className).not.toContain('transition-[');
     expect(instantPopup.className).not.toContain('duration-');
     expect(instantPopup.className).not.toContain('ease-');
@@ -163,7 +165,9 @@ describe('AlertDialog', () => {
     );
     expect(screen.getByTestId('alert-bd-override').getAttribute('data-animated')).toBe('false');
     expect(screen.getByTestId('alert-bd-override').className).not.toContain('backdrop-blur-sm');
-    expect(screen.getByTestId('alert-popup-override').getAttribute('data-animated')).toBe('false');
-    expect(screen.getByTestId('alert-popup-override').classList.contains('transition-none')).toBe(true);
+    const overridePopup = screen.getByTestId('alert-popup-override');
+    expect(overridePopup.getAttribute('data-animated')).toBe('false');
+    expect(overridePopup.classList.contains('transition-none')).toBe(true);
+    expect(overridePopup.className).not.toContain('backdrop-blur-md');
   });
 });

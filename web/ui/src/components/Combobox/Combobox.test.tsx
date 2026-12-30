@@ -218,6 +218,7 @@ describe('Combobox', () => {
     );
     const defaultPopup = screen.getByTestId('combo-default');
     expect(defaultPopup.getAttribute('data-animated')).toBeNull();
+    expect(defaultPopup.className).toContain('backdrop-blur-md');
     expect(defaultPopup.className).toContain('transition-[opacity,scale]');
     expect(defaultPopup.className).toContain('duration-150');
     expect(defaultPopup.className).toContain('ease-out');
