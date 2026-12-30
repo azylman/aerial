@@ -7,7 +7,7 @@ const meta: Meta<typeof Card> = {
   title: 'Primitives/Card',
   component: Card,
   args: {
-    variant: 'surface',
+    variant: 'default',
     size: 'md',
     tone: 'default',
     interactive: false,
@@ -16,7 +16,7 @@ const meta: Meta<typeof Card> = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['surface', 'elevated', 'glass', 'recessed'],
+      options: ['default', 'recessed'],
     },
     size: {
       control: 'select',
@@ -66,18 +66,12 @@ export const Default: Story = {
 
 export const Variants: Story = {
   render: () => (
-    <div className="grid max-w-5xl grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-      <Card variant="surface">
-        <CardHeader>Surface</CardHeader>
-        <CardBody className="text-ink-muted">Standard card container on canvas.</CardBody>
-      </Card>
-      <Card variant="elevated">
-        <CardHeader>Elevated</CardHeader>
-        <CardBody className="text-ink-muted">Raised surface with soft depth shadow.</CardBody>
-      </Card>
-      <Card variant="glass">
-        <CardHeader>Glass</CardHeader>
-        <CardBody className="text-ink-muted">Translucent blurred panel using glass tokens.</CardBody>
+    <div className="grid max-w-3xl grid-cols-1 gap-4 md:grid-cols-2">
+      <Card variant="default">
+        <CardHeader>Default</CardHeader>
+        <CardBody className="text-ink-muted">
+          Translucent card surface with hairline highlight and no backdrop blur.
+        </CardBody>
       </Card>
       <Card variant="recessed">
         <CardHeader>Recessed</CardHeader>

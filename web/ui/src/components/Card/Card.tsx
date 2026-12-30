@@ -1,7 +1,15 @@
 import { createContext, useContext, type ComponentPropsWithRef } from 'react';
 import { cn } from '../../lib/cn';
 
-export type CardVariant = 'surface' | 'elevated' | 'glass' | 'recessed';
+export type CardVariant =
+  | 'default'
+  | 'recessed'
+  /** @deprecated Use `'default'`. */
+  | 'surface'
+  /** @deprecated Use `'default'`. */
+  | 'elevated'
+  /** @deprecated Use `'default'`. */
+  | 'glass';
 export type CardSize = 'sm' | 'md';
 export type CardTone = 'default' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
 
@@ -27,11 +35,14 @@ export interface CardFooterProps extends ComponentPropsWithRef<'div'> {
   size?: CardSize;
 }
 
+const DEFAULT_VARIANT_CLASSES =
+  'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)]';
+
 const VARIANT_CLASSES: Record<CardVariant, string> = {
-  surface: 'border-border bg-surface bg-[image:var(--ae-surface-sheen)] text-ink shadow-[var(--ae-card-shadow)]',
-  elevated: 'border-border bg-surface-elevated bg-[image:var(--ae-surface-sheen)] text-ink shadow-[var(--ae-card-shadow)]',
-  glass:
-    'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink backdrop-blur-md shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)]',
+  default: DEFAULT_VARIANT_CLASSES,
+  surface: DEFAULT_VARIANT_CLASSES,
+  elevated: DEFAULT_VARIANT_CLASSES,
+  glass: DEFAULT_VARIANT_CLASSES,
   recessed: 'border-border bg-canvas text-ink shadow-none',
 };
 
@@ -60,7 +71,7 @@ const FOOTER_SIZE_CLASSES: Record<CardSize, string> = {
 };
 
 export function Card({
-  variant = 'surface',
+  variant = 'default',
   size = 'md',
   tone = 'default',
   interactive = false,

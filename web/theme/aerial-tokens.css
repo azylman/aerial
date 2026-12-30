@@ -136,7 +136,7 @@ html.dark,
     --ae-warn-rgb: var(--ae-dark-warn-rgb);
     --ae-danger-rgb: var(--ae-dark-danger-rgb);
 
-    --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.72);
+    --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.86);
     --ae-glass-hairline: rgb(255 255 255 / 0.13);
     --ae-glass-inset: rgb(255 255 255 / 0.05);
     --ae-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.12);

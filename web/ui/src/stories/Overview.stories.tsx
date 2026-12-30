@@ -129,7 +129,7 @@ function KitchenSinkPreview() {
           title="Actions & Controls"
           subtitle="Buttons, icon actions, segmented toggles, and binary switches."
         />
-        <Card variant="surface">
+        <Card variant="default">
           <CardBody className="flex flex-col gap-5">
             <div className="flex flex-wrap items-center gap-3">
               <Button variant="primary">Primary</Button>
@@ -165,7 +165,7 @@ function KitchenSinkPreview() {
           subtitle="Badges, banners, determinate and indeterminate progress, spinners, skeletons, and empty states."
         />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Card variant="surface">
+          <Card variant="default">
             <CardHeader>
               <span>Badges &amp; Banners</span>
               <Spinner size="sm" />
@@ -193,7 +193,7 @@ function KitchenSinkPreview() {
             </CardBody>
           </Card>
 
-          <Card variant="surface">
+          <Card variant="default">
             <CardHeader>
               <span>Progress, Skeletons &amp; Empty States</span>
             </CardHeader>
@@ -248,7 +248,7 @@ function KitchenSinkPreview() {
           title="Form Inputs & Selection"
           subtitle="Fields, password inputs, selects, comboboxes, sliders, and radio cards."
         />
-        <Card variant="surface">
+        <Card variant="default">
           <CardBody className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="flex flex-col gap-4">
               <Field.Root>
@@ -359,29 +359,23 @@ function KitchenSinkPreview() {
           title="Surfaces, Navigation & Overlays"
           subtitle="Card elevations, toolbars, tabs, disclosure widgets, and modal/drawer triggers."
         />
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Card variant="surface">
-            <CardHeader>Surface Card</CardHeader>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <Card variant="default">
+            <CardHeader>Default Card</CardHeader>
             <CardBody className="text-sm text-ink-muted">
-              Primary container surface against the canvas background.
+              Translucent container surface with hairline highlight and no backdrop blur.
             </CardBody>
           </Card>
-          <Card variant="elevated">
-            <CardHeader>Elevated Card</CardHeader>
+          <Card variant="recessed">
+            <CardHeader>Recessed Card</CardHeader>
             <CardBody className="text-sm text-ink-muted">
-              Raised surface with subtle depth for emphasized panels.
-            </CardBody>
-          </Card>
-          <Card variant="glass">
-            <CardHeader>Glass Card</CardHeader>
-            <CardBody className="text-sm text-ink-muted">
-              Translucent panel with hairline highlight and blur.
+              Flat inset canvas surface for nested panels and grouped controls.
             </CardBody>
           </Card>
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Card variant="surface">
+          <Card variant="default">
             <CardBody className="flex flex-col gap-4">
               <Toolbar.Root aria-label="Quick actions">
                 <Toolbar.Group aria-label="Execution">
@@ -480,7 +474,7 @@ function KitchenSinkPreview() {
             </CardFooter>
           </Card>
 
-          <Card variant="surface">
+          <Card variant="default">
             <CardBody className="flex flex-col gap-4">
               <Accordion.Root defaultValue={['runtime']}>
                 <Accordion.Item value="runtime">
@@ -560,7 +554,7 @@ export const TokensAndSurfaces: Story = {
         ))}
       </div>
 
-      <Card variant="surface">
+      <Card variant="default">
         <CardHeader>
           <span>Typography &amp; Tabular Numerals</span>
           <Badge tone="info" size="sm">
