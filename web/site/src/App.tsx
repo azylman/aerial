@@ -429,7 +429,7 @@ export function App() {
               type="button"
               variant="secondary"
               size="sm"
-              className="h-8 w-8 justify-center rounded-lg border-border bg-canvas p-0 text-[0.8125rem] font-semibold text-ink-muted hover:border-accent hover:bg-surface-elevated hover:text-ink sm:w-auto sm:min-w-[12rem] sm:justify-start sm:gap-2 sm:px-3 sm:py-[0.4rem] lg:min-w-[18rem]"
+              className="h-8 w-8 justify-center p-0 text-[0.8125rem] font-semibold sm:w-auto sm:min-w-[12rem] sm:justify-start sm:gap-2 sm:px-3 sm:py-[0.4rem] lg:min-w-[18rem]"
               onClick={() => setIsSearchOpen(true)}
               aria-label="Search docs"
               data-testid="navbar-search-btn"
@@ -478,7 +478,7 @@ export function App() {
               type="button"
               variant="secondary"
               size="sm"
-              className="size-8 min-w-8 rounded-md border-border bg-surface p-0 text-[0.8125rem] font-semibold text-ink hover:border-accent hover:bg-surface-elevated hover:text-accent"
+              className="size-8 min-w-8 p-0 text-[0.8125rem] font-semibold"
               onClick={toggleTheme}
               aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
               title={`Theme: ${theme === 'dark' ? 'Catppuccin Mocha' : 'Polar Slate'}`}
@@ -532,7 +532,7 @@ export function App() {
                   }
                 }}
                 aria-label="Changelog filters"
-                className="flex min-w-max items-center gap-1 border-0 bg-transparent p-0"
+                className="min-w-max"
               >
                 {(
                   [
@@ -545,7 +545,7 @@ export function App() {
                     key={item.id}
                     value={item.id}
                     data-testid={`subbar-changelog-${item.id}`}
-                    className="subbar-tab h-auto rounded-md border-0 bg-transparent px-[0.6rem] py-[0.3rem] text-[0.8125rem] font-semibold text-ink-muted hover:bg-surface-elevated hover:text-ink data-[pressed]:border-transparent data-[pressed]:bg-surface-elevated data-[pressed]:text-accent data-[pressed]:shadow-[inset_0_-2px_0_var(--ae-accent)]"
+                    className="subbar-tab font-semibold"
                   >
                     {item.label}
                   </Toggle>

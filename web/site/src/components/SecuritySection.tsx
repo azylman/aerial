@@ -106,7 +106,7 @@ export function SecuritySection() {
             variant="glass"
             size="md"
             role="article"
-            className="gap-[0.9rem] rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-6 backdrop-blur-md transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55"
+            className="gap-[0.9rem] rounded-xl p-6 transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55"
             data-testid={`security-card-${pillar.id}`}
           >
             <div className="flex items-center gap-[0.85rem]">
