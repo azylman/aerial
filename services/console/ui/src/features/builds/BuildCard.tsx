@@ -87,11 +87,7 @@ export function BuildStatusBadge({ build }: { readonly build: VanadisBuildDTO })
     <Badge
       tone={BUILD_TONE[badge.tone] ?? 'neutral'}
       size="sm"
-      className={cn(
-        'build-status-badge',
-        `status-${badge.tone}`,
-        'px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] font-extrabold leading-normal tracking-[0.6px]',
-      )}
+      className={cn('build-status-badge', `status-${badge.tone}`)}
     >
       <GlyphText icon={badge.icon} text={badge.label} />
     </Badge>
@@ -103,10 +99,10 @@ export function ChunkProgress({ stats, suffix }: { readonly stats: BuildChunkSta
   return (
     <Progress.Root value={stats.percent} size="sm" tone="accent" className="gap-[5px]">
       <div className="build-chunk-progress-header flex justify-between font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted tabular-nums">
-        <Progress.Label className="build-chunk-progress-label text-[0.72rem] font-normal text-ink-muted">
+        <Progress.Label className="build-chunk-progress-label">
           {stats.completed} / {stats.total} {suffix}
         </Progress.Label>
-        <Progress.Value className="build-chunk-progress-pct text-[0.72rem] text-ink-muted tabular-nums">
+        <Progress.Value className="build-chunk-progress-pct tabular-nums">
           {() => `${stats.percent}%`}
         </Progress.Value>
       </div>
@@ -122,11 +118,7 @@ export function ChunkProgress({ stats, suffix }: { readonly stats: BuildChunkSta
 
 function DurationBadge({ text }: { readonly text: string }) {
   return (
-    <Badge
-      tone="accent"
-      size="sm"
-      className="build-duration-badge px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold leading-normal tabular-nums"
-    >
+    <Badge tone="accent" size="sm" className="build-duration-badge tabular-nums">
       <GlyphText icon="timer" text={text} />
     </Badge>
   );
@@ -168,10 +160,11 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
     <Card
       size="md"
       interactive
+      selected={expanded}
       className={cn(
-        'build-card relative min-w-0 cursor-pointer justify-between gap-[0.9rem] overflow-hidden p-5 transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
+        'build-card relative min-w-0 cursor-pointer justify-between gap-[0.9rem] overflow-hidden transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
         expanded
-          ? 'expanded border-accent shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] hover:translate-y-0 hover:border-accent'
+          ? 'expanded hover:translate-y-0'
           : 'hover:-translate-y-0.5 motion-reduce:hover:translate-y-0',
       )}
       data-build-id={build.id || ''}
@@ -187,7 +180,7 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
         <Collapsible.Trigger
           nativeButton={false}
           render={<div />}
-          className="build-card-summary flex w-full min-w-0 cursor-pointer flex-col items-stretch justify-between gap-[0.9rem] rounded-none p-0 text-left font-normal hover:bg-transparent focus-visible:ring-offset-0"
+          className="build-card-summary flex w-full min-w-0 cursor-pointer flex-col items-stretch justify-between gap-[0.9rem] text-left"
         >
           <div className="build-card-header flex items-center justify-between gap-2 max-md:flex-col max-md:items-start max-md:gap-1.5">
             <div className="build-badge-group flex flex-wrap items-center gap-1.5">
@@ -215,7 +208,7 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
             <ChunkProgress stats={stats} suffix="CHUNKS" />
           </div>
         </Collapsible.Trigger>
-        <Collapsible.Panel className="h-auto overflow-visible text-inherit transition-none">
+        <Collapsible.Panel className="overflow-visible transition-none">
           {expanded ? <BuildCardInlineDag build={build} /> : null}
         </Collapsible.Panel>
       </Collapsible.Root>

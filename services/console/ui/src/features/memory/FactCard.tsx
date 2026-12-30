@@ -28,19 +28,15 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
     <Card
       size="md"
       interactive
+      tone={count >= 2 ? 'accent' : 'default'}
       className={cn(
-        'fact-card relative min-w-0 justify-between gap-4 overflow-hidden p-5 transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0',
-        count >= 2 &&
-          'high-importance border-[rgb(var(--ae-accent-rgb)/0.4)] hover:border-accent hover:shadow-[0_6px_16px_rgb(var(--ae-accent-rgb)/0.12)]',
+        'fact-card relative min-w-0 justify-between gap-4 overflow-hidden transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+        count >= 2 && 'high-importance',
       )}
     >
       <div className="fact-card-header flex items-center justify-between">
         <div className="fact-header-left flex items-center gap-2">
-          <Badge
-            tone="info"
-            size="sm"
-            className="fact-category-tag cat-system_config px-2 py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.5px]"
-          >
+          <Badge tone="info" size="sm" className="fact-category-tag cat-system_config">
             NODE #{String(fact.id || 0)}
           </Badge>
           <AgentBadge agent={fact.agent} />
@@ -61,7 +57,7 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
         <CopyButton
           text={fact.fact_text}
           ariaLabel="Copy fact text"
-          className="fact-copy-btn px-[0.65rem] py-[0.3rem] font-[family-name:var(--font-mono)] text-[0.65rem] font-bold"
+          className="fact-copy-btn"
         />
       </div>
     </Card>

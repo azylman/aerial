@@ -15,21 +15,21 @@ export const ServiceDiagnostics = memo(function ServiceDiagnostics({ target }: {
   return (
     <>
       <div className="diag-grid mb-6 grid grid-cols-2 gap-4 max-md:grid-cols-1">
-        <Card variant="recessed" size="sm" className="diag-item gap-0 rounded-lg px-4 py-[0.8rem]">
+        <Card variant="recessed" size="sm" className="diag-item gap-0">
           <span className="lbl mb-[0.2rem] block text-[0.7rem] text-ink-muted">SERVICE NAME</span>
           <span className="val text-[1rem] font-bold text-ink">{svc.name}</span>
         </Card>
-        <Card variant="recessed" size="sm" className="diag-item gap-0 rounded-lg px-4 py-[0.8rem]">
+        <Card variant="recessed" size="sm" className="diag-item gap-0">
           <span className="lbl mb-[0.2rem] block text-[0.7rem] text-ink-muted">HEALTH STATUS</span>
           <span className={healthy ? 'val text-ok text-[1rem] font-bold' : 'val text-danger text-[1rem] font-bold'}>
             {svc.status.toUpperCase()}
           </span>
         </Card>
-        <Card variant="recessed" size="sm" className="diag-item gap-0 rounded-lg px-4 py-[0.8rem]">
+        <Card variant="recessed" size="sm" className="diag-item gap-0">
           <span className="lbl mb-[0.2rem] block text-[0.7rem] text-ink-muted">UPTIME CONTEXT</span>
           <span className="val text-[1rem] font-bold text-ink tabular-nums">{formatUptime(svc.uptime_seconds)}</span>
         </Card>
-        <Card variant="recessed" size="sm" className="diag-item gap-0 rounded-lg px-4 py-[0.8rem]">
+        <Card variant="recessed" size="sm" className="diag-item gap-0">
           <span className="lbl mb-[0.2rem] block text-[0.7rem] text-ink-muted">DISCOVERY NODE</span>
           <span className="val text-[1rem] font-bold text-ink">aerial-net:internal (Docker Bridge)</span>
         </Card>

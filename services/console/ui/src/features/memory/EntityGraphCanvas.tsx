@@ -1,4 +1,4 @@
-import { cn, Toolbar } from '@aerial/ui';
+import { cn, IconButton, Toolbar } from '@aerial/ui';
 import {
   type KeyboardEvent,
   memo,
@@ -37,7 +37,7 @@ const KIND_ACCENT_FILL_CLASS: Readonly<Record<string, string>> = {
 };
 
 const ZOOM_BTN_CLASS =
-  'entity-graph-zoom-btn h-[30px] w-[30px] rounded-md p-0 hover:not-disabled:text-accent data-[disabled]:cursor-not-allowed';
+  'entity-graph-zoom-btn data-[disabled]:cursor-not-allowed';
 
 function clampZoom(z: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
@@ -375,12 +375,12 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
       onPointerCancel={handlePointerUp}
     >
       <Toolbar.Root
-        className="entity-graph-zoom-toolbar absolute top-3 right-3 z-[2] inline-flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-lg px-[0.4rem] py-1"
+        className="entity-graph-zoom-toolbar absolute top-3 right-3 z-[2] inline-flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1"
         aria-label="Graph zoom controls"
       >
         <Toolbar.Button
           className={ZOOM_BTN_CLASS}
-          aria-label="Zoom in"
+          render={<IconButton variant="ghost" size="sm" aria-label="Zoom in" />}
           onClick={handleZoomIn}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -389,7 +389,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
         </Toolbar.Button>
         <Toolbar.Button
           className={ZOOM_BTN_CLASS}
-          aria-label="Zoom out"
+          render={<IconButton variant="ghost" size="sm" aria-label="Zoom out" />}
           onClick={handleZoomOut}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -398,7 +398,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
         </Toolbar.Button>
         <Toolbar.Button
           className={ZOOM_BTN_CLASS}
-          aria-label="Reset fit"
+          render={<IconButton variant="ghost" size="sm" aria-label="Reset fit" />}
           onClick={handleResetFit}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -407,7 +407,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
         </Toolbar.Button>
         <Toolbar.Button
           className={ZOOM_BTN_CLASS}
-          aria-label="Focus selected entity"
+          render={<IconButton variant="ghost" size="sm" aria-label="Focus selected entity" />}
           disabled={selectedId === null}
           focusableWhenDisabled={false}
           onClick={handleFocusSelected}

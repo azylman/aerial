@@ -46,7 +46,7 @@ const selectListError = (s: ConsoleState): string | null => s.schedules.list.err
 const selectScheduleCount = (s: ConsoleState): number => selectCrons(s).length + selectOneShots(s).length;
 
 const SUMMARY_CARD_CLASS =
-  'gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+  'gap-0 transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
 const SUMMARY_LABEL_CLASS = 'mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
 const SUMMARY_VALUE_CLASS = 'font-sans text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums';
 const SUMMARY_SUB_CLASS = 'mt-[0.4rem] block text-[0.7rem] text-ink-muted';
@@ -180,7 +180,7 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
           value={pill.id}
           variant="pill"
           size="sm"
-          className="h-auto min-h-0 gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-mono text-[0.75rem] font-bold"
+          className="gap-[0.4rem]"
         >
           {pill.label}{' '}
           <span
@@ -214,7 +214,7 @@ const ActiveBadge = memo(function ActiveBadge() {
       tone="neutral"
       size="sm"
       data-slot="count-badge"
-      className="px-2.5 py-1 text-[0.75rem] font-bold leading-normal tabular-nums"
+      className="tabular-nums"
     >
       {total} ACTIVE
     </Badge>
@@ -228,9 +228,9 @@ function SchedulesSkeleton() {
       aria-busy="true"
       className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-glass-hairline bg-glass-card p-5 backdrop-blur-md after:absolute after:inset-0 after:-translate-x-full after:bg-[linear-gradient(90deg,transparent,rgb(var(--ae-ink-rgb)/0.06),transparent)] after:content-['']"
     >
-      <Skeleton variant="line" className="h-[18px] w-[40%] rounded-sm bg-glass-inset" />
-      <Skeleton variant="block" className="my-3 h-[60px] w-full rounded-sm bg-glass-inset" />
-      <Skeleton variant="line" className="h-[14px] w-[50%] rounded-sm bg-glass-inset" />
+      <Skeleton variant="line" className="h-[18px] w-[40%]" />
+      <Skeleton variant="block" className="my-3 h-[60px] w-full" />
+      <Skeleton variant="line" className="h-[14px] w-[50%]" />
     </div>
   ));
 }
@@ -248,7 +248,7 @@ function SchedulesError({ message, onRetry }: { readonly message: string; readon
       <Button
         variant="secondary"
         size="sm"
-        className="mx-auto min-h-[36px] px-4 py-[0.55rem] font-mono text-[0.8rem] font-bold"
+        className="mx-auto"
         onClick={onRetry}
       >
         <span className="inline-flex items-center">
@@ -292,7 +292,7 @@ const ScheduleGrid = memo(function ScheduleGrid({ phase, crons, oneShots, onRetr
             Try adjusting your keyword filter or switching category pills.
           </span>
         }
-        className="col-span-full px-6 py-12 text-ink-muted"
+        className="col-span-full"
       />
     );
   } else {
@@ -334,7 +334,7 @@ const RunsList = memo(function RunsList({ runs }: { readonly runs: readonly Sche
               Schedule execution history and outcome logs will appear here.
             </span>
           }
-          className="col-span-full px-6 py-12 text-ink-muted"
+          className="col-span-full"
         />
       ) : (
         runs.slice(0, shown).map((run) => <RunCard key={run.id} run={run} />)
@@ -355,7 +355,7 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
   return (
     <Card
       size="sm"
-      className="schedules-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 px-[0.85rem] py-[0.6rem]"
+      className="schedules-toolbar-card mb-3 flex-row flex-wrap items-center gap-3"
     >
       <SearchInput
         ref={inputRef}
@@ -372,13 +372,12 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
           onSearch('');
           inputRef.current?.focus();
         }}
-        className="min-w-[min(280px,100%)] flex-1 border-glass-hairline bg-glass-inset"
+        className="min-w-[min(280px,100%)] flex-1"
       />
       <div className="toolbar-actions flex items-center gap-2">
         <Button
           variant="secondary"
           size="sm"
-          className="min-h-[36px] px-4 py-[0.55rem] font-mono text-[0.8rem] font-bold"
           title="Sync schedules"
           onClick={onRefresh}
         >
@@ -448,11 +447,7 @@ export default function SchedulesView() {
   return (
     <HighlightQuery value={query}>
       {phase === 'stale' ? (
-        <Banner
-          tone="warn"
-          size="sm"
-          className="mb-6 items-center gap-3 rounded-lg px-5 py-[0.65rem] text-[0.78rem] font-bold tracking-[0.5px]"
-        >
+        <Banner tone="warn" size="sm" className="mb-6 items-center gap-3">
           <span>Reconnecting — showing cached data</span>
         </Banner>
       ) : null}
@@ -492,7 +487,7 @@ export default function SchedulesView() {
               tone="neutral"
               size="sm"
               data-slot="count-badge"
-              className="px-2.5 py-1 text-[0.75rem] font-bold leading-normal tabular-nums"
+              className="tabular-nums"
             >
               {visibleRuns.length} RUNS
             </Badge>

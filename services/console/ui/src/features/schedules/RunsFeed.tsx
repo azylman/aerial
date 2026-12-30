@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Card, cn } from '@aerial/ui';
+import { Badge, type BadgeTone, Card, type CardProps, cn } from '@aerial/ui';
 import { memo } from 'react';
 import type { ScheduleRun } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -7,11 +7,11 @@ import { formatDuration, formatTimeAgo } from '../../lib/formatters';
 import { QueryHighlight } from '../../lib/search';
 import { linkableThread, runStatus } from './model';
 
-const RUN_BORDER: Readonly<Record<string, string>> = {
-  completed: 'border-l-[3px] border-l-ok',
-  running: 'border-l-[3px] border-l-accent',
-  enqueued: 'border-l-[3px] border-l-warn',
-  failed: 'border-l-[3px] border-l-danger',
+const RUN_TONE: Readonly<Record<string, NonNullable<CardProps['tone']>>> = {
+  completed: 'ok',
+  running: 'accent',
+  enqueued: 'warn',
+  failed: 'danger',
 };
 
 const CHIP_TONE: Readonly<Record<string, BadgeTone>> = {
@@ -34,11 +34,11 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
     <Card
       size="sm"
       interactive
+      tone={RUN_TONE[status.key] ?? 'default'}
       className={cn(
         'run-card',
         `run-${status.key}`,
-        'gap-[0.65rem] rounded-lg px-5 py-4 transition-[border-color,box-shadow] duration-[250ms] ease-out motion-reduce:transition-none',
-        RUN_BORDER[status.key],
+        'gap-[0.65rem] transition-[border-color,box-shadow] duration-[250ms] ease-out motion-reduce:transition-none',
       )}
     >
       <div className="run-card-header flex flex-wrap items-center justify-between gap-2 max-md:flex-col max-md:items-start">
@@ -46,11 +46,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           <Badge
             tone={CHIP_TONE[status.chipClass] ?? 'neutral'}
             size="sm"
-            className={cn(
-              'run-status-chip',
-              status.chipClass,
-              'px-[7px] py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.5px]',
-            )}
+            className={cn('run-status-chip', status.chipClass)}
           >
             <Glyph name={status.icon} /> {status.label}
           </Badge>
@@ -63,11 +59,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
         </div>
         <div className="run-header-right flex items-center gap-[0.6rem]">
           {run.duration_ms ? (
-            <Badge
-              tone="accent"
-              size="sm"
-              className="run-duration-badge px-1.5 py-0.5 text-[0.7rem] font-bold leading-normal tabular-nums"
-            >
+            <Badge tone="accent" size="sm" className="run-duration-badge tabular-nums">
               <Glyph name="timer" /> {formatDuration(run.duration_ms)}
             </Badge>
           ) : null}

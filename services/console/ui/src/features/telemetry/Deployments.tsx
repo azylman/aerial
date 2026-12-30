@@ -279,7 +279,7 @@ export const Deployments = memo(function Deployments() {
           icon={<StatusDot tone="ok" size="sm" />}
           title={<span className="font-normal text-ok">ALL SERVICES IN SYNC // NO PENDING DEPLOYS</span>}
           action={<div className="text-ink-muted">FLUX RECONCILING</div>}
-          className="deploy-idle-card px-6 py-5 text-[0.85rem]"
+          className="deploy-idle-card"
         />
       ) : (
         deploys.map((dep, i) =>

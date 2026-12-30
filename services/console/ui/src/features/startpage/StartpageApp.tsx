@@ -43,12 +43,6 @@ const UpCountIndicator = memo(function UpCountIndicator() {
   const up = Number(summary.slice(0, slashIdx));
   const total = Number(summary.slice(slashIdx + 1));
   const dotTone = up === total ? 'ok' : up === 0 ? 'danger' : 'warn';
-  const ringClass =
-    up === total
-      ? 'shadow-[0_0_0_2px_rgb(var(--ae-ok-rgb)/0.22)]'
-      : up === 0
-        ? 'shadow-[0_0_0_2px_rgb(var(--ae-danger-rgb)/0.22)]'
-        : 'shadow-[0_0_0_2px_rgb(var(--ae-warn-rgb)/0.22)]';
   const label = `${up} of ${total} monitored services healthy`;
 
   return (
@@ -58,7 +52,7 @@ const UpCountIndicator = memo(function UpCountIndicator() {
       title={label}
       className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2.5 py-1 font-mono text-[11px] font-semibold text-ink tabular-nums"
     >
-      <StatusDot tone={dotTone} size="sm" className={ringClass} />
+      <StatusDot tone={dotTone} size="sm" ring />
       <span>{summary} up</span>
     </span>
   );
@@ -124,7 +118,7 @@ export function StartpageApp() {
             placeholder="Search services…"
             autoComplete="off"
             spellCheck={false}
-            className="min-w-[180px] flex-1 max-w-md border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] max-md:order-3 max-md:max-w-none max-md:basis-full"
+            className="min-w-[180px] flex-1 max-w-md max-md:order-3 max-md:max-w-none max-md:basis-full"
           />
 
           <div className="flex flex-wrap items-center gap-2 max-md:contents">

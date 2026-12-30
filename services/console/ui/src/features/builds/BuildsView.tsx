@@ -54,11 +54,7 @@ const ReconnectBanner = memo(function ReconnectBanner() {
   const show = useConsoleStore(selectReconnect);
   if (!show) return null;
   return (
-    <Banner
-      tone="warn"
-      size="sm"
-      className="mb-6 items-center gap-3 rounded-lg px-5 py-[0.65rem] text-[0.78rem] font-bold tracking-[0.5px]"
-    >
+    <Banner tone="warn" size="sm" className="mb-6 items-center gap-3">
       <span className="reconnect-text">Reconnecting — showing cached data</span>
     </Banner>
   );
@@ -75,7 +71,7 @@ function MetricCard({ label, value, sub, id, tone = 'default' }: {
     <Card
       size="sm"
       interactive
-      className="gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+      className="gap-0 transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     >
       <div className="card-glow" />
       <span className="mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted">{label}</span>{' '}
@@ -137,7 +133,7 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
   return (
     <Card
       size="sm"
-      className="builds-toolbar-card mb-3 flex-row flex-wrap items-center justify-between gap-3 px-[0.85rem] py-[0.6rem]"
+      className="builds-toolbar-card mb-3 flex-row flex-wrap items-center justify-between gap-3"
     >
       <SearchInput
         ref={inputRef}
@@ -154,7 +150,7 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
           onSearch('');
           inputRef.current?.focus();
         }}
-        className="min-w-[min(280px,100%)] flex-1 border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)]"
+        className="min-w-[min(280px,100%)] flex-1"
       />
       <div className="toolbar-actions flex items-center gap-2">
         <Button
@@ -212,7 +208,7 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
           value={pill}
           variant="pill"
           size="sm"
-          className="h-auto min-h-0 gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold"
+          className="gap-[0.4rem]"
         >
           {pill}{' '}
           <span
@@ -238,9 +234,9 @@ function BuildsSkeleton() {
       data-slot="build-skeleton"
       className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
     >
-      <Skeleton variant="line" className="h-[18px] w-[40%] rounded-sm bg-[var(--ae-glass-inset)]" />
-      <Skeleton variant="block" className="my-3 h-[60px] w-full rounded-sm bg-[var(--ae-glass-inset)]" />
-      <Skeleton variant="line" className="h-[14px] w-[50%] rounded-sm bg-[var(--ae-glass-inset)]" />
+      <Skeleton variant="line" className="h-[18px] w-[40%]" />
+      <Skeleton variant="block" className="my-3 h-[60px] w-full" />
+      <Skeleton variant="line" className="h-[14px] w-[50%]" />
     </div>
   ));
 }
@@ -249,7 +245,8 @@ function BuildsUnavailable({ error }: { readonly error: string }) {
   return (
     <Card
       size="sm"
-      className="task-idle-card builds-error-card flex-row items-center justify-between border-dashed p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"
+      tone="danger"
+      className="task-idle-card builds-error-card flex-row items-center justify-between max-md:flex-col max-md:items-start max-md:gap-2"
       role="alert"
     >
       <div className="flex items-center gap-2.5 text-danger">
@@ -269,7 +266,7 @@ function NoBuilds() {
       icon={<StatusDot tone="ok" size="sm" />}
       title={<span className="font-normal text-ok">No builds match your filters</span>}
       action={<div className="text-ink-muted">No active or queued builds</div>}
-      className="task-idle-card builds-empty-card col-span-full p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"
+      className="task-idle-card builds-empty-card col-span-full max-md:flex-col max-md:items-start max-md:gap-2"
     />
   );
 }

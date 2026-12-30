@@ -26,7 +26,6 @@ export const AgentBadge = memo(function AgentBadge({ agent, className }: AgentBa
         'agent-badge',
         `agent-${norm}`,
         palette >= 0 && `agent-palette-${palette}`,
-        'px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[10px] font-bold uppercase tracking-[0.02em] leading-none',
         className,
       )}
       data-agent={norm}

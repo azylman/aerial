@@ -43,7 +43,7 @@ const OVERSCAN_ROWS = 2;
 const IDLE_CATEGORIES: readonly FactCategory[] = ['ALL'];
 
 const SUMMARY_CARD_CLASS =
-  'gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+  'gap-0 transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
 
 const SUMMARY_LABEL_CLASS = 'mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
 const SUMMARY_VALUE_CLASS =
@@ -52,8 +52,8 @@ const SUMMARY_SUB_CLASS = 'mt-[0.4rem] block text-[0.7rem] text-ink-muted';
 
 const GRAPH_LOADING_FALLBACK = (
   <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" role="status" aria-busy="true">
-    <Skeleton variant="block" className="min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
-    <Skeleton variant="block" className="min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
+    <Skeleton variant="block" className="min-h-[540px] max-[900px]:min-h-[400px]" />
+    <Skeleton variant="block" className="min-h-[540px] max-[900px]:min-h-[400px]" />
   </div>
 );
 
@@ -143,7 +143,7 @@ const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh,
   return (
     <Card
       size="sm"
-      className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 px-[0.85rem] py-[0.6rem]"
+      className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3"
     >
       <SearchInput
         ref={inputRef}
@@ -160,7 +160,7 @@ const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh,
           onSearch('');
           inputRef.current?.focus();
         }}
-        className="min-w-[min(280px,100%)] flex-1 border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)]"
+        className="min-w-[min(280px,100%)] flex-1"
       />
       <div className="toolbar-actions flex items-center gap-2">
         <Button variant="secondary" size="sm" title="Sync memory archive" onClick={onRefresh}>
@@ -203,7 +203,7 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
           value={cat}
           variant="pill"
           size="sm"
-          className="h-auto min-h-0 gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold"
+          className="gap-[0.4rem]"
         >
           {cat}{' '}
           <span
@@ -231,9 +231,9 @@ function FactsSkeleton() {
           data-slot="fact-skeleton"
           className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
         >
-          <Skeleton variant="line" className="h-[18px] w-[32%] rounded-sm bg-[var(--ae-glass-inset)]" />
-          <Skeleton variant="block" className="my-3 h-[50px] w-full rounded-sm bg-[var(--ae-glass-inset)]" />
-          <Skeleton variant="line" className="h-[14px] w-[48%] rounded-sm bg-[var(--ae-glass-inset)]" />
+          <Skeleton variant="line" className="h-[18px] w-[32%]" />
+          <Skeleton variant="block" className="my-3 h-[50px] w-full" />
+          <Skeleton variant="line" className="h-[14px] w-[48%]" />
         </div>
       ))}
     </div>
@@ -275,7 +275,7 @@ function NoMatches() {
             Try adjusting your keyword filter or switching category pills.
           </span>
         }
-        className="col-span-full px-6 py-12 text-ink-muted"
+        className="col-span-full"
       />
     </div>
   );
@@ -366,10 +366,7 @@ export default function MemoryView() {
           value="facts"
           variant="segmented-pill"
           size="sm"
-          className={cn(
-            'memory-subview-btn h-auto min-h-0 px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold',
-            subView === 'facts' && 'active',
-          )}
+          className={cn('memory-subview-btn', subView === 'facts' && 'active')}
         >
           Facts
         </Toggle>
@@ -377,10 +374,7 @@ export default function MemoryView() {
           value="graph"
           variant="segmented-pill"
           size="sm"
-          className={cn(
-            'memory-subview-btn h-auto min-h-0 px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold',
-            subView === 'graph' && 'active',
-          )}
+          className={cn('memory-subview-btn', subView === 'graph' && 'active')}
         >
           Entity Graph
         </Toggle>

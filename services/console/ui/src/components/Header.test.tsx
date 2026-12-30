@@ -258,8 +258,7 @@ const isolationRows: IsolationRow[] = [
     name: 'ui slice: only the two affected tab buttons re-render, never the header shell',
     update: () => useConsoleStore.getState().setActiveTab('memory'),
     wantIcons: ['bolt:14', 'brain:14'],
-    // Base UI Tabs.Root performs one additional internal sync commit on controlled value change.
-    wantCommits: 2,
+    wantCommits: 1,
   },
   {
     name: 'drawer slice: nothing in the header renders',
