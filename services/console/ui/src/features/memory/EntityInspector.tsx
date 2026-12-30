@@ -28,7 +28,7 @@ const SECTION_TITLE_CLASS =
   'entity-inspector-section-title m-0 text-[0.74rem] font-extrabold uppercase tracking-[0.05em] text-ink-muted tabular-nums';
 
 const NEIGHBOR_BTN_CLASS =
-  'entity-neighbor-btn cursor-pointer appearance-none rounded-[6px] border border-[rgb(var(--ae-accent-rgb)/0.35)] bg-[rgb(var(--ae-accent-rgb)/0.12)] px-[0.55rem] py-[0.18rem] text-[0.78rem] font-bold text-ink transition-[opacity,transform,border-color] duration-150 ease-out hover:border-accent motion-reduce:transition-none';
+  'entity-neighbor-btn cursor-pointer appearance-none rounded-md border border-[rgb(var(--ae-accent-rgb)/0.35)] bg-[rgb(var(--ae-accent-rgb)/0.12)] px-[0.55rem] py-[0.18rem] text-[0.78rem] font-bold text-ink transition-[opacity,transform,border-color] duration-150 ease-out hover:border-accent motion-reduce:transition-none';
 
 export const EntityInspector = memo(function EntityInspector({
   entity,
@@ -93,7 +93,7 @@ export const EntityInspector = memo(function EntityInspector({
             {entity.aliases.map((alias) => (
               <span
                 key={alias}
-                className="entity-alias-pill rounded-[6px] border border-border bg-surface-elevated px-[0.55rem] py-[0.18rem] text-[0.75rem] text-ink"
+                className="entity-alias-pill rounded-md border border-border bg-surface-elevated px-[0.55rem] py-[0.18rem] text-[0.75rem] text-ink"
               >
                 {alias}
               </span>
@@ -111,7 +111,7 @@ export const EntityInspector = memo(function EntityInspector({
             {neighborhood.outgoing.map((edge) => (
               <li
                 key={edge.id}
-                className="entity-relation-item flex flex-col gap-[0.3rem] rounded-[8px] border border-border bg-surface-elevated px-[0.7rem] py-[0.55rem]"
+                className="entity-relation-item flex flex-col gap-[0.3rem] rounded-lg border border-border bg-surface-elevated px-[0.7rem] py-[0.55rem]"
               >
                 <div className="entity-relation-row flex flex-wrap items-center gap-[0.4rem]">
                   <Badge
@@ -147,7 +147,7 @@ export const EntityInspector = memo(function EntityInspector({
             {neighborhood.incoming.map((edge) => (
               <li
                 key={edge.id}
-                className="entity-relation-item flex flex-col gap-[0.3rem] rounded-[8px] border border-border bg-surface-elevated px-[0.7rem] py-[0.55rem]"
+                className="entity-relation-item flex flex-col gap-[0.3rem] rounded-lg border border-border bg-surface-elevated px-[0.7rem] py-[0.55rem]"
               >
                 <div className="entity-relation-row flex flex-wrap items-center gap-[0.4rem]">
                   <button
@@ -183,7 +183,7 @@ export const EntityInspector = memo(function EntityInspector({
             {entity.facts.map((fact) => (
               <li
                 key={fact.id}
-                className="entity-fact-item flex flex-col gap-[0.3rem] rounded-[8px] border border-border bg-surface-elevated px-[0.7rem] py-[0.55rem]"
+                className="entity-fact-item flex flex-col gap-[0.3rem] rounded-lg border border-border bg-surface-elevated px-[0.7rem] py-[0.55rem]"
               >
                 <span className="entity-fact-id text-[0.68rem] font-bold text-ink-muted tabular-nums">
                   #{fact.fact_id}

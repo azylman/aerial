@@ -80,7 +80,7 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
       <div className="schedule-meta-bar flex flex-wrap gap-2.5 text-[0.72rem] text-ink-muted">
         <span className="schedule-meta-item">
           <strong>CRON:</strong>{' '}
-          <code className="rounded-[3px] border border-glass-hairline bg-surface-elevated px-[5px] py-px text-ink">
+          <code className="rounded-sm border border-glass-hairline bg-surface-elevated px-[5px] py-px text-ink">
             {cron.cron_expr}
           </code>
         </span>
@@ -95,7 +95,7 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
 
 function ThreadRef({ threadId }: { readonly threadId: string }) {
   const linkable = linkableThread(threadId);
-  const codeClass = 'rounded-[3px] border border-glass-hairline bg-surface-elevated px-[5px] py-px';
+  const codeClass = 'rounded-sm border border-glass-hairline bg-surface-elevated px-[5px] py-px';
   if (linkable === null) return <code className={`${codeClass} text-ink`}>{threadId}</code>;
   return <code className={`schedule-thread-link ${codeClass} font-bold text-accent`}>#{linkable.slice(0, 8)}</code>;
 }

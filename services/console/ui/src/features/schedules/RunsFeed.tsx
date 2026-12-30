@@ -37,7 +37,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
       className={cn(
         'run-card',
         `run-${status.key}`,
-        'gap-[0.65rem] rounded-[10px] px-5 py-4 transition-[border-color,box-shadow] duration-[250ms] ease-out motion-reduce:transition-none',
+        'gap-[0.65rem] rounded-lg px-5 py-4 transition-[border-color,box-shadow] duration-[250ms] ease-out motion-reduce:transition-none',
         RUN_BORDER[status.key],
       )}
     >
@@ -57,7 +57,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           <span className="run-title min-w-0 text-[0.85rem] font-bold text-ink">
             <QueryHighlight text={run.title || 'Schedule Run'} />
           </span>
-          <span className="run-type-tag rounded-[3px] border border-glass-hairline bg-surface-elevated px-[5px] py-px text-[0.62rem] text-ink-muted">
+          <span className="run-type-tag rounded-sm border border-glass-hairline bg-surface-elevated px-[5px] py-px text-[0.62rem] text-ink-muted">
             {(run.schedule_type || 'cron').toUpperCase()}
           </span>
         </div>
@@ -74,12 +74,12 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           <RunAge at={run.started_at} />
         </div>
       </div>
-      <div className="run-prompt-preview rounded-[6px] border border-glass-hairline bg-surface-elevated px-[0.8rem] py-[0.6rem] text-[0.78rem] leading-[1.45] text-ink">
+      <div className="run-prompt-preview rounded-md border border-glass-hairline bg-surface-elevated px-[0.8rem] py-[0.6rem] text-[0.78rem] leading-[1.45] text-ink">
         <div className="run-prompt-text max-h-[80px] overflow-y-auto whitespace-pre-wrap break-words">
           <QueryHighlight text={run.prompt || ''} />
         </div>
         {run.error ? (
-          <div className="run-error-box mt-[0.4rem] rounded-[4px] border border-danger bg-danger-soft px-[0.6rem] py-[0.4rem] text-[0.72rem] text-danger">
+          <div className="run-error-box mt-[0.4rem] rounded-sm border border-danger bg-danger-soft px-[0.6rem] py-[0.4rem] text-[0.72rem] text-danger">
             <span className="run-error-label mr-1 font-bold">ERROR:</span>{' '}
             <span className="run-error-text">
               <QueryHighlight text={run.error} />
