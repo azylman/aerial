@@ -249,9 +249,13 @@ export default function ReadyStep() {
     ? `https://discord.com/channels/${guildId}/${targetChannel}`
     : 'https://discord.com/channels/@me';
 
-  const isFunnelActive = Boolean(
+  const hasTailscaleFunnel = Boolean(
     status?.funnel_fqdn || status?.configured_keys?.['TAILSCALE_AUTHKEY'],
   );
+  const hasCloudflared = Boolean(status?.configured_keys?.['CLOUDFLARED_TUNNEL_TOKEN']);
+  const isFunnelActive = hasTailscaleFunnel || hasCloudflared;
+  const publicWebhookLabel =
+    hasCloudflared && !hasTailscaleFunnel ? 'Cloudflare Tunnel' : 'Tailscale Funnel';
 
   const configuredKeys = status?.configured_keys ?? {};
   const storedEngineId = safeLocalStorageGet(SELECTED_ENGINE_KEY)?.trim() ?? '';
@@ -566,7 +570,7 @@ export default function ReadyStep() {
               </span>
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">
-                  Tailscale Funnel
+                  {publicWebhookLabel}
                 </span>
                 <span className="break-words text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
                   {isFunnelActive ? 'HTTPS webhooks active' : 'Optional · Not configured'}

@@ -162,12 +162,16 @@ export function Day2HubView() {
     ? providers.join(', ')
     : 'Choose and authenticate an AI engine';
 
-  const remoteConfigured = Boolean(keys['TAILSCALE_AUTHKEY'] || status?.funnel_fqdn);
+  const hasTailscale = Boolean(keys['TAILSCALE_AUTHKEY'] || status?.funnel_fqdn);
+  const hasCloudflared = Boolean(keys['CLOUDFLARED_TUNNEL_TOKEN']);
+  const remoteConfigured = hasTailscale || hasCloudflared;
   const remoteSummary = status?.funnel_fqdn
     ? status.funnel_fqdn
-    : remoteConfigured
+    : hasTailscale
       ? 'Tailscale Funnel enabled'
-      : 'Optional · Enable public webhooks via Tailscale';
+      : hasCloudflared
+        ? 'Cloudflare Tunnel enabled'
+        : 'Optional · Enable public webhooks via Tailscale';
 
   const connectedApps = deriveConnectedApps(status);
   const appsConfigured = connectedApps.length > 0;

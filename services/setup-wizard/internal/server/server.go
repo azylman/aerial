@@ -54,6 +54,7 @@ const (
 	addonX                     = "x"
 	addonTwilio                = "twilio"
 	addonCloudflare            = "cloudflare"
+	addonCloudflared           = "cloudflared"
 	addonTailscaleFunnel       = "tailscale-funnel"
 	addonDisplayGoogle         = "Google Workspace"
 	addonDisplayHomeAssistant  = "Home Assistant"
@@ -1083,12 +1084,16 @@ func (s *Server) applyAddonPR(ctx context.Context, name string, prParams configP
 		s.maybeReconcileFluxConfig(ctx, pr)
 		return http.StatusOK, nil
 	}
-	if name == addonTailscaleFunnel {
+	if name == addonTailscaleFunnel || name == addonCloudflared {
 		missing := prParams.missingFields()
+		displayName := "Tailscale Funnel"
+		if name == addonCloudflared {
+			displayName = "Cloudflare Tunnel"
+		}
 		return http.StatusPreconditionFailed, oops.In(errDomain).
 			With("addon", name).
 			With("missing_fields", missing).
-			Errorf("cannot enable Tailscale Funnel because automatic repository setup is missing required GitHub configuration (%s); reconnect your GitHub repository and try again", strings.Join(missing, ", "))
+			Errorf("cannot enable %s because automatic repository setup is missing required GitHub configuration (%s); reconnect your GitHub repository and try again", displayName, strings.Join(missing, ", "))
 	}
 	resp["pr_skipped"] = true
 	return http.StatusOK, nil
@@ -1153,6 +1158,13 @@ func renderAddonPayload(name string, req configureAddonRequest) (addons.Rendered
 			SMSReplyAllowlist:     req.SMSReplyAllowlist,
 		}
 		rendered, err := addons.RenderTwilioAddon(cfg)
+		return rendered, http.StatusBadRequest, err
+	case addonCloudflared:
+		token := strings.TrimSpace(req.Secrets["CLOUDFLARED_TUNNEL_TOKEN"])
+		if token == "" {
+			return addons.RenderedAddon{}, http.StatusBadRequest, oops.In(errDomain).New("CLOUDFLARED_TUNNEL_TOKEN is required")
+		}
+		rendered, err := addons.RenderCloudflaredAddon(req.Hostname)
 		return rendered, http.StatusBadRequest, err
 	case addonTailscaleFunnel:
 		authKey := strings.TrimSpace(req.Secrets["TAILSCALE_AUTHKEY"])

@@ -58,6 +58,7 @@ go_test(
         "bootstrap_verify_test.go",
         "build_concurrency_test.go",
         "clilogin_test.go",
+        "cloudflared_test.go",
         "corepin_test.go",
         "corepin_update_test.go",
         "coven_bootstrap_test.go",

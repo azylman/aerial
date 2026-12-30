@@ -48,6 +48,7 @@ var secretKeyExternalSecrets = map[string][]string{
 // whenever non-empty secrets are upserted).
 var addonExternalSecrets = map[string][]string{
 	addonTailscaleFunnel: {"tailscale-funnel-secret"},
+	addonCloudflared:     {"cloudflared-secret"},
 	addonX:               {"egress-proxy-oauth-secret"},
 	addonCloudflare:      {"egress-proxy-oauth-secret"},
 	addonGoogle:          {"google-mcp-secret"},

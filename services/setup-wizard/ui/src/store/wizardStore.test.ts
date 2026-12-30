@@ -108,6 +108,20 @@ describe('wizardStore', () => {
     expect(deriveCompletedSteps(funnelConfigured)[5]).toBe(true);
     expect(computeInitialStep(funnelConfigured, null)).toBe(6);
 
+    // Cloudflare Tunnel configured also marks Step 5 completed.
+    const cloudflaredConfigured = {
+      mode: 'first_boot' as const,
+      mode_info: { mode: 'first_boot' as const, has_git_repository: true },
+      configured_keys: {
+        DISCORD_BOT_TOKEN: true,
+        GITHUB_APP_PRIVATE_KEY: true,
+        GEMINI_HARNESS_API_KEY: true,
+        CLOUDFLARED_TUNNEL_TOKEN: true,
+      },
+    };
+    expect(deriveCompletedSteps(cloudflaredConfigured)[5]).toBe(true);
+    expect(computeInitialStep(cloudflaredConfigured, null)).toBe(6);
+
     // When addons are configured, Step 5 is skipped even on first_boot without TAILSCALE_AUTHKEY.
     const addonsConfiguredFirstBoot = {
       mode: 'first_boot' as const,

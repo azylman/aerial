@@ -24,7 +24,12 @@ type KeyValidation =
   | { kind: 'valid' }
   | { kind: 'invalid'; message: string };
 
+type WebhookProvider = 'tailscale' | 'cloudflared';
+
 const TAILSCALE_AUTH_KEY_RE = /^tskey-auth-[A-Za-z0-9_-]{6,}-[A-Za-z0-9_-]{8,}$/;
+const CLOUDFLARED_FQDN_RE =
+  /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const MAX_FQDN_LENGTH = 253;
 
 const CARD_SHELL_CLASS =
   'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
@@ -106,11 +111,33 @@ const CHECK_ICON = (
   </svg>
 );
 
+export function validateCloudflaredHostname(raw: string): KeyValidation {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { kind: 'empty' };
+  }
+  if (trimmed.length > MAX_FQDN_LENGTH || !CLOUDFLARED_FQDN_RE.test(trimmed)) {
+    return {
+      kind: 'invalid',
+      message: 'Enter a lowercase public hostname like webhooks.example.com (no https:// or path).',
+    };
+  }
+  return { kind: 'valid' };
+}
+
+const PROVIDER_BTN_BASE =
+  'flex-1 cursor-pointer appearance-none rounded-[9px] border-0 px-3 py-2 text-[0.84rem] font-semibold transition-[background-color,color,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+
 const DEFAULT_HOSTNAME = 'aerial-edge';
 const FUNNEL_HOSTNAME_KEY = 'aerial-setup-funnel-hostname';
+const CLOUDFLARED_HOSTNAME_KEY = 'aerial-setup-cloudflared-hostname';
 
 function readInitialHostname(): string {
   return safeLocalStorageGet(FUNNEL_HOSTNAME_KEY)?.trim() || DEFAULT_HOSTNAME;
+}
+
+function readInitialCloudflaredHostname(): string {
+  return safeLocalStorageGet(CLOUDFLARED_HOSTNAME_KEY)?.trim() || '';
 }
 
 export default function FunnelStep() {
@@ -121,21 +148,42 @@ export default function FunnelStep() {
   const setFunnelPrSkipped = useWizardStore((s) => s.setFunnelPrSkipped);
   const markFunnelSkipped = useWizardStore((s) => s.markFunnelSkipped);
 
-  const isConfiguredOnServer = Boolean(status?.configured_keys?.['TAILSCALE_AUTHKEY']);
+  const isTailscaleConfiguredOnServer = Boolean(status?.configured_keys?.['TAILSCALE_AUTHKEY']);
+  const isCloudflaredConfiguredOnServer = Boolean(
+    status?.configured_keys?.['CLOUDFLARED_TUNNEL_TOKEN'],
+  );
 
+  const [provider, setProvider] = useState<WebhookProvider>(() =>
+    isCloudflaredConfiguredOnServer && !isTailscaleConfiguredOnServer ? 'cloudflared' : 'tailscale',
+  );
   const [authKey, setAuthKey] = useState('');
-  const [savedLocally, setSavedLocally] = useState(false);
+  const [tunnelToken, setTunnelToken] = useState('');
+  const [tailscaleSavedLocally, setTailscaleSavedLocally] = useState(false);
+  const [cloudflaredSavedLocally, setCloudflaredSavedLocally] = useState(false);
   const [editing, setEditing] = useState(false);
   const [hostname, setHostname] = useState(readInitialHostname);
   const [savedHostname, setSavedHostname] = useState(readInitialHostname);
+  const [cloudflaredHostname, setCloudflaredHostname] = useState(readInitialCloudflaredHostname);
+  const [savedCloudflaredHostname, setSavedCloudflaredHostname] = useState(
+    readInitialCloudflaredHostname,
+  );
   const [submitState, setSubmitState] = useState<SubmitState>({ kind: 'idle' });
 
-  const isConfigured = isConfiguredOnServer || savedLocally;
-  const isCollapsedSaved = isConfigured && !editing;
+  const isTailscaleConfigured = isTailscaleConfiguredOnServer || tailscaleSavedLocally;
+  const isCloudflaredConfigured = isCloudflaredConfiguredOnServer || cloudflaredSavedLocally;
+  const isConfigured = isTailscaleConfigured || isCloudflaredConfigured;
+  const isActiveProviderConfigured =
+    provider === 'tailscale' ? isTailscaleConfigured : isCloudflaredConfigured;
+  const isCollapsedSaved = isActiveProviderConfigured && !editing;
   const prSkipped = submitState.kind === 'success' && Boolean(submitState.response.pr_skipped);
   const keyValidation: KeyValidation = validateTailscaleAuthKey(authKey);
+  const cloudflaredHostnameValidation: KeyValidation =
+    validateCloudflaredHostname(cloudflaredHostname);
   const effectiveHostname = hostname.trim() || DEFAULT_HOSTNAME;
-  const webhookSync = useWebhookSync(apiClient, isCollapsedSaved && !prSkipped);
+  const webhookSync = useWebhookSync(
+    apiClient,
+    provider === 'tailscale' && isCollapsedSaved && !prSkipped,
+  );
   const shouldPollInfisical = status?.infisical_ready === false && !isConfigured;
 
   useEffect(() => {
@@ -187,13 +235,108 @@ export default function FunnelStep() {
         ? 'form-input-ok px-[13px] py-[11px] text-[0.93rem] text-ink'
         : 'px-[13px] py-[11px] text-[0.93rem] text-ink';
 
+  const cloudflaredHostInputClassName =
+    cloudflaredHostnameValidation.kind === 'invalid'
+      ? `${STEP_INPUT_BASE} border-danger/55 bg-danger/8 focus-visible:border-danger focus-visible:ring-danger/40`
+      : cloudflaredHostnameValidation.kind === 'valid'
+        ? `${STEP_INPUT_BASE} border-ok/55 bg-ok/10 focus-visible:border-ok focus-visible:ring-ok/40`
+        : STEP_INPUT_BASE;
+
+  function handleSelectProvider(next: WebhookProvider): void {
+    if (next === provider) return;
+    setProvider(next);
+    if (submitState.kind === 'error' || submitState.kind === 'success') {
+      setSubmitState({ kind: 'idle' });
+    }
+  }
+
   function handleSkip(): void {
     markFunnelSkipped();
     setStep(6);
   }
 
+  async function handleCloudflaredSubmit(): Promise<void> {
+    const trimmedToken = tunnelToken.trim();
+    if (!trimmedToken) {
+      setSubmitState({
+        kind: 'error',
+        message: 'Enter a Cloudflare Tunnel token to continue.',
+      });
+      return;
+    }
+    const trimmedHost = cloudflaredHostname.trim();
+    const hostValidation = validateCloudflaredHostname(trimmedHost);
+    if (hostValidation.kind === 'empty') {
+      setSubmitState({
+        kind: 'error',
+        message: 'Enter a public webhook hostname (for example webhooks.example.com) to continue.',
+      });
+      return;
+    }
+    if (hostValidation.kind === 'invalid') {
+      setSubmitState({ kind: 'error', message: hostValidation.message });
+      return;
+    }
+
+    const req: ConfigureAddonRequest = {
+      secrets: {
+        CLOUDFLARED_TUNNEL_TOKEN: trimmedToken,
+      },
+      hostname: trimmedHost,
+    };
+
+    setSubmitState({ kind: 'submitting' });
+    try {
+      const response = await apiClient.configureAddon('cloudflared', req);
+      safeLocalStorageSet(CLOUDFLARED_HOSTNAME_KEY, trimmedHost);
+      setTunnelToken('');
+      setCloudflaredHostname(trimmedHost);
+      setCloudflaredSavedLocally(true);
+      setSavedCloudflaredHostname(trimmedHost);
+      setEditing(false);
+      setFunnelPrSkipped(Boolean(response.pr_skipped));
+      useWizardStore.setState((prev) => ({
+        completedSteps: { ...prev.completedSteps, 5: true },
+        status: {
+          ...(prev.status ?? { mode: 'first_boot' as const }),
+          configured_keys: {
+            ...prev.status?.configured_keys,
+            CLOUDFLARED_TUNNEL_TOKEN: true,
+          },
+        },
+      }));
+      const prUrl = response.pr?.html_url ?? response.pr?.url;
+      const isOpenPR = Boolean(prUrl && !response.pr?.direct_commit);
+      const successMessage = response.pr_skipped
+        ? 'Cloudflare Tunnel token is saved.'
+        : isOpenPR
+          ? 'Saved — Cloudflare Tunnel enabled. Approve the settings update to bring your public address online.'
+          : 'Saved — Cloudflare Tunnel enabled. Your public webhook endpoint will come online automatically.';
+      setSubmitState({
+        kind: 'success',
+        response,
+        message: successMessage,
+      });
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 503) {
+        setSubmitState({
+          kind: 'error',
+          message:
+            'Secret storage is still starting up. You can skip this step for now and enable Cloudflare Tunnel once the cluster finishes booting.',
+        });
+        return;
+      }
+      const message = err instanceof Error ? err.message : 'Unable to enable Cloudflare Tunnel.';
+      setSubmitState({ kind: 'error', message });
+    }
+  }
+
   async function handleSubmit(e: FormEvent): Promise<void> {
     e.preventDefault();
+    if (provider === 'cloudflared') {
+      await handleCloudflaredSubmit();
+      return;
+    }
     const trimmedKey = authKey.trim();
     if (!trimmedKey) {
       setSubmitState({ kind: 'error', message: 'Enter a Tailscale auth key (tskey-auth-...) to continue.' });
@@ -222,7 +365,7 @@ export default function FunnelStep() {
       safeLocalStorageSet(FUNNEL_HOSTNAME_KEY, canonicalHost);
       setAuthKey('');
       setHostname(canonicalHost);
-      setSavedLocally(true);
+      setTailscaleSavedLocally(true);
       setSavedHostname(canonicalHost);
       setEditing(false);
       setFunnelPrSkipped(Boolean(response.pr_skipped));
@@ -290,13 +433,48 @@ export default function FunnelStep() {
             Public Webhooks
           </h1>
           <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
-            {isConfigured
+            {isCollapsedSaved
               ? 'Your assistant has a secure public HTTPS address for incoming webhooks without exposing private dashboards.'
-              : 'Tailscale Funnel gives your assistant a secure public HTTPS address for incoming webhooks — without ever exposing this setup wizard or your private dashboards.'}
+              : provider === 'cloudflared'
+                ? 'Cloudflare Tunnel gives your assistant a secure public HTTPS address for incoming webhooks — without opening inbound firewall ports or exposing private dashboards.'
+                : 'Tailscale Funnel gives your assistant a secure public HTTPS address for incoming webhooks — without ever exposing this setup wizard or your private dashboards.'}
           </p>
         </div>
 
-        {!isConfigured ? (
+        {!isCollapsedSaved ? (
+          <div
+            className="mx-auto flex w-full max-w-[420px] gap-1 rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] p-1"
+            role="group"
+            aria-label="Webhook provider"
+          >
+            <button
+              type="button"
+              aria-pressed={provider === 'tailscale'}
+              className={`${PROVIDER_BTN_BASE} ${
+                provider === 'tailscale'
+                  ? 'bg-surface-elevated text-ink shadow-[0_1px_3px_rgb(0_0_0/0.14)]'
+                  : 'bg-transparent text-[var(--ae-subtle-ink)] hover:text-ink'
+              }`}
+              onClick={() => handleSelectProvider('tailscale')}
+            >
+              Tailscale Funnel
+            </button>
+            <button
+              type="button"
+              aria-pressed={provider === 'cloudflared'}
+              className={`${PROVIDER_BTN_BASE} ${
+                provider === 'cloudflared'
+                  ? 'bg-surface-elevated text-ink shadow-[0_1px_3px_rgb(0_0_0/0.14)]'
+                  : 'bg-transparent text-[var(--ae-subtle-ink)] hover:text-ink'
+              }`}
+              onClick={() => handleSelectProvider('cloudflared')}
+            >
+              Cloudflare Tunnel
+            </button>
+          </div>
+        ) : null}
+
+        {!isConfigured && provider === 'tailscale' ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className={COMPARE_CARD_CLASS}>
               <h2 className="m-0 text-[0.9rem] font-semibold tracking-[-0.015em] text-ink">
@@ -325,7 +503,11 @@ export default function FunnelStep() {
         {status?.infisical_ready === false && !isConfigured ? (
           <StatusBanner
             variant="info"
-            message="Secret storage is still initializing. You can skip this step now and enable Tailscale Funnel anytime once the cluster finishes booting."
+            message={
+              provider === 'cloudflared'
+                ? 'Secret storage is still initializing. You can skip this step now and enable Cloudflare Tunnel anytime once the cluster finishes booting.'
+                : 'Secret storage is still initializing. You can skip this step now and enable Tailscale Funnel anytime once the cluster finishes booting.'
+            }
           />
         ) : null}
 
@@ -348,9 +530,21 @@ export default function FunnelStep() {
                     {CHECK_ICON}
                   </span>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="text-[0.88rem] font-semibold text-ok">Tailscale Funnel enabled</span>
-                    {savedHostname !== DEFAULT_HOSTNAME ? (
-                      <span className="font-mono text-[0.8rem] font-medium text-ink-muted">{savedHostname}</span>
+                    <span className="text-[0.88rem] font-semibold text-ok">
+                      {provider === 'cloudflared'
+                        ? 'Cloudflare Tunnel enabled'
+                        : 'Tailscale Funnel enabled'}
+                    </span>
+                    {provider === 'cloudflared' ? (
+                      savedCloudflaredHostname ? (
+                        <span className="font-mono text-[0.8rem] font-medium text-ink-muted">
+                          {savedCloudflaredHostname}
+                        </span>
+                      ) : null
+                    ) : savedHostname !== DEFAULT_HOSTNAME ? (
+                      <span className="font-mono text-[0.8rem] font-medium text-ink-muted">
+                        {savedHostname}
+                      </span>
                     ) : null}
                   </div>
                 </div>
@@ -361,7 +555,9 @@ export default function FunnelStep() {
                   onClick={() => {
                     webhookSync.cancel();
                     setAuthKey('');
+                    setTunnelToken('');
                     setHostname(savedHostname);
+                    setCloudflaredHostname(savedCloudflaredHostname);
                     setEditing(true);
                     if (submitState.kind === 'error' || submitState.kind === 'success') {
                       setSubmitState({ kind: 'idle' });
@@ -381,9 +577,9 @@ export default function FunnelStep() {
                   >
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                       <p className="m-0 min-w-0">
-                        Auth key saved, though automatic repository setup was skipped. Finish applying
-                        the Tailscale Funnel settings in your repository to bring the public address
-                        online.
+                        {provider === 'cloudflared'
+                          ? 'Tunnel token saved, though automatic repository setup was skipped. Finish applying the Cloudflare Tunnel settings in your repository to bring the public address online.'
+                          : 'Auth key saved, though automatic repository setup was skipped. Finish applying the Tailscale Funnel settings in your repository to bring the public address online.'}
                       </p>
                     </div>
                   </div>
@@ -405,12 +601,110 @@ export default function FunnelStep() {
                 ) : null
               ) : null}
 
-              {!prSkipped ? (
+              {provider === 'tailscale' && !prSkipped ? (
                 <WebhookSyncStatus
                   state={webhookSync.state}
                   onRetry={() => webhookSync.triggerSync()}
                 />
               ) : null}
+            </>
+          ) : provider === 'cloudflared' ? (
+            <>
+              <Field.Root className="gap-1.5">
+                <Field.Label
+                  htmlFor="cloudflared-tunnel-token"
+                  className="text-[0.85rem] font-semibold text-ink"
+                >
+                  Cloudflare Tunnel Token
+                </Field.Label>
+                <PasswordField.Root>
+                  <PasswordField.Group className={SECRET_GROUP_BASE}>
+                    <PasswordField.Input
+                      id="cloudflared-tunnel-token"
+                      className="px-[13px] py-[11px] text-[0.93rem] text-ink"
+                      value={tunnelToken}
+                      onChange={(e) => {
+                        setTunnelToken(e.target.value);
+                        if (submitState.kind === 'error' || submitState.kind === 'success') {
+                          setSubmitState({ kind: 'idle' });
+                        }
+                      }}
+                      placeholder="eyJ..."
+                      autoComplete="off"
+                    />
+                    <PasswordField.Toggle />
+                  </PasswordField.Group>
+                </PasswordField.Root>
+              </Field.Root>
+
+              <Field.Root className="gap-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Field.Label
+                    htmlFor="cloudflared-hostname"
+                    className="text-[0.85rem] font-semibold text-ink"
+                  >
+                    Public Webhook Hostname
+                  </Field.Label>
+                  {cloudflaredHostnameValidation.kind === 'valid' ? (
+                    <Badge
+                      tone="ok"
+                      size="sm"
+                      className="gap-[5px] border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']"
+                    >
+                      {CHECK_ICON}
+                      Valid hostname
+                    </Badge>
+                  ) : null}
+                </div>
+                <Field.Control
+                  id="cloudflared-hostname"
+                  type="text"
+                  className={cloudflaredHostInputClassName}
+                  value={cloudflaredHostname}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setCloudflaredHostname(next);
+                    const trimmed = next.trim();
+                    if (trimmed) {
+                      safeLocalStorageSet(CLOUDFLARED_HOSTNAME_KEY, trimmed);
+                    } else {
+                      safeLocalStorageRemove(CLOUDFLARED_HOSTNAME_KEY);
+                    }
+                    if (submitState.kind === 'error' || submitState.kind === 'success') {
+                      setSubmitState({ kind: 'idle' });
+                    }
+                  }}
+                  placeholder="webhooks.example.com"
+                  autoComplete="off"
+                  aria-invalid={cloudflaredHostnameValidation.kind === 'invalid'}
+                />
+                {cloudflaredHostnameValidation.kind === 'invalid' ? (
+                  <p className="mt-1 mb-0 text-[0.82rem] leading-[1.4] font-medium text-danger" role="alert">
+                    {cloudflaredHostnameValidation.message}
+                  </p>
+                ) : null}
+              </Field.Root>
+
+              <Disclosure summary="Need help creating a Cloudflare Tunnel?">
+                <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-[var(--ae-subtle-ink)]">
+                  <li>
+                    Open{' '}
+                    <a href="https://one.dash.cloudflare.com/" target="_blank" rel="noreferrer">
+                      Cloudflare Zero Trust
+                    </a>{' '}
+                    and go to <strong>Networks → Tunnels</strong>.
+                  </li>
+                  <li>
+                    Click <strong>Create Tunnel</strong>, choose <strong>Cloudflared</strong>, and
+                    name it (for example <strong>aerial-webhooks</strong>).
+                  </li>
+                  <li>
+                    Copy the connector token from the install command and paste it into{' '}
+                    <strong>Cloudflare Tunnel Token</strong> above, then add a public hostname route
+                    matching the hostname above.
+                  </li>
+                </ol>
+              </Disclosure>
             </>
           ) : (
             <>
@@ -573,7 +867,9 @@ export default function FunnelStep() {
                   Continue →
                 </Button>
               ) : !isConfigured ? (
-                authKey.trim() === '' ? (
+                (provider === 'cloudflared'
+                  ? tunnelToken.trim() === '' && cloudflaredHostname.trim() === ''
+                  : authKey.trim() === '') ? (
                   <Button
                     variant="secondary"
                     className="h-auto rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink hover:border-accent/60"
@@ -586,9 +882,18 @@ export default function FunnelStep() {
                     type="submit"
                     variant="primary"
                     className="h-auto rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-94 hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)]"
-                    disabled={submitState.kind === 'submitting' || keyValidation.kind === 'invalid'}
+                    disabled={
+                      submitState.kind === 'submitting' ||
+                      (provider === 'cloudflared'
+                        ? cloudflaredHostnameValidation.kind === 'invalid'
+                        : keyValidation.kind === 'invalid')
+                    }
                   >
-                    {submitState.kind === 'submitting' ? 'Enabling...' : 'Enable Tailscale Funnel'}
+                    {submitState.kind === 'submitting'
+                      ? 'Enabling...'
+                      : provider === 'cloudflared'
+                        ? 'Enable Cloudflare Tunnel'
+                        : 'Enable Tailscale Funnel'}
                   </Button>
                 )
               ) : (
@@ -598,8 +903,20 @@ export default function FunnelStep() {
                     className="h-auto rounded-full px-5 py-2.5 text-[0.9rem] font-semibold text-ink-muted hover:border-[var(--ae-hairline)] hover:bg-transparent hover:text-ink"
                     onClick={() => {
                       setAuthKey('');
+                      setTunnelToken('');
                       setHostname(savedHostname);
+                      setCloudflaredHostname(savedCloudflaredHostname);
                       safeLocalStorageSet(FUNNEL_HOSTNAME_KEY, savedHostname);
+                      if (savedCloudflaredHostname) {
+                        safeLocalStorageSet(CLOUDFLARED_HOSTNAME_KEY, savedCloudflaredHostname);
+                      } else {
+                        safeLocalStorageRemove(CLOUDFLARED_HOSTNAME_KEY);
+                      }
+                      if (isCloudflaredConfigured && !isTailscaleConfigured) {
+                        setProvider('cloudflared');
+                      } else if (isTailscaleConfigured && !isCloudflaredConfigured) {
+                        setProvider('tailscale');
+                      }
                       setEditing(false);
                       setSubmitState({ kind: 'idle' });
                     }}
@@ -610,9 +927,22 @@ export default function FunnelStep() {
                     type="submit"
                     variant="primary"
                     className="h-auto rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-94 hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)]"
-                    disabled={submitState.kind === 'submitting' || keyValidation.kind === 'invalid'}
+                    disabled={
+                      submitState.kind === 'submitting' ||
+                      (provider === 'cloudflared'
+                        ? cloudflaredHostnameValidation.kind === 'invalid'
+                        : keyValidation.kind === 'invalid')
+                    }
                   >
-                    {submitState.kind === 'submitting' ? 'Enabling...' : 'Save Auth Key'}
+                    {submitState.kind === 'submitting'
+                      ? 'Enabling...'
+                      : provider === 'cloudflared'
+                        ? isCloudflaredConfigured
+                          ? 'Save Tunnel Token'
+                          : 'Enable Cloudflare Tunnel'
+                        : isTailscaleConfigured
+                          ? 'Save Auth Key'
+                          : 'Enable Tailscale Funnel'}
                   </Button>
                 </>
               )}

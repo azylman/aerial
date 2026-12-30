@@ -218,6 +218,30 @@ describe('ReadyStep', () => {
     expect(client.runTestTurn).not.toHaveBeenCalled();
   });
 
+  it('shows active Cloudflare Tunnel when CLOUDFLARED_TUNNEL_TOKEN is configured without Tailscale Funnel', async () => {
+    const client = makeMockClient({
+      getStatus: vi.fn().mockResolvedValue({
+        mode: 'day2',
+        mode_info: { mode: 'day2', has_git_repository: true },
+        cluster: makeCluster(true),
+        configured_keys: { CLOUDFLARED_TUNNEL_TOKEN: true },
+      }),
+    });
+    useWizardStore.setState({
+      apiClient: client,
+      assistantName: 'Aerial',
+      discordChannelId: '',
+      discordChannelName: '',
+    });
+
+    render(<ReadyStep />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Cloudflare Tunnel')).toBeTruthy();
+      expect(screen.getByText('HTTPS webhooks active')).toBeTruthy();
+    });
+  });
+
   it('never emits malformed discord:// URL when guildId is missing or non-snowflake', async () => {
     const client = makeMockClient({
       getStatus: vi.fn().mockResolvedValue({

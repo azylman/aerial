@@ -621,6 +621,97 @@ func TestRenderTailscaleFunnelAddon_InvalidHostnames(t *testing.T) {
 	}
 }
 
+func TestRenderCloudflaredAddon_ValidHostnames(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		hostname     string
+		wantHostname string
+	}{
+		{name: "simple fqdn", hostname: "webhooks.example.com", wantHostname: "webhooks.example.com"},
+		{name: "two-label domain", hostname: "example.com", wantHostname: "example.com"},
+		{name: "trims surrounding whitespace", hostname: "  hooks-01.aerial.example.org  ", wantHostname: "hooks-01.aerial.example.org"},
+		{name: "single-char labels", hostname: "a.b", wantHostname: "a.b"},
+		{name: "all-digit labels stay string", hostname: "123.456", wantHostname: "123.456"},
+		{name: "yaml boolean label stays string", hostname: "true.false", wantHostname: "true.false"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := addons.RenderCloudflaredAddon(tc.hostname)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"CLOUDFLARED_TUNNEL_TOKEN"}, got.SecretKeys)
+			assert.Empty(t, got.MCPServers)
+
+			manifest, ok := got.Files["k8s/addons/cloudflared.yaml"]
+			require.True(t, ok)
+
+			var parsed struct {
+				Metadata struct {
+					Name        string            `yaml:"name"`
+					Annotations map[string]string `yaml:"annotations"`
+				} `yaml:"metadata"`
+				Spec struct {
+					DependsOn []struct {
+						Name string `yaml:"name"`
+					} `yaml:"dependsOn"`
+					Path      string `yaml:"path"`
+					PostBuild struct {
+						Substitute map[string]any `yaml:"substitute"`
+					} `yaml:"postBuild"`
+				} `yaml:"spec"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(manifest), &parsed))
+			assert.Equal(t, "addon-cloudflared", parsed.Metadata.Name)
+			assert.Equal(t, "disabled", parsed.Metadata.Annotations["kustomize.toolkit.fluxcd.io/substitute"])
+			require.Len(t, parsed.Spec.DependsOn, 2)
+			assert.Equal(t, "aerial-infra", parsed.Spec.DependsOn[0].Name)
+			assert.Equal(t, "aerial-core", parsed.Spec.DependsOn[1].Name)
+			assert.Equal(t, "./k8s/addons/cloudflared", parsed.Spec.Path)
+			assert.IsType(t, "", parsed.Spec.PostBuild.Substitute["CLOUDFLARED_HOSTNAME"])
+			assert.Equal(t, tc.wantHostname, parsed.Spec.PostBuild.Substitute["CLOUDFLARED_HOSTNAME"])
+		})
+	}
+}
+
+func TestRenderCloudflaredAddon_InvalidHostnames(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		hostname string
+	}{
+		{name: "empty", hostname: ""},
+		{name: "whitespace only", hostname: "   "},
+		{name: "bare label without dot", hostname: "webhooks"},
+		{name: "https scheme", hostname: "https://webhooks.example.com"},
+		{name: "http scheme", hostname: "http://webhooks.example.com"},
+		{name: "contains path slash", hostname: "webhooks.example.com/hook"},
+		{name: "uppercase letters", hostname: "Webhooks.example.com"},
+		{name: "trailing dot", hostname: "webhooks.example.com."},
+		{name: "leading dot", hostname: ".webhooks.example.com"},
+		{name: "double dot", hostname: "webhooks..example.com"},
+		{name: "leading hyphen label", hostname: "-webhooks.example.com"},
+		{name: "trailing hyphen label", hostname: "webhooks-.example.com"},
+		{name: "contains underscore", hostname: "web_hooks.example.com"},
+		{name: "contains port colon", hostname: "webhooks.example.com:443"},
+		{name: "internal whitespace", hostname: "webhooks .example.com"},
+		{name: "label exceeds 63 chars", hostname: strings.Repeat("a", 64) + ".example.com"},
+		{name: "fqdn exceeds 253 chars", hostname: strings.Repeat("a.", 127) + "b"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := addons.RenderCloudflaredAddon(tc.hostname)
+			assert.Error(t, err)
+		})
+	}
+}
+
 func TestMergeKustomizationResources(t *testing.T) {
 	t.Parallel()
 

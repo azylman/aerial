@@ -124,6 +124,24 @@ describe('Day2HubView', () => {
     expect(screen.getByText('Tailscale Funnel enabled')).toBeTruthy();
   });
 
+  it('marks Remote Access configured with Cloudflare Tunnel summary when CLOUDFLARED_TUNNEL_TOKEN is set', () => {
+    useWizardStore.setState({
+      discordChannelName: '',
+      status: {
+        mode: 'day2',
+        configured_keys: {
+          CLOUDFLARED_TUNNEL_TOKEN: true,
+        },
+      },
+    });
+
+    render(<Day2HubView />);
+
+    expect(screen.getByText('Cloudflare Tunnel enabled')).toBeTruthy();
+    const remoteBtn = screen.getByRole('button', { name: /Remote Access/i });
+    expect(remoteBtn.getAttribute('data-configured')).toBe('true');
+  });
+
   it('derives providers and connected apps from configured_keys safely', () => {
     expect(deriveConfiguredProviders(undefined)).toEqual([]);
     expect(

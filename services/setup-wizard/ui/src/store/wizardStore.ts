@@ -148,7 +148,7 @@ export function deriveCompletedSteps(status: StatusResponse | null): Record<Wiza
     status.mode === 'day2' || status.mode_info?.has_git_repository || keys['GITHUB_APP_PRIVATE_KEY'],
   );
   const enginesDone = ENGINE_SECRET_KEYS.some((k) => Boolean(keys[k]));
-  const funnelDone = Boolean(keys['TAILSCALE_AUTHKEY']);
+  const funnelDone = Boolean(keys['TAILSCALE_AUTHKEY'] || keys['CLOUDFLARED_TUNNEL_TOKEN']);
   const addonsDone = ADDON_SECRET_KEYS.some((k) => Boolean(keys[k]));
   const welcomeDone = discordDone || repoDone;
   const readyDone = discordDone && repoDone && enginesDone;
