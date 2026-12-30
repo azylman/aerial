@@ -659,6 +659,9 @@ describe('FunnelStep', () => {
     expect(screen.getByRole('link', { name: 'Cloudflare Zero Trust' }).getAttribute('href')).toBe(
       'https://one.dash.cloudflare.com/',
     );
+    expect(
+      screen.getByText('http://edge-gateway-nginx.default.svc.cluster.local:4021'),
+    ).toBeTruthy();
 
     const tokenInput = screen.getByLabelText('Cloudflare Tunnel Token') as HTMLInputElement;
     const hostInput = screen.getByLabelText('Public Webhook Hostname') as HTMLInputElement;
@@ -701,6 +704,8 @@ describe('FunnelStep', () => {
     expect(screen.getByRole('link', { name: /View config PR/ }).getAttribute('href')).toBe(
       'https://github.com/acme/aerial-config/pull/99',
     );
+    expect(screen.getByText(/does not auto-update GitHub webhooks/)).toBeTruthy();
+    expect(screen.getByText('https://webhooks.example.com/webhooks/github')).toBeTruthy();
     expect(getWebhookStatus).not.toHaveBeenCalled();
   });
 

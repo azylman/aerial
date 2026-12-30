@@ -496,6 +496,7 @@ func RenderCloudflaredAddon(hostname string) (RenderedAddon, error) {
 	}
 	return RenderedAddon{
 		Files: map[string]string{
+			// ./k8s/addons/cloudflared ships in sibling PR #4565 (Chunk 2 of this build).
 			"k8s/addons/cloudflared.yaml": renderFluxKustomizationWithSubstitute(
 				"addon-cloudflared",
 				"./k8s/addons/cloudflared",

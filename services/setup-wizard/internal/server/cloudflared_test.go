@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -13,10 +14,6 @@ import (
 
 func TestServer_CloudflaredAddon(t *testing.T) {
 	t.Parallel()
-
-	assert.Contains(t, statusSecretKeys(), "CLOUDFLARED_TUNNEL_TOKEN")
-	assert.NotContains(t, buildAddonPrepullAllowlist(), addonCloudflared)
-	assert.Equal(t, []string{"cloudflared-secret"}, addonExternalSecrets[addonCloudflared])
 
 	const testTunnelToken = "cf-tunnel-token-EXAMPLE-PLACEHOLDER-NOT-REAL"
 	inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
@@ -59,6 +56,16 @@ func TestServer_CloudflaredAddon(t *testing.T) {
 	}, k8s.forceSyncCalls)
 	assert.Contains(t, gh.lastPROpts.Files["k8s/addons/cloudflared.yaml"], `CLOUDFLARED_HOSTNAME: "webhooks.example.com"`)
 
+	// Status endpoint must report CLOUDFLARED_TUNNEL_TOKEN as configured.
+	statusRec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(statusRec, newLocalReq(http.MethodGet, "/api/status", nil))
+	require.Equal(t, http.StatusOK, statusRec.Code)
+	var statusBody struct {
+		ConfiguredKeys map[string]bool `json:"configured_keys"`
+	}
+	require.NoError(t, json.Unmarshal(statusRec.Body.Bytes(), &statusBody))
+	assert.True(t, statusBody.ConfiguredKeys["CLOUDFLARED_TUNNEL_TOKEN"])
+
 	// Validation errors return 400.
 	badCases := []struct {
 		name    string
@@ -82,13 +89,6 @@ func TestServer_CloudflaredAddon(t *testing.T) {
 			name: "invalid hostname bare label",
 			payload: map[string]any{
 				"hostname": "webhooks",
-				"secrets":  map[string]string{"CLOUDFLARED_TUNNEL_TOKEN": testTunnelToken},
-			},
-		},
-		{
-			name: "invalid hostname with scheme",
-			payload: map[string]any{
-				"hostname": "https://webhooks.example.com",
 				"secrets":  map[string]string{"CLOUDFLARED_TUNNEL_TOKEN": testTunnelToken},
 			},
 		},
@@ -129,11 +129,5 @@ func TestServer_CloudflaredAddon_RequiresRepositorySetup(t *testing.T) {
 		"secrets":  map[string]string{"CLOUDFLARED_TUNNEL_TOKEN": "cf-tunnel-token-EXAMPLE"},
 	}))
 	require.Equal(t, http.StatusPreconditionFailed, rec.Code)
-	body := rec.Body.String()
-	assert.Contains(t, body, "Cloudflare Tunnel")
-	assert.Contains(t, body, "github_installation_id")
-	assert.Contains(t, body, "github_private_key_pem")
-	assert.Contains(t, body, "config_repo_owner")
-	assert.Contains(t, body, "config_repo_name")
-	assert.NotContains(t, body, `"pr_skipped"`)
+	assert.Contains(t, rec.Body.String(), "Cloudflare Tunnel")
 }

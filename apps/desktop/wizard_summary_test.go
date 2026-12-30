@@ -217,3 +217,12 @@ func TestNormalizeConfigRepoURL(t *testing.T) {
 		})
 	}
 }
+
+func TestDeriveConnectedApps_Cloudflared(t *testing.T) {
+	t.Parallel()
+
+	apps := deriveConnectedApps(wizardStatusResponse{
+		ConfiguredKeys: map[string]bool{"CLOUDFLARED_TUNNEL_TOKEN": true},
+	})
+	assert.Equal(t, []string{"Cloudflare Tunnel"}, apps)
+}

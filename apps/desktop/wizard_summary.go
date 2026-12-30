@@ -136,6 +136,9 @@ func deriveConnectedApps(payload wizardStatusResponse) []string {
 	if hasKey("TAILSCALE_AUTHKEY") {
 		apps = append(apps, "Tailscale")
 	}
+	if hasKey("CLOUDFLARED_TUNNEL_TOKEN") {
+		apps = append(apps, "Cloudflare Tunnel")
+	}
 	if payload.GoogleOAuthConnected || hasKey("GOOGLE_OAUTH_CLIENT_SECRET") {
 		apps = append(apps, "Google")
 	}

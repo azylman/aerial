@@ -2270,6 +2270,7 @@ rules:
     resources: ["externalsecrets"]
     resourceNames:
       - tailscale-funnel-secret
+      - cloudflared-secret
       - egress-proxy-oauth-secret
       - eri-secret
       - synapse-secret

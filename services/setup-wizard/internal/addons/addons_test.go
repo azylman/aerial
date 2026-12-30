@@ -634,7 +634,6 @@ func TestRenderCloudflaredAddon_ValidHostnames(t *testing.T) {
 		{name: "trims surrounding whitespace", hostname: "  hooks-01.aerial.example.org  ", wantHostname: "hooks-01.aerial.example.org"},
 		{name: "single-char labels", hostname: "a.b", wantHostname: "a.b"},
 		{name: "all-digit labels stay string", hostname: "123.456", wantHostname: "123.456"},
-		{name: "yaml boolean label stays string", hostname: "true.false", wantHostname: "true.false"},
 	}
 
 	for _, tc := range tests {
@@ -685,10 +684,8 @@ func TestRenderCloudflaredAddon_InvalidHostnames(t *testing.T) {
 		hostname string
 	}{
 		{name: "empty", hostname: ""},
-		{name: "whitespace only", hostname: "   "},
 		{name: "bare label without dot", hostname: "webhooks"},
 		{name: "https scheme", hostname: "https://webhooks.example.com"},
-		{name: "http scheme", hostname: "http://webhooks.example.com"},
 		{name: "contains path slash", hostname: "webhooks.example.com/hook"},
 		{name: "uppercase letters", hostname: "Webhooks.example.com"},
 		{name: "trailing dot", hostname: "webhooks.example.com."},

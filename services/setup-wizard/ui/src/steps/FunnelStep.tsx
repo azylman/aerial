@@ -310,8 +310,8 @@ export default function FunnelStep() {
       const successMessage = response.pr_skipped
         ? 'Cloudflare Tunnel token is saved.'
         : isOpenPR
-          ? 'Saved — Cloudflare Tunnel enabled. Approve the settings update to bring your public address online.'
-          : 'Saved — Cloudflare Tunnel enabled. Your public webhook endpoint will come online automatically.';
+          ? `Saved — Cloudflare Tunnel enabled. Approve the settings update, then set your GitHub App webhook URL to https://${trimmedHost}/webhooks/github using your configured webhook secret.`
+          : `Saved — Cloudflare Tunnel enabled. Set your GitHub App webhook URL to https://${trimmedHost}/webhooks/github using your configured webhook secret.`;
       setSubmitState({
         kind: 'success',
         response,
@@ -606,6 +606,22 @@ export default function FunnelStep() {
                   state={webhookSync.state}
                   onRetry={() => webhookSync.triggerSync()}
                 />
+              ) : provider === 'cloudflared' && !prSkipped ? (
+                <div
+                  className="mt-2 flex items-start gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-info bg-info/10 px-3.5 py-[11px] text-[0.82rem] leading-[1.45] text-ink"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <p className="m-0 min-w-0">
+                    Cloudflare Tunnel does not auto-update GitHub webhooks. Set your GitHub App
+                    webhook URL to{' '}
+                    <code className="font-mono text-[0.78rem]">
+                      https://{savedCloudflaredHostname || '<your-hostname>'}/webhooks/github
+                    </code>{' '}
+                    using the same webhook secret configured in your cluster (
+                    <code className="font-mono text-[0.78rem]">GITHUB_WEBHOOK_SECRET</code>).
+                  </p>
+                </div>
               ) : null}
             </>
           ) : provider === 'cloudflared' ? (
@@ -700,8 +716,13 @@ export default function FunnelStep() {
                   </li>
                   <li>
                     Copy the connector token from the install command and paste it into{' '}
-                    <strong>Cloudflare Tunnel Token</strong> above, then add a public hostname route
-                    matching the hostname above.
+                    <strong>Cloudflare Tunnel Token</strong> above. In the tunnel&apos;s{' '}
+                    <strong>Public Hostname</strong> route, match the hostname above and set the
+                    service URL to{' '}
+                    <code className="font-mono text-[0.78rem]">
+                      http://edge-gateway-nginx.default.svc.cluster.local:4021
+                    </code>
+                    .
                   </li>
                 </ol>
               </Disclosure>
