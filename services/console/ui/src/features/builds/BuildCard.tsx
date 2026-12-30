@@ -110,10 +110,10 @@ export function ChunkProgress({ stats, suffix }: { readonly stats: BuildChunkSta
           {() => `${stats.percent}%`}
         </Progress.Value>
       </div>
-      <Progress.Track size="sm" className="build-progress-bar-bg rounded-[3px]">
+      <Progress.Track size="sm" className="build-progress-bar-bg">
         <Progress.Indicator
           tone="accent"
-          className="build-progress-bar-fill rounded-[3px] transition-[width] duration-300 ease-out motion-reduce:transition-none"
+          className="build-progress-bar-fill transition-[width] duration-300 ease-out motion-reduce:transition-none"
         />
       </Progress.Track>
     </Progress.Root>

@@ -218,7 +218,7 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
           <span
             data-slot="pill-count"
             className={cn(
-              'rounded-[10px] px-1.5 py-px text-[0.65rem] tabular-nums',
+              'rounded-lg px-1.5 py-px text-[0.65rem] tabular-nums',
               pill === filter ? 'bg-white/20 text-inherit' : 'bg-[var(--ae-glass-inset)] text-inherit',
             )}
           >
@@ -238,9 +238,9 @@ function BuildsSkeleton() {
       data-slot="build-skeleton"
       className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
     >
-      <Skeleton variant="line" className="h-[18px] w-[40%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
-      <Skeleton variant="block" className="my-3 h-[60px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
-      <Skeleton variant="line" className="h-[14px] w-[50%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <Skeleton variant="line" className="h-[18px] w-[40%] rounded-sm bg-[var(--ae-glass-inset)]" />
+      <Skeleton variant="block" className="my-3 h-[60px] w-full rounded-sm bg-[var(--ae-glass-inset)]" />
+      <Skeleton variant="line" className="h-[14px] w-[50%] rounded-sm bg-[var(--ae-glass-inset)]" />
     </div>
   ));
 }
