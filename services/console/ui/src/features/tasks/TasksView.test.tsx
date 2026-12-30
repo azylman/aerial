@@ -154,15 +154,15 @@ describe('task render isolation', () => {
 
 describe('QueueBadge', () => {
   it.each([
-    { name: 'before data', tasks: null, want: ['section-badge', '0 IN PROGRESS'] },
-    { name: 'running and queued', tasks: TASKS, want: ['section-badge active', '3 RUNNING (+2 QUEUED)'] },
-    { name: 'queued only', tasks: TASKS.slice(3), want: ['section-badge building', '2 IN QUEUE'] },
+    { name: 'before data', tasks: null, want: ['neutral', '', '0 IN PROGRESS'] },
+    { name: 'running and queued', tasks: TASKS, want: ['accent', 'active', '3 RUNNING (+2 QUEUED)'] },
+    { name: 'queued only', tasks: TASKS.slice(3), want: ['accent', 'building', '2 IN QUEUE'] },
   ])('$name', ({ tasks, want }) => {
     const { container } = render(<QueueBadge id="tasks-view-badge" />);
     if (tasks !== null) seed(tasks);
     const badge = container.querySelector('#tasks-view-badge');
-    const badgeClasses = [...(badge?.classList ?? [])].filter((cls) => cls === 'section-badge' || cls === 'active' || cls === 'building').join(' ');
-    expect([badgeClasses, badge?.textContent?.trim()]).toEqual(want);
+    const stateClass = [...(badge?.classList ?? [])].filter((cls) => cls === 'active' || cls === 'building').join(' ');
+    expect([badge?.getAttribute('data-tone'), stateClass, badge?.textContent?.trim()]).toEqual(want);
   });
 });
 
@@ -183,7 +183,7 @@ describe('TasksView', () => {
   it('separates each summary card label, value and sub-label with one space', () => {
     const { container } = render(<TasksView />);
     seed([]);
-    expect([...container.querySelectorAll('.summary-card')].map((c) => c.textContent)).toEqual([
+    expect([...container.querySelectorAll('[data-slot="metric-card"]')].map((c) => c.textContent)).toEqual([
       'Queue Concurrency 0 / 4 WORKERS REAL-TIME DISPATCH',
       'Queued Backlog 0 TURNS FIFO DISPATCH READY',
       'Cluster Health 0 / 0 Healthy 0% services healthy',
@@ -194,7 +194,7 @@ describe('TasksView', () => {
   it('derives Cluster Health and Retrying Turns from live cluster state', () => {
     const { container } = render(<TasksView />);
     // Before any cluster payload: idle Cluster Health
-    expect(container.querySelectorAll('.summary-card')[2]?.textContent).toBe(
+    expect(container.querySelectorAll('[data-slot="metric-card"]')[2]?.textContent).toBe(
       'Cluster Health Ready Awaiting cluster status',
     );
     // Stable cluster health (4/5 = 80%) and 1 retrying task
@@ -210,10 +210,10 @@ describe('TasksView', () => {
         ],
       });
     });
-    expect(container.querySelectorAll('.summary-card')[2]?.textContent).toBe(
+    expect(container.querySelectorAll('[data-slot="metric-card"]')[2]?.textContent).toBe(
       'Cluster Health 4 / 5 Healthy 80% services healthy',
     );
-    expect(container.querySelectorAll('.summary-card')[3]?.textContent).toBe(
+    expect(container.querySelectorAll('[data-slot="metric-card"]')[3]?.textContent).toBe(
       'Retrying Turns 1 RETRYING Active retry backoff',
     );
   });

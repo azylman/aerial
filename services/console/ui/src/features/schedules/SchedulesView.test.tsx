@@ -158,13 +158,13 @@ describe('SchedulesView list lifecycle', () => {
     });
     expect([
       container.querySelectorAll('.fact-card-skeleton').length,
-      texts(container, '.permet-alert-box p').length,
-      container.querySelectorAll('.reconnect-banner').length,
+      texts(container, '#schedules-grid [role="alert"] p').length,
+      container.querySelectorAll('[role="alert"][data-tone="warn"]').length,
       container.querySelectorAll('.schedule-card').length,
-      container.querySelectorAll('#schedules-grid .empty-state-box').length,
+      container.querySelectorAll('#schedules-grid [data-variant="dashed"]').length,
       screen.getByText(/^SHOWING/).textContent,
     ]).toEqual([wantSkeletons, wantAlert, wantBanner, wantCards, wantEmpty, wantResults]);
-    if (wantAlert > 0) expect(texts(container, '.permet-alert-box p')).toEqual(['Brain offline']);
+    if (wantAlert > 0) expect(texts(container, '#schedules-grid [role="alert"] p')).toEqual(['Brain offline']);
   });
 
   it.each([
@@ -237,15 +237,15 @@ describe('SchedulesView content', () => {
   it('renders metrics, cards and runs field for field', () => {
     const { container } = render(<SchedulesView />);
     seed(schedules(), runs(RUNS, 120));
-    expect(texts(container, '.summary-card .value')).toEqual(['3', '2', 'in 10m 0s', '94.0%']);
-    expect(texts(container, '.summary-card .sub-label')).toEqual([
+    expect(texts(container, '[data-slot="metric-card"] [data-slot="metric-value"]')).toEqual(['3', '2', 'in 10m 0s', '94.0%']);
+    expect(texts(container, '[data-slot="metric-card"] [data-slot="metric-sub"]')).toEqual([
       'RECURRING ROUTINES',
       'ONE-SHOT REMINDERS',
       'UPCOMING RUN',
       '50 RUNS LOGGED (24H)',
     ]);
-    expect(texts(container, '.cat-pill')).toEqual(['ALL 5', 'CRON ROUTINES 3', 'ONE-SHOT 2', 'RUN AUDIT LOG 120']);
-    expect(texts(container, '.section-badge')).toEqual(['5 ACTIVE', '3 RUNS']);
+    expect(texts(container, 'button[data-variant="pill"]')).toEqual(['ALL 5', 'CRON ROUTINES 3', 'ONE-SHOT 2', 'RUN AUDIT LOG 120']);
+    expect(texts(container, '[data-slot="count-badge"]')).toEqual(['5 ACTIVE', '3 RUNS']);
 
     const card = (el: Element) => ({
       className: [...el.classList].filter((c) => c === 'schedule-card' || c === 'cron-card' || c === 'oneshot-card').join(' '),
@@ -359,14 +359,16 @@ describe('SchedulesView content', () => {
     seed(schedules(), null);
     expect(container.querySelector('#runs-feed-container')?.childElementCount).toBe(0);
     seed(null, runs([], 0));
-    expect(texts(container, '#runs-feed-container .empty-state-title')).toEqual(['No recent execution runs']);
-    expect(texts(container, '.cat-pill')[3]).toBe('RUN AUDIT LOG 0');
+    expect(texts(container, '#runs-feed-container [data-variant="dashed"]')).toEqual([
+      'No recent execution runsSchedule execution history and outcome logs will appear here.',
+    ]);
+    expect(texts(container, 'button[data-variant="pill"]')[3]).toBe('RUN AUDIT LOG 0');
   });
 
   it.each([
-    { name: 'healthy', rate: 94, want: 'value text-success text-ok', forbid: ['text-warn', 'text-danger'] },
-    { name: 'amber', rate: 80, want: 'value schedules-rate-amber text-warn', forbid: ['text-ok', 'text-danger'] },
-    { name: 'failing', rate: 50, want: 'value text-danger', forbid: ['text-ok', 'text-warn'] },
+    { name: 'healthy', rate: 94, want: 'text-ok', forbid: ['text-warn', 'text-danger'] },
+    { name: 'amber', rate: 80, want: 'text-warn', forbid: ['text-ok', 'text-danger'] },
+    { name: 'failing', rate: 50, want: 'text-danger', forbid: ['text-ok', 'text-warn'] },
   ])('success rate tone: $name', ({ rate, want, forbid }) => {
     const { container } = render(<SchedulesView />);
     const base = schedules();
@@ -391,12 +393,12 @@ describe('SchedulesView content', () => {
     const crons = [cron('cron-a', { agent: 'aerial' }), cron('cron-b', { agent: 'agent-alpha' })];
     const oneShots = [once('once-a', { agent: 'aerial' }), once('once-b', { agent: 'agent-alpha' })];
     seed(schedules(crons, oneShots), runs(RUNS, 10));
-    expect(texts(container, '.summary-card .value')).toEqual(['2', '2', 'in 10m 0s', '94.0%']);
+    expect(texts(container, '[data-slot="metric-card"] [data-slot="metric-value"]')).toEqual(['2', '2', 'in 10m 0s', '94.0%']);
 
     act(() => {
       useConsoleStore.getState().setSelectedAgent('agent-alpha');
     });
-    expect(texts(container, '.summary-card .value')).toEqual(['1', '1', 'in 10m 0s', '94.0%']);
+    expect(texts(container, '[data-slot="metric-card"] [data-slot="metric-value"]')).toEqual(['1', '1', 'in 10m 0s', '94.0%']);
   });
 });
 
@@ -504,14 +506,14 @@ describe('SchedulesView filters', () => {
       grid: container.querySelector('#schedules-grid') !== null,
       feed: container.querySelector('#runs-feed-container') !== null,
       results: screen.getByText(/^SHOWING/).textContent,
-      active: texts(container, '.cat-pill.active'),
+      active: texts(container, 'button[data-variant="pill"][aria-pressed="true"]'),
     }).toEqual({
       ids: wantIds,
       runs: wantRuns,
       grid: wantGrid,
       feed: wantFeed,
       results: wantResults,
-      active: [texts(container, '.cat-pill').find((t) => t.startsWith(pill ?? 'ALL'))],
+      active: [texts(container, 'button[data-variant="pill"]').find((t) => t.startsWith(pill ?? 'ALL'))],
     });
   });
 

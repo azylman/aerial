@@ -14,7 +14,7 @@ export interface DisclosureProps {
 const CHEVRON_ICON = (
   <svg
     aria-hidden="true"
-    className="size-4 shrink-0 text-[var(--ae-subtle-ink)] transition-transform duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[panel-open]:rotate-90 motion-reduce:transition-none"
+    className="size-4 shrink-0 text-ink-muted transition-transform duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[panel-open]:rotate-90 motion-reduce:transition-none"
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
@@ -41,7 +41,7 @@ export function Disclosure({
       {...(open !== undefined ? { open } : {})}
       {...(onOpenChange !== undefined ? { onOpenChange } : {})}
       className={cn(
-        'rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] px-3.5 py-[11px] shadow-[var(--ae-glass-highlight)]',
+        'rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-3.5 py-[11px] shadow-[var(--ae-glass-highlight)]',
         className,
       )}
     >
@@ -51,7 +51,7 @@ export function Disclosure({
       </Collapsible.Trigger>
       <Collapsible.Panel
         keepMounted
-        className={cn('text-[0.85rem] leading-[1.45] text-[var(--ae-subtle-ink)]', panelClassName)}
+        className={cn('text-[0.85rem] leading-[1.45] text-ink-muted', panelClassName)}
       >
         {children}
       </Collapsible.Panel>
