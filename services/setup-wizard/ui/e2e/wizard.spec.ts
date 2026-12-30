@@ -226,7 +226,7 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
   await expect(page.getByRole('heading', { name: 'Connect GitHub' })).toBeVisible();
 
   // Step 3 (Day-2 connected state) renders connected card with working Continue button and zero 403 calls.
-  await page.locator('.step-dots').getByRole('button', { name: /Repo/ }).click();
+  await page.getByRole('navigation', { name: 'Setup progress' }).getByRole('button', { name: /Repo/ }).click();
   await expect(page.getByRole('heading', { name: 'Connect GitHub' })).toBeVisible();
   await expect(page.getByText('GitHub Repository Connected')).toBeVisible();
   await expect(page.getByText('https://github.com/example/aerial-config.git')).toBeVisible();
@@ -234,8 +234,9 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
   await expect(page.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeVisible();
   expect(diag.forbiddenApiCalls).toEqual([]);
 
-  // Navigate across all 7 top-level progress dots and verify each renders cleanly without horizontal overflow.
-  await expect(page.locator('.step-dots .step-dot')).toHaveCount(7);
+  // Navigate across all 7 top-level progress steps and verify each renders cleanly without horizontal overflow.
+  const progressNav = page.getByRole('navigation', { name: 'Setup progress' });
+  await expect(progressNav.getByRole('button')).toHaveCount(7);
   const stepExpectations: Array<{ navLabel: RegExp; heading: string; stepNum: number }> = [
     { navLabel: /Welcome/, heading: "Hello\\. Let's set up your assistant\\.", stepNum: 1 },
     { navLabel: /Discord/, heading: 'Discord Connected', stepNum: 2 },
@@ -247,26 +248,26 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
   ];
 
   for (const { navLabel, heading, stepNum } of stepExpectations) {
-    await page.locator('.step-dots').getByRole('button', { name: navLabel }).click();
+    await progressNav.getByRole('button', { name: navLabel }).click();
     await expect(page.getByRole('heading', { level: 1, name: new RegExp(heading, 'i') })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`[?&]step=${stepNum}(?:&|$)`));
     await assertNoHorizontalOverflow(page);
   }
 
-  // Selecting apps and entering Configure keeps the single Apps header dot active and renders the sub-progress strip.
-  await page.locator('.step-dots').getByRole('button', { name: /Apps/ }).click();
+  // Selecting apps and entering Configure keeps the single Apps header step active and renders the sub-progress strip.
+  await progressNav.getByRole('button', { name: /Apps/ }).click();
   await page.getByRole('button', { name: /Google Workspace/i }).click();
   await page.getByRole('button', { name: /Bluesky/i }).click();
   await page.getByRole('button', { name: /Connect 2 apps/i }).click();
   await expect(page.getByRole('heading', { name: 'Connect Google Workspace' })).toBeVisible();
-  await expect(page.locator('.step-dots').getByRole('button', { name: /Apps/ })).toHaveAttribute('data-active', 'true');
+  await expect(progressNav.getByRole('button', { name: /Apps/ })).toHaveAttribute('aria-current', 'step');
   await expect(page.getByRole('navigation', { name: 'Selected apps progress' })).toBeVisible();
   await page.getByRole('navigation', { name: 'Selected apps progress' }).getByRole('button', { name: /Bluesky/ }).click();
   await expect(page.getByRole('heading', { name: 'Connect Bluesky' })).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
   // Reload persistence: ?step=4 survives reload, landing directly on Step 4.
-  await page.locator('.step-dots').getByRole('button', { name: /Engines/ }).click();
+  await progressNav.getByRole('button', { name: /Engines/ }).click();
   await expect(page).toHaveURL(/[?&]step=4(?:&|$)/);
   await page.reload();
   await expect(page.locator('.status-pill')).toHaveText('Connected');
@@ -300,7 +301,7 @@ test('mobile viewport (390x844) renders cleanly with zero horizontal overflow', 
   await expect(page.getByRole('heading', { name: 'Public Webhooks' })).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
-  await page.locator('.step-dots').getByRole('button', { name: /Repo/ }).click();
+  await page.getByRole('navigation', { name: 'Setup progress' }).getByRole('button', { name: /Repo/ }).click();
   await expect(page.getByText('GitHub Repository Connected')).toBeVisible();
   await assertNoHorizontalOverflow(page);
 

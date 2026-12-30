@@ -1,4 +1,15 @@
-import { Button, Card, Field, PasswordField, Progress, Spinner, Switch } from '@aerial/ui';
+import {
+  Banner,
+  Button,
+  Card,
+  Checkbox,
+  CheckboxGroup,
+  Field,
+  PasswordField,
+  Progress,
+  Spinner,
+  Switch,
+} from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import {
@@ -725,10 +736,10 @@ export default function AddonConfigStep() {
             </p>
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 pt-1.5">
-            <Button variant="secondary" className="rounded-full" onClick={() => setStep(6)}>
+            <Button variant="secondary" onClick={() => setStep(6)}>
               Choose Add-ons
             </Button>
-            <Button variant="primary" className="rounded-full" onClick={() => setStep(8)}>
+            <Button variant="primary" onClick={() => setStep(8)}>
               Continue to Finish →
             </Button>
           </div>
@@ -1260,7 +1271,6 @@ export default function AddonConfigStep() {
                       <Button
                         variant="secondary"
                         size="sm"
-                        className="rounded-full"
                         onClick={() => void copyToClipboard(googleRedirectUri, setGoogleCopyState)}
                       >
                         {googleCopyState === 'copied'
@@ -1380,9 +1390,14 @@ export default function AddonConfigStep() {
                     </Field.Root>
                   ) : null}
                   {googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting' ? (
-                    <div className="flex flex-col gap-2.5 pt-2" role="status" aria-live="polite">
-                      <div className="flex items-start gap-2.5">
-                        <Spinner size="sm" className="mt-0.5 text-accent" />
+                    <Banner
+                      tone="info"
+                      size="sm"
+                      role="status"
+                      aria-live="polite"
+                      icon={<Spinner size="sm" className="size-3.5 text-accent" />}
+                    >
+                      <div className="flex flex-col gap-2.5">
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="text-[0.84rem] leading-[1.35] font-semibold text-ink">
                             {googleAuthState.kind === 'waiting'
@@ -1393,21 +1408,21 @@ export default function AddonConfigStep() {
                             Your sign-in button will unlock automatically in a few seconds.
                           </span>
                         </div>
+                        <Progress.Root
+                          value={null}
+                          size="sm"
+                          aria-label={
+                            googleAuthState.kind === 'waiting'
+                              ? googleAuthState.message
+                              : GOOGLE_AUTH_WAITING_MESSAGE
+                          }
+                        >
+                          <Progress.Track>
+                            <Progress.Indicator />
+                          </Progress.Track>
+                        </Progress.Root>
                       </div>
-                      <Progress.Root
-                        value={null}
-                        size="sm"
-                        aria-label={
-                          googleAuthState.kind === 'waiting'
-                            ? googleAuthState.message
-                            : GOOGLE_AUTH_WAITING_MESSAGE
-                        }
-                      >
-                        <Progress.Track>
-                          <Progress.Indicator />
-                        </Progress.Track>
-                      </Progress.Root>
-                    </div>
+                    </Banner>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2.5">
                       {googleAuthState.kind === 'ready' ? (
@@ -1423,7 +1438,6 @@ export default function AddonConfigStep() {
                         <Button
                           variant="secondary"
                           size="sm"
-                          className="rounded-full"
                           disabled={!resolvedGoogleEmail || submitState.kind === 'submitting'}
                           onClick={() => void handleStartGoogleAuth()}
                         >
@@ -1452,7 +1466,6 @@ export default function AddonConfigStep() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  className="rounded-full"
                   onClick={addBskyAccount}
                 >
                   + Add Bluesky Account
@@ -1468,7 +1481,6 @@ export default function AddonConfigStep() {
                       <Button
                         variant="secondary"
                         size="sm"
-                        className="rounded-full"
                         onClick={() => setBskyAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
                       >
                         Remove
@@ -1710,7 +1722,6 @@ export default function AddonConfigStep() {
                       <Button
                         variant="secondary"
                         size="sm"
-                        className="rounded-full"
                         onClick={() => void copyToClipboard(xCallbackFullUrl, setXCopyState)}
                       >
                         {xCopyState === 'copied'
@@ -1753,7 +1764,6 @@ export default function AddonConfigStep() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    className="rounded-full"
                     onClick={addXAccount}
                   >
                     + Add X Account
@@ -1769,7 +1779,6 @@ export default function AddonConfigStep() {
                         <Button
                           variant="secondary"
                           size="sm"
-                          className="rounded-full"
                           onClick={() => setXAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
                         >
                           Remove
@@ -1804,9 +1813,9 @@ export default function AddonConfigStep() {
                       </Field.Root>
                       <div className="flex flex-col gap-1.5">
                         <span className="text-[0.85rem] font-semibold text-ink">Permissions</span>
-                        <div
+                        <CheckboxGroup
+                          size="sm"
                           className="grid grid-cols-2 gap-x-3 gap-y-2 pt-1"
-                          role="group"
                           aria-label={`X permissions for account ${idx + 1}`}
                         >
                           {X_SCOPE_OPTIONS.map((opt) => {
@@ -1817,28 +1826,29 @@ export default function AddonConfigStep() {
                                 key={opt.id}
                                 className="inline-flex cursor-pointer items-center gap-2 text-[0.82rem] text-ink"
                               >
-                                <input
-                                  type="checkbox"
-                                  className="size-4 accent-accent"
+                                <Checkbox.Root
+                                  size="sm"
                                   checked={checked}
-                                  onChange={(e) =>
+                                  onCheckedChange={(nextChecked) =>
                                     setXAccounts((prev) =>
                                       prev.map((item) =>
                                         item.id === acct.id
                                           ? {
                                               ...item,
-                                              scopes: toggleScopeOption(item.scopes, opt.scopes, e.target.checked),
+                                              scopes: toggleScopeOption(item.scopes, opt.scopes, nextChecked),
                                             }
                                           : item,
                                       ),
                                     )
                                   }
-                                />
+                                >
+                                  <Checkbox.Indicator />
+                                </Checkbox.Root>
                                 <span>{opt.label}</span>
                               </label>
                             );
                           })}
-                        </div>
+                        </CheckboxGroup>
                       </div>
                     </div>
                   </div>
@@ -2154,7 +2164,6 @@ export default function AddonConfigStep() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  className="rounded-full"
                   onClick={() => void copyToClipboard(customPrompt, setCopyState)}
                 >
                   {copyState === 'copied'
@@ -2202,9 +2211,14 @@ export default function AddonConfigStep() {
                     </span>
                   </div>
                   {hasUnregisteredXAccount ? (
-                    <div className="flex flex-col gap-2.5 pt-2" role="status" aria-live="polite">
-                      <div className="flex items-start gap-2.5">
-                        <Spinner size="sm" className="mt-0.5 text-accent" />
+                    <Banner
+                      tone="info"
+                      size="sm"
+                      role="status"
+                      aria-live="polite"
+                      icon={<Spinner size="sm" className="size-3.5 text-accent" />}
+                    >
+                      <div className="flex flex-col gap-2.5">
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="text-[0.84rem] leading-[1.35] font-semibold text-ink">
                             Syncing the X connector…
@@ -2213,13 +2227,13 @@ export default function AddonConfigStep() {
                             Your authorize button will unlock automatically in a few seconds.
                           </span>
                         </div>
+                        <Progress.Root value={null} size="sm" aria-label="Syncing the X connector…">
+                          <Progress.Track>
+                            <Progress.Indicator />
+                          </Progress.Track>
+                        </Progress.Root>
                       </div>
-                      <Progress.Root value={null} size="sm" aria-label="Syncing the X connector…">
-                        <Progress.Track>
-                          <Progress.Indicator />
-                        </Progress.Track>
-                      </Progress.Root>
-                    </div>
+                    </Banner>
                   ) : null}
                   {activeXAccounts.some((alias) => isXOAuthAccountRegistered(status?.oauth_status, alias)) ? (
                     <div className="flex flex-wrap items-center gap-2.5">
@@ -2273,30 +2287,29 @@ export default function AddonConfigStep() {
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
             <div>
-              <Button variant="ghost" className="rounded-full" onClick={handleBack}>
+              <Button variant="ghost" onClick={handleBack}>
                 ← Back
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {currentAddon === 'custom' ? (
-                <Button variant="primary" className="rounded-full" onClick={moveNext}>
+                <Button variant="primary" onClick={moveNext}>
                   {isLastInQueue ? 'Finish Setup →' : 'Continue →'}
                 </Button>
               ) : submitState.kind === 'success' ? (
                 <>
                   {submitState.response.twilio_webhooks_status === 'error' ? (
-                    <Button type="submit" variant="secondary" className="rounded-full">
+                    <Button type="submit" variant="secondary">
                       Retry Save
                     </Button>
                   ) : null}
                   {progressionBlocker !== null ? (
-                    <Button variant="ghost" className="rounded-full" onClick={moveNext}>
+                    <Button variant="ghost" onClick={moveNext}>
                       {isLastInQueue ? 'Skip to Finish' : 'Skip App'}
                     </Button>
                   ) : null}
                   <Button
                     variant="primary"
-                    className="rounded-full"
                     disabled={progressionBlocker !== null}
                     onClick={moveNext}
                   >
@@ -2305,13 +2318,12 @@ export default function AddonConfigStep() {
                 </>
               ) : (
                 <>
-                  <Button variant="ghost" className="rounded-full" onClick={moveNext}>
+                  <Button variant="ghost" onClick={moveNext}>
                     {isLastInQueue ? 'Skip to Finish' : 'Skip App'}
                   </Button>
                   <Button
                     type="submit"
                     variant="primary"
-                    className="rounded-full"
                     disabled={submitState.kind === 'submitting' || progressionBlocker !== null}
                   >
                     {submitState.kind === 'submitting'
