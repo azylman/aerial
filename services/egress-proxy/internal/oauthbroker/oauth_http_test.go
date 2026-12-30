@@ -46,7 +46,7 @@ func TestOAuthHandler_HTMLErrorNegotiationAndNamedAccount(t *testing.T) {
 	acctRec := httptest.NewRecorder()
 	handler.ServeHTTP(acctRec, acctReq)
 	require.Equal(t, http.StatusOK, acctRec.Code)
-	assert.Contains(t, acctRec.Body.String(), `action="/oauth/x/aerial/start"`)
+	assert.Contains(t, acctRec.Body.String(), `"action_path":"/oauth/x/aerial/start"`)
 	assert.Contains(t, acctRec.Body.String(), "aerial")
 	assert.Contains(t, acctRec.Body.String(), "tweet.write")
 
@@ -92,7 +92,7 @@ func TestOAuthHandler_HTMLErrorNegotiationAndNamedAccount(t *testing.T) {
 			handler.ServeHTTP(htmlRec, htmlReq)
 			assert.Equal(t, tc.wantCode, htmlRec.Code)
 			assert.Contains(t, htmlRec.Header().Get("Content-Type"), "text/html")
-			assert.NotContains(t, htmlRec.Body.String(), `href="/oauth/x/start"`)
+			assert.NotContains(t, htmlRec.Body.String(), `"try_again_url":"/oauth/x/start"`)
 
 			jsonReq := httptest.NewRequest(tc.method, tc.path, http.NoBody)
 			jsonReq.Header.Set("Accept", "application/json")
@@ -324,9 +324,8 @@ func TestOAuthHandler_CallbackPopupAndDiscordReturn(t *testing.T) {
 
 		body := cbRec.Body.String()
 		assert.Contains(t, body, "X is ready to use in Aerial.")
-		assert.Contains(t, body, "var popupMode = true;")
-		assert.Contains(t, body, "Closing this window automatically...")
-		assert.NotContains(t, body, `href="discord://"`)
+		assert.Contains(t, body, `"popup_mode":true`)
+		assert.NotContains(t, body, `"return_url":"discord://"`)
 		assert.NotContains(t, body, "Back to Discord")
 	})
 
@@ -347,8 +346,8 @@ func TestOAuthHandler_CallbackPopupAndDiscordReturn(t *testing.T) {
 
 		body := cbRec.Body.String()
 		assert.Contains(t, body, "X is ready to use in Aerial.")
-		assert.Contains(t, body, "var popupMode = false;")
-		assert.Contains(t, body, `href="discord://"`)
+		assert.Contains(t, body, `"popup_mode":false`)
+		assert.Contains(t, body, `"return_url":"discord://"`)
 		assert.Contains(t, body, "Back to Discord")
 	})
 
