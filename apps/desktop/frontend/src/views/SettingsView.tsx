@@ -285,7 +285,7 @@ export default function SettingsView({
               {desktopReleaseURL ? (
                 <button
                   type="button"
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-ink-muted underline underline-offset-2 transition-[color,opacity] duration-120 ease-out hover:not-disabled:text-ink focus-visible:rounded-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
+                  className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-ink-muted underline underline-offset-2 transition-[color,opacity] duration-120 ease-out hover:not-disabled:text-ink focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                   onClick={() => onOpenURL(desktopReleaseURL)}
                 >
                   Download manually

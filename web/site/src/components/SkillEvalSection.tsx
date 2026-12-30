@@ -298,7 +298,7 @@ export function SkillEvalSection() {
                     size="sm"
                     interactive
                     role="article"
-                    className="gap-[0.65rem] rounded-[0.65rem] px-5 py-[1.15rem]"
+                    className="gap-[0.65rem] rounded-lg px-5 py-[1.15rem]"
                     data-testid={`skill-card-${skill.id}`}
                   >
                     <div className="flex items-start justify-between gap-3">

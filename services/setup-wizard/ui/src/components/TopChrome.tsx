@@ -54,7 +54,7 @@ export function TopChrome() {
   return (
     <header className="top-chrome mx-auto mb-[18px] grid w-full max-w-[680px] grid-cols-[1fr_auto] items-center gap-x-2 gap-y-2.5 bg-transparent px-0 py-1 sm:mb-6 sm:gap-3 sm:px-0 sm:py-1.5">
       <div className="chrome-brand flex min-w-0 items-center gap-2.5">
-        <div className="grid size-[30px] shrink-0 place-items-center overflow-hidden rounded-[9px] bg-transparent text-accent">
+        <div className="grid size-[30px] shrink-0 place-items-center overflow-hidden rounded-lg bg-transparent text-accent">
           {avatarUrl ? (
             <img
               src={avatarUrl}

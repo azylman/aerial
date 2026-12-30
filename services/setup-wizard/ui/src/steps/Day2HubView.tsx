@@ -64,7 +64,7 @@ const ENGINE_PROVIDERS: ReadonlyArray<{ key: string; label: string }> = [
 ];
 
 const CARD_SHELL_CLASS =
-  'w-full gap-5 rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+  'w-full gap-5 rounded-2xl px-[18px] pt-6 pb-5 sm:rounded-3xl sm:px-9 sm:pt-[38px] sm:pb-[30px]';
 
 const TONE_ICON_CLASSES: Record<HubCardItem['tone'], string> = {
   accent: 'border-accent/30 bg-accent/14 text-accent',
@@ -255,7 +255,7 @@ export function Day2HubView() {
               onClick={() => openStepFromHub(card.targetStep)}
             >
               <span
-                className={`grid size-10 shrink-0 place-items-center rounded-[11px] border-[0.5px] shadow-[var(--ae-glass-highlight)] ${TONE_ICON_CLASSES[card.tone]}`}
+                className={`grid size-10 shrink-0 place-items-center rounded-xl border-[0.5px] shadow-[var(--ae-glass-highlight)] ${TONE_ICON_CLASSES[card.tone]}`}
                 data-tone={card.tone}
               >
                 {card.icon}

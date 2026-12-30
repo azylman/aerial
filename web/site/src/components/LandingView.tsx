@@ -110,7 +110,7 @@ function InstallPill({
       size="sm"
       interactive
       className={cn(
-        'mx-auto mb-8 max-w-[760px] gap-[0.65rem] rounded-xl p-[0.85rem] sm:gap-[0.55rem] sm:rounded-[0.875rem] sm:px-[0.9rem] sm:py-[0.65rem]',
+        'mx-auto mb-8 max-w-[760px] gap-[0.65rem] rounded-xl p-[0.85rem] sm:gap-[0.55rem] sm:rounded-xl sm:px-[0.9rem] sm:py-[0.65rem]',
         className,
       )}
       data-testid={pillTestId}
@@ -282,7 +282,7 @@ export function LandingView() {
               {pillar.specs.map((spec) => (
                 <div
                   key={spec.id}
-                  className="flex flex-col gap-1 rounded-[0.5625rem] border border-border bg-canvas px-[0.65rem] py-[0.55rem]"
+                  className="flex flex-col gap-1 rounded-lg border border-border bg-canvas px-[0.65rem] py-[0.55rem]"
                   data-testid={`pillar-spec-${spec.id}`}
                 >
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
