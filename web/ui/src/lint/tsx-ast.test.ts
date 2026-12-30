@@ -379,7 +379,6 @@ describe('lintTsxSource', () => {
         return (
           <div className="bg-surface p-4 rounded-xl border text-xs">
             <LocalCard className="bg-surface p-4 rounded-xl border text-xs" />
-            <Card className="m-2 mx-auto mt-1 mb-3 w-full min-w-0 max-w-lg max-h-96 h-full size-full min-h-0 min-h-full min-h-screen flex inline-flex flex-1 grow shrink-0 basis-0 grid grid-cols-2 col-span-2 row-span-1 gap-2 space-y-2 items-center justify-between self-start place-items-center content-start order-1 relative absolute fixed sticky inset-0 top-0 right-0 bottom-0 left-0 z-10 overflow-hidden hidden block inline-block sr-only truncate align-middle pointer-events-none select-none cursor-pointer text-left text-center text-right text-start text-end" />
             <Card className={OK_CLS} />
             <Card className={cn(flag === 'rounded' && 'mt-2', 'w-full')} />
             <Skel className="h-4 min-h-8 size-8 w-full" />
@@ -478,8 +477,8 @@ describe('lintTsxSource', () => {
       expect(msgs.some((m) => m.includes(expectedToken)), `expected violation for ${expectedToken}`).toBe(true);
     }
 
-    // Must not flag allowed layout tokens, Skeleton heights/sizes, unselected static keys, plain elements, LocalCard, or comparisons
-    for (const allowed of ['"text-left"', '"text-center"', '"text-right"', '"text-start"', '"text-end"', '"h-full"', '"size-full"', '"h-4"', '"h-10"', '"min-h-8"', '"min-h-0"', '"max-h-96"', '"rounded"', '"shadow-xl"']) {
+    // Must not flag Skeleton heights/sizes, unselected static keys, plain elements, LocalCard, or comparisons
+    for (const allowed of ['"h-4"', '"h-10"', '"min-h-8"', '"rounded"', '"shadow-xl"']) {
       expect(msgs.some((m) => m.includes(allowed)), `unexpected violation for ${allowed}`).toBe(false);
     }
     expect(msgs.some((m) => m.includes('<LocalCard>'))).toBe(false);
@@ -489,6 +488,19 @@ describe('lintTsxSource', () => {
     expect(msgs.some((m) => m.includes('<AerialField.Label>'))).toBe(true);
     expect(msgs.some((m) => m.includes('<Accordion.Item>'))).toBe(true);
     expect(msgs.some((m) => m.includes('<UI.Card>'))).toBe(true);
+
+    // Every allowed layout class on a @aerial/ui component must produce zero violations
+    const allowedLayoutSrc = `
+      import { Card } from '@aerial/ui';
+      export const LayoutOnly = () => (
+        <Card className="m-2 mx-auto mt-1 mb-3 w-full min-w-0 max-w-lg max-h-96 h-full size-full min-h-0 min-h-full min-h-screen flex inline-flex flex-1 grow shrink-0 basis-0 grid grid-cols-2 col-span-2 row-span-1 gap-2 space-y-2 items-center justify-between self-start place-items-center content-start order-1 relative absolute fixed sticky inset-0 top-0 right-0 bottom-0 left-0 z-10 overflow-hidden hidden block inline-block sr-only truncate align-middle pointer-events-none select-none cursor-pointer text-left text-center text-right text-start text-end data-[state=open]:mt-2" />
+      );
+    `;
+    expect(
+      lintTsxSource(session, 'services/console/ui/src/LayoutOnly.tsx', allowedLayoutSrc).filter(
+        (v) => v.rule === 'tsx-ui-component-override',
+      ),
+    ).toEqual([]);
   });
 
   it('skips tsx-ui-component-override inside web/ui/src/ and handles type-only imports, helper forms, scoping, and classifier edge cases', () => {
@@ -496,6 +508,9 @@ describe('lintTsxSource', () => {
     expect(classifyDisallowedUiOverride('bg-surface!', false)).toBe('background override');
     expect(classifyDisallowedUiOverride('data-[state=open]:!border-border', false)).toBe('border override');
     expect(classifyDisallowedUiOverride('[&[data-open]_svg]:mt-2', false)).toBe('arbitrary child selector');
+    expect(classifyDisallowedUiOverride('[padding:0]', false)).toBe('arbitrary property override');
+    expect(classifyDisallowedUiOverride('[background:transparent]', false)).toBe('arbitrary property override');
+    expect(classifyDisallowedUiOverride('data-[state=open]:mt-2', false)).toBe(null);
 
     const internalSrc = `
       import { Card } from '@aerial/ui';
@@ -604,6 +619,13 @@ describe('lintTsxSource', () => {
       const circB: any = circA;
       const extraMap = { 'shadow-sm': true };
       const map = { a: 'rounded-lg', b: 'shadow-2xl', ...extraMap };
+      const spreadBase = { inherited: 'bg-canvas', skipped: 'shadow-xl' };
+      const spreadMap = { ...spreadBase };
+      const innerCard = { root: 'bg-accent', other: 'drop-shadow' };
+      const nestedStyles = { ...{ card: innerCard } };
+      const nestedShorthand = { innerCard };
+      const BAD_KEY = 'bg-surface';
+      const border = 'mt-2';
       const nonObj = 42;
       const getUnknown = () => 'unknown';
       export const Forms = ({ a, b, c, flag }: { a?: string; b?: string; c?: boolean; flag?: boolean }) => (
@@ -611,7 +633,7 @@ describe('lintTsxSource', () => {
           <Card id="no-cls" />
           <Card className />
           <Card className={arr.join(' ')} />
-          <Card className={cn(['border', 'gap-2'], { ...extraMap, b, get ignored() { return 1; } })} />
+          <Card className={cn(['border', 'gap-2'], { ...extraMap, b, [BAD_KEY]: !!c, [border]: !!flag, get ignored() { return 1; } })} />
           <Card className={\`\${c ? 'opacity-50' : ''} \${a}\`} />
           <Card className={\`font-bold\`} />
           <Card className={a || 'p-3'} />
@@ -619,6 +641,10 @@ describe('lintTsxSource', () => {
           <Card className={'mt-2 ' + 'px-3'} />
           <Card className={map['a']} />
           <Card className={map.missing} />
+          <Card className={spreadMap.inherited} />
+          <Card className={nestedStyles.card.root} />
+          <Card className={nestedShorthand.innerCard.root} />
+          <Card className="[padding:0] [background:transparent]" />
           <Card className={nonObj.x} />
           <Card className={{ 'bg-muted': true } as any} />
           <Card className={circA} />
@@ -643,7 +669,13 @@ describe('lintTsxSource', () => {
       .map((v) => v.message.match(/"([^"]+)"/)?.[1])
       .sort();
     expect(tokens).toEqual([
+      '[background:transparent]',
+      '[padding:0]',
+      'bg-accent',
+      'bg-accent',
+      'bg-canvas',
       'bg-elevated',
+      'bg-surface',
       'bg-surface',
       'border',
       'font-bold',

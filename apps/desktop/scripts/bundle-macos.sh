@@ -29,7 +29,7 @@ bundle_macos() {
   work_dir="$(mktemp -d)"
   trap 'rm -rf "${work_dir}"' RETURN
 
-  local pnpm_cmd=(npx --yes pnpm@10)
+  local pnpm_cmd=(npx --yes pnpm@latest-10)
   if command -v pnpm >/dev/null 2>&1; then
     pnpm_cmd=(pnpm)
   fi

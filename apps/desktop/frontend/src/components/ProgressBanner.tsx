@@ -195,10 +195,7 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
         </div>
 
         <Progress.Track>
-          <Progress.Indicator
-            data-paused={documentVisible ? 'false' : 'true'}
-            className="data-[paused=true]:[animation-play-state:paused]"
-          />
+          <Progress.Indicator data-paused={documentVisible ? 'false' : 'true'} />
         </Progress.Track>
       </Progress.Root>
 

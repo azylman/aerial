@@ -274,6 +274,9 @@ export function classifyDisallowedUiOverride(rawToken: string, isSkeleton: boole
   if (variants.some((variant) => variant.includes('[&'))) {
     return 'arbitrary child selector';
   }
+  if (base.startsWith('[') && base.endsWith(']') && base.includes(':')) {
+    return 'arbitrary property override';
+  }
   if (DISALLOWED_EXACT_UI_CLASSES.has(base)) {
     return 'visual skinning override';
   }
@@ -752,6 +755,33 @@ export function lintTsxSource(
       }
     };
 
+    const collectObjectMemberTargets = (
+      objExpr: AstNode,
+      objScope: LexicalScope,
+      propKey: string | undefined,
+      seen: Set<AstNode | BindingEntry>,
+      spreadSeen: Set<AstNode> = new Set(),
+    ): Array<{ node: AstNode; scope: LexicalScope }> => {
+      const results: Array<{ node: AstNode; scope: LexicalScope }> = [];
+      for (const target of collectStyleTargets(objExpr, objScope, seen)) {
+        if (spreadSeen.has(target.node) || !target.node.properties) continue;
+        spreadSeen.add(target.node);
+        for (const prop of target.node.properties) {
+          if (prop.kind === k.SpreadAssignment && prop.expression) {
+            results.push(...collectObjectMemberTargets(prop.expression, target.scope, propKey, seen, spreadSeen));
+            continue;
+          }
+          if (propKey !== undefined && getPropertyNameText(prop.name, k) !== propKey) continue;
+          if (prop.kind === k.PropertyAssignment) {
+            results.push(...collectStyleTargets(prop.initializer, target.scope, seen));
+          } else if (prop.kind === k.ShorthandPropertyAssignment) {
+            results.push(...collectStyleTargets(prop.name, target.scope, seen));
+          }
+        }
+      }
+      return results;
+    };
+
     const collectStyleTargets = (
       rawNode: AstNode | undefined,
       scope: LexicalScope,
@@ -761,6 +791,9 @@ export function lintTsxSource(
       if (!node || seen.has(node)) return [];
       seen.add(node);
       if (node.kind === k.ObjectLiteralExpression) return [{ node, scope }];
+      if (node.kind === k.PropertyAccessExpression && node.expression && node.name?.kind === k.Identifier && node.name.text) {
+        return collectObjectMemberTargets(node.expression, scope, node.name.text, seen);
+      }
       if (node.kind === k.Identifier && node.text) {
         const entries = lookupBindings(scope, node.text);
         if (!entries) return [];
@@ -904,10 +937,16 @@ export function lintTsxSource(
       propKey: string | undefined,
       visited: Set<AstNode | BindingEntry>,
       acc: Array<{ text: string; line: number }>,
+      seenTargets: Set<AstNode> = new Set(),
     ) => {
       for (const target of collectStyleTargets(objExpr, objScope, new Set())) {
-        if (!target.node.properties) continue;
+        if (seenTargets.has(target.node) || !target.node.properties) continue;
+        seenTargets.add(target.node);
         for (const prop of target.node.properties) {
+          if (prop.kind === k.SpreadAssignment && prop.expression) {
+            collectObjectPropFragments(prop.expression, target.scope, propKey, visited, acc, seenTargets);
+            continue;
+          }
           if (propKey !== undefined && getPropertyNameText(prop.name, k) !== propKey) continue;
           if (prop.kind === k.PropertyAssignment) {
             collectClassFragments(prop.initializer, target.scope, visited, false, acc);
@@ -980,9 +1019,13 @@ export function lintTsxSource(
         if (inClassHelper) {
           for (const prop of node.properties) {
             if (prop.kind === k.PropertyAssignment || prop.kind === k.ShorthandPropertyAssignment) {
-              const key = getPropertyNameText(prop.name, k);
-              if (key) {
-                acc.push({ text: key, line: nodeLine(sourceFile, prop.name!) });
+              if (prop.name?.kind === k.ComputedPropertyName) {
+                collectClassFragments(prop.name.expression, scope, visited, false, acc);
+              } else {
+                const key = getPropertyNameText(prop.name, k);
+                if (key) {
+                  acc.push({ text: key, line: nodeLine(sourceFile, prop.name!) });
+                }
               }
             } else if (prop.kind === k.SpreadAssignment) {
               collectClassFragments(prop.expression, scope, visited, true, acc);
