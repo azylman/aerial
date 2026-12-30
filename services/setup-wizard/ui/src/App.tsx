@@ -210,7 +210,6 @@ export function App() {
             <div className="flex flex-wrap items-center gap-2.5">
               <Button
                 variant="primary"
-                className="rounded-full"
                 onClick={() => void hydrate({ respectQueryStep: true })}
               >
                 Retry

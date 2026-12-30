@@ -16,7 +16,6 @@ describe('RepoStep', () => {
       assistantName: 'Aerial',
       avatarUrl: null,
       selectedAddons: [],
-      theme: 'dark',
       banner: null,
     });
   });

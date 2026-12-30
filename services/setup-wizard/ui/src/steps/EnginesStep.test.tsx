@@ -47,7 +47,6 @@ describe('EnginesStep', () => {
       assistantName: 'Aerial',
       avatarUrl: null,
       selectedAddons: [],
-      theme: 'dark',
       banner: null,
     });
   });

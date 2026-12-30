@@ -239,10 +239,10 @@ export default function RepoStep() {
           </div>
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
-            <Button variant="ghost" className="rounded-full" onClick={() => setStep(2)}>
+            <Button variant="ghost" onClick={() => setStep(2)}>
               ← Back
             </Button>
-            <Button variant="primary" className="rounded-full" onClick={() => setStep(4)}>
+            <Button variant="primary" onClick={() => setStep(4)}>
               Continue →
             </Button>
           </div>
@@ -502,7 +502,6 @@ export default function RepoStep() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    className="rounded-full"
                     disabled={creatingManifest}
                     onClick={() => void handleCreateGitHubApp()}
                   >
@@ -512,7 +511,6 @@ export default function RepoStep() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  className="rounded-full"
                   disabled={loadingInstallations}
                   onClick={handleManualRefresh}
                 >
@@ -551,7 +549,6 @@ export default function RepoStep() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    className="rounded-full"
                     disabled={loadingInstallations}
                     onClick={handleManualRefresh}
                   >
@@ -694,7 +691,6 @@ export default function RepoStep() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="rounded-full"
                     onClick={() => setManualUrlOpen(true)}
                   >
                     Enter URL manually
@@ -713,14 +709,13 @@ export default function RepoStep() {
           ) : null}
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
-            <Button variant="ghost" className="rounded-full" onClick={() => setStep(2)}>
+            <Button variant="ghost" onClick={() => setStep(2)}>
               ← Back
             </Button>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="submit"
                 variant="primary"
-                className="rounded-full"
                 disabled={bootstrapState.kind !== 'idle'}
               >
                 {bootstrapState.kind === 'running'
