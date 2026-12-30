@@ -38,10 +38,10 @@ jobs:
       - name: Build and Test Desktop Frontend
         run: |
           set -euo pipefail
-          npx --yes pnpm@10 install --frozen-lockfile --filter aerial-desktop-ui...
-          npx --yes pnpm@10 --filter aerial-desktop-ui typecheck
-          npx --yes pnpm@10 --filter aerial-desktop-ui test:coverage
-          npx --yes pnpm@10 --filter aerial-desktop-ui build
+          npx --yes pnpm@latest-10 install --frozen-lockfile --filter aerial-desktop-ui...
+          npx --yes pnpm@latest-10 --filter aerial-desktop-ui typecheck
+          npx --yes pnpm@latest-10 --filter aerial-desktop-ui test:coverage
+          npx --yes pnpm@latest-10 --filter aerial-desktop-ui build
 
       - name: Run Desktop Go Tests
         run: |
