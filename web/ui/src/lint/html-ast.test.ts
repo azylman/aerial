@@ -5,18 +5,18 @@ import { lintHtml } from './html-ast';
 describe('lintHtml', () => {
   it('passes canonical theme-color, 1-line FOUC style, scripts, comments, and canonical SVG favicons', () => {
     const validSvg = encodeURIComponent('<svg><rect fill="#171324" stroke="#c5a3ff"/></svg>');
-    const b64Svg = Buffer.from('<svg><rect fill="#ebe5da"/></svg>').toString('base64');
+    const b64Svg = Buffer.from('<svg><rect fill="#eff1f5"/></svg>').toString('base64');
     const html = [
       '<!doctype html>',
       '<html><head>',
       '<meta name="theme-color" content="#171324">',
-      '<meta name="theme-color" content="#ebe5da">',
-      '<meta name="theme-color" content="#EBE5DA">',
+      '<meta name="theme-color" content="#eff1f5">',
+      '<meta name="theme-color" content="#EFF1F5">',
       '<meta name="description" content="Aerial">',
       `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${validSvg}">`,
       `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,${b64Svg}">`,
       '<link rel="icon" href="./favicon.svg">',
-      '<style>:root { color-scheme: dark; background: #171324; } :root[data-theme="light"] { color-scheme: light; background: #ebe5da; }</style>',
+      '<style>:root { color-scheme: dark; background: #171324; } :root[data-theme="light"] { color-scheme: light; background: #eff1f5; }</style>',
       '<script>const x = "<link href=https://fonts.googleapis.com><style>body{color:red}</style>";</script>',
       '<!-- <link href="https://fonts.gstatic.com/x"> <meta name="theme-color" content="#211c30"> -->',
       '</head><body class="min-h-screen"><div id="root"></div></body></html>',

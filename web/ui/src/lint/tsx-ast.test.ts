@@ -108,8 +108,8 @@ describe('lintTsxSource', () => {
     expect(lintTsxSource(session, 'app/src/Good.tsx', src)).toEqual([]);
   });
 
-  it('allows canonical #171324 and #ebe5da only inside useAerialTheme.ts', () => {
-    const ok = 'export const AERIAL_THEME_COLORS = { dark: "#171324", light: "#ebe5da" } as const;\n';
+  it('allows canonical #171324 and #eff1f5 only inside useAerialTheme.ts', () => {
+    const ok = 'export const AERIAL_THEME_COLORS = { dark: "#171324", light: "#eff1f5" } as const;\n';
     expect(lintTsxSource(session, 'web/ui/src/lib/useAerialTheme.ts', ok)).toEqual([]);
 
     const bad = 'export const BAD = "#211c30";\n';
