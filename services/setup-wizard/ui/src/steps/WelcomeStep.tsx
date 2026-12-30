@@ -94,7 +94,7 @@ export default function WelcomeStep() {
               <Field.Control
                 id="assistant-name-input"
                 type="text"
-                className="h-auto rounded-[14px] px-[18px] py-3.5 text-center text-[1.4rem] font-semibold"
+                className="h-auto px-[18px] py-3.5 text-center text-[1.4rem] font-semibold"
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
                 placeholder="Aerial"
