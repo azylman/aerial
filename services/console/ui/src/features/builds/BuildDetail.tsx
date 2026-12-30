@@ -181,9 +181,11 @@ export function BuildDagGraph({
                     'build-dag-node',
                     `node-status-${statusRaw}`,
                     isActive && 'active',
-                    'absolute z-[2] flex cursor-pointer flex-col items-stretch justify-center rounded-lg border border-l-[3.5px] px-2.5 py-1.5 text-left font-sans shadow-[var(--ae-glass-shadow-sm)] transition-[border-color,box-shadow,transform,background-color] duration-[180ms] ease-out hover:-translate-y-px hover:border-accent hover:shadow-[var(--ae-glass-shadow)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    'absolute z-[2] flex cursor-pointer flex-col items-stretch justify-center rounded-lg border border-l-[3.5px] px-2.5 py-1.5 text-left font-sans transition-[border-color,box-shadow,transform,background-color] duration-[180ms] ease-out hover:-translate-y-px hover:border-accent hover:shadow-[var(--ae-glass-shadow)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
                     nodeColors.card,
-                    isActive && 'border-accent shadow-[0_0_0_2px_rgb(var(--ae-accent-rgb)/0.22)]',
+                    isActive
+                      ? 'border-accent shadow-[0_0_0_2px_rgb(var(--ae-accent-rgb)/0.22)]'
+                      : 'shadow-[var(--ae-glass-shadow-sm)]',
                   )}
                   data-chunk-id={node.chunk.id}
                   data-chunk-index={node.number}
