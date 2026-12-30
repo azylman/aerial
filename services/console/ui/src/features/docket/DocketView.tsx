@@ -46,7 +46,7 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh,
     <Card
       variant="surface"
       size="sm"
-      className="docket-toolbar mb-3 flex-row flex-wrap items-center justify-between gap-3 border-[var(--card-border)] px-[0.85rem] py-[0.6rem]"
+      className="docket-toolbar mb-3 flex-row flex-wrap items-center justify-between gap-3 px-[0.85rem] py-[0.6rem]"
     >
       <div className="toolbar-search-wrap relative flex min-w-[min(280px,100%)] flex-1 items-center">
         <span className="search-icon pointer-events-none absolute left-4 inline-flex items-center text-[0.95rem] text-accent opacity-80">
@@ -82,7 +82,7 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh,
         <Button
           variant="secondary"
           size="sm"
-          className="cyber-btn-secondary min-h-[36px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md hover:border-[var(--card-border-hover)] hover:bg-surface-elevated"
+          className="cyber-btn-secondary min-h-[36px] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold"
           title="Sync Docket tasks"
           onClick={onRefresh}
         >
@@ -123,10 +123,8 @@ const StatusPills = memo(function StatusPills({
           variant="pill"
           size="sm"
           className={cn(
-            'cat-pill h-auto min-h-[44px] cursor-pointer gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
-            pill.filter === filter
-              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)] data-[pressed]:border-[var(--pill-active-bg)] data-[pressed]:bg-[var(--pill-active-bg)] data-[pressed]:text-[var(--pill-active-fg)]'
-              : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
+            'cat-pill h-auto min-h-[44px] gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold',
+            pill.filter === filter && 'active',
           )}
         >
           {pill.label}
@@ -160,7 +158,7 @@ function TaskCards({
         description={
           <span className="text-[0.78rem] text-danger [overflow-wrap:anywhere]">Unable to reach Docket: {error}</span>
         }
-        className="docket-empty docket-error border-[var(--card-border)] p-4 font-[family-name:var(--font-mono)] text-[0.78rem] text-danger [overflow-wrap:anywhere]"
+        className="docket-empty docket-error p-4 font-[family-name:var(--font-mono)] text-[0.78rem] text-danger [overflow-wrap:anywhere]"
       />
     );
   } else if (tasks.length === 0) {
@@ -171,7 +169,7 @@ function TaskCards({
         description={
           <span className="text-[0.78rem] text-[var(--text-dim)]">{searching ? 'No matching tasks' : 'No tasks'}</span>
         }
-        className="docket-empty border-[var(--card-border)] p-4 font-[family-name:var(--font-mono)] text-[0.78rem] text-[var(--text-dim)]"
+        className="docket-empty p-4 font-[family-name:var(--font-mono)] text-[0.78rem] text-[var(--text-dim)]"
       />
     );
   } else {

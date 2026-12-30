@@ -66,7 +66,7 @@ export const EntityInspector = memo(function EntityInspector({
           <Badge
             tone={KIND_BADGE_TONE[kindKey] ?? 'accent'}
             size="sm"
-            className={`entity-kind-badge kind-${kindKey} shrink-0 border-[rgb(var(--ae-accent-rgb)/0.35)] bg-[rgb(var(--ae-accent-rgb)/0.16)] px-[0.55rem] py-[0.18rem] text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.05em] text-ink`}
+            className={`entity-kind-badge kind-${kindKey} shrink-0 px-[0.55rem] py-[0.18rem] text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.05em]`}
           >
             {entity.kind}
           </Badge>
@@ -117,7 +117,7 @@ export const EntityInspector = memo(function EntityInspector({
                   <Badge
                     tone="info"
                     size="sm"
-                    className="entity-relation-tag rounded-[4px] border-0 bg-[rgb(var(--ae-info-rgb)/0.16)] px-[0.45rem] py-[0.12rem] text-[0.7rem] font-bold leading-normal text-ink"
+                    className="entity-relation-tag rounded-[4px] px-[0.45rem] py-[0.12rem] text-[0.7rem] font-bold leading-normal"
                   >
                     {edge.relation}
                   </Badge>
@@ -160,7 +160,7 @@ export const EntityInspector = memo(function EntityInspector({
                   <Badge
                     tone="info"
                     size="sm"
-                    className="entity-relation-tag rounded-[4px] border-0 bg-[rgb(var(--ae-info-rgb)/0.16)] px-[0.45rem] py-[0.12rem] text-[0.7rem] font-bold leading-normal text-ink"
+                    className="entity-relation-tag rounded-[4px] px-[0.45rem] py-[0.12rem] text-[0.7rem] font-bold leading-normal"
                   >
                     {edge.relation}
                   </Badge>

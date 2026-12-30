@@ -43,7 +43,7 @@ const OVERSCAN_ROWS = 2;
 const IDLE_CATEGORIES: readonly FactCategory[] = ['ALL'];
 
 const SUMMARY_CARD_CLASS =
-  'summary-card gap-0 border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.85rem] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+  'summary-card gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0';
 
 const SUMMARY_LABEL_CLASS = 'label mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
 const SUMMARY_VALUE_CLASS =
@@ -51,7 +51,7 @@ const SUMMARY_VALUE_CLASS =
 const SUMMARY_SUB_CLASS = 'sub-label mt-[0.4rem] block text-[0.7rem] text-[var(--text-dim)]';
 
 const SECONDARY_BTN_CLASS =
-  'cyber-btn-secondary min-h-[36px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md hover:border-[var(--card-border-hover)] hover:bg-surface-elevated';
+  'cyber-btn-secondary min-h-[36px] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold';
 
 const GRAPH_LOADING_FALLBACK = (
   <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" role="status" aria-busy="true">
@@ -221,10 +221,8 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
           variant="pill"
           size="sm"
           className={cn(
-            'cat-pill h-auto min-h-0 cursor-pointer gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
-            cat === category
-              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)] data-[pressed]:border-[var(--pill-active-bg)] data-[pressed]:bg-[var(--pill-active-bg)] data-[pressed]:text-[var(--pill-active-fg)]'
-              : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
+            'cat-pill h-auto min-h-0 gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold',
+            cat === category && 'active',
           )}
         >
           {cat} <span className="pill-count tabular-nums">{counts[cat]}</span>
@@ -284,7 +282,7 @@ function NoMatches() {
             Try adjusting your keyword filter or switching category pills.
           </span>
         }
-        className="empty-state-box col-span-full border-[var(--card-border)] px-6 py-12 text-ink-muted"
+        className="empty-state-box col-span-full px-6 py-12 text-ink-muted"
       />
     </div>
   );
@@ -368,7 +366,7 @@ export default function MemoryView() {
           const value = next[0] as MemorySubView | undefined;
           if (value !== undefined) setSubView(value);
         }}
-        className="memory-subview-bar mb-4 inline-flex items-center gap-1 self-start rounded-[10px] border border-border bg-surface p-1"
+        className="memory-subview-bar mb-4 self-start rounded-[10px] p-1"
         aria-label="Memory view mode"
       >
         <Toggle
@@ -376,10 +374,8 @@ export default function MemoryView() {
           variant="segmented"
           size="sm"
           className={cn(
-            'memory-subview-btn h-auto min-h-0 cursor-pointer rounded-[7px] border px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold shadow-none transition-[opacity,transform,color] duration-150 ease-out motion-reduce:transition-none',
-            subView === 'facts'
-              ? 'active border-[rgb(var(--ae-accent-rgb)/0.4)] bg-[rgb(var(--ae-accent-rgb)/0.16)] text-ink data-[pressed]:border-[rgb(var(--ae-accent-rgb)/0.4)] data-[pressed]:bg-[rgb(var(--ae-accent-rgb)/0.16)] data-[pressed]:text-ink data-[pressed]:shadow-none'
-              : 'border-transparent bg-transparent text-ink-muted hover:text-ink',
+            'memory-subview-btn h-auto min-h-0 rounded-[7px] px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold',
+            subView === 'facts' && 'active',
           )}
         >
           Facts
@@ -389,10 +385,8 @@ export default function MemoryView() {
           variant="segmented"
           size="sm"
           className={cn(
-            'memory-subview-btn h-auto min-h-0 cursor-pointer rounded-[7px] border px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold shadow-none transition-[opacity,transform,color] duration-150 ease-out motion-reduce:transition-none',
-            subView === 'graph'
-              ? 'active border-[rgb(var(--ae-accent-rgb)/0.4)] bg-[rgb(var(--ae-accent-rgb)/0.16)] text-ink data-[pressed]:border-[rgb(var(--ae-accent-rgb)/0.4)] data-[pressed]:bg-[rgb(var(--ae-accent-rgb)/0.16)] data-[pressed]:text-ink data-[pressed]:shadow-none'
-              : 'border-transparent bg-transparent text-ink-muted hover:text-ink',
+            'memory-subview-btn h-auto min-h-0 rounded-[7px] px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold',
+            subView === 'graph' && 'active',
           )}
         >
           Entity Graph

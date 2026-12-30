@@ -110,13 +110,10 @@ export function ChunkProgress({ stats, suffix }: { readonly stats: BuildChunkSta
           {() => `${stats.percent}%`}
         </Progress.Value>
       </div>
-      <Progress.Track
-        size="sm"
-        className="build-progress-bar-bg h-[6px] rounded-[3px] border border-[var(--card-border)] bg-surface-elevated"
-      >
+      <Progress.Track size="sm" className="build-progress-bar-bg rounded-[3px]">
         <Progress.Indicator
           tone="accent"
-          className="build-progress-bar-fill rounded-[3px] bg-accent transition-[width] duration-300 ease-out motion-reduce:transition-none"
+          className="build-progress-bar-fill rounded-[3px] transition-[width] duration-300 ease-out motion-reduce:transition-none"
         />
       </Progress.Track>
     </Progress.Root>
@@ -128,7 +125,7 @@ function DurationBadge({ text }: { readonly text: string }) {
     <Badge
       tone="accent"
       size="sm"
-      className="build-duration-badge rounded-[4px] border-[rgb(var(--ae-accent-rgb)/0.25)] bg-[rgb(var(--ae-accent-rgb)/0.08)] px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold leading-normal tabular-nums"
+      className="build-duration-badge rounded-[4px] px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold leading-normal tabular-nums"
     >
       <GlyphText icon="timer" text={text} />
     </Badge>
@@ -172,10 +169,10 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
       variant="glass"
       size="md"
       className={cn(
-        'build-card relative min-w-0 cursor-pointer justify-between gap-[0.9rem] overflow-hidden border-[var(--card-border)] p-5 shadow-[var(--accent-glow)] transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
+        'build-card relative min-w-0 cursor-pointer justify-between gap-[0.9rem] overflow-hidden p-5 transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
         expanded
-          ? 'expanded border-[var(--accent-primary)] shadow-[0_6px_18px_rgba(20,20,19,0.08)] hover:translate-y-0 hover:border-[var(--accent-primary)]'
-          : 'hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] hover:shadow-[0_6px_16px_rgba(20,20,19,0.08)] motion-reduce:hover:translate-y-0',
+          ? 'expanded border-[var(--accent-primary)] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] hover:translate-y-0 hover:border-[var(--accent-primary)]'
+          : 'hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:hover:translate-y-0',
       )}
       data-build-id={build.id || ''}
       onClick={onCardClick}

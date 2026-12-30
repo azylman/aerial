@@ -23,7 +23,7 @@ const selectGraphData = (s: ConsoleState): EntityGraphAPIResponse | null => s.me
 const selectGraphError = (s: ConsoleState): string | null => s.memory.graph.error;
 
 const SECONDARY_BTN_CLASS =
-  'cyber-btn-secondary min-h-[36px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md hover:border-[var(--card-border-hover)] hover:bg-surface-elevated';
+  'cyber-btn-secondary min-h-[36px] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold';
 
 export default function EntityGraphView() {
   const data = useConsoleStore(selectGraphData);
@@ -182,10 +182,8 @@ export default function EntityGraphView() {
             variant="pill"
             size="sm"
             className={cn(
-              'cat-pill h-auto min-h-0 cursor-pointer gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
-              kind === kindFilter
-                ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)] data-[pressed]:border-[var(--pill-active-bg)] data-[pressed]:bg-[var(--pill-active-bg)] data-[pressed]:text-[var(--pill-active-fg)]'
-                : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
+              'cat-pill h-auto min-h-0 gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold',
+              kind === kindFilter && 'active',
             )}
           >
             {kind.toUpperCase()} <span className="pill-count tabular-nums">{counts[kind]}</span>
@@ -204,7 +202,7 @@ export default function EntityGraphView() {
         <Banner
           tone="danger"
           size="sm"
-          className="entity-graph-inline-alert items-center rounded-[8px] border-[rgb(var(--ae-danger-rgb)/0.4)] bg-[rgb(var(--ae-danger-rgb)/0.14)] text-[0.82rem] text-ink"
+          className="entity-graph-inline-alert items-center rounded-[8px] text-[0.82rem]"
           action={
             <Button variant="secondary" size="sm" className={SECONDARY_BTN_CLASS} onClick={refresh}>
               Retry
@@ -253,7 +251,7 @@ export default function EntityGraphView() {
                 : 'Try clearing your search query or selecting ALL entity kinds.'}
             </span>
           }
-          className="empty-state-box col-span-full border-[var(--card-border)] px-6 py-12 text-ink-muted"
+          className="empty-state-box col-span-full px-6 py-12 text-ink-muted"
         />
       ) : null}
 

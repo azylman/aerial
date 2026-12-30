@@ -46,7 +46,7 @@ const selectListError = (s: ConsoleState): string | null => s.schedules.list.err
 const selectScheduleCount = (s: ConsoleState): number => selectCrons(s).length + selectOneShots(s).length;
 
 const SUMMARY_CARD_CLASS =
-  'summary-card relative gap-0 overflow-hidden border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.85rem] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+  'summary-card gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0';
 const SUMMARY_LABEL_CLASS = 'label mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
 const SUMMARY_VALUE_CLASS =
   'value font-[family-name:var(--font-heading)] text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums';
@@ -185,17 +185,15 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
           variant="pill"
           size="sm"
           className={cn(
-            'cat-pill h-auto min-h-0 cursor-pointer gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
-            pill.id === filter
-              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)] data-[pressed]:border-[var(--pill-active-bg)] data-[pressed]:bg-[var(--pill-active-bg)] data-[pressed]:text-[var(--pill-active-fg)]'
-              : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
+            'cat-pill h-auto min-h-0 gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold',
+            pill.id === filter && 'active',
           )}
         >
           {pill.label}{' '}
           <span
             className={cn(
               'pill-count rounded-[10px] px-1.5 py-px text-[0.65rem] tabular-nums',
-              pill.id === filter ? 'bg-white/20 text-[var(--pill-active-fg)]' : 'bg-[var(--ae-glass-inset)] text-inherit',
+              pill.id === filter ? 'bg-white/20 text-inherit' : 'bg-[var(--ae-glass-inset)] text-inherit',
             )}
           >
             {counts[pill.id]}
@@ -222,7 +220,7 @@ const ActiveBadge = memo(function ActiveBadge() {
     <Badge
       tone="neutral"
       size="sm"
-      className="section-badge rounded-[4px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2.5 py-1 text-[0.75rem] font-bold leading-normal text-ink tabular-nums"
+      className="section-badge rounded-[4px] px-2.5 py-1 text-[0.75rem] font-bold leading-normal tabular-nums"
     >
       {total} ACTIVE
     </Badge>
@@ -253,7 +251,7 @@ function SchedulesError({ message, onRetry }: { readonly message: string; readon
       <Button
         variant="secondary"
         size="sm"
-        className="cyber-btn-secondary mx-auto min-h-[36px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md hover:border-[var(--card-border-hover)] hover:bg-surface-elevated"
+        className="cyber-btn-secondary mx-auto min-h-[36px] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold"
         onClick={onRetry}
       >
         <span className="refresh-icon inline-flex items-center">
@@ -297,7 +295,7 @@ const ScheduleGrid = memo(function ScheduleGrid({ phase, crons, oneShots, onRetr
             Try adjusting your keyword filter or switching category pills.
           </span>
         }
-        className="empty-state-box col-span-full border-[var(--card-border)] px-6 py-12 text-ink-muted"
+        className="empty-state-box col-span-full px-6 py-12 text-ink-muted"
       />
     );
   } else {
@@ -339,7 +337,7 @@ const RunsList = memo(function RunsList({ runs }: { readonly runs: readonly Sche
               Schedule execution history and outcome logs will appear here.
             </span>
           }
-          className="empty-state-box col-span-full border-[var(--card-border)] px-6 py-12 text-ink-muted"
+          className="empty-state-box col-span-full px-6 py-12 text-ink-muted"
         />
       ) : (
         runs.slice(0, shown).map((run) => <RunCard key={run.id} run={run} />)
@@ -361,7 +359,7 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
     <Card
       variant="glass"
       size="sm"
-      className="schedules-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 border-[var(--card-border)] px-[0.85rem] py-[0.6rem]"
+      className="schedules-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 px-[0.85rem] py-[0.6rem]"
     >
       <div className="toolbar-search-wrap relative flex min-w-[min(280px,100%)] flex-1 items-center">
         <span className="search-icon pointer-events-none absolute left-4 inline-flex items-center text-[0.95rem] text-accent opacity-80">
@@ -397,7 +395,7 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
         <Button
           variant="secondary"
           size="sm"
-          className="cyber-btn-secondary min-h-[36px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md hover:border-[var(--card-border-hover)] hover:bg-surface-elevated"
+          className="cyber-btn-secondary min-h-[36px] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold"
           title="Sync schedules"
           onClick={onRefresh}
         >
@@ -470,7 +468,7 @@ export default function SchedulesView() {
         <Banner
           tone="warn"
           size="sm"
-          className="reconnect-banner mb-6 items-center gap-3 rounded-lg border-[var(--accent-amber)] bg-[rgb(var(--ae-warn-rgb)/0.08)] px-5 py-[0.65rem] text-[0.78rem] font-bold tracking-[0.5px] text-warn shadow-[0_1px_3px_rgb(var(--ae-warn-rgb)/0.1)]"
+          className="reconnect-banner mb-6 items-center gap-3 rounded-lg px-5 py-[0.65rem] text-[0.78rem] font-bold tracking-[0.5px]"
         >
           <span className="reconnect-text">Reconnecting — showing cached data</span>
         </Banner>
@@ -510,7 +508,7 @@ export default function SchedulesView() {
             <Badge
               tone="neutral"
               size="sm"
-              className="section-badge rounded-[4px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2.5 py-1 text-[0.75rem] font-bold leading-normal text-ink tabular-nums"
+              className="section-badge rounded-[4px] px-2.5 py-1 text-[0.75rem] font-bold leading-normal tabular-nums"
             >
               {visibleRuns.length} RUNS
             </Badge>

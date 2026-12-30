@@ -39,7 +39,7 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
           <Badge
             tone="info"
             size="sm"
-            className="fact-category-tag cat-system_config rounded-[4px] border-[rgb(var(--ae-info-rgb)/0.25)] bg-[rgb(var(--ae-info-rgb)/0.1)] px-2 py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.5px] text-[var(--accent-indigo)]"
+            className="fact-category-tag cat-system_config rounded-[4px] px-2 py-0.5 text-[0.68rem] font-extrabold uppercase leading-normal tracking-[0.5px]"
           >
             NODE #{String(fact.id || 0)}
           </Badge>
@@ -61,7 +61,7 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
         <CopyButton
           text={fact.fact_text}
           ariaLabel="Copy fact text"
-          className="fact-copy-btn rounded-[6px] border border-[var(--card-border)] bg-surface px-[0.65rem] py-[0.3rem] font-[family-name:var(--font-mono)] text-[0.65rem] font-bold text-ink-muted transition-[background-color,border-color,color] duration-200 ease-out hover:border-[var(--card-border-hover)] hover:bg-surface-elevated hover:text-ink [&.copied]:border-[var(--accent-emerald)] [&.copied]:bg-[rgb(var(--ae-ok-rgb)/0.15)] [&.copied]:text-[var(--accent-emerald)] motion-reduce:transition-none"
+          className="fact-copy-btn rounded-[6px] px-[0.65rem] py-[0.3rem] font-[family-name:var(--font-mono)] text-[0.65rem] font-bold"
         />
       </div>
     </Card>
