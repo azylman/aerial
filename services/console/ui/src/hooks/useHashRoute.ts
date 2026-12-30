@@ -34,6 +34,17 @@ function writeHash(tab: TabId): void {
   if (window.location.hash !== hash) window.location.hash = hash;
 }
 
+function replaceHash(tab: TabId): void {
+  const hash = hashForTab(tab);
+  if (window.location.hash !== hash) {
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${window.location.search}${hash}`,
+    );
+  }
+}
+
 function followHash(): TabId {
   const tab = tabFromHash(window.location.hash);
   useConsoleStore.getState().setActiveTab(tab);
@@ -51,21 +62,33 @@ export function initRouteFromLocation(): TabId {
 /**
  * Two-way binding between `location.hash` and the ui slice's active tab. Navigation goes through
  * the store (`setActiveTab`); store changes are mirrored into the hash (adding a history entry)
- * and back/forward or manual hash edits flow back via `hashchange`. The hash
- * is canonicalised on mount, so `/console/next/` becomes `/console/next/#telemetry`.
+ * and back/forward or manual hash edits flow back via `hashchange`. Canonicalising an empty or
+ * unknown hash on mount or `hashchange` uses `history.replaceState` so it never pushes an extra
+ * history entry that traps browser Back navigation.
  */
 export function useHashRoute(): TabId {
   const activeTab = useConsoleStore((s) => s.ui.activeTab);
 
   useEffect(() => {
-    followHash();
-    writeHash(useConsoleStore.getState().ui.activeTab);
-    window.addEventListener('hashchange', followHash);
+    let syncingFromHash = false;
+    const syncFromHash = (): void => {
+      syncingFromHash = true;
+      try {
+        replaceHash(followHash());
+      } finally {
+        syncingFromHash = false;
+      }
+    };
+
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
     const unsubscribe = useConsoleStore.subscribe((state, prev) => {
-      if (state.ui.activeTab !== prev.ui.activeTab) writeHash(state.ui.activeTab);
+      if (!syncingFromHash && state.ui.activeTab !== prev.ui.activeTab) {
+        writeHash(state.ui.activeTab);
+      }
     });
     return () => {
-      window.removeEventListener('hashchange', followHash);
+      window.removeEventListener('hashchange', syncFromHash);
       unsubscribe();
     };
   }, []);
