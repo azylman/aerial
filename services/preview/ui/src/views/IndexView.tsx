@@ -1,7 +1,17 @@
-import { Badge, Banner, Button, Card, CardBody, CardFooter, CardHeader, EmptyState, IconButton } from '@aerial/ui';
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardBody,
+  CardFooter,
+  CardHeader,
+  EmptyState,
+  IconButton,
+  ThemeToggle,
+} from '@aerial/ui';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { fetchPreviews, formatAge, formatRemaining, type PreviewListResponse } from '../api';
-import { ThemeToggle, type ThemeMode } from '../theme';
 
 type IndexState =
   | { status: 'loading' }
@@ -90,12 +100,7 @@ function useMinuteNow(): number {
   return nowMs;
 }
 
-export interface IndexViewProps {
-  theme: ThemeMode;
-  onToggleTheme: () => void;
-}
-
-export function IndexView({ theme, onToggleTheme }: IndexViewProps) {
+export function IndexView() {
   const [state, setState] = useState<IndexState>({ status: 'loading' });
   const [reloadCount, setReloadCount] = useState(0);
   const nowMs = useMinuteNow();
@@ -141,14 +146,13 @@ export function IndexView({ theme, onToggleTheme }: IndexViewProps) {
           <IconButton
             variant="secondary"
             size="sm"
-            className="size-[34px] rounded-full"
             aria-label="Refresh previews"
             title="Refresh previews"
             onClick={handleRetry}
           >
             {REFRESH_ICON}
           </IconButton>
-          <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+          <ThemeToggle size="sm" title="Toggle color theme" />
         </div>
       </header>
 

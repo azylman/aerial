@@ -1,11 +1,19 @@
-import { Badge, Banner, Button, CopyButton, IconButton, Skeleton, cn } from '@aerial/ui';
+import {
+  Badge,
+  Banner,
+  Button,
+  CodeBlock as UiCodeBlock,
+  IconButton,
+  Skeleton,
+  ThemeToggle,
+  cn,
+  type ResolvedAerialTheme,
+} from '@aerial/ui';
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { DocEmbed, ParsedDocument } from '../markdown';
 import { formatDocTitle } from '../sidebar';
-import type { ThemeMode } from '../theme';
 import { MermaidBlock } from './MermaidBlock';
-import { ThemeToggle } from './ThemeToggle';
 
 export type DocViewState =
   | { readonly status: 'loading'; readonly filePath: string }
@@ -20,8 +28,7 @@ export type DocViewState =
 export interface DocViewProps {
   readonly state: DocViewState;
   readonly anchorId: string | null;
-  readonly theme: ThemeMode;
-  readonly onThemeChange: (next: ThemeMode) => void;
+  readonly theme: ResolvedAerialTheme;
   readonly onOpenMobileMenu: () => void;
   readonly onOpenSearch: () => void;
   readonly onNavigate: (href: string) => void;
@@ -51,25 +58,16 @@ function CodeBlock({
   readonly highlightedHtml: string;
 }) {
   return (
-    <div className="my-5 overflow-hidden rounded-xl border border-border bg-surface-elevated">
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-1.5">
-        <span className="font-mono text-[11px] font-medium text-ink-muted uppercase">
-          {lang || 'text'}
-        </span>
-        <CopyButton
-          value={code}
-          size="sm"
-          variant="ghost"
-          aria-label={`Copy ${lang || 'code'} snippet`}
-        />
-      </div>
-      <pre className="docs-code-pre overflow-x-auto p-4">
-        <code
-          className={lang ? `hljs language-${lang}` : 'hljs'}
-          dangerouslySetInnerHTML={{ __html: highlightedHtml }}
-        />
-      </pre>
-    </div>
+    <UiCodeBlock
+      language={lang || 'text'}
+      copyText={code}
+      className="my-5 [tab-size:2]"
+    >
+      <span
+        className={lang ? `hljs language-${lang}` : 'hljs'}
+        dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+      />
+    </UiCodeBlock>
   );
 }
 
@@ -90,7 +88,7 @@ function EmbeddedHtmlBlock({
 }: {
   readonly html: string;
   readonly embeds: Readonly<Record<string, DocEmbed>>;
-  readonly theme: ThemeMode;
+  readonly theme: ResolvedAerialTheme;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [targets, setTargets] = useState<readonly PortalTarget[]>([]);
@@ -158,7 +156,6 @@ export function DocView({
   state,
   anchorId,
   theme,
-  onThemeChange,
   onOpenMobileMenu,
   onOpenSearch,
   onNavigate,
@@ -280,7 +277,7 @@ export function DocView({
             >
               {SEARCH_ICON}
             </IconButton>
-            <ThemeToggle theme={theme} onThemeChange={onThemeChange} />
+            <ThemeToggle size="sm" className="shrink-0" />
           </div>
         </div>
 

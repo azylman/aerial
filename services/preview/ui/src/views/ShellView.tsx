@@ -1,4 +1,4 @@
-import { Badge, Banner, Button } from '@aerial/ui';
+import { Badge, Banner, Button, ThemeToggle } from '@aerial/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
@@ -8,7 +8,6 @@ import {
   submitPick,
   type PreviewDetail,
 } from '../api';
-import { ThemeToggle, type ThemeMode } from '../theme';
 
 type ShellState =
   | { status: 'loading' }
@@ -57,11 +56,9 @@ function appendVersionQuery(appUrl: string, version: number): string {
 
 export interface ShellViewProps {
   slug: string;
-  theme: ThemeMode;
-  onToggleTheme: () => void;
 }
 
-export function ShellView({ slug, theme, onToggleTheme }: ShellViewProps) {
+export function ShellView({ slug }: ShellViewProps) {
   const [state, setState] = useState<ShellState>({ status: 'loading' });
   const [reloadCount, setReloadCount] = useState(0);
   const [frameVersion, setFrameVersion] = useState(0);
@@ -175,13 +172,17 @@ export function ShellView({ slug, theme, onToggleTheme }: ShellViewProps) {
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden">
       <header className="flex min-h-[48px] shrink-0 items-center gap-2.5 border-b border-border bg-surface px-3 py-2">
-        <a
-          href="/preview/"
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-2.5 text-xs font-medium whitespace-nowrap text-ink transition-[background-color,border-color] duration-150 ease-out hover:border-accent/50 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+        <Button
+          variant="secondary"
+          size="sm"
+          nativeButton={false}
+          role="link"
+          render={<a href="/preview/" />}
+          className="shrink-0"
         >
           {BACK_ICON}
           <span>Previews</span>
-        </a>
+        </Button>
 
         {detail ? (
           <>
@@ -207,7 +208,7 @@ export function ShellView({ slug, theme, onToggleTheme }: ShellViewProps) {
           </>
         ) : null}
 
-        <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+        <ThemeToggle size="sm" title="Toggle color theme" />
       </header>
 
       {pickBanner ? (
@@ -235,12 +236,15 @@ export function ShellView({ slug, theme, onToggleTheme }: ShellViewProps) {
                   Retry
                 </Button>
               ) : (
-                <a
-                  href="/preview/"
-                  className="inline-flex h-8 items-center rounded-lg border border-border bg-surface-elevated px-3 text-xs font-medium text-ink hover:border-accent/50"
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  nativeButton={false}
+                  role="link"
+                  render={<a href="/preview/" />}
                 >
                   Back to Previews
-                </a>
+                </Button>
               )
             }
           >
