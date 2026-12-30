@@ -24,6 +24,7 @@ sh_test(
         "check-legacy-css.sh",
         "lib/check-css-guard.awk",
         "lib/check-html-guard.awk",
+        "lib/check-tsx-style-guard.awk",
     ],
 )
 

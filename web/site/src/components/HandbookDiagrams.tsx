@@ -329,7 +329,7 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
 
   return (
     <figure
-      className="my-6 rounded-[0.625rem] border border-border bg-canvas p-4"
+      className="my-6 rounded-lg border border-border bg-canvas p-4"
       data-testid={`diagram-${diagram.id}`}
     >
       <svg

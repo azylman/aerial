@@ -85,7 +85,7 @@ const CHECK_CIRCLE_ICON = (
 );
 
 const CARD_SHELL_CLASS =
-  'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+  'w-full gap-[1.125rem] rounded-2xl px-[18px] pt-6 pb-5 sm:rounded-3xl sm:px-9 sm:pt-[38px] sm:pb-[30px]';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 const STEP_BADGE_BASE =
@@ -565,7 +565,7 @@ export default function EnginesStep() {
       <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           <div
-            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-accent/14 text-accent"
+            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent/14 text-accent"
             aria-hidden="true"
           >
             {BRAIN_HERO_ICON}
@@ -625,7 +625,7 @@ export default function EnginesStep() {
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <span
-                        className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-transparent text-[0.9rem] font-semibold text-accent"
+                        className="grid size-9 shrink-0 place-items-center rounded-lg bg-transparent text-[0.9rem] font-semibold text-accent"
                         aria-hidden="true"
                       >
                         {ENGINE_LOGOS[engine.id] ?? engine.display_name.slice(0, 1).toUpperCase()}

@@ -49,13 +49,13 @@ const OVERVIEW_STATUS_TONE: Readonly<Record<string, BadgeTone>> = {
 };
 
 const OVERVIEW_LOADING_CLASS =
-  'overview-build-loading box-border flex items-center justify-center gap-2 rounded-[6px] border border-dashed border-border bg-surface-elevated px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-ink-muted';
+  'overview-build-loading box-border flex items-center justify-center gap-2 rounded-md border border-dashed border-border bg-surface-elevated px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-ink-muted';
 
 const OVERVIEW_EMPTY_CLASS =
   'overview-build-empty px-4 py-[0.85rem] font-[family-name:var(--font-mono)] text-[0.8rem] text-ink-muted';
 
 const OVERVIEW_ERROR_CLASS =
-  'overview-build-error box-border rounded-[6px] border border-dashed border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.05)] px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-danger';
+  'overview-build-error box-border rounded-md border border-dashed border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.05)] px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-danger';
 
 const OVERVIEW_IDLE_CLASS =
   'overview-idle-row p-4 text-[0.85rem] text-ink-muted';
@@ -83,7 +83,7 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconClassName }: KpiCard
         </span>
         <span
           className={cn(
-            'inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] border border-border bg-surface-elevated',
+            'inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface-elevated',
             iconClassName,
           )}
         >
@@ -294,13 +294,13 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                   key={build.id}
                   value={build.id}
                   className={cn(
-                    'overview-build-row box-border flex w-full cursor-default flex-col items-stretch rounded-[10px] border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/45 hover:bg-surface hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    'overview-build-row box-border flex w-full cursor-default flex-col items-stretch rounded-lg border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/45 hover:bg-surface hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
                     i === 0 && 'dag-box border-l-[3px] border-l-accent',
                     expanded && 'expanded border-accent hover:border-accent',
                   )}
                 >
                   <Accordion.Header>
-                    <Accordion.Trigger className="overview-build-header gap-2 rounded-[8px] font-[inherit] text-inherit hover:bg-transparent">
+                    <Accordion.Trigger className="overview-build-header gap-2 rounded-lg font-[inherit] text-inherit hover:bg-transparent">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                         <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
                           <span className="overview-row-title truncate font-sans text-[0.85rem] font-bold text-ink">
@@ -442,12 +442,12 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                   key={item.id}
                   value={item.id}
                   className={cn(
-                    'overview-schedule-row box-border flex w-full flex-col items-stretch rounded-[10px] border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/45 hover:bg-surface hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    'overview-schedule-row box-border flex w-full flex-col items-stretch rounded-lg border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/45 hover:bg-surface hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
                     expanded && 'expanded border-accent hover:border-accent',
                   )}
                 >
                   <Accordion.Header>
-                    <Accordion.Trigger className="overview-schedule-header gap-2 rounded-[8px] font-[inherit] text-inherit hover:bg-transparent">
+                    <Accordion.Trigger className="overview-schedule-header gap-2 rounded-lg font-[inherit] text-inherit hover:bg-transparent">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                         <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
                           <span className="overview-row-title truncate font-sans text-[0.85rem] font-bold text-ink">
@@ -455,7 +455,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                           </span>
                         </div>
                         <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-                          <span className="overview-cron-expr whitespace-nowrap rounded-[4px] border border-[rgb(var(--ae-info-rgb)/0.2)] bg-[rgb(var(--ae-info-rgb)/0.08)] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.75rem] text-info">
+                          <span className="overview-cron-expr whitespace-nowrap rounded-sm border border-[rgb(var(--ae-info-rgb)/0.2)] bg-[rgb(var(--ae-info-rgb)/0.08)] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.75rem] text-info">
                             {item.expr}
                           </span>
                           {item.desc ? (
@@ -468,7 +468,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                     </Accordion.Trigger>
                   </Accordion.Header>
                   <Accordion.Panel className="h-auto overflow-visible text-inherit transition-none">
-                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-[6px] border border-[var(--ae-glass-hairline)] border-l-[3px] border-l-accent bg-surface-elevated px-[0.85rem] py-[0.65rem]">
+                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-md border border-[var(--ae-glass-hairline)] border-l-[3px] border-l-accent bg-surface-elevated px-[0.85rem] py-[0.65rem]">
                       <span className="overview-schedule-prompt-label font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-ink-muted">
                         PROMPT DIRECTIVE
                       </span>

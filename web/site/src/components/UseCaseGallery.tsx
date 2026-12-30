@@ -474,7 +474,7 @@ export function UseCaseGallery() {
                           <span className="text-xs text-ink-muted">{scenario.proactive.meta}</span>
                         </div>
                         <div
-                          className="flex flex-col gap-3 rounded-[0.625rem] border border-l-[3px] border-border border-l-accent bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                          className="flex flex-col gap-3 rounded-lg border border-l-[3px] border-border border-l-accent bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
                           data-testid="usecase-prompt"
                         >
                           <p className="m-0">{scenario.prompt}</p>
@@ -487,7 +487,7 @@ export function UseCaseGallery() {
                               <span
                                 key={opt.id}
                                 className={cn(
-                                  'inline-flex items-center gap-[0.35rem] rounded-[0.45rem] border px-[0.7rem] py-[0.35rem] text-[0.78rem] font-semibold',
+                                  'inline-flex items-center gap-[0.35rem] rounded-md border px-[0.7rem] py-[0.35rem] text-[0.78rem] font-semibold',
                                   opt.selected
                                     ? 'border-accent/55 bg-accent/16 text-ink'
                                     : 'border-border bg-surface-elevated text-ink-muted',
@@ -520,7 +520,7 @@ export function UseCaseGallery() {
                           <span className="text-xs text-ink-muted">Selected Option</span>
                         </div>
                         <div
-                          className="rounded-[0.625rem] border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                          className="rounded-lg border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
                           data-testid="usecase-user-choice"
                         >
                           {scenario.proactive.userChoice}
@@ -542,7 +542,7 @@ export function UseCaseGallery() {
                         <span className="text-xs text-ink-muted">Discord</span>
                       </div>
                       <div
-                        className="rounded-[0.625rem] border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                        className="rounded-lg border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
                         data-testid="usecase-prompt"
                       >
                         {scenario.prompt}
@@ -566,7 +566,7 @@ export function UseCaseGallery() {
                         AGENT
                       </Badge>
                     </div>
-                    <div className="flex w-full flex-col gap-[0.9rem] rounded-[0.625rem] border border-l-4 border-border border-l-ok bg-canvas px-4 py-[0.9rem] sm:px-5 sm:py-[1.1rem]">
+                    <div className="flex w-full flex-col gap-[0.9rem] rounded-lg border border-l-4 border-border border-l-ok bg-canvas px-4 py-[0.9rem] sm:px-5 sm:py-[1.1rem]">
                       <div className="flex flex-col gap-1 border-b border-border pb-[0.65rem]">
                         <div className="flex items-center gap-2">
                           <CircleCheckIcon className="size-4 shrink-0 text-ok" />
@@ -648,7 +648,7 @@ export function UseCaseGallery() {
                       </Badge>
                     </div>
                     <div
-                      className="rounded-[0.625rem] border border-ok/30 bg-ok/[0.09] px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                      className="rounded-lg border border-ok/30 bg-ok/[0.09] px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
                       data-testid="usecase-outcome"
                     >
                       {scenario.reply}

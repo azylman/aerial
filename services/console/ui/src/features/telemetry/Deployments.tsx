@@ -88,7 +88,7 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
   return (
     <span
       className={`${chip.className} ${cn(
-        'relative inline-flex min-h-[24px] cursor-pointer touch-manipulation select-none items-center gap-1 rounded-[4px] px-2 py-[3px] text-[0.62rem] font-bold uppercase tracking-[0.5px] transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:shadow-[var(--ae-glass-shadow-sm)] after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\'] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+        'relative inline-flex min-h-[24px] cursor-pointer touch-manipulation select-none items-center gap-1 rounded-sm px-2 py-[3px] text-[0.62rem] font-bold uppercase tracking-[0.5px] transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:shadow-[var(--ae-glass-shadow-sm)] after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\'] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
         CHIP_CLASS[styleKey],
       )}`}
       role="button"
@@ -110,7 +110,7 @@ function StepPanel({ step }: { readonly step: StepModel }) {
   return (
     <div
       className={`${step.className} ${cn(
-        'flex flex-col gap-[0.4rem] rounded-[8px] border border-[var(--ae-glass-hairline)] bg-surface-elevated p-3 transition-[background-color,border-color,box-shadow] duration-[250ms] ease-out hover:border-accent/50 motion-reduce:transition-none',
+        'flex flex-col gap-[0.4rem] rounded-lg border border-[var(--ae-glass-hairline)] bg-surface-elevated p-3 transition-[background-color,border-color,box-shadow] duration-[250ms] ease-out hover:border-accent/50 motion-reduce:transition-none',
         STEP_PANEL_CLASS[statusKey],
       )}`}
     >
@@ -153,14 +153,14 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
         <div className="deploy-target flex min-w-0 flex-wrap items-center gap-[0.6rem]">
           {m.repo === null ? null : (
             <span
-              className="deploy-repo-badge inline-flex max-w-[180px] items-center gap-1 overflow-hidden text-ellipsis whitespace-nowrap rounded-[4px] border border-[rgb(var(--ae-info-rgb)/0.25)] bg-[rgb(var(--ae-info-rgb)/0.1)] px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.78rem] font-bold text-info max-md:max-w-[130px]"
+              className="deploy-repo-badge inline-flex max-w-[180px] items-center gap-1 overflow-hidden text-ellipsis whitespace-nowrap rounded-sm border border-[rgb(var(--ae-info-rgb)/0.25)] bg-[rgb(var(--ae-info-rgb)/0.1)] px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.78rem] font-bold text-info max-md:max-w-[130px]"
               title={`Repository: ${m.repo}`}
             >
               <Glyph name="package" /> {m.repo}
             </span>
           )}
           {m.commitUrl === null ? (
-            <span className="deploy-commit rounded-[4px] border border-[rgb(var(--ae-accent-rgb)/0.25)] bg-[rgb(var(--ae-accent-rgb)/0.1)] px-2 py-0.5 text-[0.8rem] text-accent">
+            <span className="deploy-commit rounded-sm border border-[rgb(var(--ae-accent-rgb)/0.25)] bg-[rgb(var(--ae-accent-rgb)/0.1)] px-2 py-0.5 text-[0.8rem] text-accent">
               {m.commit}
             </span>
           ) : (
@@ -168,7 +168,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
               href={m.commitUrl}
               target="_blank"
               rel="noopener"
-              className="deploy-commit-link inline-flex items-center gap-1 rounded-[4px] border border-[rgb(var(--ae-accent-rgb)/0.25)] bg-[rgb(var(--ae-accent-rgb)/0.1)] px-2 py-0.5 text-[0.8rem] font-bold text-accent no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-accent hover:bg-[rgb(var(--ae-accent-rgb)/0.18)] hover:text-ink motion-reduce:transition-none"
+              className="deploy-commit-link inline-flex items-center gap-1 rounded-sm border border-[rgb(var(--ae-accent-rgb)/0.25)] bg-[rgb(var(--ae-accent-rgb)/0.1)] px-2 py-0.5 text-[0.8rem] font-bold text-accent no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-accent hover:bg-[rgb(var(--ae-accent-rgb)/0.18)] hover:text-ink motion-reduce:transition-none"
               title="View commit on GitHub"
             >
               {m.commit} ↗
@@ -176,7 +176,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           )}
           {m.commitTime === null ? null : (
             <span
-              className="deploy-commit-time inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--ae-glass-hairline)] bg-surface-elevated px-[7px] py-0.5 font-[family-name:var(--font-mono)] text-[0.75rem] text-ink-muted"
+              className="deploy-commit-time inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-[var(--ae-glass-hairline)] bg-surface-elevated px-[7px] py-0.5 font-[family-name:var(--font-mono)] text-[0.75rem] text-ink-muted"
               title={`Committed: ${m.commitTime.iso}`}
             >
               <Glyph name="clock" /> {m.commitTime.text}
@@ -187,7 +187,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
               href={m.runUrl}
               target="_blank"
               rel="noopener"
-              className="deploy-run-link inline-flex items-center gap-1 rounded-[4px] border border-[rgb(var(--ae-warn-rgb)/0.3)] bg-[rgb(var(--ae-warn-rgb)/0.1)] px-2 py-0.5 text-[0.75rem] font-bold text-warn no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-warn hover:bg-[rgb(var(--ae-warn-rgb)/0.2)] hover:text-ink motion-reduce:transition-none"
+              className="deploy-run-link inline-flex items-center gap-1 rounded-sm border border-[rgb(var(--ae-warn-rgb)/0.3)] bg-[rgb(var(--ae-warn-rgb)/0.1)] px-2 py-0.5 text-[0.75rem] font-bold text-warn no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-warn hover:bg-[rgb(var(--ae-warn-rgb)/0.2)] hover:text-ink motion-reduce:transition-none"
               title="Open GitHub Actions Run"
             >
               RUN LOGS ↗
@@ -198,7 +198,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           {m.timerStart === null ? null : <TimerBadge startedAt={m.timerStart} />}
           <span
             className={`${m.badgeClass} ${cn(
-              'rounded-[4px] border px-[0.8rem] py-[0.3rem] text-[0.75rem] font-extrabold tracking-[0.5px]',
+              'rounded-sm border px-[0.8rem] py-[0.3rem] text-[0.75rem] font-extrabold tracking-[0.5px]',
               STAGE_BADGE_CLASS[badgeKey],
             )}`}
           >
@@ -243,7 +243,7 @@ export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { read
   return (
     <div
       className={`${m.className} ${cn(
-        'mb-2 flex cursor-pointer items-center justify-between gap-3 rounded-[8px] border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3.5 py-2 text-[0.8rem] transition-[background-color,border-color,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/50 hover:bg-surface-elevated motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+        'mb-2 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3.5 py-2 text-[0.8rem] transition-[background-color,border-color,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent/50 hover:bg-surface-elevated motion-reduce:transition-none motion-reduce:hover:translate-y-0',
         COMPACT_STAGE_CLASS[stageKey],
       )}`}
     >
@@ -253,7 +253,7 @@ export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { read
       <span className="compact-title min-w-0 flex-1 truncate text-ink-muted">{m.title}</span>
       <span
         className={`${m.badgeClass} ${cn(
-          'rounded-[4px] px-2 py-0.5 text-[0.7rem] font-bold uppercase tracking-[0.5px]',
+          'rounded-sm px-2 py-0.5 text-[0.7rem] font-bold uppercase tracking-[0.5px]',
           COMPACT_BADGE_CLASS[badgeKey],
         )}`}
       >
