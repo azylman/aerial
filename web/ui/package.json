@@ -35,6 +35,7 @@
     "./styles/theme.css": "./src/styles/theme.css",
     "./switch": "./src/components/Switch/Switch.tsx",
     "./tabs": "./src/components/Tabs/Tabs.tsx",
+    "./theme.css": "./src/styles/theme.css",
     "./toggle": "./src/components/Toggle/Toggle.tsx",
     "./toolbar": "./src/components/Toolbar/Toolbar.tsx",
     "./tooltip": "./src/components/Tooltip/Tooltip.tsx"

@@ -13,6 +13,20 @@
  */
 :root {
     --ae-tracking: 0.04em;
+    /* Radius scale */
+    --ae-radius-sm: 6px;
+    --ae-radius-md: 8px;
+    --ae-radius-lg: 12px;
+    --ae-radius-xl: 14px;
+    --ae-radius-full: 9999px;
+    /* Z-index scale */
+    --ae-z-sticky: 20;
+    --ae-z-header: 40;
+    --ae-z-popover: 60;
+    --ae-z-drawer: 80;
+    --ae-z-dialog: 100;
+    --ae-z-toast: 120;
+    --ae-z-tooltip: 140;
     /* Sailor HG Fairyfloss (dark) */
     --ae-dark-canvas: #171324;
     --ae-dark-surface: #36304c;
@@ -136,6 +150,12 @@ html.dark,
     --ae-warn-rgb: var(--ae-dark-warn-rgb);
     --ae-danger-rgb: var(--ae-dark-danger-rgb);
 
+    --ae-accent-soft: rgb(var(--ae-accent-rgb) / 0.14);
+    --ae-ok-soft: rgb(var(--ae-ok-rgb) / 0.14);
+    --ae-info-soft: rgb(var(--ae-info-rgb) / 0.14);
+    --ae-warn-soft: rgb(var(--ae-warn-rgb) / 0.14);
+    --ae-danger-soft: rgb(var(--ae-danger-rgb) / 0.14);
+
     --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.90);
     --ae-glass-hairline: rgb(255 255 255 / 0.17);
     --ae-glass-inset: rgb(255 255 255 / 0.05);
@@ -177,6 +197,12 @@ html.light,
     --ae-info-rgb: var(--ae-light-info-rgb);
     --ae-warn-rgb: var(--ae-light-warn-rgb);
     --ae-danger-rgb: var(--ae-light-danger-rgb);
+
+    --ae-accent-soft: rgb(var(--ae-accent-rgb) / 0.10);
+    --ae-ok-soft: rgb(var(--ae-ok-rgb) / 0.10);
+    --ae-info-soft: rgb(var(--ae-info-rgb) / 0.10);
+    --ae-warn-soft: rgb(var(--ae-warn-rgb) / 0.10);
+    --ae-danger-soft: rgb(var(--ae-danger-rgb) / 0.10);
 
     --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.86);
     --ae-glass-hairline: rgb(42 35 56 / 0.08);

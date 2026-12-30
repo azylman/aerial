@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import tailwindcss from '@tailwindcss/vite';
 import { build as viteBuild } from 'vite';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -41,10 +42,12 @@ function buildExpectedExports() {
     './styles.css': './dist/styles.css',
     './fonts.css': './dist/fonts.css',
     './tokens.css': './dist/tokens.css',
+    './theme.css': './dist/theme.css',
   };
   const workspaceExportsMap = {
     '.': './src/index.ts',
     './styles/theme.css': './src/styles/theme.css',
+    './theme.css': './src/styles/theme.css',
   };
 
   const componentsDir = join(SRC_DIR, 'components');
@@ -210,7 +213,7 @@ for (const rel of distFiles) {
 readNonEmptyFile(join(DIST_PKG_DIR, 'LICENSE'), 'dist-pkg/LICENSE');
 readNonEmptyFile(join(FONTS_DIST_DIR_PATH, 'OFL.txt'), 'dist/fonts/OFL.txt');
 
-// 4. Three CSS entrypoints
+// 4. Four CSS entrypoints
 const stylesCss = readNonEmptyFile(join(DIST_DIR, 'styles.css'), 'dist/styles.css');
 assert.ok(stylesCss.includes('--ae-canvas'), 'styles.css must include --ae-canvas');
 assert.ok(
@@ -222,6 +225,48 @@ assert.ok(
   stylesCss.includes('.inline-flex') && stylesCss.includes('.bg-surface'),
   'styles.css must include compiled Tailwind v4 utilities',
 );
+assert.ok(
+  stylesCss.includes('.ae-ambient-backdrop'),
+  'styles.css must expose opt-in .ae-ambient-backdrop utility',
+);
+const BODY_AMBIENT_COMPILED_RE =
+  /body(?::not\(\[data-ambient=[^\]]+\]\))?\{[^}]*background-image:var\(--ae-ambient-backdrop\)/;
+assert.ok(
+  !BODY_AMBIENT_COMPILED_RE.test(stylesCss),
+  'styles.css must not inject ambient backdrop on body',
+);
+assert.ok(
+  BODY_AMBIENT_COMPILED_RE.test('body{background-image:var(--ae-ambient-backdrop)}') &&
+    BODY_AMBIENT_COMPILED_RE.test(
+      'body:not([data-ambient=none]){background-image:var(--ae-ambient-backdrop)}',
+    ) &&
+    BODY_AMBIENT_COMPILED_RE.test(
+      'body:not([data-ambient="none"]){background-image:var(--ae-ambient-backdrop)}',
+    ) &&
+    !BODY_AMBIENT_COMPILED_RE.test(
+      '.ae-ambient-backdrop{background-image:var(--ae-ambient-backdrop)}',
+    ),
+  'BODY_AMBIENT_COMPILED_RE must match bare and guarded body rules without matching .ae-ambient-backdrop',
+);
+
+const themeCss = readNonEmptyFile(join(DIST_DIR, 'theme.css'), 'dist/theme.css');
+assert.ok(themeCss.includes('@import "./tokens.css";'), 'theme.css must import ./tokens.css');
+assert.ok(themeCss.includes('@theme inline'), 'theme.css must include @theme inline');
+assert.ok(themeCss.includes('@custom-variant dark'), 'theme.css must include @custom-variant dark');
+assert.ok(
+  themeCss.includes('@source "./components";') && themeCss.includes('@source "./lib";'),
+  'theme.css must register @source directives for built components and lib modules',
+);
+assert.ok(
+  themeCss.includes('.safe-pb') && themeCss.includes('.safe-pt'),
+  'theme.css must include .safe-pb and .safe-pt utilities',
+);
+assert.ok(
+  themeCss.includes('.ae-ambient-backdrop'),
+  'theme.css must include opt-in .ae-ambient-backdrop utility',
+);
+assert.ok(!themeCss.includes('@font-face'), 'theme.css must not include @font-face declarations');
+assert.ok(!/@layer\s+base/.test(themeCss), 'theme.css must not include @layer base body resets');
 
 const fontsCss = readNonEmptyFile(join(DIST_DIR, 'fonts.css'), 'dist/fonts.css');
 assert.ok(fontsCss.includes('@font-face'), 'fonts.css must include @font-face declarations');
@@ -266,6 +311,7 @@ function linkConsumerNodeModules(consumerDir) {
     '@base-ui/react',
     'clsx',
     'tailwind-merge',
+    'tailwindcss',
   ]) {
     const target = join(UI_DIR, 'node_modules', pkg);
     if (existsSync(target)) {
@@ -433,6 +479,64 @@ async function verifyTreeShaking() {
 }
 await verifyTreeShaking();
 
+// 5c. Verify Tailwind v4 consumer importing only tailwindcss + @azylman/aerial-ui/theme.css emits component utilities
+async function verifyThemeBridgeTailwindScan() {
+  const consumerDir = mkdtempSync(join(tmpdir(), 'aerial-ui-theme-bridge-'));
+  try {
+    linkConsumerNodeModules(consumerDir);
+    writeFileSync(
+      join(consumerDir, 'package.json'),
+      JSON.stringify({ name: 'theme-bridge-check', private: true, type: 'module' }, null, 2),
+    );
+    const entryCss = join(consumerDir, 'app.css');
+    const outDir = join(consumerDir, 'out');
+    writeFileSync(
+      entryCss,
+      [
+        '@import "tailwindcss";',
+        '@import "@azylman/aerial-ui/theme.css";',
+      ].join('\n'),
+    );
+    await viteBuild({
+      configFile: false,
+      root: consumerDir,
+      logLevel: 'silent',
+      plugins: [tailwindcss()],
+      build: {
+        outDir,
+        emptyOutDir: true,
+        cssCodeSplit: true,
+        cssMinify: true,
+        rolldownOptions: {
+          input: entryCss,
+        },
+      },
+    });
+    const cssFiles = walkFiles(outDir).filter((rel) => rel.endsWith('.css'));
+    assert.ok(cssFiles.length > 0, 'theme bridge consumer build did not emit CSS');
+    const compiled = readNonEmptyFile(join(outDir, cssFiles[0]), 'theme bridge consumer CSS');
+    assert.ok(
+      compiled.includes('--ae-canvas') && compiled.includes('--ae-radius-sm'),
+      'theme bridge consumer CSS must include Aerial tokens',
+    );
+    assert.ok(
+      compiled.includes('.inline-flex') && compiled.includes('.bg-surface'),
+      'theme bridge consumer CSS must emit component utilities via @source directives',
+    );
+    assert.ok(
+      !BODY_AMBIENT_COMPILED_RE.test(compiled),
+      'theme bridge consumer CSS must not inject ambient backdrop on body',
+    );
+    assert.ok(
+      !compiled.includes('@font-face'),
+      'theme bridge consumer CSS must not include @font-face declarations',
+    );
+  } finally {
+    rmSync(consumerDir, { recursive: true, force: true });
+  }
+}
+await verifyThemeBridgeTailwindScan();
+
 // 6. Verify clean tarball via npm pack --dry-run
 const npmCacheDir = mkdtempSync(join(tmpdir(), 'aerial-ui-npm-cache-'));
 let packRaw;
@@ -457,6 +561,7 @@ for (const required of [
   'dist/styles.css',
   'dist/fonts.css',
   'dist/tokens.css',
+  'dist/theme.css',
   'dist/fonts/OFL.txt',
   ...fontRefs.map((fontFile) => `dist/fonts/${fontFile}`),
   ...expected.subpaths.flatMap(([, relBase]) => [`dist/${relBase}.js`, `dist/${relBase}.d.ts`]),
