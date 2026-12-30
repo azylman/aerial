@@ -192,7 +192,9 @@ export function IndexView({ theme, onToggleTheme }: IndexViewProps) {
               <Card
                 variant="glass"
                 size="md"
-                className="border-accent/40 transition-[border-color,transform] duration-150 ease-out group-hover:border-accent motion-reduce:transition-none"
+                tone="accent"
+                interactive
+                className="motion-reduce:transition-none"
               >
                 <CardHeader>
                   <span className="min-w-0 truncate text-base font-semibold text-ink">Component Library</span>
@@ -227,7 +229,8 @@ export function IndexView({ theme, onToggleTheme }: IndexViewProps) {
                     <Card
                       variant="surface"
                       size="sm"
-                      className="h-full transition-[border-color,transform] duration-150 ease-out group-hover:border-accent motion-reduce:transition-none"
+                      interactive
+                      className="h-full motion-reduce:transition-none"
                     >
                       <CardHeader>
                         <span className="min-w-0 truncate text-sm font-semibold text-ink">{item.title}</span>

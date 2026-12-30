@@ -297,8 +297,9 @@ export function SkillEvalSection() {
                     key={skill.id}
                     variant="recessed"
                     size="sm"
+                    interactive
                     role="article"
-                    className="gap-[0.65rem] rounded-[0.65rem] px-5 py-[1.15rem] transition-[border-color] duration-150 ease-out hover:border-accent/55"
+                    className="gap-[0.65rem] rounded-[0.65rem] px-5 py-[1.15rem]"
                     data-testid={`skill-card-${skill.id}`}
                   >
                     <div className="flex items-start justify-between gap-3">
@@ -372,8 +373,9 @@ export function SkillEvalSection() {
               key={stage.id}
               variant="glass"
               size="md"
+              interactive
               role="article"
-              className="gap-[0.9rem] p-6 transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55"
+              className="gap-[0.9rem] p-6"
               data-testid={`skill-eval-stage-${stage.id}`}
             >
               <div className="flex items-center gap-[0.85rem]">

@@ -817,7 +817,8 @@ export function App({
             <Card
               variant="glass"
               size="sm"
-              className="gap-2.5 border-accent/35 p-3"
+              tone="accent"
+              className="gap-2.5 p-3"
             >
               <ol className="m-0 flex list-none items-center gap-2.5 p-0" aria-label="Setup steps">
                 <li
@@ -965,7 +966,8 @@ export function App({
                 <Card
                   variant="glass"
                   size="sm"
-                  className="gap-2.5 border-accent/35 p-3"
+                  tone="accent"
+                  className="gap-2.5 p-3"
                 >
                   <ol className="m-0 flex list-none items-center gap-2.5 p-0" aria-label="Setup steps">
                     <li
