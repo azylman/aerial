@@ -68,7 +68,7 @@ export default function WelcomeStep() {
 
         <h1
           id="step-welcome-heading"
-          className="m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]"
+          className="m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]"
         >
           Hello. Let&apos;s set up your assistant.
         </h1>

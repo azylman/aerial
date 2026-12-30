@@ -87,7 +87,7 @@ const CHECK_CIRCLE_ICON = (
 const CARD_SHELL_CLASS =
   'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
 const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+  "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 const STEP_BADGE_BASE =
   'mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-[0.78rem] font-bold tabular-nums';
 const STEP_BADGE_IDLE = `${STEP_BADGE_BASE} border-border bg-surface text-ink-muted`;
@@ -807,7 +807,7 @@ export default function EnginesStep() {
                                     className={
                                       openedAuthPage
                                         ? 'btn-secondary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--ae-glass-hairline)] bg-surface-elevated px-3.5 text-xs font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-150 ease-out hover:border-accent/60 hover:no-underline active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
-                                        : 'btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-150 ease-out hover:opacity-95 hover:no-underline active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
+                                        : 'btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),var(--ae-glass-shadow-sm)] transition-[opacity,box-shadow,transform] duration-150 ease-out hover:opacity-95 hover:no-underline active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
                                     }
                                     onClick={() => setOpenedAuthPage(true)}
                                   >
@@ -923,7 +923,7 @@ export default function EnginesStep() {
                                     href={activeLogin.auth_url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-95 hover:no-underline"
+                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),var(--ae-glass-shadow-sm)] hover:opacity-95 hover:no-underline"
                                   >
                                     Open Sign-In Page ↗
                                   </a>
@@ -957,7 +957,7 @@ export default function EnginesStep() {
                                     href={activeLogin.auth_url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-95 hover:no-underline"
+                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),var(--ae-glass-shadow-sm)] hover:opacity-95 hover:no-underline"
                                   >
                                     Open Sign-In Page ↗
                                   </a>
