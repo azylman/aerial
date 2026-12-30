@@ -111,7 +111,7 @@ const CARD_SHELL_CLASS =
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 const STEP_SECTION_CLASS =
-  'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-hairline)] first:border-t-0 first:pt-0';
+  'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-glass-hairline)] first:border-t-0 first:pt-0';
 const STEP_DONE_ROW_CLASS =
   'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-3.5 py-2.5';
 const STEP_DONE_BADGE_CLASS =
@@ -119,15 +119,15 @@ const STEP_DONE_BADGE_CLASS =
 const STEP_NUM_CLASS =
   'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/16 text-[0.78rem] font-bold text-accent tabular-nums';
 const STEP_INPUT_CLASS =
-  'h-auto flex-1 min-w-0 rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
+  'h-auto flex-1 min-w-0 rounded-[10px] border-[var(--ae-glass-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
 const COMBOBOX_INPUT_CLASS =
-  'h-10 w-full min-w-0 rounded-[10px] border border-[var(--ae-hairline)] bg-surface-elevated pr-9 pl-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'h-10 w-full min-w-0 rounded-[10px] border border-[var(--ae-glass-hairline)] bg-surface-elevated pr-9 pl-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 const SECRET_GROUP_CLASS =
-  'h-auto flex-1 min-w-0 rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated text-ink focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/45';
+  'h-auto flex-1 min-w-0 rounded-[10px] border-[var(--ae-glass-hairline)] bg-surface-elevated text-ink focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/45';
 const LINK_BTN_SM_OK =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok! no-underline! transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const INVITE_CALLOUT_CLASS =
-  'mt-2 flex flex-col gap-2.5 rounded-xl border-[0.5px] border-warn/35 bg-[var(--ae-inset-fill)] px-3.5 py-3 shadow-[var(--ae-card-highlight)]';
+  'mt-2 flex flex-col gap-2.5 rounded-xl border-[0.5px] border-warn/35 bg-[var(--ae-inset-fill)] px-3.5 py-3 shadow-[var(--ae-glass-highlight)]';
 const READINESS_ITEM_CLASS =
   'flex min-w-0 flex-wrap items-center gap-2 px-3.5 py-2.5 text-[0.84rem] leading-[1.35] text-ink';
 
@@ -627,7 +627,7 @@ export default function DiscordStep() {
 
   const readinessChecklist = (
     <ul
-      className="m-0 flex list-none flex-col overflow-hidden rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] p-0 shadow-[var(--ae-card-highlight)]"
+      className="m-0 flex list-none flex-col overflow-hidden rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] p-0 shadow-[var(--ae-glass-highlight)]"
       aria-label="Discord setup readiness"
     >
       <li className={READINESS_ITEM_CLASS} data-state="done">
@@ -637,7 +637,7 @@ export default function DiscordStep() {
         <span className="font-medium">Bot connected</span>
       </li>
       <li
-        className={`${READINESS_ITEM_CLASS} border-t-[0.5px] border-[var(--ae-hairline)]`}
+        className={`${READINESS_ITEM_CLASS} border-t-[0.5px] border-[var(--ae-glass-hairline)]`}
         data-state={isIntentDisabled ? 'warn' : 'done'}
       >
         <span
@@ -677,7 +677,7 @@ export default function DiscordStep() {
         ) : null}
       </li>
       <li
-        className={`${READINESS_ITEM_CLASS} border-t-[0.5px] border-[var(--ae-hairline)]`}
+        className={`${READINESS_ITEM_CLASS} border-t-[0.5px] border-[var(--ae-glass-hairline)]`}
         data-state={resolvedChannel !== null ? 'done' : 'pending'}
       >
         <span
