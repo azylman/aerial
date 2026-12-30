@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, CopyButton, Drawer, EmptyState, Spinner, Toolbar } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
-const TOOLBAR_BTN_CLASSES = 'h-7 px-2.5 text-xs';
+const TOOLBAR_BTN_CLASSES = 'h-8 px-3 text-xs';
 const TOOLBAR_COPY_BTN_CLASSES =
-  'h-7 px-2.5 text-xs data-[copied=true]:text-ok data-[copied=true]:hover:text-ok data-[failed=true]:text-danger data-[failed=true]:hover:text-danger';
+  'data-[copied=true]:text-ok data-[copied=true]:hover:text-ok data-[failed=true]:text-danger data-[failed=true]:hover:text-danger';
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 24;
 

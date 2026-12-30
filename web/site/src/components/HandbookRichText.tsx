@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
+import { InlineCode } from '@aerial/ui';
 
 const ALLOWED_HREF_PREFIXES = ['#/', '#', 'https://', 'http://'] as const;
 const INLINE_TOKEN_RE = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)]+)\)/g;
@@ -27,12 +28,9 @@ function parseInlineNodes(text: string, keyPrefix: string): ReactNode[] {
 
     if (codeText !== undefined) {
       nodes.push(
-        <code
-          key={key}
-          className="handbook-inline-code rounded-[0.3rem] border border-border bg-surface-elevated px-[0.4rem] py-[0.12rem] text-[0.85em] text-accent"
-        >
+        <InlineCode key={key} className="handbook-inline-code">
           {codeText}
-        </code>
+        </InlineCode>
       );
     } else if (boldText !== undefined) {
       nodes.push(<strong key={key}>{boldText}</strong>);

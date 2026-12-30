@@ -1,20 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Button, Card, Progress, cn } from '@aerial/ui';
+import { Button, Card, Progress, Stepper, type StepperItem } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
 const STARTUP_STEPS = ['Download', 'Prepare', 'Start'] as const;
-
-const CHECK_ICON = (
-  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path
-      d="M5 12.5L9.5 17L19 7"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
 
 function getStartupStepIndex(stage: string): number | null {
   switch (stage) {
@@ -164,41 +152,16 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
       className="w-full gap-2.5 p-3 text-left"
     >
       {stepIndex !== null ? (
-        <ol className="m-0 grid list-none grid-cols-3 gap-1.5 p-0" aria-label="Startup steps">
-          {STARTUP_STEPS.map((label, idx) => {
-            const state = idx < stepIndex ? 'done' : idx === stepIndex ? 'active' : 'pending';
-            return (
-              <li
-                key={label}
-                className={cn(
-                  'inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium',
-                  state === 'active'
-                    ? 'font-semibold text-ink'
-                    : state === 'done'
-                      ? 'text-ink'
-                      : 'text-ink-muted',
-                )}
-                data-step-state={state}
-                aria-current={state === 'active' ? 'step' : undefined}
-              >
-                <span
-                  className={cn(
-                    'inline-flex size-4 shrink-0 items-center justify-center rounded-full border',
-                    state === 'active'
-                      ? 'border-accent bg-[rgb(var(--ae-accent-rgb)/0.16)] text-accent'
-                      : state === 'done'
-                        ? 'border-ok bg-ok text-canvas'
-                        : 'border-border bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] text-ink-muted',
-                  )}
-                  aria-hidden="true"
-                >
-                  {state === 'done' ? CHECK_ICON : <span className="size-[5px] rounded-full bg-current" />}
-                </span>
-                <span className="min-w-0 truncate">{label}</span>
-              </li>
-            );
-          })}
-        </ol>
+        <Stepper
+          aria-label="Startup steps"
+          variant="pills"
+          steps={STARTUP_STEPS.map<StepperItem>((label, idx) => ({
+            id: label.toLowerCase(),
+            label,
+            status: idx < stepIndex ? 'done' : idx === stepIndex ? 'active' : 'pending',
+          }))}
+          className="[&_li>div]:px-2 [&_li>div]:py-1 [&_li>div]:text-[11px]"
+        />
       ) : null}
 
       <Progress.Root
@@ -223,7 +186,6 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-6 px-2"
                 disabled={cancelling === true}
                 onClick={onCancel}
               >

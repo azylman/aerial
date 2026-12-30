@@ -55,7 +55,6 @@ describe('App.stories', () => {
   it('keeps the theme cookie and aerial-theme key untouched while syncing toolbar and toggle', async () => {
     document.cookie = 'theme=light; path=/';
     window.localStorage.setItem('aerial-theme', 'light');
-    window.localStorage.setItem('aerial-site-theme', 'light');
 
     await Landing.run({ globals: { theme: 'dark' } });
     expect(document.documentElement.dataset.theme).toBe('dark');
@@ -63,7 +62,6 @@ describe('App.stories', () => {
     expect(document.documentElement.classList.contains('light')).toBe(false);
     expect(document.cookie).toContain('theme=light');
     expect(window.localStorage.getItem('aerial-theme')).toBe('light');
-    expect(window.localStorage.getItem('aerial-site-theme')).toBe('light');
 
     const toLightBtn = screen.getByRole('button', { name: 'Switch to light theme' });
     fireEvent.click(toLightBtn);

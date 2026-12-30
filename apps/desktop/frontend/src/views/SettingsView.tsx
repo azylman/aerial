@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState } from 'react';
-import { AlertDialog, Banner, Button, Card, Spinner, Switch } from '@aerial/ui';
+import { AlertDialog, Banner, Button, Card, IconBadge, Spinner, Switch } from '@aerial/ui';
 import { ProgressBanner } from '../components/ProgressBanner';
 import { ResourceSettingsSection } from '../components/ResourceSettingsSection';
 import { useDesktopStore } from '../store/desktopStore';
@@ -113,7 +113,6 @@ const SETTINGS_ICONS = {
 
 const ROW_CLASSES = 'flex min-w-0 items-center justify-between gap-3 px-3.5 py-2.5';
 const DIVIDED_ROW_CLASSES = `${ROW_CLASSES} border-t border-border`;
-const COMPACT_BTN_CLASSES = 'h-7 px-2.5';
 
 function formatRepoLabel(rawURL: string): string {
   try {
@@ -278,7 +277,6 @@ export default function SettingsView({
               <Button
                 variant="primary"
                 size="sm"
-                className={COMPACT_BTN_CLASSES}
                 disabled={isBusy}
                 onClick={onUpdateDesktopApp}
               >
@@ -325,12 +323,9 @@ export default function SettingsView({
         <Card size="sm" className="gap-0 p-0">
           <div className={ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span
-                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-accent-rgb)/0.18)] text-accent"
-                aria-hidden="true"
-              >
+              <IconBadge tone="accent" size="xs" aria-hidden="true">
                 {SETTINGS_ICONS.launch}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-[13px] font-medium text-ink" id="pref-launch-label">
                   Launch at Login
@@ -356,12 +351,9 @@ export default function SettingsView({
 
           <div className={DIVIDED_ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span
-                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-ok-rgb)/0.18)] text-ok"
-                aria-hidden="true"
-              >
+              <IconBadge tone="ok" size="xs" aria-hidden="true">
                 {SETTINGS_ICONS.autostart}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-[13px] font-medium text-ink" id="pref-autostart-label">
                   Start automatically
@@ -388,12 +380,9 @@ export default function SettingsView({
           {supportsKeepAwake ? (
             <div className={DIVIDED_ROW_CLASSES}>
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <span
-                  className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-warn-rgb)/0.18)] text-warn"
-                  aria-hidden="true"
-                >
+                <IconBadge tone="warn" size="xs" aria-hidden="true">
                   {SETTINGS_ICONS.keepAwake}
-                </span>
+                </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="text-[13px] font-medium text-ink" id="pref-keep-awake-label">
                     Keep Aerial awake on power
@@ -421,12 +410,9 @@ export default function SettingsView({
           {configRepoURL ? (
             <div className={DIVIDED_ROW_CLASSES}>
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <span
-                  className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-info-rgb)/0.18)] text-info"
-                  aria-hidden="true"
-                >
+                <IconBadge tone="info" size="xs" aria-hidden="true">
                   {SETTINGS_ICONS.repo}
-                </span>
+                </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="text-[13px] font-medium text-ink">Configuration Repository</span>
                   <span className="text-[11px] leading-[1.4] text-ink-muted">
@@ -437,7 +423,6 @@ export default function SettingsView({
               <Button
                 variant="secondary"
                 size="sm"
-                className={COMPACT_BTN_CLASSES}
                 onClick={() => onOpenURL(configRepoURL)}
               >
                 Open
@@ -452,12 +437,9 @@ export default function SettingsView({
         <Card size="sm" className="gap-0 p-0">
           <div className="flex min-w-0 items-start justify-between gap-3 px-3.5 py-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span
-                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-info-rgb)/0.18)] text-info"
-                aria-hidden="true"
-              >
+              <IconBadge tone="info" size="xs" aria-hidden="true">
                 {SETTINGS_ICONS.version}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-[13px] font-medium text-ink">Updates</span>
                 <span className="text-[11px] leading-[1.4] text-ink-muted tabular-nums">
@@ -490,7 +472,6 @@ export default function SettingsView({
               <Button
                 variant="secondary"
                 size="sm"
-                className={COMPACT_BTN_CLASSES}
                 disabled={isBusy || checkingUpdates}
                 onClick={onCheckUpdates}
               >
@@ -500,7 +481,6 @@ export default function SettingsView({
                 <Button
                   variant="primary"
                   size="sm"
-                  className={COMPACT_BTN_CLASSES}
                   disabled={isBusy}
                   onClick={onApplyClusterUpdates}
                 >
@@ -512,7 +492,6 @@ export default function SettingsView({
                   <Button
                     variant={allUpdates.any_cluster ? 'secondary' : 'primary'}
                     size="sm"
-                    className={COMPACT_BTN_CLASSES}
                     disabled={isBusy}
                     onClick={onUpdateDesktopApp}
                   >
@@ -526,7 +505,6 @@ export default function SettingsView({
                   <Button
                     variant={allUpdates.any_cluster ? 'secondary' : 'primary'}
                     size="sm"
-                    className={COMPACT_BTN_CLASSES}
                     onClick={() => onOpenURL(desktopReleaseURL)}
                   >
                     Download App
@@ -538,12 +516,9 @@ export default function SettingsView({
 
           <div className={DIVIDED_ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span
-                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-ink-muted-rgb)/0.16)] text-ink-muted"
-                aria-hidden="true"
-              >
+              <IconBadge tone="neutral" size="xs" aria-hidden="true">
                 {SETTINGS_ICONS.refresh}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-[13px] font-medium text-ink">Re-download VM Runtime</span>
                 <span className="text-[11px] leading-[1.4] text-ink-muted">
@@ -554,7 +529,6 @@ export default function SettingsView({
             <Button
               variant="secondary"
               size="sm"
-              className={COMPACT_BTN_CLASSES}
               disabled={isBusy}
               onClick={onRefreshRuntime}
             >
@@ -564,12 +538,9 @@ export default function SettingsView({
 
           <div className={DIVIDED_ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span
-                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-ink-muted-rgb)/0.16)] text-ink-muted"
-                aria-hidden="true"
-              >
+              <IconBadge tone="neutral" size="xs" aria-hidden="true">
                 {SETTINGS_ICONS.logs}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-[13px] font-medium text-ink">Activity Logs</span>
                 <span className="text-[11px] leading-[1.4] text-ink-muted">
@@ -580,7 +551,6 @@ export default function SettingsView({
             <Button
               variant="secondary"
               size="sm"
-              className={COMPACT_BTN_CLASSES}
               onClick={onToggleLogs}
             >
               {logsOpen ? 'Hide Logs' : 'View Logs'}
@@ -605,12 +575,9 @@ export default function SettingsView({
         <Card size="sm" className="gap-0 p-0">
           <div className={ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span
-                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-danger-rgb)/0.18)] text-danger"
-                aria-hidden="true"
-              >
+              <IconBadge tone="danger" size="xs" aria-hidden="true">
                 {SETTINGS_ICONS.reset}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-[13px] font-medium text-ink">Reset Aerial</span>
                 <span className="text-[11px] leading-[1.4] text-ink-muted">
@@ -624,7 +591,6 @@ export default function SettingsView({
                   <Button
                     variant="danger"
                     size="sm"
-                    className={COMPACT_BTN_CLASSES}
                     disabled={isBusy}
                   >
                     Reset…
@@ -649,7 +615,7 @@ export default function SettingsView({
                   <AlertDialog.Footer className="px-4 py-3">
                     <AlertDialog.Close
                       render={
-                        <Button variant="ghost" size="sm" className={COMPACT_BTN_CLASSES}>
+                        <Button variant="ghost" size="sm">
                           Cancel
                         </Button>
                       }
@@ -657,7 +623,6 @@ export default function SettingsView({
                     <Button
                       variant="danger"
                       size="sm"
-                      className={COMPACT_BTN_CLASSES}
                       disabled={isBusy}
                       onClick={() => {
                         setResetDialogOpen(false);

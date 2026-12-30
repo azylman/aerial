@@ -7,9 +7,9 @@ import '../src/index.css';
 type ThemeMode = 'dark' | 'light' | 'both';
 type ResolvedTheme = 'dark' | 'light';
 
-// In-memory AerialTheme shim installed before any story imports src/theme.ts (which loads
-// web/theme/aerial-theme.js). Keeps Storybook's toolbar authoritative and prevents stories
-// from overwriting the shared `theme` cookie or localStorage used by other Aerial apps.
+// In-memory AerialTheme shim installed before any story loads web/theme/aerial-theme.js.
+// Keeps Storybook's toolbar authoritative and prevents stories from overwriting the shared
+// `theme` cookie or localStorage used by other Aerial apps.
 let storybookTheme: ResolvedTheme = 'dark';
 const themeSubscribers = new Set<(theme: ResolvedTheme) => void>();
 
@@ -104,7 +104,7 @@ function ThemeSync({ rootTheme, isSideBySide, children }: ThemeSyncProps) {
     setAuthoritativeTheme(rootTheme, true);
     applyRootThemeAttributes(rootTheme);
 
-    // Keep <html> .dark/.light classes in sync when App's in-app toggle calls applyTheme().
+    // Keep <html> .dark/.light classes in sync when App's in-app ThemeToggle updates AerialTheme.
     return window.AerialTheme.subscribe((next) => {
       applyRootThemeAttributes(next);
     });

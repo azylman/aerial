@@ -248,8 +248,9 @@ function applyDocumentTheme(theme: ResolvedAerialTheme): void {
 function persistResolvedTheme(theme: ResolvedAerialTheme): void {
   const globalTheme = getAerialThemeGlobal();
   if (globalTheme) {
+    // Delegate persistence to window.AerialTheme so production (aerial-theme.js)
+    // writes cookie + localStorage while Storybook's in-memory shim stays isolated.
     globalTheme.set(theme);
-    writeStorage(STORAGE_KEY, theme);
     return;
   }
   repairDuplicateCookies();

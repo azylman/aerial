@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Card, CopyButton, Toggle, ToggleGroup, cn } from '@aerial/ui';
+import { Badge, Card, CopyButton, IconBadge, Toggle, ToggleGroup, cn } from '@aerial/ui';
 import { FactoryStepper } from './FactoryStepper';
 import {
   ENGINEERING_SKILLS,
@@ -120,7 +120,7 @@ function InstallPill({
           <Badge
             tone="accent"
             size="sm"
-            className="self-start px-[0.45rem] py-[0.15rem] font-bold uppercase"
+            className="self-start uppercase"
           >
             {badge}
           </Badge>
@@ -177,7 +177,6 @@ function InstallPill({
             failedLabel="Copy failed"
             aria-label={`Copy ${activePlatform.label} install command`}
             data-testid={copyBtnTestId}
-            className="rounded-full font-semibold"
           />
           {jumpHref && (
             <a
@@ -273,12 +272,9 @@ export function LandingView() {
             data-testid={`pillar-card-${pillar.id}`}
           >
             <div className="mb-3 flex items-center gap-3">
-              <span
-                className="inline-flex size-9 shrink-0 items-center justify-center rounded-[0.5625rem] border border-accent/28 bg-accent/12 text-accent"
-                aria-hidden="true"
-              >
+              <IconBadge tone="accent" size="md" aria-hidden="true">
                 {PILLAR_ICONS[pillar.id]}
-              </span>
+              </IconBadge>
               <h2 className="text-lg font-bold text-ink">{pillar.title}</h2>
             </div>
             <p className="flex-1 text-[0.9375rem] leading-[1.55] text-ink-muted">{pillar.description}</p>
@@ -294,9 +290,9 @@ export function LandingView() {
                       <span className="text-xs font-extrabold text-ok" aria-hidden="true">✓</span>
                       <span>{spec.capability}</span>
                     </span>
-                    <span className="whitespace-nowrap rounded-[0.3125rem] border border-accent/28 bg-accent/12 px-[0.4rem] py-[0.125rem] font-mono text-[0.65625rem] font-semibold text-accent">
+                    <Badge tone="accent" size="sm">
                       {spec.tech}
-                    </span>
+                    </Badge>
                   </div>
                   <div className="pl-[1.05rem] text-xs text-ink-muted">{spec.detail}</div>
                 </div>
@@ -329,7 +325,6 @@ export function LandingView() {
                   key={item}
                   tone="neutral"
                   size="md"
-                  className="px-[0.65rem] py-[0.2rem] text-[0.8125rem] font-semibold"
                 >
                   {item}
                 </Badge>

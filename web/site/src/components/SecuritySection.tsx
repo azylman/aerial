@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Card } from '@aerial/ui';
+import { Card, IconBadge } from '@aerial/ui';
 
 export interface SecurityPillar {
   id: string;
@@ -110,12 +110,9 @@ export function SecuritySection() {
             data-testid={`security-card-${pillar.id}`}
           >
             <div className="flex items-center gap-[0.85rem]">
-              <span
-                className="inline-flex size-10 shrink-0 items-center justify-center rounded-[0.55rem] border border-accent/35 bg-accent/12 text-accent"
-                aria-hidden="true"
-              >
+              <IconBadge tone="accent" size="lg" aria-hidden="true">
                 {SECURITY_ICONS[pillar.id]}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-col gap-[0.15rem]">
                 <span className="font-mono text-[0.72rem] font-bold text-accent">{pillar.badge}</span>
                 <h3 className="text-[1.0625rem] font-extrabold leading-[1.25] text-ink">{pillar.title}</h3>

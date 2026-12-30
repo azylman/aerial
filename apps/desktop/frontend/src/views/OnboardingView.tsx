@@ -1,4 +1,4 @@
-import { Banner, Button, Card, cn } from '@aerial/ui';
+import { Banner, Button, Card, Stepper, type StepperItem } from '@aerial/ui';
 import { ProgressBanner } from '../components/ProgressBanner';
 import { useDesktopStore } from '../store/desktopStore';
 
@@ -43,18 +43,6 @@ const ONBOARDING_LOGO = (
   </svg>
 );
 
-const CHECK_ICON = (
-  <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M3.5 8.5 6.5 11.5 12.5 4.5"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
 export interface OnboardingViewProps {
   readonly cancelling: boolean;
   readonly onInstall: () => void;
@@ -78,6 +66,10 @@ export default function OnboardingView({
   const isCancellable = busyAction === 'install' || busyAction === 'start';
   const step1State = isRunning ? 'done' : 'active';
   const step2State = isRunning ? 'active' : 'pending';
+  const checklistSteps: readonly StepperItem[] = [
+    { id: 'runtime', label: 'Download & start local runtime', status: step1State },
+    { id: 'configure', label: 'Configure Aerial in browser', status: step2State },
+  ];
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overscroll-contain px-6 pt-14 pb-6">
@@ -100,52 +92,13 @@ export default function OnboardingView({
 
         <Card
           size="sm"
-          className="w-full gap-0 overflow-hidden rounded-[10px] p-0 text-left"
+          className="w-full gap-0 overflow-hidden p-3 text-left"
         >
-          <ol className="m-0 list-none p-0" aria-label="Setup checklist">
-            <li
-              className={cn(
-                'flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium',
-                step1State === 'done' ? 'text-ok' : 'font-semibold text-ink',
-              )}
-              data-step-state={step1State}
-              aria-current={step1State === 'active' ? 'step' : undefined}
-            >
-              <span
-                className={cn(
-                  'inline-flex size-[18px] shrink-0 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums',
-                  step1State === 'done'
-                    ? 'bg-[rgb(var(--ae-ok-rgb)/0.2)] text-ok'
-                    : 'bg-[rgb(var(--ae-accent-rgb)/0.22)] text-accent',
-                )}
-                aria-hidden="true"
-              >
-                {step1State === 'done' ? CHECK_ICON : '1'}
-              </span>
-              <span className="min-w-0">Download &amp; start local runtime</span>
-            </li>
-            <li
-              className={cn(
-                'flex items-center gap-2.5 border-t-[0.5px] border-[var(--ae-glass-hairline)] px-3 py-2.5 text-xs font-medium',
-                step2State === 'active' ? 'font-semibold text-ink' : 'text-ink-muted',
-              )}
-              data-step-state={step2State}
-              aria-current={step2State === 'active' ? 'step' : undefined}
-            >
-              <span
-                className={cn(
-                  'inline-flex size-[18px] shrink-0 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums',
-                  step2State === 'active'
-                    ? 'bg-[rgb(var(--ae-accent-rgb)/0.22)] text-accent'
-                    : 'bg-[rgb(var(--ae-ink-muted-rgb)/0.16)] text-ink-muted',
-                )}
-                aria-hidden="true"
-              >
-                2
-              </span>
-              <span className="min-w-0">Configure Aerial in browser</span>
-            </li>
-          </ol>
+          <Stepper
+            aria-label="Setup checklist"
+            orientation="vertical"
+            steps={checklistSteps}
+          />
         </Card>
 
         {errorMessage ? (

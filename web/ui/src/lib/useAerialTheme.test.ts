@@ -327,11 +327,20 @@ describe('useAerialTheme', () => {
     const { result, unmount } = renderHook(() => useAerialTheme());
     expect(result.current.resolvedTheme).toBe('light');
 
+    // Persisting delegates to window.AerialTheme.set without directly mutating localStorage.
+    act(() => {
+      result.current.setTheme('dark');
+    });
+    expect(aerialThemeMock.set).toHaveBeenCalledWith('dark');
+    expect(window.localStorage.getItem('aerial-theme')).toBeNull();
+
     // Setting auto calls AerialTheme.set with internal sync guard so auto mode stays active.
+    aerialThemeMock.set.mockClear();
     act(() => {
       result.current.setTheme('auto');
     });
     expect(result.current.theme).toBe('auto');
+    expect(aerialThemeMock.set).toHaveBeenCalledTimes(1);
     expect(aerialThemeMock.set).toHaveBeenCalledWith('dark');
 
     // External opposite-theme update clears auto mode.
