@@ -25,10 +25,10 @@ import { useWizardStore } from '../store/wizardStore';
 import { isAddonConfigured } from './AddonsPickerStep';
 
 const CARD_SHELL_CLASS =
-  'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+  'w-full gap-[1.125rem] rounded-2xl px-[18px] pt-6 pb-5 sm:rounded-3xl sm:px-9 sm:pt-[38px] sm:pb-[30px]';
 
 const CARD_SHELL_CENTERED_CLASS =
-  'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 text-center sm:rounded-[26px] sm:px-[38px] sm:pt-[50px] sm:pb-[38px]';
+  'w-full gap-[1.125rem] rounded-2xl px-[18px] pt-6 pb-5 text-center sm:rounded-3xl sm:px-[38px] sm:pt-[50px] sm:pb-[38px]';
 
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
@@ -723,7 +723,7 @@ export default function AddonConfigStep() {
         <Card className={CARD_SHELL_CENTERED_CLASS}>
           <div className="my-2 mb-[22px] text-center">
             <div
-              className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-accent/14 text-accent"
+              className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent/14 text-accent"
               aria-hidden="true"
             >
               {DEFAULT_ADDON_LOGO}
@@ -1129,7 +1129,7 @@ export default function AddonConfigStep() {
             })}
           </nav>
           <div
-            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-accent/14 text-accent"
+            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent/14 text-accent"
             aria-hidden="true"
           >
             {heroIcon}
@@ -2146,7 +2146,7 @@ export default function AddonConfigStep() {
           ) : null}
 
           {currentAddon === 'custom' ? (
-            <div className="flex flex-col gap-2.5 rounded-[14px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-4 py-3.5 text-left shadow-[var(--ae-glass-highlight)]">
+            <div className="flex flex-col gap-2.5 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-4 py-3.5 text-left shadow-[var(--ae-glass-highlight)]">
               <div className="flex items-center justify-between gap-2 text-[0.92rem]">
                 <strong>Ask {assistantName} to add it</strong>
                 <span className="text-[0.74rem] font-semibold text-info">
@@ -2157,7 +2157,7 @@ export default function AddonConfigStep() {
                 Once setup finishes, send a message like this in Discord and {assistantName} will
                 walk you through the process.
               </p>
-              <pre className="my-3 rounded-[14px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-[18px] text-left text-[0.94rem] leading-[1.55] whitespace-pre-wrap shadow-[var(--ae-glass-highlight)] [overflow-wrap:anywhere]">
+              <pre className="my-3 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-[18px] text-left text-[0.94rem] leading-[1.55] whitespace-pre-wrap shadow-[var(--ae-glass-highlight)] [overflow-wrap:anywhere]">
                 {customPrompt}
               </pre>
               <div className="flex flex-wrap items-center gap-2.5">

@@ -32,13 +32,13 @@ const CLOUDFLARED_FQDN_RE =
 const MAX_FQDN_LENGTH = 253;
 
 const CARD_SHELL_CLASS =
-  'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+  'w-full gap-[1.125rem] rounded-2xl px-[18px] pt-6 pb-5 sm:rounded-3xl sm:px-9 sm:pt-[38px] sm:pb-[30px]';
 
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 
 const COMPARE_CARD_CLASS =
-  'flex min-w-0 flex-col gap-2 rounded-[14px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-4 py-3.5 shadow-[var(--ae-glass-highlight)]';
+  'flex min-w-0 flex-col gap-2 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-4 py-3.5 shadow-[var(--ae-glass-highlight)]';
 
 const COMPARE_LIST_CLASS =
   'm-0 flex list-disc flex-col gap-[5px] pl-[18px] text-[0.82rem] leading-[1.4] text-ink-muted';
@@ -419,7 +419,7 @@ export default function FunnelStep() {
             </span>
           ) : null}
           <div
-            className={`mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] ${
+            className={`mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl ${
               isConfigured ? 'bg-ok/14 text-ok' : 'mt-3 bg-info/14 text-info'
             }`}
             aria-hidden="true"
