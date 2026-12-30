@@ -123,14 +123,12 @@ export function ChangelogView({
             }
           }}
           aria-label="Filter changelog entries"
-          className="rounded-lg border border-border bg-surface p-1"
         >
           {FILTER_OPTIONS.map((option) => (
             <Toggle
               key={option.id}
               value={option.id}
               data-testid={`changelog-filter-${option.id}`}
-              className="h-auto rounded-md border-0 px-3 py-[0.35rem] text-[0.8125rem] font-semibold data-[pressed]:bg-surface-elevated data-[pressed]:text-accent data-[pressed]:shadow-[inset_0_0_0_1px_var(--ae-border)]"
             >
               {option.label}
             </Toggle>
@@ -149,7 +147,7 @@ export function ChangelogView({
               ? 'Nightly summaries will appear here automatically as changes land on main.'
               : `No ${activeFilter === 'day' ? 'daily' : 'weekly'} entries are available yet. Switch back to All to see the full history.`
           }
-          className="bg-surface px-6 py-12"
+          className="px-6 py-12"
         />
       ) : (
         <div className="flex flex-col gap-6" data-testid="changelog-timeline">
@@ -177,12 +175,7 @@ export function ChangelogView({
                   <Badge
                     tone={entry.kind === 'day' ? 'accent' : 'neutral'}
                     size="sm"
-                    className={cn(
-                      'shrink-0 bg-surface-elevated px-[0.55rem] py-[0.15rem] font-mono text-xs font-semibold',
-                      entry.kind === 'day'
-                        ? 'border-accent text-accent dark:bg-surface-elevated'
-                        : 'border-border text-ink-muted'
-                    )}
+                    className="shrink-0"
                   >
                     {entry.kind === 'day' ? 'Daily' : 'Weekly'}
                   </Badge>

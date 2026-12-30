@@ -257,17 +257,13 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
             key={step.id}
             variant="glass"
             size="md"
-            className="gap-5 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md sm:p-8"
+            className="gap-5 sm:p-8"
             data-testid={`step-card-${step.id}`}
           >
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3">
                 <h3 className="text-xl font-extrabold text-ink">{step.title}</h3>
-                <Badge
-                  tone="accent"
-                  size="sm"
-                  className="rounded border-accent/30 bg-accent/15 px-2 py-[0.2rem] font-mono text-xs font-bold text-accent dark:bg-accent/15"
-                >
+                <Badge tone="accent" size="sm">
                   {step.badge}
                 </Badge>
               </div>
@@ -287,26 +283,18 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                   loopFocus
                   aria-label="Deployment platforms"
                   data-testid="quickstart-platform-tablist"
-                  className="flex flex-wrap items-center gap-[0.4rem] border-b-0"
+                  className="max-w-full overflow-x-auto"
                 >
-                  {QUICKSTART_PLATFORMS.map((platform) => {
-                    const isActive = platform.id === activePlatform.id;
-                    return (
-                      <Tabs.Tab
-                        key={platform.id}
-                        value={platform.id}
-                        className={cn(
-                          'h-auto whitespace-nowrap rounded-lg border px-[0.9rem] py-[0.45rem] text-sm font-semibold transition-[background-color,border-color,color] duration-150 ease-out',
-                          isActive
-                            ? 'active border-accent bg-accent text-canvas data-[active]:text-canvas data-[selected]:text-canvas hover:text-canvas'
-                            : 'border-border bg-surface-elevated text-ink-muted hover:border-accent hover:text-ink',
-                        )}
-                        data-testid={`quickstart-tab-${platform.id}`}
-                      >
-                        {platform.label}
-                      </Tabs.Tab>
-                    );
-                  })}
+                  {QUICKSTART_PLATFORMS.map((platform) => (
+                    <Tabs.Tab
+                      key={platform.id}
+                      value={platform.id}
+                      data-testid={`quickstart-tab-${platform.id}`}
+                    >
+                      {platform.label}
+                    </Tabs.Tab>
+                  ))}
+                  <Tabs.Indicator />
                 </Tabs.List>
 
                 {QUICKSTART_PLATFORMS.map((platform) => (
@@ -319,18 +307,14 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                       variant="recessed"
                       size="md"
                       className={cn(
-                        'gap-[0.85rem] rounded-[0.625rem] p-5',
+                        'gap-[0.85rem] rounded-[0.625rem]',
                         platform.id === 'gcp' && 'border-accent/45',
                       )}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-[0.6rem]">
                           <h4 className="m-0 text-base font-bold text-ink">{platform.title}</h4>
-                          <Badge
-                            tone="accent"
-                            size="sm"
-                            className="rounded border-accent/30 bg-accent/15 px-2 py-[0.2rem] font-mono text-xs font-bold text-accent dark:bg-accent/15"
-                          >
+                          <Badge tone="accent" size="sm">
                             {platform.badge}
                           </Badge>
                         </div>
@@ -345,7 +329,6 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                             failedLabel="Copy failed, select manually"
                             aria-label={`Copy command for ${platform.label}`}
                             data-testid={`copy-btn-${step.id}`}
-                            className="h-auto rounded-md border-border bg-surface-elevated px-[0.85rem] py-2 text-[0.8125rem] font-semibold text-ink hover:border-accent hover:text-accent data-[copied=true]:border-ok data-[copied=true]:bg-ok data-[copied=true]:text-canvas data-[copied=true]:hover:text-canvas data-[failed=true]:border-danger data-[failed=true]:text-danger"
                           />
                         )}
                       </div>
@@ -431,7 +414,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
       <Card
         variant="glass"
         size="md"
-        className="flex-row items-center gap-4 rounded-xl border-[0.5px] border-info bg-info/10 p-4 text-[0.9375rem] text-ink backdrop-blur-md sm:px-6 sm:py-5"
+        className="flex-row items-center gap-4 border-info bg-info/10 p-4 text-[0.9375rem] sm:px-6 sm:py-5"
         data-testid="scaling-callout"
       >
         <div className="shrink-0 text-2xl" aria-hidden="true">

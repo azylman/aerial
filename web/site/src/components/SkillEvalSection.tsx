@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Card, Tabs, cn } from '@aerial/ui';
+import { Badge, Card, Tabs } from '@aerial/ui';
 
 export interface SkillEvalStage {
   id: string;
@@ -226,7 +226,7 @@ export function SkillEvalSection() {
       <Card
         variant="glass"
         size="md"
-        className="gap-5 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-6 backdrop-blur-md"
+        className="gap-5 p-6"
         data-testid="skill-eval-catalog"
       >
         <Tabs.Root
@@ -257,10 +257,9 @@ export function SkillEvalSection() {
             <Tabs.List
               activateOnFocus
               aria-label="Filter engineering skills by discipline"
-              className="flex flex-wrap gap-[0.45rem] border-b-0"
+              className="max-w-full overflow-x-auto"
             >
               {SKILL_CATEGORIES.map((category) => {
-                const isActive = activeCategory === category.id;
                 const count =
                   category.id === 'all'
                     ? ENGINEERING_SKILLS.length
@@ -270,12 +269,6 @@ export function SkillEvalSection() {
                   <Tabs.Tab
                     key={category.id}
                     value={category.id}
-                    className={cn(
-                      'inline-flex h-auto items-center gap-[0.4rem] rounded-full border px-3 py-[0.4rem] text-[0.8125rem] font-semibold transition-[border-color,background-color,color] duration-150 ease-out',
-                      isActive
-                        ? 'active border-accent/55 bg-accent/14 text-ink'
-                        : 'border-border bg-canvas text-ink-muted hover:border-accent/55 hover:text-ink',
-                    )}
                     data-testid={`skill-filter-${category.id}`}
                   >
                     <span>{category.label}</span>
@@ -283,6 +276,7 @@ export function SkillEvalSection() {
                   </Tabs.Tab>
                 );
               })}
+              <Tabs.Indicator />
             </Tabs.List>
           </div>
 
@@ -315,11 +309,7 @@ export function SkillEvalSection() {
                         <h3 className="text-[0.975rem] font-extrabold leading-[1.3] text-ink">{skill.name}</h3>
                         <code className="break-words font-mono text-xs text-ink-muted">{skill.id}</code>
                       </div>
-                      <Badge
-                        tone="accent"
-                        size="sm"
-                        className="shrink-0 border-accent/30 bg-accent/12 px-[0.55rem] py-[0.15rem] font-mono text-[0.72rem] font-bold text-accent dark:bg-accent/12"
-                      >
+                      <Badge tone="accent" size="sm" className="shrink-0">
                         {skill.suites}
                       </Badge>
                     </div>
@@ -383,7 +373,7 @@ export function SkillEvalSection() {
               variant="glass"
               size="md"
               role="article"
-              className="gap-[0.9rem] rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-6 backdrop-blur-md transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55"
+              className="gap-[0.9rem] p-6 transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55"
               data-testid={`skill-eval-stage-${stage.id}`}
             >
               <div className="flex items-center gap-[0.85rem]">

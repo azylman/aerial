@@ -80,7 +80,7 @@ export function FaqSection() {
           >
             <Accordion.Header>
               <Accordion.Trigger
-                className="px-[1.15rem] py-4 text-[1.05rem] font-bold leading-[1.4] text-ink hover:bg-surface-elevated sm:px-6 sm:py-5"
+                className="px-[1.15rem] py-4 text-[1.05rem] font-bold leading-[1.4] sm:px-6 sm:py-5"
                 data-testid={`faq-btn-${item.id}`}
               >
                 {item.question}
@@ -88,7 +88,6 @@ export function FaqSection() {
             </Accordion.Header>
             <Accordion.Panel
               id={`faq-answer-${item.id}`}
-              className="border-t border-border bg-surface-elevated/30"
               data-testid={`faq-answer-${item.id}`}
             >
               <p className="px-[0.15rem] pt-3.5 pb-1.5 text-[0.9375rem] leading-[1.65] text-ink-muted sm:px-2 sm:pb-2.5">

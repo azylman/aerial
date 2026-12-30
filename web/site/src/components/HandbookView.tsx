@@ -60,7 +60,7 @@ function renderCallout(sectionId: string, callout: ChapterCallout) {
       role="note"
       title={callout.title}
       className={cn(
-        'my-6 rounded-xl border border-border border-l-4 bg-surface px-5 py-4',
+        'my-6 border-l-4 px-5 py-4',
         CALLOUT_VARIANT_CLASSES[callout.type]
       )}
       data-testid={`callout-${sectionId}`}
@@ -362,7 +362,6 @@ export function HandbookView({
                                 failedLabel="Copy failed, select manually"
                                 aria-label={`Copy code for ${sec.title}`}
                                 data-testid={`copy-btn-${snippetKey}`}
-                                className="h-auto rounded-md border-border bg-surface px-2.5 py-1 text-xs font-semibold text-ink hover:border-accent hover:text-accent data-[copied=true]:border-ok data-[copied=true]:bg-ok data-[copied=true]:text-canvas data-[copied=true]:hover:text-canvas data-[failed=true]:border-danger data-[failed=true]:text-danger"
                               />
                             </div>
                             <pre className="overflow-x-auto p-5 font-mono text-sm leading-[1.6] text-ink">
@@ -383,7 +382,7 @@ export function HandbookView({
                           Expected Result
                         </span>
                       }
-                      className="my-5 mb-6 rounded-xl border border-border border-l-4 border-l-ok bg-surface px-5 py-4"
+                      className="my-5 mb-6 border-l-4 border-l-ok px-5 py-4"
                       data-testid={`checkpoint-${sec.id}`}
                     >
                       <div className="text-sm leading-[1.55] text-ink">
