@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "@aerial/ui/styles/theme.css";
 @source "../../../../web/ui/src";
+@source not "../../../../web/ui/src/lint";
+@source not "../../../../web/ui/src/**/*.test.{ts,tsx}";
+@source not "../../../../web/ui/src/**/*.stories.{ts,tsx}";
 
 #root {
   isolation: isolate;

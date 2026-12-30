@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { copyFileSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import { build as viteBuild } from 'vite';
 
@@ -18,8 +26,11 @@ const FONTS_SRC_DIR = join(SRC_DIR, 'assets', 'fonts');
 const FONT_LICENSE_PATH = join(FONTS_SRC_DIR, 'OFL.txt');
 const DIST_PKG_DIR = join(UI_DIR, 'dist-pkg');
 const DIST_DIR = join(DIST_PKG_DIR, 'dist');
+const CLI_DIST_DIR = join(DIST_DIR, 'cli');
 const FONTS_DIST_DIR = join(DIST_DIR, 'fonts');
 const TMP_CSS_DIR = join(DIST_PKG_DIR, '.tmp-css');
+const LINT_CLI_ENTRY = join(SRC_DIR, 'lint', 'cli.ts');
+const LINT_GO_GUARD_SRC = join(SRC_DIR, 'lint', 'go_ast_guard.go');
 
 const PUBLISHED_PACKAGE_NAME = '@azylman/aerial-ui';
 const DEFAULT_VERSION = '0.1.0';
@@ -269,6 +280,9 @@ async function emitCssEntrypoints() {
     '@source "./components";\n@source "./lib";',
   ].join('\n\n');
   assert.ok(rawThemeBridge.includes('@import "./tokens.css";'), 'theme.css must import ./tokens.css');
+  assert.ok(rawThemeBridge.includes('--color-*: initial;'), 'theme.css must reset --color-* namespace');
+  assert.ok(rawThemeBridge.includes('--font-*: initial;'), 'theme.css must reset --font-* namespace');
+  assert.ok(rawThemeBridge.includes('--color-white: #ffffff;'), 'theme.css must re-expose --color-white');
   assert.ok(rawThemeBridge.includes('@custom-variant dark'), 'theme.css must include @custom-variant dark');
   assert.ok(rawThemeBridge.includes('@theme inline'), 'theme.css must include @theme inline');
   assert.ok(rawThemeBridge.includes('@source "./components";') && rawThemeBridge.includes('@source "./lib";'), 'theme.css must register @source directives for built modules');
@@ -343,6 +357,42 @@ async function emitCssEntrypoints() {
   }
 }
 
+async function buildLintCli(outDir = CLI_DIST_DIR) {
+  assert.ok(existsSync(LINT_CLI_ENTRY), `Missing ${LINT_CLI_ENTRY}`);
+  assert.ok(existsSync(LINT_GO_GUARD_SRC), `Missing ${LINT_GO_GUARD_SRC}`);
+  mkdirSync(outDir, { recursive: true });
+  await viteBuild({
+    configFile: false,
+    root: UI_DIR,
+    logLevel: 'warn',
+    build: {
+      outDir,
+      emptyOutDir: true,
+      target: 'node22',
+      minify: false,
+      sourcemap: false,
+      lib: {
+        entry: LINT_CLI_ENTRY,
+        formats: ['es'],
+        fileName: () => 'lint.mjs',
+      },
+      rolldownOptions: {
+        external: (id) =>
+          id.startsWith('node:') ||
+          id === 'typescript' ||
+          id === 'typescript/sync' ||
+          id === 'typescript/ast',
+      },
+    },
+  });
+  const cliOut = join(outDir, 'lint.mjs');
+  const bundled = readFileSync(cliOut, 'utf8');
+  const withShebang = bundled.startsWith('#!') ? bundled : `#!/usr/bin/env node\n${bundled}`;
+  writeFileSync(cliOut, withShebang, 'utf8');
+  chmodSync(cliOut, 0o755);
+  copyFileSync(LINT_GO_GUARD_SRC, join(outDir, 'go_ast_guard.go'));
+}
+
 function writePublishedManifest(version) {
   const sourcePkg = JSON.parse(readFileSync(join(UI_DIR, 'package.json'), 'utf8'));
   const dependencies = {};
@@ -363,10 +413,19 @@ function writePublishedManifest(version) {
     type: 'module',
     sideEffects: ['*.css'],
     files: ['dist', 'README.md', 'LICENSE'],
+    bin: {
+      'aerial-ui-lint': './dist/cli/lint.mjs',
+    },
     exports: buildPublishedExports(),
     peerDependencies: {
       react: '^19.0.0',
       'react-dom': '^19.0.0',
+      typescript: '>=5.0.0',
+    },
+    peerDependenciesMeta: {
+      typescript: {
+        optional: true,
+      },
     },
     dependencies,
     publishConfig: {
@@ -398,6 +457,14 @@ function writePublishedManifest(version) {
 }
 
 async function main() {
+  const cliOnlyIdx = process.argv.indexOf('--cli-only');
+  if (cliOnlyIdx !== -1) {
+    const outArg = process.argv[cliOnlyIdx + 1];
+    const targetDir = outArg ? resolve(process.cwd(), outArg) : join(UI_DIR, 'lint-cli-dist');
+    await buildLintCli(targetDir);
+    console.log(`Built aerial-ui-lint CLI into ${targetDir}`);
+    return;
+  }
   const version = resolvePackageVersion(process.env.AERIAL_UI_VERSION);
   rmSync(DIST_PKG_DIR, { recursive: true, force: true });
   mkdirSync(DIST_DIR, { recursive: true });
@@ -406,6 +473,7 @@ async function main() {
     configFile: join(UI_DIR, 'vite.lib.config.ts'),
   });
   runTscDeclarations();
+  await buildLintCli();
   await emitCssEntrypoints();
   writePublishedManifest(version);
 

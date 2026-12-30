@@ -1,0 +1,9 @@
+{
+  "tokenDirs": ["web/theme", "web/ui/src/styles"],
+  "goExemptions": [
+    {
+      "file": "pkg/oauthpage/page.go",
+      "line": "<style nonce=\"{{.Nonce}}\">{{.OAuthCSS}}</style>"
+    }
+  ]
+}

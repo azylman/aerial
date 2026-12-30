@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "@aerial/ui/styles/theme.css";
 @source "../../ui/src";
+@source not "../../ui/src/lint";
+@source not "../../ui/src/**/*.test.{ts,tsx}";
+@source not "../../ui/src/**/*.stories.{ts,tsx}";
 
 @layer base {
   html,

@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef } from 'react';
+import type { ComponentPropsWithRef, CSSProperties } from 'react';
 import { cn } from '../../lib/cn';
 
 export type StatusDotTone = 'neutral' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
@@ -41,7 +41,9 @@ export function StatusDot({
   ...props
 }: StatusDotProps) {
   const isLabeled = Boolean(ariaLabel);
-  const resolvedStyle = color ? { ...style, backgroundColor: color } : style;
+  const resolvedStyle = color
+    ? ({ ...style, '--ae-status-dot-color': color } as CSSProperties)
+    : style;
 
   return (
     <span
@@ -55,7 +57,7 @@ export function StatusDot({
       style={resolvedStyle}
       className={cn(
         'inline-block shrink-0 rounded-full',
-        !color && TONE_CLASSES[tone],
+        color ? 'bg-(--ae-status-dot-color)' : TONE_CLASSES[tone],
         SIZE_CLASSES[size],
         ring && 'ring-2 ring-canvas',
         pulse && 'animate-pulse motion-reduce:animate-none',

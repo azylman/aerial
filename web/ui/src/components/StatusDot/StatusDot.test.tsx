@@ -38,7 +38,8 @@ describe('StatusDot', () => {
     expect(el.getAttribute('aria-hidden')).toBeNull();
     expect(el.getAttribute('data-pulse')).toBe('true');
     expect(el.getAttribute('data-ring')).toBe('true');
-    expect(el.style.backgroundColor).toBe('rgb(255, 100, 150)');
+    expect(el.style.getPropertyValue('--ae-status-dot-color')).toBe('rgb(255, 100, 150)');
+    expect(el.className).toContain('bg-(--ae-status-dot-color)');
     expect(el.className).toContain('animate-pulse');
     expect(el.className).toContain('motion-reduce:animate-none');
     expect(el.className).toContain('ring-2');

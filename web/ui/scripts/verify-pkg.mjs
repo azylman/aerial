@@ -124,6 +124,9 @@ assert.equal(publishedPkg.license, 'Apache-2.0 AND OFL-1.1');
 assert.equal(publishedPkg.type, 'module');
 assert.deepEqual(publishedPkg.sideEffects, ['*.css']);
 assert.deepEqual(publishedPkg.files, ['dist', 'README.md', 'LICENSE']);
+assert.deepEqual(publishedPkg.bin, {
+  'aerial-ui-lint': './dist/cli/lint.mjs',
+});
 const expected = buildExpectedExports();
 assert.deepEqual(
   workspacePkg.exports,
@@ -144,6 +147,12 @@ for (const [subpath, relBase] of expected.subpaths) {
 assert.deepEqual(publishedPkg.peerDependencies, {
   react: '^19.0.0',
   'react-dom': '^19.0.0',
+  typescript: '>=5.0.0',
+});
+assert.deepEqual(publishedPkg.peerDependenciesMeta, {
+  typescript: {
+    optional: true,
+  },
 });
 for (const dep of ['@base-ui/react', 'clsx', 'tailwind-merge']) {
   assert.equal(
@@ -508,12 +517,18 @@ async function verifyThemeBridgeTailwindScan() {
       JSON.stringify({ name: 'theme-bridge-check', private: true, type: 'module' }, null, 2),
     );
     const entryCss = join(consumerDir, 'app.css');
+    const sampleTsx = join(consumerDir, 'Sample.tsx');
     const outDir = join(consumerDir, 'out');
+    writeFileSync(
+      sampleTsx,
+      'export const Sample = () => <div className="bg-ok bg-accent bg-white/15 bg-black/55 bg-emerald-400 text-pink-700 font-sans font-mono font-serif" />;\n',
+    );
     writeFileSync(
       entryCss,
       [
         '@import "tailwindcss";',
         '@import "@azylman/aerial-ui/theme.css";',
+        '@source "./Sample.tsx";',
       ].join('\n'),
     );
     await viteBuild({
@@ -543,6 +558,20 @@ async function verifyThemeBridgeTailwindScan() {
       'theme bridge consumer CSS must emit component utilities via @source directives',
     );
     assert.ok(
+      compiled.includes('.bg-ok') &&
+        compiled.includes('.bg-accent') &&
+        compiled.includes('.bg-white\\/15') &&
+        compiled.includes('.font-sans') &&
+        compiled.includes('.font-mono'),
+      'theme bridge consumer CSS must emit semantic token and neutral primitive utilities',
+    );
+    assert.ok(
+      !compiled.includes('.bg-emerald-400') &&
+        !compiled.includes('.text-pink-700') &&
+        !compiled.includes('.font-serif'),
+      'theme bridge consumer CSS must NOT emit locked Tailwind default palette or font utilities',
+    );
+    assert.ok(
       compiled.includes('data-\\[indeterminate\\]\\:ae-progress-indeterminate[data-indeterminate]') &&
         compiled.includes('@keyframes ae-progress-indeterminate'),
       'theme bridge consumer CSS must emit data-[indeterminate]:ae-progress-indeterminate and keyframes',
@@ -560,6 +589,40 @@ async function verifyThemeBridgeTailwindScan() {
   }
 }
 await verifyThemeBridgeTailwindScan();
+
+// 5d. Verify aerial-ui-lint CLI bin is emitted and runs through a bin symlink
+const lintCliPath = join(DIST_DIR, 'cli', 'lint.mjs');
+const lintCliSrc = readNonEmptyFile(lintCliPath, 'dist/cli/lint.mjs');
+assert.ok(lintCliSrc.startsWith('#!/usr/bin/env node'), 'dist/cli/lint.mjs must have node shebang');
+readNonEmptyFile(join(DIST_DIR, 'cli', 'go_ast_guard.go'), 'dist/cli/go_ast_guard.go');
+const cliHelp = execFileSync(process.execPath, [lintCliPath, '--help'], { encoding: 'utf8' });
+assert.ok(cliHelp.includes('Usage: aerial-ui-lint'), 'aerial-ui-lint --help must print usage');
+const symlinkDir = mkdtempSync(join(tmpdir(), 'aerial-ui-lint-symlink-'));
+try {
+  const binLink = join(symlinkDir, 'aerial-ui-lint');
+  symlinkSync(lintCliPath, binLink);
+  const badRepo = join(symlinkDir, 'repo');
+  mkdirSync(join(badRepo, 'app', 'src'), { recursive: true });
+  writeFileSync(
+    join(badRepo, 'app', 'index.html'),
+    '<!doctype html><html><head><meta name="theme-color" content="#010203"></head><body></body></html>\n',
+  );
+  let exitCode = 0;
+  let stderr = '';
+  try {
+    execFileSync(process.execPath, [binLink, '--root', badRepo, '--skip-go'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (err) {
+    exitCode = err.status ?? 1;
+    stderr = err.stderr ?? '';
+  }
+  assert.equal(exitCode, 1, 'symlinked aerial-ui-lint must exit 1 on violations');
+  assert.match(stderr, /#010203/, 'symlinked aerial-ui-lint must report violation output');
+} finally {
+  rmSync(symlinkDir, { recursive: true, force: true });
+}
 
 // 6. Verify clean tarball via npm pack --dry-run
 const npmCacheDir = mkdtempSync(join(tmpdir(), 'aerial-ui-npm-cache-'));
@@ -582,6 +645,8 @@ for (const required of [
   'LICENSE',
   'dist/index.js',
   'dist/index.d.ts',
+  'dist/cli/lint.mjs',
+  'dist/cli/go_ast_guard.go',
   'dist/styles.css',
   'dist/fonts.css',
   'dist/tokens.css',
