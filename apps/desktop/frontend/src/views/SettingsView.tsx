@@ -320,7 +320,7 @@ export default function SettingsView({
 
       <section className="flex flex-col gap-1.5" aria-label="Preferences">
         <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">General</h2>
-        <Card size="sm" className="gap-0 p-0">
+        <Card size="sm" padding="none">
           <div className={ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <IconBadge tone="accent" size="xs" aria-hidden="true">
@@ -434,7 +434,7 @@ export default function SettingsView({
 
       <section className="flex flex-col gap-1.5" aria-label="Updates and maintenance">
         <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Updates &amp; Maintenance</h2>
-        <Card size="sm" className="gap-0 p-0">
+        <Card size="sm" padding="none">
           <div className="flex min-w-0 items-start justify-between gap-3 px-3.5 py-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <IconBadge tone="info" size="xs" aria-hidden="true">
@@ -572,7 +572,7 @@ export default function SettingsView({
 
       <section className="flex flex-col gap-1.5" aria-label="Reset">
         <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Reset</h2>
-        <Card size="sm" className="gap-0 p-0">
+        <Card size="sm" padding="none">
           <div className={ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <IconBadge tone="danger" size="xs" aria-hidden="true">
@@ -600,19 +600,17 @@ export default function SettingsView({
               <AlertDialog.Portal>
                 <AlertDialog.Backdrop />
                 <AlertDialog.Popup className="w-[min(380px,calc(100vw-2rem))]">
-                  <AlertDialog.Header className="px-4 py-3">
-                    <AlertDialog.Title className="text-sm leading-5">
-                      Reset Aerial?
-                    </AlertDialog.Title>
+                  <AlertDialog.Header>
+                    <AlertDialog.Title>Reset Aerial?</AlertDialog.Title>
                     <AlertDialog.Close />
                   </AlertDialog.Header>
-                  <AlertDialog.Body className="px-4 py-3 text-xs leading-5">
-                    <AlertDialog.Description className="text-xs leading-5">
+                  <AlertDialog.Body>
+                    <AlertDialog.Description>
                       Erase local runtime state and start fresh from onboarding. This action cannot
                       be undone.
                     </AlertDialog.Description>
                   </AlertDialog.Body>
-                  <AlertDialog.Footer className="px-4 py-3">
+                  <AlertDialog.Footer>
                     <AlertDialog.Close
                       render={
                         <Button variant="ghost" size="sm">

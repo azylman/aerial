@@ -159,14 +159,18 @@ export function IndexView() {
       {state.status === 'loading' ? (
         <div role="status" aria-live="polite" className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
           {[0, 1, 2].map((slot) => (
-            <Card key={slot} size="sm" className="h-[116px] animate-pulse motion-reduce:animate-none">
+            <div
+              key={slot}
+              aria-hidden="true"
+              className="flex h-[116px] animate-pulse flex-col gap-3 rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-3.5 motion-reduce:animate-none"
+            >
               <div className="h-4 w-2/3 rounded bg-surface-elevated" />
               <div className="h-3 w-1/3 rounded bg-surface-elevated" />
               <div className="mt-auto flex justify-between">
                 <div className="h-4 w-16 rounded-full bg-surface-elevated" />
                 <div className="h-4 w-20 rounded-full bg-surface-elevated" />
               </div>
-            </Card>
+            </div>
           ))}
           <span className="sr-only">Loading previews</span>
         </div>
@@ -208,8 +212,8 @@ export function IndexView() {
                 <CardBody>
                   <p className="font-mono text-xs text-info">/preview/storybook/</p>
                 </CardBody>
-                <CardFooter className="justify-between text-xs text-ink-muted">
-                  <span>@aerial/ui primitives &amp; stories</span>
+                <CardFooter className="justify-between">
+                  <span className="text-xs text-ink-muted">@aerial/ui primitives &amp; stories</span>
                   <Badge tone="neutral" size="sm">
                     Built-in
                   </Badge>

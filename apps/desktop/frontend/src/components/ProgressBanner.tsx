@@ -147,20 +147,21 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
   return (
     <Card
       size="sm"
+      padding="sm"
       role="region"
       aria-label="Aerial setup progress"
-      className="w-full gap-2.5 p-3 text-left"
+      className="w-full text-left"
     >
       {stepIndex !== null ? (
         <Stepper
           aria-label="Startup steps"
           variant="pills"
+          size="sm"
           steps={STARTUP_STEPS.map<StepperItem>((label, idx) => ({
             id: label.toLowerCase(),
             label,
             status: idx < stepIndex ? 'done' : idx === stepIndex ? 'active' : 'pending',
           }))}
-          className="[&_li>div]:px-2 [&_li>div]:py-1 [&_li>div]:text-[11px]"
         />
       ) : null}
 
@@ -172,13 +173,11 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
         className="gap-2.5"
       >
         <div className="flex items-center justify-between gap-2 text-xs">
-          <Progress.Label className="min-w-0 truncate text-xs font-normal text-ink">
+          <Progress.Label className="min-w-0 truncate">
             {labelText}
           </Progress.Label>
           <span className="inline-flex shrink-0 items-center gap-2">
-            {isDeterminate ? (
-              <Progress.Value className="text-xs font-semibold text-ink tabular-nums" />
-            ) : null}
+            {isDeterminate ? <Progress.Value /> : null}
             {typeof progress.started_at === 'number' && progress.started_at > 0 ? (
               <ElapsedTimer startedAt={progress.started_at} visible={documentVisible} />
             ) : null}
@@ -198,7 +197,7 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
         <Progress.Track>
           <Progress.Indicator
             data-paused={documentVisible ? 'false' : 'true'}
-            className="data-[indeterminate]:origin-left data-[indeterminate]:animate-[ae-indeterminate-slide_1.35s_cubic-bezier(0.4,0,0.2,1)_infinite] data-[indeterminate]:will-change-transform data-[paused=true]:[animation-play-state:paused] motion-reduce:data-[indeterminate]:w-full motion-reduce:data-[indeterminate]:animate-none motion-reduce:data-[indeterminate]:opacity-55"
+            className="data-[paused=true]:[animation-play-state:paused]"
           />
         </Progress.Track>
       </Progress.Root>

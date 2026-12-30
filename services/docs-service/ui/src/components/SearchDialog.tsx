@@ -156,7 +156,7 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
       <Dialog.Portal>
         <Dialog.Backdrop />
         <Dialog.Popup aria-label="Search documentation" className="w-[min(600px,calc(100vw-2rem))]">
-          <Dialog.Header className="items-center gap-3 py-3">
+          <Dialog.Header className="items-center gap-3">
             <Dialog.Title className="sr-only">Search documentation</Dialog.Title>
             <SearchInput
               ref={inputRef}
@@ -190,7 +190,7 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
             <Dialog.Close aria-label="Close search" />
           </Dialog.Header>
 
-          <Dialog.Body className="p-2">
+          <Dialog.Body>
             {indexing && indexedDocs.length === 0 ? (
               <div className="flex items-center justify-center gap-2 py-8 text-xs text-ink-muted" role="status">
                 <Spinner size="sm" />
