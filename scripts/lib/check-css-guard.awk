@@ -17,21 +17,17 @@ function emit(line, msg) {
     errors++
 }
 
-function is_reduced_motion_media(prelude,    norm, rest, n, i, q, parts) {
-    norm = tolower(prelude)
-    gsub(/[ \t\r\n]+/, " ", norm)
-    norm = trim(norm)
-    if (norm !~ /^@media([ (]|$)/) return 0
-    rest = substr(norm, 7)
-    n = split(rest, parts, ",")
-    if (n == 0) return 0
+function is_html_or_body(prelude,    t, n, parts, i, q) {
+    t = trim(tolower(prelude))
+    if (t == "" || substr(t, 1, 1) == "@") return 0
+    n = split(t, parts, ",")
     for (i = 1; i <= n; i++) {
         q = trim(parts[i])
-        if (q == "") return 0
-        if (q ~ /(^|[^a-z0-9_-])not([^a-z0-9_-]|$)/) return 0
-        if (q !~ /prefers-reduced-motion[ \t]*:[ \t]*reduce/) return 0
+        if (q ~ /(^|[ \t>+~])(html|body)([^a-z0-9_-]|$)/) {
+            return 1
+        }
     }
-    return 1
+    return 0
 }
 
 function is_hex_digit(c) {
@@ -69,7 +65,7 @@ function check_hex_colors(val, base_line,    len, i, c, prev, j, hlen, nextc, to
 function check_legacy_aliases(text, base_line,    s, off, tok) {
     s = text
     off = 0
-    while (match(s, /(^|[^a-zA-Z0-9_-])(--bg-base|--accent-primary|--text-primary)([^a-zA-Z0-9_-]|$)/)) {
+    while (match(s, /(^|[^a-zA-Z0-9_-])(--bg-[a-zA-Z0-9_-]*|--text-[a-zA-Z0-9_-]*|--accent-[a-zA-Z0-9_-]*|--border-glow[a-zA-Z0-9_-]*|--card-elevated|--font-main|--font-heading|--pill-active-[a-zA-Z0-9_-]*|--nav-backdrop|--tab-track-[a-zA-Z0-9_-]*)([^a-zA-Z0-9_-]|$)/)) {
         tok = substr(s, RSTART, RLENGTH)
         gsub(/^[^-]+/, "", tok)
         gsub(/[^a-zA-Z0-9_-]+$/, "", tok)
@@ -77,7 +73,7 @@ function check_legacy_aliases(text, base_line,    s, off, tok) {
             "legacy Console CSS alias \"" tok "\" is forbidden (use canonical --ae-* tokens)")
         off += RSTART + RLENGTH - 1
         s = substr(s, RSTART + RLENGTH)
-        if (substr(text, off, 1) ~ /[^a-zA-Z0-9_-]/) {
+        if (off > 0 && substr(text, off, 1) ~ /[^a-zA-Z0-9_-]/) {
             s = substr(text, off, 1) s
             off--
         }
@@ -94,21 +90,20 @@ function check_legacy_classes(text, base_line,    s, off, tok) {
             "legacy Console CSS class \"" tok "\" is forbidden (use Tailwind utilities and @aerial/ui)")
         off += RSTART + RLENGTH - 1
         s = substr(s, RSTART + RLENGTH)
-        if (substr(text, off, 1) ~ /[^a-zA-Z0-9_-]/) {
+        if (off > 0 && substr(text, off, 1) ~ /[^a-zA-Z0-9_-]/) {
             s = substr(text, off, 1) s
             off--
         }
     }
 }
 
-function check_important(text, base_line, rm,    low, s, off) {
-    if (rm > 0) return
+function check_important(text, base_line,    low, s, off) {
     low = tolower(text)
     s = low
     off = 0
     while (match(s, /![ \t\r\n]*important([^a-z0-9_-]|$)/)) {
         emit(base_line + count_newlines(substr(low, 1, off + RSTART - 1)),
-            "!important is forbidden outside @media (prefers-reduced-motion: reduce) blocks")
+            "!important is forbidden in app src/index.css (web/ui/src/styles/theme.css owns reduced-motion globally)")
         off += RSTART + RLENGTH - 1
         s = substr(s, RSTART + RLENGTH)
     }
@@ -130,7 +125,7 @@ function check_prelude(text, base_line,    t, s, off, tok) {
         check_legacy_classes(text, base_line)
     }
     check_legacy_aliases(text, base_line)
-    check_important(text, base_line, rm_depth)
+    check_important(text, base_line)
 }
 
 function check_color_literals(val, val_line,    low, s, off, mstart, lead_len, fn_call, close_pos) {
@@ -139,7 +134,7 @@ function check_color_literals(val, val_line,    low, s, off, mstart, lead_len, f
     low = tolower(val)
     s = low
     off = 0
-    while (match(s, /(^|[^a-z0-9_-])(rgb|rgba|hsl|hsla)[ \t\r\n]*\([ \t\r\n]*([0-9]|\.[0-9])/)) {
+    while (match(s, /(^|[^a-z0-9_-])(rgb|rgba|hsl|hsla|oklch|oklab|lch|lab)[ \t\r\n]*\([ \t\r\n]*([0-9]|\.[0-9])/)) {
         mstart = RSTART
         fn_call = substr(s, RSTART, RLENGTH)
         lead_len = 0
@@ -168,13 +163,13 @@ function check_apply(text, base_line,    low, body, body_line, color_body, s, of
     body_line = base_line + count_newlines(substr(text, 1, RLENGTH))
 
     # Tailwind arbitrary values encode spaces as '_', which would otherwise act as ident chars
-    # adjacent to #hex or rgb()/hsl() literals.
+    # adjacent to #hex or rgb()/hsl()/oklch() literals.
     color_body = body
     gsub(/_/, " ", color_body)
 
     check_legacy_aliases(body, body_line)
     check_color_literals(color_body, body_line)
-    check_important(body, body_line, rm_depth)
+    check_important(body, body_line)
 
     s = body
     off = 0
@@ -190,10 +185,10 @@ function check_apply(text, base_line,    low, body, body_line, color_body, s, of
                 "legacy Console CSS class \"" base_tok "\" is forbidden in @apply (use Tailwind utilities and @aerial/ui)")
         }
 
-        if (rm_depth == 0 && tolower(tok) != "!important" && tok != "!") {
+        if (tolower(tok) != "!important" && tok != "!") {
             if (tok ~ /!$/ || tok ~ /(^|:)!/) {
                 emit(tok_line,
-                    "Tailwind important modifier \"" tok "\" in @apply is forbidden outside @media (prefers-reduced-motion: reduce) blocks")
+                    "Tailwind important modifier \"" tok "\" in @apply is forbidden in app src/index.css (web/ui/src/styles/theme.css owns reduced-motion globally)")
             }
         }
 
@@ -202,7 +197,7 @@ function check_apply(text, base_line,    low, body, body_line, color_body, s, of
     }
 }
 
-function check_declaration(text, base_line,    t, s, off, tok, colon_pos, val, val_line) {
+function check_declaration(text, base_line,    t, s, off, mstart, lead_len, tok, colon_pos, prop, val, val_line, low_val, in_root_body) {
     t = trim(text)
     if (t == "") return
     if (substr(t, 1, 1) == "@") {
@@ -212,25 +207,44 @@ function check_declaration(text, base_line,    t, s, off, tok, colon_pos, val, v
 
     s = text
     off = 0
-    while (match(s, /(^|[^a-zA-Z0-9_-])--ae-[a-zA-Z0-9_-]*[ \t\r\n]*:/)) {
+    while (match(s, /(^|[^a-zA-Z0-9_-])--[a-zA-Z0-9_-]+[ \t\r\n]*:/)) {
+        mstart = RSTART
         tok = substr(s, RSTART, RLENGTH)
-        gsub(/^[^-]+/, "", tok)
+        lead_len = 0
+        if (substr(tok, 1, 1) != "-") {
+            lead_len = 1
+            tok = substr(tok, 2)
+        }
         gsub(/[ \t\r\n]*:$/, "", tok)
-        emit(base_line + count_newlines(substr(text, 1, off + RSTART - 1)),
-            "custom \"--ae-*\" declaration \"" tok ":\" is forbidden in app src/index.css (apps consume tokens from web/theme/ and web/ui/)")
+        emit(base_line + count_newlines(substr(text, 1, off + mstart + lead_len - 1)),
+            "custom CSS property declaration \"" tok ":\" is forbidden in app src/index.css (apps consume tokens from web/theme/ and web/ui/)")
         off += RSTART + RLENGTH - 1
         s = substr(s, RSTART + RLENGTH)
     }
 
     check_legacy_aliases(text, base_line)
     check_legacy_classes(text, base_line)
-    check_important(text, base_line, rm_depth)
+    check_important(text, base_line)
 
     colon_pos = index(text, ":")
     if (colon_pos > 0) {
+        prop = tolower(trim(substr(text, 1, colon_pos - 1)))
         val = substr(text, colon_pos + 1)
         val_line = base_line + count_newlines(substr(text, 1, colon_pos))
         check_color_literals(val, val_line)
+
+        in_root_body = (depth > 0 && body_html_stack[depth])
+        if (in_root_body && (prop == "background-image" || prop == "background")) {
+            low_val = tolower(val)
+            if (match(low_val, /var[ \t\r\n]*\([ \t\r\n]*--ae-ambient-backdrop([^a-z0-9_-]|$)/)) {
+                emit(val_line + count_newlines(substr(low_val, 1, RSTART - 1)),
+                    "redundant body/html \"background-image: var(--ae-ambient-backdrop)\" override is forbidden (owned by @aerial/ui/styles/theme.css)")
+            }
+            if (match(low_val, /(^|[^a-z0-9_-])radial-gradient[ \t\r\n]*\(/)) {
+                emit(val_line + count_newlines(substr(low_val, 1, RSTART - 1)),
+                    "redundant body/html \"radial-gradient(...)\" backdrop override is forbidden (owned by @aerial/ui/styles/theme.css)")
+            }
+        }
     }
 }
 
@@ -290,10 +304,9 @@ END {
         i++
     }
 
-    # Pass 2: walk cleaned CSS tracking brace depth and @media (prefers-reduced-motion: reduce).
+    # Pass 2: walk cleaned CSS tracking brace depth and html/body selector context.
     errors = 0
     depth = 0
-    rm_depth = 0
     cur_line = 1
     stmt = ""
     stmt_line = 1
@@ -302,15 +315,17 @@ END {
         c = substr(clean, i, 1)
         if (c == "{") {
             check_prelude(stmt, stmt_line)
-            rm = is_reduced_motion_media(stmt)
-            stack[++depth] = rm
-            if (rm) rm_depth++
+            if (substr(trim(stmt), 1, 1) == "@" && depth > 0) {
+                body_html_stack[depth + 1] = body_html_stack[depth]
+            } else {
+                body_html_stack[depth + 1] = is_html_or_body(stmt)
+            }
+            depth++
             stmt = ""
             stmt_line = cur_line
         } else if (c == "}") {
             check_declaration(stmt, stmt_line)
             if (depth > 0) {
-                if (stack[depth]) rm_depth--
                 depth--
             }
             stmt = ""
