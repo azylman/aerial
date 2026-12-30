@@ -8,9 +8,14 @@ export type ProgressTone = 'accent' | 'ok' | 'warn' | 'danger';
 interface ProgressContextValue {
   size: ProgressSize;
   tone: ProgressTone;
+  isActive: boolean;
 }
 
-const ProgressContext = createContext<ProgressContextValue>({ size: 'md', tone: 'accent' });
+const ProgressContext = createContext<ProgressContextValue>({
+  size: 'md',
+  tone: 'accent',
+  isActive: false,
+});
 
 export interface ProgressRootProps extends BaseProgress.Root.Props {
   size?: ProgressSize;
@@ -46,7 +51,7 @@ const TRACK_SIZE_CLASSES: Record<ProgressSize, string> = {
 };
 
 const INDICATOR_BASE_CLASSES =
-  'h-full rounded-full bg-[image:var(--ae-control-fill-sheen)] transition-[width,background-color] duration-200 ease-out data-[indeterminate]:w-2/5 data-[indeterminate]:ae-progress-indeterminate motion-reduce:transition-none motion-reduce:animate-none';
+  'relative h-full rounded-full bg-[image:var(--ae-control-fill-sheen)] transition-[width,background-color] duration-200 ease-out data-[indeterminate]:w-2/5 data-[indeterminate]:ae-progress-indeterminate motion-reduce:transition-none motion-reduce:animate-none';
 
 const INDICATOR_TONE_CLASSES: Record<ProgressSize, Record<ProgressTone, string>> = {
   md: {
@@ -67,6 +72,21 @@ const INDICATOR_TONE_CLASSES: Record<ProgressSize, Record<ProgressTone, string>>
   },
 };
 
+const HALO_TONE_CLASSES: Record<ProgressSize, Record<ProgressTone, string>> = {
+  md: {
+    accent: 'shadow-[0_0_18px_2px_rgb(var(--ae-accent-rgb)/var(--ae-progress-pulse-glow-alpha))]',
+    ok: 'shadow-[0_0_18px_2px_rgb(var(--ae-ok-rgb)/var(--ae-progress-pulse-glow-alpha))]',
+    warn: 'shadow-[0_0_18px_2px_rgb(var(--ae-warn-rgb)/var(--ae-progress-pulse-glow-alpha))]',
+    danger: 'shadow-[0_0_18px_2px_rgb(var(--ae-danger-rgb)/var(--ae-progress-pulse-glow-alpha))]',
+  },
+  sm: {
+    accent: 'shadow-[0_0_12px_1px_rgb(var(--ae-accent-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
+    ok: 'shadow-[0_0_12px_1px_rgb(var(--ae-ok-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
+    warn: 'shadow-[0_0_12px_1px_rgb(var(--ae-warn-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
+    danger: 'shadow-[0_0_12px_1px_rgb(var(--ae-danger-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
+  },
+};
+
 function mergeClassName<S>(
   base: string,
   className: string | ((state: S) => string | undefined) | undefined,
@@ -77,12 +97,20 @@ function mergeClassName<S>(
 function ProgressRoot({
   size = 'md',
   tone = 'accent',
+  value,
+  min = 0,
+  max = 100,
   className,
   ...props
 }: ProgressRootProps) {
+  const isActive =
+    typeof value === 'number' && Number.isFinite(value) && value > min && value < max;
   return (
-    <ProgressContext.Provider value={{ size, tone }}>
+    <ProgressContext.Provider value={{ size, tone, isActive }}>
       <BaseProgress.Root
+        value={value}
+        min={min}
+        max={max}
         data-size={size}
         data-tone={tone}
         className={mergeClassName(ROOT_CLASSES, className)}
@@ -117,17 +145,36 @@ function ProgressTrack({ size, className, ...props }: ProgressTrackProps) {
   );
 }
 
-function ProgressIndicator({ tone, className, ...props }: ProgressIndicatorProps) {
-  const { size, tone: inheritedTone } = useContext(ProgressContext);
+function ProgressIndicator({ tone, className, children, ...props }: ProgressIndicatorProps) {
+  const { size, tone: inheritedTone, isActive } = useContext(ProgressContext);
   const resolvedTone = tone ?? inheritedTone;
-  const baseClasses = cn(INDICATOR_BASE_CLASSES, INDICATOR_TONE_CLASSES[size][resolvedTone]);
+  const baseClasses = cn(
+    INDICATOR_BASE_CLASSES,
+    INDICATOR_TONE_CLASSES[size][resolvedTone],
+    isActive && 'ae-progress-active-pulse',
+  );
   return (
     <BaseProgress.Indicator
       data-size={size}
       data-tone={resolvedTone}
+      data-active={isActive ? '' : undefined}
       className={mergeClassName(baseClasses, className)}
       {...props}
-    />
+    >
+      {isActive ? (
+        <>
+          <span
+            className={cn('ae-progress-pulse-halo', HALO_TONE_CLASSES[size][resolvedTone])}
+            aria-hidden="true"
+          />
+          <span className="ae-progress-pulse-sheen" aria-hidden="true" />
+          <span className="ae-progress-shimmer-clip" aria-hidden="true">
+            <span className="ae-progress-shimmer-beam" />
+          </span>
+        </>
+      ) : null}
+      {children}
+    </BaseProgress.Indicator>
   );
 }
 
