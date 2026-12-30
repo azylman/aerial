@@ -170,7 +170,7 @@ export default function EntityGraphView() {
             <span
               data-slot="pill-count"
               className={cn(
-                'rounded-[10px] px-1.5 py-px text-[0.65rem] tabular-nums',
+                'rounded-lg px-1.5 py-px text-[0.65rem] tabular-nums',
                 kind === kindFilter ? 'bg-white/20 text-inherit' : 'bg-[var(--ae-glass-inset)] text-inherit',
               )}
             >
@@ -191,7 +191,7 @@ export default function EntityGraphView() {
         <Banner
           tone="danger"
           size="sm"
-          className="entity-graph-inline-alert items-center rounded-[8px] text-[0.82rem]"
+          className="entity-graph-inline-alert items-center rounded-lg text-[0.82rem]"
           action={
             <Button variant="secondary" size="sm" onClick={refresh}>
               Retry
