@@ -161,7 +161,7 @@ export function ComparisonMatrix() {
         tone="accent"
         data-testid="comparison-aerial-loop"
       >
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border bg-accent/[0.09] px-[1.125rem] py-[1.125rem] min-[601px]:px-6">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border bg-accent-soft px-[1.125rem] py-[1.125rem] min-[601px]:px-6">
           <Badge
             tone="accent"
             size="md"
@@ -178,7 +178,7 @@ export function ComparisonMatrix() {
             <li key={stage.step} className="flex min-w-0 items-center gap-2" data-testid={`comparison-loop-stage-${stage.step}`}>
               <div className="flex h-full min-w-0 flex-1 items-start gap-3 rounded-lg border border-border bg-surface-elevated p-[0.875rem]">
                 <span
-                  className="inline-flex size-[1.625rem] shrink-0 items-center justify-center rounded-full border border-accent/45 bg-accent/16 font-mono text-xs font-bold text-accent"
+                  className="inline-flex size-[1.625rem] shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-bold text-accent"
                   aria-hidden="true"
                 >
                   {stage.step}
@@ -204,7 +204,7 @@ export function ComparisonMatrix() {
         </ol>
 
         <div
-          className="border-t border-ok/25 bg-ok/10 px-[1.125rem] py-[0.8rem] text-center font-mono text-[0.8125rem] font-semibold leading-[1.45] text-ok min-[601px]:px-6"
+          className="border-t border-ok-border bg-ok-soft px-[1.125rem] py-[0.8rem] text-center font-mono text-[0.8125rem] font-semibold leading-[1.45] text-ok min-[601px]:px-6"
           data-testid="comparison-aerial-footer"
         >
           Self-hosted on Kubernetes · Crash-safe durable state · Read-only mounts &amp; secret scanning

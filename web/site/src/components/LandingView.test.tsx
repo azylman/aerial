@@ -771,7 +771,12 @@ describe('UseCaseGallery Component', () => {
 
     expect(okStops.length).toBeGreaterThanOrEqual(2);
     expect(warnStops.length).toBeGreaterThanOrEqual(2);
-    expect(warnStops).not.toEqual(okStops);
+    expect(okStops).toEqual(['currentColor', 'currentColor']);
+    expect(warnStops).toEqual(['currentColor', 'currentColor']);
+    expect(okBadges[0]!.classList.contains('text-ok')).toBe(true);
+    expect(okBadges[0]!.classList.contains('text-warn')).toBe(false);
+    expect(warnBadges[0]!.classList.contains('text-warn')).toBe(true);
+    expect(warnBadges[0]!.classList.contains('text-ok')).toBe(false);
   });
 });
 

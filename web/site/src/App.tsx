@@ -345,7 +345,7 @@ export function App() {
     <div className="flex min-h-screen flex-col" data-testid="site-shell">
       <a
         href="#main-content"
-        className="fixed -top-full left-3 z-[1000] rounded-md border-2 border-accent bg-surface px-4 py-2 text-sm font-bold text-ink no-underline shadow-[var(--ae-glass-shadow)] focus-visible:top-3 focus-visible:no-underline"
+        className="fixed -top-full left-3 z-[1000] rounded-md border-2 border-accent bg-surface px-4 py-2 text-sm font-bold text-ink no-underline shadow-glass focus-visible:top-3 focus-visible:no-underline"
         onClick={handleSkipToMain}
       >
         Skip to main content
@@ -353,7 +353,7 @@ export function App() {
       {/* Top Navigation Bar */}
       <header
         ref={headerRef}
-        className="sticky top-0 z-[100] border-b-[0.5px] border-[var(--ae-glass-hairline)] bg-canvas shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] sm:bg-[var(--ae-glass-card)] sm:backdrop-blur-md"
+        className="sticky top-0 z-[100] border-b-[0.5px] border-glass-hairline bg-canvas shadow-glass-sm sm:bg-glass-card sm:backdrop-blur-md"
         role="banner"
       >
         <div className="mx-auto flex w-full max-w-[1600px] flex-nowrap items-center justify-between gap-1.5 px-2 py-2 sm:gap-4 sm:px-5 sm:py-[0.65rem] max-[380px]:gap-[0.3rem]">
@@ -385,7 +385,7 @@ export function App() {
               className={cn(
                 'inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem] sm:text-sm',
                 route.view === 'landing'
-                  ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                  ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_currentColor]'
                   : 'text-ink-muted',
               )}
               aria-current={route.view === 'landing' ? 'page' : undefined}
@@ -398,7 +398,7 @@ export function App() {
               className={cn(
                 'inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem] sm:text-sm',
                 route.view === 'docs'
-                  ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                  ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_currentColor]'
                   : 'text-ink-muted',
               )}
               aria-current={route.view === 'docs' ? 'page' : undefined}
@@ -411,7 +411,7 @@ export function App() {
               className={cn(
                 'inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem] sm:text-sm',
                 route.view === 'changelog'
-                  ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                  ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_currentColor]'
                   : 'text-ink-muted',
               )}
               aria-current={route.view === 'changelog' ? 'page' : undefined}
@@ -424,7 +424,7 @@ export function App() {
           <div className="flex shrink-0 items-center gap-1.5 max-[380px]:gap-1 sm:gap-2">
             <button
               type="button"
-              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border border-[var(--ae-control-secondary-border)] bg-[var(--ae-control-secondary-bg)] text-xs font-medium text-ink shadow-[var(--ae-control-secondary-shadow)] backdrop-blur-[10px] select-none transition-[background-color,border-color,box-shadow,color,opacity] duration-200 ease-[var(--ae-ease-spring)] hover:border-[var(--ae-control-secondary-border-hover)] hover:bg-[var(--ae-control-secondary-bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:w-auto sm:min-w-[12rem] sm:justify-start sm:px-3 lg:min-w-[18rem]"
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border border-glass-hairline bg-surface-muted text-xs font-medium text-ink shadow-glass-sm backdrop-blur-[10px] select-none transition-[background-color,border-color,box-shadow,color,opacity] duration-200 ease-out hover:border-accent-border hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:w-auto sm:min-w-[12rem] sm:justify-start sm:px-3 lg:min-w-[18rem]"
               onClick={() => setIsSearchOpen(true)}
               aria-label="Search docs"
               data-testid="navbar-search-btn"
@@ -490,7 +490,7 @@ export function App() {
                       className={cn(
                         'subbar-tab inline-flex items-center whitespace-nowrap rounded-md px-[0.6rem] py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
                         isActive
-                          ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                          ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_currentColor]'
                           : 'text-ink-muted',
                       )}
                       aria-current={isActive ? 'location' : undefined}
@@ -544,7 +544,7 @@ export function App() {
                       className={cn(
                         'subbar-tab inline-flex items-center whitespace-nowrap rounded-md px-[0.6rem] py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
                         isActive
-                          ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                          ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_currentColor]'
                           : 'text-ink-muted',
                       )}
                       aria-current={isActive ? 'page' : undefined}
@@ -584,7 +584,7 @@ export function App() {
 
       {/* Site Footer */}
       <footer
-        className="border-t-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-6 py-10 text-center shadow-[var(--ae-glass-highlight)] backdrop-blur-md"
+        className="border-t-[0.5px] border-glass-hairline bg-glass-card px-6 py-10 text-center shadow-glass-sm backdrop-blur-md"
         role="contentinfo"
       >
         <div className="mx-auto flex max-w-[1280px] flex-col items-center gap-3 text-sm text-ink-muted">
