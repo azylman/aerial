@@ -238,12 +238,12 @@ export function Day2HubView() {
           <h1 className="m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]">
             Settings &amp; Connections
           </h1>
-          <p className="m-0 max-w-none text-[0.94rem] text-[var(--ae-subtle-ink)]">
+          <p className="m-0 max-w-none text-[0.94rem] text-ink-muted">
             Jump directly to any area to update credentials, switch AI engines, or connect new apps.
           </p>
         </div>
 
-        <div className="flex flex-col overflow-hidden rounded-2xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-inset-fill)] shadow-[var(--ae-glass-highlight)]">
+        <div className="flex flex-col overflow-hidden rounded-2xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] shadow-[var(--ae-glass-highlight)]">
           {cards.map((card, index) => (
             <button
               key={card.id}
@@ -255,7 +255,7 @@ export function Day2HubView() {
               onClick={() => openStepFromHub(card.targetStep)}
             >
               <span
-                className={`grid size-10 shrink-0 place-items-center rounded-[11px] border-[0.5px] shadow-[var(--ae-squircle-specular)] ${TONE_ICON_CLASSES[card.tone]}`}
+                className={`grid size-10 shrink-0 place-items-center rounded-[11px] border-[0.5px] shadow-[var(--ae-glass-highlight)] ${TONE_ICON_CLASSES[card.tone]}`}
                 data-tone={card.tone}
               >
                 {card.icon}
@@ -264,7 +264,7 @@ export function Day2HubView() {
                 <span className="text-[0.96rem] leading-[1.3] font-semibold tracking-[-0.015em] text-ink">
                   {card.title}
                 </span>
-                <span className="overflow-hidden text-[0.82rem] text-ellipsis whitespace-nowrap text-[var(--ae-subtle-ink)]">
+                <span className="overflow-hidden text-[0.82rem] text-ellipsis whitespace-nowrap text-ink-muted">
                   {card.summary}
                 </span>
               </span>
