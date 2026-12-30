@@ -69,17 +69,17 @@ const TabButton = memo(function TabButton({
       aria-controls={tabPanelId(tab.id)}
       {...(!mobile && collapsed ? { title: collapsedTitle } : {})}
       className={cn(
-        'view-tab-btn relative inline-flex cursor-pointer items-center border-none font-[family-name:var(--font-main)] font-medium no-underline transition-[background-color,border-color,color,box-shadow] duration-150 ease-out motion-reduce:transition-none',
+        'view-tab-btn font-[family-name:var(--font-main)] no-underline',
         mobile
-          ? 'min-h-12 min-w-0 flex-col justify-center gap-[3px] rounded-[6px] px-0.5 py-1 text-[0.65rem]'
+          ? 'min-h-12 min-w-0 flex-col gap-[3px] rounded-[6px] px-0.5 py-1 text-[0.65rem]'
           : collapsed
-            ? 'h-10 w-full justify-center gap-0 rounded-[8px] px-0 py-0 text-[0.8125rem]'
+            ? 'h-10 w-full gap-0 rounded-[8px] px-0 py-0 text-[0.8125rem]'
             : 'h-auto min-h-9 w-full justify-start gap-2.5 rounded-[8px] px-2.5 py-2 text-[0.8125rem]',
         active
           ? mobile
-            ? 'active bg-[var(--tab-active-bg)] text-[var(--tab-active-fg)] shadow-none'
-            : 'active bg-[var(--tab-active-bg)] text-[var(--tab-active-fg)] shadow-[inset_2px_0_0_var(--ae-accent),0_1px_2px_rgba(0,0,0,0.08)]'
-          : 'bg-transparent text-ink-muted hover:bg-[var(--tab-hover-bg)] hover:text-ink',
+            ? 'active bg-surface-elevated text-ink'
+            : 'active bg-surface-elevated text-ink shadow-[inset_2px_0_0_var(--ae-accent)]'
+          : 'hover:bg-surface-elevated/60',
       )}
       onClick={() => {
         setActiveTab(tab.id);
@@ -98,7 +98,7 @@ const TabButton = memo(function TabButton({
                 className={cn(
                   'tab-badge rounded-[4px] px-[3px] py-px font-[family-name:var(--font-mono)] text-[0.5625rem] font-semibold leading-[1.1] whitespace-nowrap tabular-nums',
                   active
-                    ? 'bg-[var(--tab-track-bg)] text-[var(--tab-active-fg)]'
+                    ? 'bg-surface text-ink'
                     : 'bg-[var(--ae-glass-inset)] text-ink-muted',
                 )}
               >
@@ -123,7 +123,7 @@ const TabButton = memo(function TabButton({
                   : 'ml-auto shrink-0 rounded-[4px] px-[5px] py-[1px] font-[family-name:var(--font-mono)] text-[0.7rem] font-semibold tabular-nums',
                 !collapsed &&
                   (active
-                    ? 'bg-[var(--tab-track-bg)] text-[var(--tab-active-fg)]'
+                    ? 'bg-surface text-ink'
                     : 'bg-[var(--ae-glass-inset)] text-ink-muted'),
               )}
             >
@@ -169,7 +169,7 @@ export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }
         className={
           mobile
             ? 'hud-view-tabs hud-view-tabs-mobile fixed inset-x-0 bottom-0 z-[150] grid min-h-16 w-full grid-cols-6 rounded-none border-0 border-t-[0.5px] border-solid border-t-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-1.5 pt-1 pb-[calc(4px+env(safe-area-inset-bottom,0px))] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[16px] md:hidden'
-            : 'hud-view-tabs flex w-full flex-col items-stretch gap-1 border-0 bg-transparent p-0 data-[orientation=vertical]:border-r-0 data-[orientation=vertical]:border-b-0'
+            : 'hud-view-tabs w-full border-0 bg-transparent p-0 data-[orientation=vertical]:border-r-0'
         }
         aria-label={mobile ? 'Command Center Views (Mobile)' : 'Command Center Views'}
       >
