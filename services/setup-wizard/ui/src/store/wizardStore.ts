@@ -5,7 +5,6 @@ import type { DiscordChannelInfo, StatusResponse } from '../api/schemas';
 export type WizardStepId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type ActiveView = 'hub' | 'step';
 export type NavigationDirection = 'forward' | 'backward';
-export type ThemeMode = 'dark' | 'light';
 export type BannerVariant = 'success' | 'info' | 'error';
 export type WebhookProvider = 'tailscale' | 'cloudflared';
 
@@ -66,7 +65,6 @@ const ADDON_QUEUE_INDEX_KEY = 'aerial-setup-addon-queue-index';
 const SAVED_ADDONS_KEY = 'aerial-setup-saved-addons';
 const ADDON_DRAFTS_KEY = 'aerial-setup-addon-drafts';
 const CLUSTER_ID_KEY = 'aerial-setup-cluster-id';
-const THEME_STORAGE_KEY = 'aerial-theme';
 const DISCORD_SNOWFLAKE_RE = /^\d{17,20}$/;
 
 export function detectDefaultTimezone(): string {
@@ -425,29 +423,6 @@ export function readStoredAddonDrafts(): AddonFormDrafts {
   }
 }
 
-function readInitialTheme(): ThemeMode {
-  if (typeof document !== 'undefined' && document.documentElement.dataset['theme'] === 'light') {
-    return 'light';
-  }
-  return 'dark';
-}
-
-function applyThemeToDocument(theme: ThemeMode): void {
-  if (typeof document === 'undefined') return;
-  document.documentElement.dataset['theme'] = theme;
-  document.documentElement.style.colorScheme = theme;
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) {
-    meta.setAttribute('content', theme === 'light' ? '#ebe5da' : '#171324');
-  }
-  try {
-    document.cookie = `theme=${theme}; path=/; max-age=31536000; samesite=lax`;
-  } catch {
-    // Ignore cookie errors in restricted contexts
-  }
-  safeLocalStorageSet(THEME_STORAGE_KEY, theme);
-}
-
 export interface WizardState {
   view: WizardView;
   activeView: ActiveView;
@@ -466,7 +441,6 @@ export interface WizardState {
   addonDrafts: AddonFormDrafts;
   funnelPrSkipped: boolean;
   webhookProvider: WebhookProvider | null;
-  theme: ThemeMode;
   banner: BannerState | null;
   apiClient: SetupApiClient;
   hydrate: (opts?: { respectQueryStep?: boolean }) => Promise<void>;
@@ -488,7 +462,6 @@ export interface WizardState {
   setFunnelPrSkipped: (skipped: boolean) => void;
   setWebhookProvider: (provider: WebhookProvider | null) => void;
   markFunnelSkipped: () => void;
-  toggleTheme: () => void;
   setBanner: (banner: BannerState | null) => void;
   setApiClient: (client: SetupApiClient) => void;
 }
@@ -518,7 +491,6 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     addonDrafts: readStoredAddonDrafts(),
     funnelPrSkipped: false,
     webhookProvider: readStoredWebhookProvider(),
-    theme: readInitialTheme(),
     banner: null,
     apiClient: defaultClient,
 
@@ -860,12 +832,6 @@ export const useWizardStore = create<WizardState>()((set, get) => {
 
     markFunnelSkipped(): void {
       safeLocalStorageSet(FUNNEL_SKIPPED_KEY, '1');
-    },
-
-    toggleTheme(): void {
-      const next: ThemeMode = get().theme === 'dark' ? 'light' : 'dark';
-      applyThemeToDocument(next);
-      set({ theme: next });
     },
 
     setBanner(banner: BannerState | null): void {

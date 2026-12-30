@@ -15,12 +15,14 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
 
   if (state.kind === 'waiting_for_funnel') {
     return (
-      <div
-        className="mt-2 flex items-start gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-info bg-info/10 px-3.5 py-2.5 text-[0.82rem] leading-[1.45] text-ink"
+      <Banner
+        tone="info"
+        size="sm"
         role="status"
         aria-live="polite"
+        icon={<Spinner size="sm" className="size-3.5 text-accent" />}
+        className={`${SYNC_BANNER_CLASS} border-l-info`}
       >
-        <Spinner size="sm" className="mt-0.5 size-3.5 text-accent" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <p className="m-0 min-w-0">
             {state.funnelReady
@@ -29,7 +31,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
                 'Waiting for Tailscale Funnel to come online and wire GitHub webhooks...')}
           </p>
         </div>
-      </div>
+      </Banner>
     );
   }
 
@@ -119,7 +121,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
             Tailscale admin, then check again.
           </p>
           <div className="mt-0.5 flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" className="rounded-full" onClick={onRetry}>
+            <Button variant="secondary" size="sm" onClick={onRetry}>
               Check again
             </Button>
           </div>
@@ -181,7 +183,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
             </>
           ) : null}
           <div className="mt-0.5 flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" className="rounded-full" onClick={onRetry}>
+            <Button variant="secondary" size="sm" onClick={onRetry}>
               Check again
             </Button>
           </div>
@@ -200,7 +202,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
       <div className="flex min-w-0 flex-col gap-1.5">
         <p className="m-0 min-w-0 text-danger">{state.message}</p>
         <div className="mt-0.5 flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" className="rounded-full" onClick={onRetry}>
+          <Button variant="secondary" size="sm" onClick={onRetry}>
             Check again
           </Button>
         </div>

@@ -36,7 +36,6 @@ describe('wizardStore', () => {
       savedAddons: {},
       addonDrafts: {},
       webhookProvider: null,
-      theme: 'dark',
       banner: null,
     });
   });
@@ -234,10 +233,6 @@ describe('wizardStore', () => {
     expect(useWizardStore.getState().selectedAddons).toEqual(['google', 'bluesky']);
     useWizardStore.getState().setBanner({ variant: 'info', message: 'Heads up' });
     expect(useWizardStore.getState().banner?.message).toBe('Heads up');
-    useWizardStore.getState().toggleTheme();
-    expect(useWizardStore.getState().theme).toBe('light');
-    useWizardStore.getState().toggleTheme();
-    expect(useWizardStore.getState().theme).toBe('dark');
   });
 
   it('best-effort resolves discordChannelName on hydrate when Discord is configured', async () => {
