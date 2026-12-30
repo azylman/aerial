@@ -22,9 +22,6 @@ const EMPTY_EDGES: readonly EntityGraphEdge[] = Object.freeze([]);
 const selectGraphData = (s: ConsoleState): EntityGraphAPIResponse | null => s.memory.graph.data;
 const selectGraphError = (s: ConsoleState): string | null => s.memory.graph.error;
 
-const SECONDARY_BTN_CLASS =
-  'cyber-btn-secondary min-h-[36px] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold';
-
 export default function EntityGraphView() {
   const data = useConsoleStore(selectGraphData);
   const error = useConsoleStore(selectGraphError);
@@ -141,8 +138,8 @@ export default function EntityGraphView() {
           className="min-w-[min(280px,100%)] flex-1 border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)]"
         />
         <div className="toolbar-actions flex items-center gap-2">
-          <Button variant="secondary" size="sm" className={SECONDARY_BTN_CLASS} title="Sync entity graph" onClick={refresh}>
-            <span className="refresh-icon inline-flex items-center">
+          <Button variant="secondary" size="sm" title="Sync entity graph" onClick={refresh}>
+            <span className="inline-flex items-center">
               <Icon name="refresh" />
             </span>{' '}
             Sync
@@ -158,7 +155,7 @@ export default function EntityGraphView() {
           const value = next[0] as EntityKindFilter | undefined;
           if (value !== undefined) setKindFilter(value);
         }}
-        className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+        className="mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
         aria-label="Entity kind filters"
       >
         {ENTITY_KINDS.map((kind) => (
@@ -167,21 +164,27 @@ export default function EntityGraphView() {
             value={kind}
             variant="pill"
             size="sm"
-            className={cn(
-              'cat-pill h-auto min-h-0 gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold',
-              kind === kindFilter && 'active',
-            )}
+            className="h-auto min-h-0 gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold"
           >
-            {kind.toUpperCase()} <span className="pill-count tabular-nums">{counts[kind]}</span>
+            {kind.toUpperCase()}{' '}
+            <span
+              data-slot="pill-count"
+              className={cn(
+                'rounded-[10px] px-1.5 py-px text-[0.65rem] tabular-nums',
+                kind === kindFilter ? 'bg-white/20 text-inherit' : 'bg-[var(--ae-glass-inset)] text-inherit',
+              )}
+            >
+              {counts[kind]}
+            </span>
           </Toggle>
         ))}
       </ToggleGroup>
 
-      <div className="results-telemetry-bar mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums max-[900px]:flex-wrap max-[900px]:gap-x-3 max-[900px]:gap-y-[0.35rem]">
+      <div className="mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted tabular-nums max-[900px]:flex-wrap max-[900px]:gap-x-3 max-[900px]:gap-y-[0.35rem]">
         <span aria-live="polite">
           SHOWING {filtered.entities.length} / {allEntities.length} ENTITIES · {filtered.edges.length} EDGES
         </span>
-        <span className="telemetry-hint opacity-70">Drag canvas to pan · Scroll to zoom</span>
+        <span className="opacity-70">Drag canvas to pan · Scroll to zoom</span>
       </div>
 
       {error !== null && data !== null ? (
@@ -190,7 +193,7 @@ export default function EntityGraphView() {
           size="sm"
           className="entity-graph-inline-alert items-center rounded-[8px] text-[0.82rem]"
           action={
-            <Button variant="secondary" size="sm" className={SECONDARY_BTN_CLASS} onClick={refresh}>
+            <Button variant="secondary" size="sm" onClick={refresh}>
               Retry
             </Button>
           }
@@ -201,21 +204,21 @@ export default function EntityGraphView() {
 
       {phase === 'loading' ? (
         <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" role="status" aria-busy="true">
-          <Skeleton variant="block" className="skeleton-box entity-graph-skeleton-canvas min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
-          <Skeleton variant="block" className="skeleton-box entity-graph-skeleton-panel min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
+          <Skeleton variant="block" className="min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
+          <Skeleton variant="block" className="min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
         </div>
       ) : null}
 
       {phase === 'error' ? (
         <div
-          className="permet-alert-box col-span-full rounded-xl border border-[var(--accent-crimson)] bg-[rgb(var(--ae-danger-rgb)/0.06)] px-6 py-10 text-center"
+          className="col-span-full rounded-xl border border-danger bg-[rgb(var(--ae-danger-rgb)/0.06)] px-6 py-10 text-center"
           role="alert"
         >
-          <h3 className="mb-2 font-[family-name:var(--font-heading)] text-[1.25rem] font-bold tracking-[0.5px] text-[var(--accent-crimson)]">
+          <h3 className="mb-2 font-sans text-[1.25rem] font-bold tracking-[0.5px] text-danger">
             Unable to reach entity graph
           </h3>
           <p className="mb-6 text-[0.85rem] text-ink-muted">{error ?? 'Unknown error'}</p>
-          <Button variant="secondary" size="sm" className={cn(SECONDARY_BTN_CLASS, 'mx-auto')} onClick={refresh}>
+          <Button variant="secondary" size="sm" className="mx-auto" onClick={refresh}>
             Retry
           </Button>
         </div>
@@ -226,18 +229,18 @@ export default function EntityGraphView() {
           variant="dashed"
           size="md"
           title={
-            <span className="empty-state-title font-bold text-ink">
+            <span className="font-bold text-ink">
               {allEntities.length === 0 ? 'No entities in memory graph yet' : 'No entities match your filters'}
             </span>
           }
           description={
-            <span className="empty-state-hint mt-1.5 block text-[0.75rem] text-[var(--text-dim)]">
+            <span className="mt-1.5 block text-[0.75rem] text-ink-muted">
               {allEntities.length === 0
                 ? 'Entities and relationships will appear here as memory extracts them.'
                 : 'Try clearing your search query or selecting ALL entity kinds.'}
             </span>
           }
-          className="empty-state-box col-span-full px-6 py-12 text-ink-muted"
+          className="col-span-full px-6 py-12 text-ink-muted"
         />
       ) : null}
 

@@ -60,11 +60,11 @@ describe('MemoryView lifecycle', () => {
       if (error !== null) useConsoleStore.getState().failFacts(error);
     });
     render(<MemoryView />);
-    expect(document.querySelectorAll('.fact-card-skeleton')).toHaveLength(wantSkeletons);
-    expect(text('.permet-alert-box p')).toBe(wantAlert);
-    expect(text('.text-success, .text-danger')).toBe(wantStatus);
+    expect(document.querySelectorAll('[data-slot="fact-skeleton"]')).toHaveLength(wantSkeletons);
+    expect(text('[role="alert"] p')).toBe(wantAlert);
+    expect(text('#memory-store-status')).toBe(wantStatus);
     expect(text('#memory-total-count')).toBe(wantTotal);
-    expect(document.querySelectorAll('.cat-pill')).toHaveLength(wantPills);
+    expect(document.querySelectorAll('button[data-variant="pill"]')).toHaveLength(wantPills);
   });
 
   it('shows metrics, the sync time and cards in importance order', () => {
@@ -77,7 +77,7 @@ describe('MemoryView lifecycle', () => {
     expect(nodes()).toEqual(['NODE #12', 'NODE #7', 'NODE #9', 'NODE #30', 'NODE #4']);
     expect(text('.fact-card')).toBe('NODE #12aerial 5xBuilds ship through Vanadis 30s AGOCOPY');
     expect(document.querySelectorAll('.fact-card.high-importance')).toHaveLength(3);
-    expect(text('.results-telemetry-bar span')).toBe('SHOWING 5 / 5 NODES');
+    expect(text('#memory-results-count')).toBe('SHOWING 5 / 5 NODES');
   });
 });
 
@@ -95,10 +95,10 @@ describe('MemoryView filters', () => {
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${pill} `) }));
     fireEvent.change(search(), { target: { value: query } });
     expect(nodes()).toEqual(want);
-    expect(text('.results-telemetry-bar span')).toBe(results);
+    expect(text('#memory-results-count')).toBe(results);
     expect([...document.querySelectorAll('mark.cyber-highlight')].map((m) => m.textContent)).toEqual(marks);
     expect(screen.getByRole('button', { name: new RegExp(`^${pill} `) }).getAttribute('aria-pressed')).toBe('true');
-    expect(document.querySelectorAll('.empty-state-box')).toHaveLength(want.length === 0 ? 1 : 0);
+    expect(document.querySelectorAll('[data-variant="dashed"]')).toHaveLength(want.length === 0 ? 1 : 0);
   });
 
   it.each([

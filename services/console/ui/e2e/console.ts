@@ -138,7 +138,7 @@ const TELEMETRY_COUNTS: readonly CountExpectation[] = [
   { selector: '#telemetry-view .step-panel.step-active', count: 1 },
   { selector: '#telemetry-view .step-panel.step-pending', count: 2 },
   { selector: '#telemetry-view .deploy-timer-badge', count: 4 },
-  { selector: '#telemetry-view .section-badge.failed', count: 1 },
+  { selector: '#telemetry-view #deploy-count-badge.text-danger', count: 1 },
   { selector: '#telemetry-view .task-card', count: 5 },
   { selector: '#telemetry-view .overview-build-row', count: 3 },
   { selector: '#telemetry-view .overview-schedule-row', count: 4 },
@@ -255,8 +255,8 @@ const memoryExpect = (texts: readonly string[], activePill: string): Expectation
   badges: BADGES_NO_STATUS,
   texts: [...MEMORY_HEADINGS, ...texts],
   counts: [
-    { selector: '#memory-view .cat-pill', count: 3 },
-    { selector: `#memory-view .cat-pill.active:has-text("${activePill}")`, count: 1 },
+    { selector: '#memory-view button[data-variant="pill"]', count: 3 },
+    { selector: `#memory-view button[data-variant="pill"][aria-pressed="true"]:has-text("${activePill}")`, count: 1 },
   ],
 });
 
@@ -282,11 +282,11 @@ const BUILD_METRIC_COUNTS: readonly CountExpectation[] = [
   { selector: '#builds-running-count:text-is("4")', count: 1 },
   { selector: '#builds-queued-count:text-is("6")', count: 1 },
   { selector: '#builds-completed-count:text-is("15")', count: 1 },
-  { selector: '#builds-view .cat-pill', count: 4 },
-  { selector: '#builds-view .cat-pill:has-text("ALL") .pill-count:text-is("25")', count: 1 },
-  { selector: '#builds-view .cat-pill:has-text("RUNNING") .pill-count:text-is("4")', count: 1 },
-  { selector: '#builds-view .cat-pill:has-text("QUEUED") .pill-count:text-is("6")', count: 1 },
-  { selector: '#builds-view .cat-pill:has-text("COMPLETED") .pill-count:text-is("15")', count: 1 },
+  { selector: '#builds-view button[data-variant="pill"]', count: 4 },
+  { selector: '#builds-view button[data-variant="pill"]:has-text("ALL") [data-slot="pill-count"]:text-is("25")', count: 1 },
+  { selector: '#builds-view button[data-variant="pill"]:has-text("RUNNING") [data-slot="pill-count"]:text-is("4")', count: 1 },
+  { selector: '#builds-view button[data-variant="pill"]:has-text("QUEUED") [data-slot="pill-count"]:text-is("6")', count: 1 },
+  { selector: '#builds-view button[data-variant="pill"]:has-text("COMPLETED") [data-slot="pill-count"]:text-is("15")', count: 1 },
 ];
 
 /** Card counts per status badge: running, queued, completed, failed, cancelled. */
@@ -311,7 +311,7 @@ const buildsExpect = (
   texts: [...BUILD_HEADINGS, ...texts],
   counts: [
     ...BUILD_METRIC_COUNTS,
-    { selector: `#builds-view .cat-pill.active:has-text("${activePill}")`, count: 1 },
+    { selector: `#builds-view button[data-variant="pill"][aria-pressed="true"]:has-text("${activePill}")`, count: 1 },
     ...cards,
     ...extra,
   ],

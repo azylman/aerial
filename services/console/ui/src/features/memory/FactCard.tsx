@@ -31,7 +31,7 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
       className={cn(
         'fact-card relative min-w-0 justify-between gap-4 overflow-hidden p-5 transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0',
         count >= 2 &&
-          'high-importance border-[rgb(var(--ae-accent-rgb)/0.4)] hover:border-[var(--accent-primary)] hover:shadow-[0_6px_16px_rgb(var(--ae-accent-rgb)/0.12)]',
+          'high-importance border-[rgb(var(--ae-accent-rgb)/0.4)] hover:border-accent hover:shadow-[0_6px_16px_rgb(var(--ae-accent-rgb)/0.12)]',
       )}
     >
       <div className="fact-card-header flex items-center justify-between">
@@ -54,7 +54,7 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
       <div className="fact-body max-h-[180px] overflow-y-auto break-words whitespace-pre-wrap text-[0.88rem] leading-[1.55] text-ink [overflow-wrap:break-word]">
         <Highlight text={fact.fact_text} query={query} />
       </div>
-      <div className="fact-footer flex items-center justify-between border-t border-[var(--ae-glass-hairline)] pt-3 text-[0.7rem] text-[var(--text-dim)] tabular-nums">
+      <div className="fact-footer flex items-center justify-between border-t border-[var(--ae-glass-hairline)] pt-3 text-[0.7rem] text-ink-muted tabular-nums">
         <span>
           <Glyph name="timer" /> {formatTimeAgo(factAgeTimestamp(fact), now)}
         </span>

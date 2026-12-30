@@ -43,20 +43,17 @@ const OVERSCAN_ROWS = 2;
 const IDLE_CATEGORIES: readonly FactCategory[] = ['ALL'];
 
 const SUMMARY_CARD_CLASS =
-  'summary-card gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+  'gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
 
-const SUMMARY_LABEL_CLASS = 'label mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
+const SUMMARY_LABEL_CLASS = 'mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
 const SUMMARY_VALUE_CLASS =
-  'value font-[family-name:var(--font-heading)] text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums';
-const SUMMARY_SUB_CLASS = 'sub-label mt-[0.4rem] block text-[0.7rem] text-[var(--text-dim)]';
-
-const SECONDARY_BTN_CLASS =
-  'cyber-btn-secondary min-h-[36px] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold';
+  'font-sans text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums';
+const SUMMARY_SUB_CLASS = 'mt-[0.4rem] block text-[0.7rem] text-ink-muted';
 
 const GRAPH_LOADING_FALLBACK = (
   <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" role="status" aria-busy="true">
-    <Skeleton variant="block" className="skeleton-box entity-graph-skeleton-canvas min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
-    <Skeleton variant="block" className="skeleton-box entity-graph-skeleton-panel min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
+    <Skeleton variant="block" className="min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
+    <Skeleton variant="block" className="min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
   </div>
 );
 
@@ -97,7 +94,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
   const failed = useConsoleStore((s) => selectError(s) !== null);
   const metrics = memoryMetrics(data, index);
   return (
-    <section className="summary-bar mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
+    <section className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
       <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>TOTAL MEMORY NODES</span>{' '}
@@ -109,7 +106,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
       <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>PERMET SYNAPSE STORE</span>{' '}
-        <span className={failed ? `text-danger ${SUMMARY_VALUE_CLASS}` : `text-success ${SUMMARY_VALUE_CLASS}`}>
+        <span id="memory-store-status" className={cn(SUMMARY_VALUE_CLASS, failed ? 'text-danger' : 'text-ok')}>
           {failed ? 'DEGRADED' : 'OPTIMAL'}
         </span>{' '}
         <span className={SUMMARY_SUB_CLASS}>
@@ -166,8 +163,8 @@ const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh,
         className="min-w-[min(280px,100%)] flex-1 border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)]"
       />
       <div className="toolbar-actions flex items-center gap-2">
-        <Button variant="secondary" size="sm" className={SECONDARY_BTN_CLASS} title="Sync memory archive" onClick={onRefresh}>
-          <span className="refresh-icon inline-flex items-center">
+        <Button variant="secondary" size="sm" title="Sync memory archive" onClick={onRefresh}>
+          <span className="inline-flex items-center">
             <Icon name="refresh" />
           </span>{' '}
           Sync
@@ -197,7 +194,7 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
         const value = next[0] as FactCategory | undefined;
         if (value !== undefined) onSelect(value);
       }}
-      className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+      className="mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
       aria-label="Category Filters"
     >
       {(loaded ? FACT_CATEGORIES : IDLE_CATEGORIES).map((cat) => (
@@ -206,12 +203,18 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
           value={cat}
           variant="pill"
           size="sm"
-          className={cn(
-            'cat-pill h-auto min-h-0 gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold',
-            cat === category && 'active',
-          )}
+          className="h-auto min-h-0 gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold"
         >
-          {cat} <span className="pill-count tabular-nums">{counts[cat]}</span>
+          {cat}{' '}
+          <span
+            data-slot="pill-count"
+            className={cn(
+              'rounded-[10px] px-1.5 py-px text-[0.65rem] tabular-nums',
+              cat === category ? 'bg-white/20 text-inherit' : 'bg-[var(--ae-glass-inset)] text-inherit',
+            )}
+          >
+            {counts[cat]}
+          </span>
         </Toggle>
       ))}
     </ToggleGroup>
@@ -225,11 +228,12 @@ function FactsSkeleton() {
         <div
           key={i}
           aria-busy="true"
-          className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
+          data-slot="fact-skeleton"
+          className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
         >
-          <Skeleton variant="line" className="skeleton-box skeleton-node-title h-[18px] w-[32%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
-          <Skeleton variant="block" className="skeleton-box skeleton-node-body my-3 h-[50px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
-          <Skeleton variant="line" className="skeleton-box skeleton-node-meta h-[14px] w-[48%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+          <Skeleton variant="line" className="h-[18px] w-[32%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+          <Skeleton variant="block" className="my-3 h-[50px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
+          <Skeleton variant="line" className="h-[14px] w-[48%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
         </div>
       ))}
     </div>
@@ -239,13 +243,16 @@ function FactsSkeleton() {
 function MemoryError({ message, onRetry }: { readonly message: string; readonly onRetry: () => void }) {
   return (
     <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
-      <div className="permet-alert-box col-span-full rounded-xl border border-[var(--accent-crimson)] bg-[rgb(var(--ae-danger-rgb)/0.06)] px-6 py-10 text-center">
-        <h3 className="mb-2 font-[family-name:var(--font-heading)] text-[1.25rem] font-bold tracking-[0.5px] text-[var(--accent-crimson)]">
+      <div
+        role="alert"
+        className="col-span-full rounded-xl border border-danger bg-[rgb(var(--ae-danger-rgb)/0.06)] px-6 py-10 text-center"
+      >
+        <h3 className="mb-2 font-sans text-[1.25rem] font-bold tracking-[0.5px] text-danger">
           <Glyph name="bolt" /> Unable to reach memory store
         </h3>
         <p className="mb-6 text-[0.85rem] text-ink-muted">{message}</p>
-        <Button variant="secondary" size="sm" className={cn(SECONDARY_BTN_CLASS, 'mx-auto')} onClick={onRetry}>
-          <span className="refresh-icon inline-flex items-center">
+        <Button variant="secondary" size="sm" className="mx-auto" onClick={onRetry}>
+          <span className="inline-flex items-center">
             <Icon name="bolt" />
           </span>{' '}
           Retry
@@ -261,14 +268,14 @@ function NoMatches() {
       <EmptyState
         variant="dashed"
         size="md"
-        icon={<span className="empty-state-glyph mb-[0.6rem] inline-flex text-[1.6rem]"><Glyph name="sparkle" /></span>}
-        title={<span className="empty-state-title font-bold text-ink">No memory facts match your filters</span>}
+        icon={<span className="mb-[0.6rem] inline-flex text-[1.6rem]"><Glyph name="sparkle" /></span>}
+        title={<span className="font-bold text-ink">No memory facts match your filters</span>}
         description={
-          <span className="empty-state-hint mt-1.5 block text-[0.75rem] text-[var(--text-dim)]">
+          <span className="mt-1.5 block text-[0.75rem] text-ink-muted">
             Try adjusting your keyword filter or switching category pills.
           </span>
         }
-        className="empty-state-box col-span-full px-6 py-12 text-ink-muted"
+        className="col-span-full px-6 py-12 text-ink-muted"
       />
     </div>
   );
@@ -391,9 +398,9 @@ export default function MemoryView() {
 
           <CategoryPills index={index} loaded={data !== null} category={category} onSelect={setCategory} />
 
-          <div className="results-telemetry-bar mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums">
-            <span aria-live="polite">{resultsLabel(visible.length, index.length)}</span>
-            <span className="telemetry-hint opacity-70">Press Esc to clear search</span>
+          <div className="mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted tabular-nums">
+            <span id="memory-results-count" aria-live="polite">{resultsLabel(visible.length, index.length)}</span>
+            <span className="opacity-70">Press Esc to clear search</span>
           </div>
 
           {phase === 'loading' ? <FactsSkeleton /> : null}

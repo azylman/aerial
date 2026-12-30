@@ -21,7 +21,7 @@ export const ServiceDiagnostics = memo(function ServiceDiagnostics({ target }: {
         </Card>
         <Card variant="recessed" size="sm" className="diag-item gap-0 rounded-[8px] px-4 py-[0.8rem]">
           <span className="lbl mb-[0.2rem] block text-[0.7rem] text-ink-muted">HEALTH STATUS</span>
-          <span className={healthy ? 'val text-success text-[1rem] font-bold' : 'val text-danger text-[1rem] font-bold'}>
+          <span className={healthy ? 'val text-ok text-[1rem] font-bold' : 'val text-danger text-[1rem] font-bold'}>
             {svc.status.toUpperCase()}
           </span>
         </Card>
