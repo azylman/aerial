@@ -158,7 +158,6 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
 
   return (
     <Card
-      variant="glass"
       size="sm"
       role="region"
       aria-label="Aerial setup progress"

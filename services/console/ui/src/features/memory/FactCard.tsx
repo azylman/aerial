@@ -26,7 +26,6 @@ export interface FactCardProps {
 export const FactCard = memo(function FactCard({ fact, count, query, now }: FactCardProps) {
   return (
     <Card
-      variant="glass"
       size="md"
       className={cn(
         'fact-card relative min-w-0 justify-between gap-4 overflow-hidden p-5 transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] hover:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',

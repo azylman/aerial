@@ -187,7 +187,6 @@ export function FactoryStepper() {
       {/* Remediation Flow Callout Banner */}
       {remediationMode ? (
         <Card
-          variant="glass"
           size="md"
           className="flex-row gap-4 rounded-xl border-accent bg-[linear-gradient(135deg,rgb(var(--ae-accent-rgb)/0.1),rgb(var(--ae-info-rgb)/0.1))] p-4 sm:px-6 sm:py-5"
           data-testid="remediation-banner"
@@ -284,7 +283,6 @@ export function FactoryStepper() {
           data-testid="stage-detail-content"
         >
           <Card
-            variant="glass"
             size="md"
             className="gap-7 rounded-xl p-5 sm:p-8"
           >

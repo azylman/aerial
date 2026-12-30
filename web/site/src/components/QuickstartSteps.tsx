@@ -255,7 +255,6 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
         {QUICKSTART_STEPS.map((step) => (
           <Card
             key={step.id}
-            variant="glass"
             size="md"
             className="gap-5 sm:p-8"
             data-testid={`step-card-${step.id}`}

@@ -125,7 +125,6 @@ export default function EntityGraphView() {
   return (
     <div className="entity-graph-view flex min-w-0 max-w-full flex-col gap-2">
       <Card
-        variant="glass"
         size="sm"
         className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 px-[0.85rem] py-[0.6rem]"
       >

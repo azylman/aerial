@@ -107,7 +107,6 @@ function InstallPill({
 
   return (
     <Card
-      variant="glass"
       size="sm"
       interactive
       className={cn(
@@ -268,7 +267,6 @@ export function LandingView() {
         {PILLAR_CARDS.map((pillar) => (
           <Card
             key={pillar.id}
-            variant="glass"
             size="md"
             interactive
             className="gap-0 rounded-xl p-[1.375rem] transition-[border-color,transform] duration-200 ease-out hover:-translate-y-0.5"
@@ -310,7 +308,6 @@ export function LandingView() {
 
       {/* Works With Compatibility Strip */}
       <Card
-        variant="glass"
         size="sm"
         className="mt-6 flex-col flex-wrap items-start justify-between gap-4 rounded-xl p-4 sm:flex-row sm:items-center sm:gap-x-6 sm:gap-y-4 sm:px-5 sm:py-4"
         data-testid="works-with-strip"
@@ -384,7 +381,6 @@ export function LandingView() {
 
       {/* Closing Bottom CTA Band */}
       <Card
-        variant="glass"
         size="md"
         tone="accent"
         className="mt-14 items-center gap-5 rounded-2xl px-5 py-8 text-center shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] sm:mt-20 sm:px-8 sm:py-11"

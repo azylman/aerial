@@ -815,7 +815,6 @@ export function App({
         <section className="flex flex-col gap-2" aria-label="Primary actions">
           {isFreshInstall ? (
             <Card
-              variant="glass"
               size="sm"
               tone="accent"
               className="gap-2.5 p-3"
@@ -933,7 +932,6 @@ export function App({
                     ) : null}
                   </Toolbar.Root>
                   <Card
-                    variant="glass"
                     size="sm"
                     className="gap-0 p-0"
                   >
@@ -964,7 +962,6 @@ export function App({
                 </>
               ) : (
                 <Card
-                  variant="glass"
                   size="sm"
                   tone="accent"
                   className="gap-2.5 p-3"

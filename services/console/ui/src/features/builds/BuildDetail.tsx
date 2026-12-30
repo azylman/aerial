@@ -249,7 +249,6 @@ export const ChunkCard = memo(function ChunkCard({
   const criteria = chunk.acceptance_criteria ?? [];
   return (
     <Card
-      variant="glass"
       size="sm"
       className="chunk-card gap-2 rounded-lg p-3"
       data-chunk-index={number}

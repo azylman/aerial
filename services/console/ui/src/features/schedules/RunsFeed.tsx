@@ -32,7 +32,6 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
   const thread = linkableThread(run.thread_id);
   return (
     <Card
-      variant="glass"
       size="sm"
       className={cn(
         'run-card',

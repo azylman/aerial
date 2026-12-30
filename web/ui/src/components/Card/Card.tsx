@@ -1,15 +1,7 @@
 import { createContext, useContext, type ComponentPropsWithRef } from 'react';
 import { cn } from '../../lib/cn';
 
-export type CardVariant =
-  | 'default'
-  | 'recessed'
-  /** @deprecated Use `'default'`. */
-  | 'surface'
-  /** @deprecated Use `'default'`. */
-  | 'elevated'
-  /** @deprecated Use `'default'`. */
-  | 'glass';
+export type CardVariant = 'default' | 'recessed';
 export type CardSize = 'sm' | 'md';
 export type CardTone = 'default' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
 
@@ -35,14 +27,9 @@ export interface CardFooterProps extends ComponentPropsWithRef<'div'> {
   size?: CardSize;
 }
 
-const DEFAULT_VARIANT_CLASSES =
-  'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)]';
-
 const VARIANT_CLASSES: Record<CardVariant, string> = {
-  default: DEFAULT_VARIANT_CLASSES,
-  surface: DEFAULT_VARIANT_CLASSES,
-  elevated: DEFAULT_VARIANT_CLASSES,
-  glass: DEFAULT_VARIANT_CLASSES,
+  default:
+    'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)]',
   recessed: 'border-border bg-canvas text-ink shadow-none',
 };
 

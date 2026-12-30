@@ -44,7 +44,6 @@ interface ToolbarProps {
 const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
     <Card
-      variant="surface"
       size="sm"
       className="docket-toolbar mb-3 flex-row flex-wrap items-center justify-between gap-3 px-[0.85rem] py-[0.6rem]"
     >

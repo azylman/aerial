@@ -447,7 +447,6 @@ export function UseCaseGallery() {
             data-testid="usecase-active-panel"
           >
             <Card
-              variant="glass"
               size="md"
               className="gap-0 p-0"
             >

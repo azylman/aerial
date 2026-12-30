@@ -166,7 +166,6 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
 
   return (
     <Card
-      variant="glass"
       size="md"
       className={cn(
         'build-card relative min-w-0 cursor-pointer justify-between gap-[0.9rem] overflow-hidden p-5 transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',

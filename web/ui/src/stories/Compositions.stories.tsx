@@ -96,7 +96,7 @@ function SettingsPanelPreview() {
           </Tabs.List>
 
           <Tabs.Panel value="general" className="mt-4 flex flex-col gap-5">
-            <Card variant="surface">
+            <Card>
               <CardHeader>
                 <span>Runtime Defaults</span>
                 <Badge tone="neutral" size="sm">
@@ -228,7 +228,7 @@ function SettingsPanelPreview() {
           </Tabs.Panel>
 
           <Tabs.Panel value="alerts" className="mt-4">
-            <Card variant="surface">
+            <Card>
               <CardBody>
                 <EmptyState
                   variant="inline"
@@ -242,7 +242,7 @@ function SettingsPanelPreview() {
           </Tabs.Panel>
 
           <Tabs.Panel value="security" className="mt-4">
-            <Card variant="surface">
+            <Card>
               <CardHeader>Webhook Signing Secret</CardHeader>
               <CardBody className="max-w-md space-y-3">
                 <PasswordField.Root>
@@ -342,7 +342,7 @@ export const OperationsDashboard: Story = {
 
       <main className="mx-auto flex max-w-6xl flex-col gap-6 px-6 py-6">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Card variant="surface">
+          <Card>
             <CardHeader>
               <span>CPU Utilization</span>
               <Badge tone="ok" size="sm">
@@ -359,7 +359,7 @@ export const OperationsDashboard: Story = {
             </CardBody>
           </Card>
 
-          <Card variant="surface">
+          <Card>
             <CardHeader>
               <span>Memory Allocation</span>
               <Badge tone="warn" size="sm">
@@ -376,7 +376,7 @@ export const OperationsDashboard: Story = {
             </CardBody>
           </Card>
 
-          <Card variant="elevated">
+          <Card>
             <CardHeader>
               <span>Pending Rollouts</span>
               <Badge tone="info" size="sm">
@@ -395,7 +395,7 @@ export const OperationsDashboard: Story = {
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <Card variant="surface" className="lg:col-span-2">
+          <Card className="lg:col-span-2">
             <CardHeader>
               <span>Workload Health</span>
               <Badge tone="neutral" size="sm">
@@ -440,7 +440,7 @@ export const OperationsDashboard: Story = {
               title="Zero active incidents"
               description="All alert monitors are green across the fleet."
             />
-            <Card variant="surface">
+            <Card>
               <CardHeader>
                 <span>Live Log Stream</span>
                 <Badge tone="accent" size="sm">
