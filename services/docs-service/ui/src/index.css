@@ -20,16 +20,6 @@
 }
 
 @layer components {
-  .docs-recessed {
-    background-color: rgb(16 12 28 / 0.36);
-    border-color: rgb(255 255 255 / 0.09);
-  }
-
-  :root[data-theme="light"] .docs-recessed {
-    background-color: rgb(42 35 56 / 0.045);
-    border-color: rgb(42 35 56 / 0.09);
-  }
-
   .docs-scroll-pane {
     overscroll-behavior: contain;
   }
