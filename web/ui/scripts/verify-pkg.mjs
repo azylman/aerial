@@ -147,6 +147,12 @@ for (const [subpath, relBase] of expected.subpaths) {
 assert.deepEqual(publishedPkg.peerDependencies, {
   react: '^19.0.0',
   'react-dom': '^19.0.0',
+  typescript: '>=5.0.0',
+});
+assert.deepEqual(publishedPkg.peerDependenciesMeta, {
+  typescript: {
+    optional: true,
+  },
 });
 for (const dep of ['@base-ui/react', 'clsx', 'tailwind-merge']) {
   assert.equal(
@@ -255,9 +261,6 @@ assert.ok(
 
 const themeCss = readNonEmptyFile(join(DIST_DIR, 'theme.css'), 'dist/theme.css');
 assert.ok(themeCss.includes('@import "./tokens.css";'), 'theme.css must import ./tokens.css');
-assert.ok(themeCss.includes('--color-*: initial;'), 'theme.css must reset --color-* namespace');
-assert.ok(themeCss.includes('--font-*: initial;'), 'theme.css must reset --font-* namespace');
-assert.ok(themeCss.includes('--color-white: #ffffff;'), 'theme.css must re-expose --color-white');
 assert.ok(themeCss.includes('@theme inline'), 'theme.css must include @theme inline');
 assert.ok(themeCss.includes('@custom-variant dark'), 'theme.css must include @custom-variant dark');
 assert.ok(
@@ -518,7 +521,7 @@ async function verifyThemeBridgeTailwindScan() {
     const outDir = join(consumerDir, 'out');
     writeFileSync(
       sampleTsx,
-      'export const Sample = () => <div className="bg-ok bg-accent bg-white/15 bg-black/55 bg-emerald-400 text-pink-700 font-sans font-mono" />;\n',
+      'export const Sample = () => <div className="bg-ok bg-accent bg-white/15 bg-black/55 bg-emerald-400 text-pink-700 font-sans font-mono font-serif" />;\n',
     );
     writeFileSync(
       entryCss,
@@ -557,13 +560,16 @@ async function verifyThemeBridgeTailwindScan() {
     assert.ok(
       compiled.includes('.bg-ok') &&
         compiled.includes('.bg-accent') &&
+        compiled.includes('.bg-white\\/15') &&
         compiled.includes('.font-sans') &&
         compiled.includes('.font-mono'),
-      'theme bridge consumer CSS must emit semantic token utilities',
+      'theme bridge consumer CSS must emit semantic token and neutral primitive utilities',
     );
     assert.ok(
-      !compiled.includes('.bg-emerald-400') && !compiled.includes('.text-pink-700'),
-      'theme bridge consumer CSS must NOT emit locked Tailwind default palette utilities',
+      !compiled.includes('.bg-emerald-400') &&
+        !compiled.includes('.text-pink-700') &&
+        !compiled.includes('.font-serif'),
+      'theme bridge consumer CSS must NOT emit locked Tailwind default palette or font utilities',
     );
     assert.ok(
       compiled.includes('data-\\[indeterminate\\]\\:ae-progress-indeterminate[data-indeterminate]') &&
@@ -584,13 +590,39 @@ async function verifyThemeBridgeTailwindScan() {
 }
 await verifyThemeBridgeTailwindScan();
 
-// 5d. Verify aerial-ui-lint CLI bin is emitted and functional
+// 5d. Verify aerial-ui-lint CLI bin is emitted and runs through a bin symlink
 const lintCliPath = join(DIST_DIR, 'cli', 'lint.mjs');
 const lintCliSrc = readNonEmptyFile(lintCliPath, 'dist/cli/lint.mjs');
 assert.ok(lintCliSrc.startsWith('#!/usr/bin/env node'), 'dist/cli/lint.mjs must have node shebang');
 readNonEmptyFile(join(DIST_DIR, 'cli', 'go_ast_guard.go'), 'dist/cli/go_ast_guard.go');
 const cliHelp = execFileSync(process.execPath, [lintCliPath, '--help'], { encoding: 'utf8' });
 assert.ok(cliHelp.includes('Usage: aerial-ui-lint'), 'aerial-ui-lint --help must print usage');
+const symlinkDir = mkdtempSync(join(tmpdir(), 'aerial-ui-lint-symlink-'));
+try {
+  const binLink = join(symlinkDir, 'aerial-ui-lint');
+  symlinkSync(lintCliPath, binLink);
+  const badRepo = join(symlinkDir, 'repo');
+  mkdirSync(join(badRepo, 'app', 'src'), { recursive: true });
+  writeFileSync(
+    join(badRepo, 'app', 'index.html'),
+    '<!doctype html><html><head><meta name="theme-color" content="#010203"></head><body></body></html>\n',
+  );
+  let exitCode = 0;
+  let stderr = '';
+  try {
+    execFileSync(process.execPath, [binLink, '--root', badRepo, '--skip-go'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (err) {
+    exitCode = err.status ?? 1;
+    stderr = err.stderr ?? '';
+  }
+  assert.equal(exitCode, 1, 'symlinked aerial-ui-lint must exit 1 on violations');
+  assert.match(stderr, /#010203/, 'symlinked aerial-ui-lint must report violation output');
+} finally {
+  rmSync(symlinkDir, { recursive: true, force: true });
+}
 
 // 6. Verify clean tarball via npm pack --dry-run
 const npmCacheDir = mkdtempSync(join(tmpdir(), 'aerial-ui-npm-cache-'));

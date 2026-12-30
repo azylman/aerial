@@ -331,18 +331,9 @@ function checkApply(file: string, text: string, baseLine: number, out: LintViola
   }
 }
 
-export interface SourceCssOptions {
-  readonly requireTailwindImport?: boolean;
-}
-
-export function lintSourceCss(
-  file: string,
-  content: string,
-  options: SourceCssOptions = {},
-): LintViolation[] {
+export function lintSourceCss(file: string, content: string): LintViolation[] {
   const out: LintViolation[] = [];
-  const requireTailwind = options.requireTailwindImport ?? true;
-  if (requireTailwind && !TAILWIND_IMPORT_RE.test(content)) {
+  if (!TAILWIND_IMPORT_RE.test(content)) {
     out.push({
       file,
       line: 1,

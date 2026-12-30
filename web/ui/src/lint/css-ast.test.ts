@@ -22,12 +22,11 @@ describe('lintSourceCss', () => {
     expect(lintSourceCss('app/src/index.css', css)).toEqual([]);
   });
 
-  it('requires @import "tailwindcss"; by default and allows opting out', () => {
+  it('requires @import "tailwindcss";', () => {
     const css = '@import "tailwindcss/theme.css" layer(theme);\n';
     expect(lintSourceCss('app/src/index.css', css).map((v) => v.rule)).toContain(
       'css-tailwind-import',
     );
-    expect(lintSourceCss('app/src/index.css', css, { requireTailwindImport: false })).toEqual([]);
   });
 
   it('flags raw colors, !important, custom props, .ae-* overrides, legacy names, and body backdrops', () => {

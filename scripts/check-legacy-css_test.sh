@@ -39,8 +39,11 @@ fail_all() {
     for p in "$@"; do grep -E -- "$p" >/dev/null <<<"$ERR_OUT" || { printf 'FAIL [%s]: missing /%s/ in:\n%s\n' "$label" "$p" "$ERR_OUT" >&2; exit 1; }; done
 }
 
-# Baseline + layout checks
-new_repo; pass "baseline"
+# Baseline + valid canonical FOUC <style> and layout-only style checks
+new_repo
+printf '<!doctype html><html><head><meta name="theme-color" content="#171324"><style>:root { color-scheme: dark; background: #171324; }</style></head><body><div id="root"></div></body></html>\n' > "$T/web/site/index.html"
+printf 'export const V = ({ w }: { w: number }) => <div className="bg-surface text-ink rounded-xl rounded-[inherit]" style={{ width: w }} />;\n' > "$T/services/console/ui/src/Valid.tsx"
+pass "baseline"
 new_repo; echo 'a{}' > "$T/services/console/ui/src/foo.css"; fail_all "extra css" "extra CSS file"
 new_repo; mkdir -p "$T/services/console/ui/.storybook"; echo 'a{}' > "$T/services/console/ui/.storybook/preview.css"; fail_all "storybook css" "extra CSS file under \.storybook/"
 new_repo; printf '@import "tailwindcss/theme.css" layer(theme);\n' > "$T/apps/desktop/frontend/src/index.css"; fail_all "shim" "must include @import"
@@ -63,5 +66,9 @@ printf 'package oauthpage\nconst p = `\n  <style nonce="{{.Nonce}}">{{.OAuthCSS}
 pass "go exempt"
 printf 'package demo\nconst h = `<svg><path fill="#ff0000" /></svg>`\n' > "$T/services/demo/bad.go"
 fail_all "go raw hex" "raw hex fill/stroke"
+new_repo
+printf 'module example.com/test\n\ngo 1.24\n' > "$T/go.mod"
+printf 'package demo\nconst h = `<div style="color:red"></div>`\n' > "$T/services/demo/bad.go"
+fail_all "go inline attr" "inline HTML style attribute"
 
 echo PASS

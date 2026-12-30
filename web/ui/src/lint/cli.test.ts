@@ -49,20 +49,21 @@ describe('runLint', () => {
 
   it('passes clean auto-discovered repo including compiled --dist CSS and token dirs', async () => {
     const root = makeRepo();
-    mkdirSync(join(root, 'web/theme'), { recursive: true });
-    mkdirSync(join(root, 'app/src'), { recursive: true });
+    mkdirSync(join(root, 'app/src/tokens'), { recursive: true });
     mkdirSync(join(root, 'app/dist'), { recursive: true });
+    mkdirSync(join(root, 'coverage'), { recursive: true });
     mkdirSync(join(root, 'node_modules/pkg'), { recursive: true });
     mkdirSync(join(root, 'deploy/examples'), { recursive: true });
 
-    writeFileSync(join(root, '.aerial-ui-lint.json'), JSON.stringify({ tokenDirs: ['web/theme'] }));
-    writeFileSync(join(root, 'web/theme/tokens.css'), ':root { --ae-canvas: #171324; }\n');
+    writeFileSync(join(root, '.aerial-ui-lint.json'), JSON.stringify({ tokenDirs: ['app/src/tokens'] }));
+    writeFileSync(join(root, 'app/src/tokens/tokens.css'), ':root { --ae-canvas: #171324; }\n');
     writeFileSync(join(root, 'app/src/index.css'), '@import "tailwindcss";\n.a { color: var(--ae-ink); }\n');
     writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head><meta name="theme-color" content="#171324"></head><body></body></html>\n');
     writeFileSync(join(root, 'app/src/App.tsx'), 'export const App = () => <div className="bg-surface text-ink" />;\n');
     writeFileSync(join(root, 'app/src/App.test.tsx'), 'export const t = <div className="bg-[#ff0000]" />;\n');
     writeFileSync(join(root, 'app/dist/app.css'), ':root{--ae-canvas:#171324}.btn{color:var(--ae-ink)}\n');
-    writeFileSync(join(root, 'node_modules/pkg/bad.css'), '.bad { color: #ff0000; }\n');
+    writeFileSync(join(root, 'coverage/index.html'), '<html><head><style>body{color:red}</style></head></html>\n');
+    writeFileSync(join(root, 'node_modules/pkg/bad.tsx'), 'export const Bad = () => <div className="bg-[#ff0000]" />;\n');
     writeFileSync(join(root, 'deploy/examples/bad.tsx'), 'export const x = <div className="bg-[#ff0000]" />;\n');
 
     const errors: string[] = [];
@@ -134,11 +135,28 @@ describe('runLint', () => {
     expect(badRes.exitCode).toBe(1);
   }, 20_000);
 
-  it('throws on nonexistent --dist path', async () => {
+  it('throws on nonexistent --dist or explicit --config path', async () => {
     const root = makeRepo();
     await expect(runLint(['--root', root, '--dist', 'missing.css'])).rejects.toThrow(
       '--dist path does not exist',
     );
+    await expect(runLint(['--root', root, '--config', join(root, 'missing.json')])).rejects.toThrow(
+      '--config file does not exist',
+    );
+  });
+
+  it('scans non-linter src/lint and src/features/vendor directories', async () => {
+    const root = makeRepo();
+    mkdirSync(join(root, 'app/src/lint'), { recursive: true });
+    mkdirSync(join(root, 'app/src/features/vendor'), { recursive: true });
+    writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head><meta name="theme-color" content="#171324"></head><body></body></html>\n');
+    writeFileSync(join(root, 'app/src/index.css'), '@import "tailwindcss";\n');
+    writeFileSync(join(root, 'app/src/lint/Panel.tsx'), 'export const P = () => <div className="bg-[#ff0000]" />;\n');
+    writeFileSync(join(root, 'app/src/features/vendor/Card.tsx'), 'export const C = () => <div className="bg-[#123456]" />;\n');
+    const res = await runLint(['--root', root, '--skip-go'], { stderr: () => {} });
+    expect(res.exitCode).toBe(1);
+    expect(res.violations.some((v) => v.file === 'app/src/lint/Panel.tsx')).toBe(true);
+    expect(res.violations.some((v) => v.file === 'app/src/features/vendor/Card.tsx')).toBe(true);
   });
 
   it('supports root-level app, ignore rules, explicit --config, and styles.css entrypoint', async () => {
@@ -160,6 +178,7 @@ describe('runLint', () => {
     writeFileSync(join(root, 'src/theme.ts'), 'export const C = "#171324";\n');
     writeFileSync(join(root, 'src/types.d.ts'), 'export type X = "#ff0000";\n');
     writeFileSync(join(root, 'src/App.stories.tsx'), 'export const S = "#ff0000";\n');
+    writeFileSync(join(root, 'src/lint/go_ast_guard.go'), '// marker\n');
     writeFileSync(join(root, 'src/lint/cli.ts'), 'export const L = "#ff0000";\n');
     writeFileSync(join(root, 'vite.config.ts'), 'export const V = "#ff0000";\n');
     writeFileSync(join(root, 'ignored.tsx'), 'export const I = "#ff0000";\n');
@@ -173,4 +192,19 @@ describe('runLint', () => {
     const emptyRes = await runLint(['--root', root, '--config', cfgPath, '--skip-go'], { stderr: () => {} });
     expect(emptyRes.exitCode).toBe(1);
   }, 15_000);
+
+  it('prints an actionable error to stderr when go cannot be spawned', async () => {
+    const root = makeRepo();
+    writeFileSync(join(root, 'go.mod'), 'module example.com/demo\n\ngo 1.24\n');
+    const errors: string[] = [];
+    const prevPath = process.env.PATH;
+    process.env.PATH = '';
+    try {
+      const res = await runLint(['--root', root], { stderr: (m) => errors.push(m) });
+      expect(res.exitCode).toBe(1);
+      expect(errors.some((m) => m.includes('failed to run go AST guard'))).toBe(true);
+    } finally {
+      process.env.PATH = prevPath;
+    }
+  });
 });

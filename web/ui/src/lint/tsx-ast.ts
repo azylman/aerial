@@ -444,6 +444,54 @@ export function lintTsxSource(
     };
     indexWalk(sourceFile);
 
+    const resolveMemberBinding = (objNode: AstNode, propKey: string, visited: Set<AstNode | string>) => {
+      const targets = collectStyleTargets(objNode, new Set());
+      for (const target of targets) {
+        const unwrapped = unwrapExpr(target, k);
+        if (unwrapped?.kind === k.ObjectLiteralExpression && unwrapped.properties) {
+          for (const prop of unwrapped.properties) {
+            if (prop.kind === k.PropertyAssignment && getPropertyNameText(prop.name, k) === propKey) {
+              checkStyleExpr(prop.initializer, visited);
+            } else if (prop.kind === k.ShorthandPropertyAssignment && getPropertyNameText(prop.name, k) === propKey) {
+              checkStyleExpr(prop.name, visited);
+            }
+          }
+        }
+      }
+    };
+
+    const collectStyleTargets = (rawNode: AstNode | undefined, seen: Set<AstNode | string>): AstNode[] => {
+      const node = unwrapExpr(rawNode, k);
+      if (!node || seen.has(node)) return [];
+      seen.add(node);
+      if (node.kind === k.ObjectLiteralExpression) return [node];
+      if (node.kind === k.Identifier && node.text && !seen.has(node.text)) {
+        seen.add(node.text);
+        return (localBindings.get(node.text) ?? []).flatMap((t) => collectStyleTargets(t, seen));
+      }
+      return [];
+    };
+
+    const extractUseMemoBody = (callNode: AstNode): AstNode[] => {
+      const callee = unwrapExpr(callNode.expression, k);
+      const isUseMemo =
+        (callee?.kind === k.Identifier && callee.text === 'useMemo') ||
+        (callee?.kind === k.PropertyAccessExpression &&
+          callee.name?.kind === k.Identifier &&
+          callee.name.text === 'useMemo');
+      if (!isUseMemo) return [];
+      const cb = unwrapExpr(callNode.arguments?.[0], k);
+      if (!cb || (cb.kind !== k.ArrowFunction && cb.kind !== k.FunctionExpression) || !cb.body) {
+        return [];
+      }
+      if (cb.body.kind === k.ObjectLiteralExpression || cb.body.kind === k.ParenthesizedExpression) {
+        return [cb.body];
+      }
+      const returns: AstNode[] = [];
+      collectReturnExprs(cb.body, k, session.forEachChild, returns);
+      return returns;
+    };
+
     const checkStyleExpr = (rawNode: AstNode | undefined, visited: Set<AstNode | string>) => {
       const node = unwrapExpr(rawNode, k);
       if (!node || visited.has(node)) return;
@@ -480,6 +528,27 @@ export function lintTsxSource(
         checkStyleExpr(node.left, visited);
         checkStyleExpr(node.right, visited);
         return;
+      }
+
+      if (node.kind === k.PropertyAccessExpression && node.expression && node.name?.kind === k.Identifier && node.name.text) {
+        resolveMemberBinding(node.expression, node.name.text, visited);
+        return;
+      }
+
+      if (node.kind === k.ElementAccessExpression && node.expression) {
+        const keyNode = unwrapExpr(node.argumentExpression, k);
+        if (keyNode && (keyNode.kind === k.StringLiteral || keyNode.kind === k.NoSubstitutionTemplateLiteral) && keyNode.text) {
+          resolveMemberBinding(node.expression, keyNode.text, visited);
+        }
+        return;
+      }
+
+      if (node.kind === k.CallExpression) {
+        const memoReturns = extractUseMemoBody(node);
+        if (memoReturns.length > 0) {
+          for (const ret of memoReturns) checkStyleExpr(ret, visited);
+          return;
+        }
       }
 
       const targetIdent =
@@ -672,7 +741,15 @@ export function createClassicTsSession(tsCandidate: Record<string, unknown>): Ts
  */
 export async function createTsParserSession(root: string): Promise<TsParserSession> {
   const loader = createModuleLoader(root);
-  const tsMod = await loader.load('typescript');
+  let tsMod: Record<string, unknown>;
+  try {
+    tsMod = await loader.load('typescript');
+  } catch (err: unknown) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `aerial-ui-lint requires "typescript" to lint TS/TSX files (install typescript >=5.0.0 as a devDependency): ${detail}`,
+    );
+  }
   const tsCandidate = (tsMod.default ?? tsMod) as Record<string, unknown>;
 
   if (typeof tsCandidate.createSourceFile === 'function') {

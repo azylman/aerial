@@ -49,7 +49,7 @@ if command -v bazel >/dev/null 2>&1; then
     BAZEL_ARGS+=("--output_base=$BAZEL_SLOT_DIR")
   fi
   cd "$REPO_ROOT"
-  exec bazel "${BAZEL_ARGS[@]}" run //web/ui:aerial_ui_lint -- "${LINT_ARGS[@]}" "$@"
+  exec bazel ${BAZEL_ARGS[@]+"${BAZEL_ARGS[@]}"} run //web/ui:aerial_ui_lint -- "${LINT_ARGS[@]}" "$@"
 fi
 
 echo "🚨 [Aerial Verify] aerial-ui-lint is not available (set AERIAL_UI_LINT_BIN, install @azylman/aerial-ui, or install bazel)." >&2

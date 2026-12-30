@@ -154,6 +154,45 @@ describe('lintTsxSource', () => {
     expect(hits.some((v) => v.rule === 'tsx-dom-style-set-property' && v.message.includes('border-color'))).toBe(true);
   });
 
+  it('resolves member/element style access and useMemo callbacks while allowing layout-only members', () => {
+    const src = `
+      const card = { color: 'red', width: 10 };
+      const styles = {
+        card,
+        box: { backgroundColor: 'blue' },
+        layout: { width: '100%', gap: 8 },
+      };
+      const notObj = 1;
+      const dyn = 'box';
+      export const Members = ({ flag, fn }: { flag: boolean; fn: () => object }) => {
+        const memoBad = useMemo(() => ({ borderColor: 'green' }), []);
+        const reactMemoBad = React.useMemo(() => { return { fontFamily: 'serif' }; }, [flag]);
+        const memoOk = useMemo(() => ({ padding: 4 }), []);
+        return (
+          <div style={styles.layout}>
+            <div style={styles.card} />
+            <div style={styles['box']} />
+            <div style={styles['missing']} />
+            <div style={styles[dyn]} />
+            <div style={(notObj as any).a} />
+            <div style={memoBad} />
+            <div style={reactMemoBad} />
+            <div style={memoOk} />
+            <div style={useMemo(() => ({ boxShadow: 'none' }), [])} />
+            <div style={useMemo(fn, [])} />
+          </div>
+        );
+      };
+    `;
+    const hits = lintTsxSource(session, 'app/src/Members.tsx', src);
+    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"color"'))).toBe(true);
+    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"backgroundColor"'))).toBe(true);
+    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"borderColor"'))).toBe(true);
+    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"fontFamily"'))).toBe(true);
+    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"boxShadow"'))).toBe(true);
+    expect(hits.some((v) => v.message.includes('"width"') || v.message.includes('"padding"'))).toBe(false);
+  });
+
   it('catches hex, color functions, font-[...], rounded-[...], Tailwind palette classes/vars, legacy vars, and SVG named colors', () => {
     const src = `
       export const Bad = () => (
@@ -180,25 +219,45 @@ describe('lintTsxSource', () => {
   });
 
   it('supports classic TypeScript createSourceFile session adapter', () => {
-    const visited: number[] = [];
+    const scriptKinds: Array<{ fileName: string; scriptKind: number }> = [];
+    const childNode = {
+      kind: session.syntaxKind.StringLiteral,
+      pos: 0,
+      end: 9,
+      text: '#ff0000',
+    };
     const classic = createClassicTsSession({
       ScriptTarget: { Latest: 99 },
       ScriptKind: { TS: 3, TSX: 4 },
       SyntaxKind: session.syntaxKind,
-      createSourceFile: (fileName: string, text: string) => ({
-        kind: 0,
-        pos: 0,
-        end: text.length,
-        fileName,
-        getLineAndCharacterOfPosition: () => ({ line: 0, character: 0 }),
-      }),
-      forEachChild: (node: { kind: number }) => {
-        visited.push(node.kind);
+      createSourceFile: (
+        fileName: string,
+        text: string,
+        _target: number,
+        _setParent: boolean,
+        scriptKind: number,
+      ) => {
+        scriptKinds.push({ fileName, scriptKind });
+        return {
+          kind: 0,
+          pos: 0,
+          end: text.length,
+          fileName,
+          getLineAndCharacterOfPosition: () => ({ line: 0, character: 0 }),
+        };
+      },
+      forEachChild: (node: { kind: number }, visitor: (child: typeof childNode) => void) => {
+        if (node.kind === 0) visitor(childNode);
       },
     });
-    expect(lintTsxSource(classic, 'file.ts', 'export const x = 1;')).toEqual([]);
-    expect(lintTsxSource(classic, 'file.tsx', 'export const x = <div />;')).toEqual([]);
-    expect(visited).toHaveLength(4);
+    const tsHits = lintTsxSource(classic, 'file.ts', 'export const x = "#ff0000";');
+    const tsxHits = lintTsxSource(classic, 'file.tsx', 'export const x = "#ff0000";');
+    expect(scriptKinds).toEqual([
+      { fileName: 'file.ts', scriptKind: 3 },
+      { fileName: 'file.tsx', scriptKind: 4 },
+    ]);
+    expect(tsHits.map((v) => v.rule)).toEqual(['tsx-hex-color']);
+    expect(tsxHits.map((v) => v.rule)).toEqual(['tsx-hex-color']);
     classic.close();
   });
 

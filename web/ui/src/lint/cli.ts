@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lintCompiledCss, lintSourceCss, type LintViolation } from './css-ast';
@@ -9,13 +9,19 @@ import { createTsParserSession, lintTsxSource } from './tsx-ast';
 export const DEFAULT_SKIP_DIRS = new Set([
   '.git',
   'node_modules',
+  'coverage',
   'dist',
   'dist-pkg',
   'e2e',
+  'lint-cli-dist',
+  'oauth-dist',
+  'playwright-report',
   'storybook-static',
   'vendor',
   'testdata',
 ]);
+
+const ALWAYS_SKIP_DIRS = new Set(['.git', 'node_modules']);
 
 export interface GoExemption {
   readonly file: string;
@@ -90,6 +96,9 @@ function normalizeRel(raw: string): string {
 export function loadLintConfig(root: string, explicitConfig?: string): LintConfig {
   const path = explicitConfig ?? join(root, '.aerial-ui-lint.json');
   if (!existsSync(path)) {
+    if (explicitConfig) {
+      throw new Error(`--config file does not exist: ${explicitConfig}`);
+    }
     return DEFAULT_CONFIG;
   }
   const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<LintConfig>;
@@ -109,9 +118,16 @@ function isUnderAnyPrefix(rel: string, prefixes: readonly string[]): boolean {
   return prefixes.some((p) => rel === p || rel.startsWith(`${p}/`));
 }
 
+function isInsideSrcTree(rel: string): boolean {
+  return rel === 'src' || rel.startsWith('src/') || rel.includes('/src/');
+}
+
 function shouldSkipDir(rel: string, name: string, config: LintConfig): boolean {
-  if (DEFAULT_SKIP_DIRS.has(name) || name.startsWith('bazel-')) return true;
-  if (rel === 'deploy/examples' || rel.startsWith('deploy/examples/')) return true;
+  if (ALWAYS_SKIP_DIRS.has(name)) return true;
+  if (!isInsideSrcTree(rel)) {
+    if (DEFAULT_SKIP_DIRS.has(name) || name.startsWith('bazel-')) return true;
+    if (rel === 'deploy/examples' || rel.startsWith('deploy/examples/')) return true;
+  }
   return isUnderAnyPrefix(rel, config.ignore);
 }
 
@@ -122,12 +138,12 @@ interface DiscoveredRepo {
   readonly tsxFiles: string[];
 }
 
-function isExcludedTsFile(rel: string, name: string): boolean {
+function isExcludedTsFile(absDir: string, rel: string, name: string): boolean {
   if (name.endsWith('.d.ts')) return true;
   if (/\.test\.[tj]sx?$/.test(name) || /\.stories\.[tj]sx?$/.test(name)) return true;
   if (/^vite(\..+)?\.config\.[tj]s$/.test(name)) return true;
   if (rel.includes('/.storybook/') || rel.startsWith('.storybook/')) return true;
-  if (rel.startsWith('src/lint/') || rel.endsWith('/src/lint') || rel.includes('/src/lint/')) return true;
+  if (existsSync(join(absDir, 'go_ast_guard.go'))) return true;
   return false;
 }
 
@@ -165,7 +181,7 @@ export function discoverRepo(root: string, config: LintConfig): DiscoveredRepo {
         }
       } else if (
         (entry.name.endsWith('.tsx') || entry.name.endsWith('.ts')) &&
-        !isExcludedTsFile(rel, entry.name)
+        !isExcludedTsFile(absDir, rel, entry.name)
       ) {
         tsxFiles.push(rel);
       }
@@ -321,8 +337,12 @@ export async function runLint(
     }
     try {
       execFileSync('go', goArgs, { stdio: ['ignore', 'ignore', 'inherit'] });
-    } catch {
+    } catch (err: unknown) {
       goFailed = true;
+      const execErr = err as { status?: number | null; signal?: string | null; code?: string; message?: string };
+      if (execErr.code || execErr.signal || execErr.status === null || execErr.status === undefined) {
+        stderr(`🚨 [aerial-ui-lint] failed to run go AST guard: ${execErr.message ?? String(err)}`);
+      }
     }
   }
 
@@ -337,10 +357,16 @@ export async function runLint(
 }
 
 /* v8 ignore start */
-const isEntrypoint =
-  process.argv[1] !== undefined &&
-  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
-if (isEntrypoint) {
+function isCliEntrypoint(argv1: string | undefined, metaUrl: string): boolean {
+  if (!argv1) return false;
+  try {
+    return realpathSync(argv1) === realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return false;
+  }
+}
+
+if (isCliEntrypoint(process.argv[1], import.meta.url)) {
   runLint(process.argv.slice(2))
     .then((result) => {
       process.exitCode = result.exitCode;
