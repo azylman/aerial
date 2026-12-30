@@ -20,7 +20,7 @@ const VIEWPORT_CLASSES =
   'fixed right-4 bottom-4 z-[var(--ae-z-toast)] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2 outline-none safe-pb';
 
 const ROOT_BASE_CLASSES =
-  'relative flex flex-col gap-1 rounded-xl border bg-surface px-4 py-3 text-ink select-none outline-none transition-[transform,opacity] duration-200 ease-out data-[starting-style]:translate-y-2 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
+  'relative flex flex-col gap-1 rounded-xl border bg-surface px-4 py-3 text-ink select-none outline-none transition-[transform,opacity] duration-200 ease-out data-[limited]:hidden data-[starting-style]:translate-y-2 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const ROOT_TONE_CLASSES: Record<ToastTone, string> = {
   neutral: 'border-border shadow-[var(--ae-glass-shadow-sm)]',

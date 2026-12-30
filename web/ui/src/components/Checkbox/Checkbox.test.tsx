@@ -85,12 +85,16 @@ describe('Checkbox', () => {
     const group = screen.getByRole('group', { name: 'Channels' });
     expect(group.getAttribute('data-size')).toBe('touch');
     expect(group.className).toContain('g-enabled');
+    expect(group.className).toContain('flex-col');
 
     const email = screen.getByRole('checkbox', { name: 'Email' });
     const sms = screen.getByRole('checkbox', { name: 'SMS' });
     expect(email.getAttribute('data-size')).toBe('touch');
     expect(email.className).toContain('c-checked');
-    expect(email.querySelector('.i-checked svg')?.getAttribute('class')).toContain('size-4');
+    expect(email.className).toContain('data-[checked]:bg-accent-solid');
+    const emailIndicator = email.querySelector('.i-checked');
+    expect(emailIndicator?.className).toContain('inline-flex');
+    expect(emailIndicator?.querySelector('svg')?.getAttribute('class')).toContain('size-4');
     expect(sms.getAttribute('data-size')).toBe('sm');
 
     fireEvent.click(sms);

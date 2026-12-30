@@ -53,7 +53,8 @@ const STEPPER_SIZE_CLASSES: Record<NumberFieldSize, string> = {
 const SCRUB_AREA_CLASSES =
   'inline-flex cursor-ew-resize items-center gap-1 text-sm font-medium text-ink select-none data-[disabled]:cursor-default data-[disabled]:opacity-50';
 
-const SCRUB_CURSOR_CLASSES = 'pointer-events-none inline-flex items-center justify-center text-ink drop-shadow-sm';
+const SCRUB_CURSOR_CLASSES =
+  'pointer-events-none z-[var(--ae-z-tooltip)] inline-flex items-center justify-center text-ink drop-shadow-sm';
 
 function MinusIcon() {
   return (
@@ -108,11 +109,13 @@ function NumberFieldGroup({ size, className, ...props }: NumberFieldGroupProps) 
   const resolvedSize = size ?? inheritedSize;
   const baseClasses = cn(GROUP_BASE_CLASSES, GROUP_SIZE_CLASSES[resolvedSize]);
   return (
-    <BaseNumberField.Group
-      data-size={resolvedSize}
-      className={mergeClassName(baseClasses, className)}
-      {...props}
-    />
+    <NumberFieldSizeContext.Provider value={resolvedSize}>
+      <BaseNumberField.Group
+        data-size={resolvedSize}
+        className={mergeClassName(baseClasses, className)}
+        {...props}
+      />
+    </NumberFieldSizeContext.Provider>
   );
 }
 

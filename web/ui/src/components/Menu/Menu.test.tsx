@@ -1,12 +1,11 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { PortalContainerProvider } from '../../lib/PortalContainer';
 import { Menu } from './Menu';
 
 afterEach(cleanup);
 
 function Example() {
-  const onEdit = vi.fn();
   return (
     <Menu.Root>
       <Menu.Trigger>Actions</Menu.Trigger>
@@ -15,9 +14,7 @@ function Example() {
           <Menu.Popup className="custom-popup">
             <Menu.Group>
               <Menu.GroupLabel className="custom-label">Operations</Menu.GroupLabel>
-              <Menu.Item className="custom-item" onClick={onEdit}>
-                Edit
-              </Menu.Item>
+              <Menu.Item className="custom-item">Edit</Menu.Item>
               <Menu.Item disabled>Delete</Menu.Item>
             </Menu.Group>
             <Menu.Separator className="custom-sep" />
@@ -108,15 +105,15 @@ describe('Menu', () => {
         </Menu.Portal>
       </Menu.Root>,
     );
-    expect(document.querySelector('.pos-open')).not.toBeNull();
-    expect(document.querySelector('.pop-open')).not.toBeNull();
-    expect(document.querySelector('.lbl-cb')).not.toBeNull();
-    expect(document.querySelector('.item-idle')).not.toBeNull();
-    expect(document.querySelector('.sep-cb')).not.toBeNull();
-    expect(document.querySelector('.r-on')).not.toBeNull();
-    expect(document.querySelector('.ri-on')).not.toBeNull();
-    expect(document.querySelector('.c-on')).not.toBeNull();
-    expect(document.querySelector('.ci-on')).not.toBeNull();
+    expect(document.querySelector('.pos-open')?.className).toContain('z-[var(--ae-z-popover)]');
+    expect(document.querySelector('.pop-open')?.className).toContain('rounded-xl');
+    expect(document.querySelector('.lbl-cb')?.className).toContain('text-ink-muted');
+    expect(document.querySelector('.item-idle')?.className).toContain('rounded-lg');
+    expect(document.querySelector('.sep-cb')?.className).toContain('bg-border');
+    expect(document.querySelector('.r-on')?.className).toContain('rounded-lg');
+    expect(document.querySelector('.ri-on')?.className).toContain('bg-accent');
+    expect(document.querySelector('.c-on')?.className).toContain('rounded-lg');
+    expect(document.querySelector('.ci-on')?.className).toContain('text-accent');
   });
 
   it('honors explicit and context portal containers and animated overrides', () => {

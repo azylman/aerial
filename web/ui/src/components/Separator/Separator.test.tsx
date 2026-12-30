@@ -24,6 +24,7 @@ describe('Separator', () => {
     const sep = screen.getByRole('separator');
     expect(sep.getAttribute('aria-orientation')).toBe('vertical');
     expect(sep.getAttribute('data-orientation')).toBe('vertical');
+    expect(sep.className).toContain('bg-border');
     expect(sep.className).toContain('is-vert');
   });
 });

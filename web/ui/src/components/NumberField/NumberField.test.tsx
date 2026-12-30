@@ -69,11 +69,44 @@ describe('NumberField', () => {
 
     const input = screen.getByRole('textbox', { name: 'Retries' });
     expect(input.getAttribute('data-size')).toBe('sm');
-    expect(document.querySelector('.r-en')).not.toBeNull();
-    expect(document.querySelector('.scrub-cb')).not.toBeNull();
-    expect(document.querySelector('.grp-cb')).not.toBeNull();
-    expect(document.querySelector('.inp-cb')).not.toBeNull();
+    expect(document.querySelector('.r-en')?.className).toContain('flex-col');
+    expect(document.querySelector('.scrub-cb')?.className).toContain('cursor-ew-resize');
+    expect(document.querySelector('.grp-cb')?.className).toContain('rounded-lg');
+    expect(document.querySelector('.inp-cb')?.className).toContain('tabular-nums');
     expect(document.querySelector('.dec-r')?.className).toBe('dec-r');
     expect(screen.getByRole('button', { name: 'Add one' }).getAttribute('data-size')).toBe('md');
+  });
+
+  it('propagates NumberField.Group size to children and sets overlay z-index on scrub cursor', () => {
+    render(
+      <NumberField.Root defaultValue={3}>
+        <NumberField.ScrubArea>
+          <span>Delay</span>
+          <NumberField.ScrubAreaCursor data-testid="scrub-cursor" />
+        </NumberField.ScrubArea>
+        <NumberField.Group size="sm" data-testid="small-group">
+          <NumberField.Decrement />
+          <NumberField.Input aria-label="Delay" />
+          <NumberField.Increment size="md" aria-label="Increase delay" />
+        </NumberField.Group>
+      </NumberField.Root>,
+    );
+
+    expect(screen.getByTestId('small-group').getAttribute('data-size')).toBe('sm');
+    expect(screen.getByRole('button', { name: 'Decrease' }).getAttribute('data-size')).toBe('sm');
+    expect(screen.getByRole('textbox', { name: 'Delay' }).getAttribute('data-size')).toBe('sm');
+    expect(screen.getByRole('button', { name: 'Increase delay' }).getAttribute('data-size')).toBe('md');
+
+    const scrubArea = screen.getByText('Delay').closest('span') as HTMLElement;
+    const origRequestPointerLock = HTMLElement.prototype.requestPointerLock;
+    HTMLElement.prototype.requestPointerLock = async () => {};
+    try {
+      fireEvent.pointerDown(scrubArea, { clientX: 50, clientY: 50, button: 0, pointerType: 'mouse' });
+      const cursor = screen.getByTestId('scrub-cursor');
+      expect(cursor.className).toContain('z-[var(--ae-z-tooltip)]');
+      fireEvent.pointerUp(window);
+    } finally {
+      HTMLElement.prototype.requestPointerLock = origRequestPointerLock;
+    }
   });
 });

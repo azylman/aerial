@@ -72,8 +72,13 @@ describe('Toast', () => {
 
     expect(screen.getByText('Saved changes').className).toContain('custom-title');
     expect(screen.getByText('Config synced to cluster.').className).toContain('custom-desc');
-    expect(document.querySelector('[data-tone="ok"]')).not.toBeNull();
-    expect(document.querySelector('[data-tone="neutral"]')).not.toBeNull();
+    const okToast = document.querySelector('[data-tone="ok"]');
+    const neutralToast = document.querySelector('[data-tone="neutral"]');
+    expect(okToast?.className).toContain('t-collapsed');
+    expect(okToast?.className).toContain('rounded-xl');
+    expect(okToast?.className).toContain('data-[limited]:hidden');
+    expect(okToast?.className).toContain('border-ok/40');
+    expect(neutralToast?.className).toContain('border-border');
     expect(document.querySelector('.custom-content')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
@@ -115,12 +120,48 @@ describe('Toast', () => {
       manager.add({ title: 'Deploy failed', type: 'ok' });
     });
 
-    expect(host.querySelector('[data-tone="danger"]')).not.toBeNull();
-    expect(host.querySelector('.vp-cb')).not.toBeNull();
+    expect(host.querySelector('[data-tone="danger"]')?.className).toContain('border-danger/40');
+    expect(host.querySelector('.vp-cb')?.className).toContain('z-[var(--ae-z-toast)]');
     expect(screen.getByRole('button', { name: 'Retry' }).className).not.toContain('bg-surface-elevated');
-    const dismissButton = host.querySelector('button[data-type="ok"]:last-of-type') as HTMLButtonElement;
-    expect(dismissButton).not.toBeNull();
-    fireEvent.focus(dismissButton);
-    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+    // Base UI keeps Toast.Close aria-hidden until hovered/expanded or focused.
+    const closeBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === 'Dismiss');
+    expect(closeBtn?.getAttribute('aria-hidden')).toBe('true');
+    fireEvent.focus(closeBtn!);
+    expect(screen.getByRole('button', { name: 'Dismiss' }).getAttribute('aria-hidden')).toBe('false');
+  });
+
+  it('hides excess toasts marked data-limited when provider limit is exceeded', () => {
+    const manager = createToastManager();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    render(
+      <Toast.Provider toastManager={manager} limit={2}>
+        <Toast.Portal container={host}>
+          <Toast.Viewport data-testid="limit-vp">
+            <ToastList />
+          </Toast.Viewport>
+        </Toast.Portal>
+      </Toast.Provider>,
+    );
+
+    let thirdId = '';
+    act(() => {
+      manager.add({ title: 'First toast', type: 'info' });
+      manager.add({ title: 'Second toast', type: 'info' });
+      thirdId = manager.add({ title: 'Third toast', type: 'info' });
+    });
+
+    const limited = host.querySelectorAll('[data-limited]');
+    expect(limited.length).toBe(1);
+    expect(limited[0]?.textContent).toContain('First toast');
+    expect(limited[0]?.className).toContain('data-[limited]:hidden');
+    expect(limited[0]?.hasAttribute('inert')).toBe(true);
+
+    act(() => {
+      manager.close(thirdId);
+    });
+
+    expect(host.querySelectorAll('[data-limited]').length).toBe(0);
   });
 });
