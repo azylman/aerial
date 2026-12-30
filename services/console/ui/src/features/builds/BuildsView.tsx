@@ -57,38 +57,38 @@ const ReconnectBanner = memo(function ReconnectBanner() {
     <Banner
       tone="warn"
       size="sm"
-      className="reconnect-banner mb-6 items-center gap-3 rounded-lg px-5 py-[0.65rem] text-[0.78rem] font-bold tracking-[0.5px]"
+      className="mb-6 items-center gap-3 rounded-lg px-5 py-[0.65rem] text-[0.78rem] font-bold tracking-[0.5px]"
     >
       <span className="reconnect-text">Reconnecting — showing cached data</span>
     </Banner>
   );
 });
 
-function MetricCard({ label, value, sub, id, className = 'value' }: {
+function MetricCard({ label, value, sub, id, tone = 'default' }: {
   readonly label: string;
   readonly value: string | number;
   readonly sub: string;
   readonly id: string;
-  readonly className?: string;
+  readonly tone?: 'default' | 'ok';
 }) {
   return (
     <Card
       size="sm"
       interactive
-      className="summary-card gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+      className="gap-0 px-4 py-[0.85rem] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     >
       <div className="card-glow" />
-      <span className="label mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted">{label}</span>{' '}
+      <span className="mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted">{label}</span>{' '}
       <span
-        className={`${className} ${cn(
-          'font-[family-name:var(--font-heading)] text-[1.6rem] font-extrabold tracking-[0.5px] tabular-nums',
-          className.includes('text-success') ? 'text-ok' : 'text-ink',
-        )}`}
+        className={cn(
+          'font-sans text-[1.6rem] font-extrabold tracking-[0.5px] tabular-nums',
+          tone === 'ok' ? 'text-ok' : 'text-ink',
+        )}
         id={id}
       >
         {value}
       </span>{' '}
-      <span className="sub-label mt-[0.4rem] block text-[0.7rem] text-[var(--text-dim)]">{sub}</span>
+      <span className="mt-[0.4rem] block text-[0.7rem] text-ink-muted">{sub}</span>
     </Card>
   );
 }
@@ -110,7 +110,7 @@ const BuildsMetrics = memo(function BuildsMetrics({ index }: { readonly index: r
     return index.filter((b) => b.state === 'completed').length;
   }, [data, index, selectedAgent]);
   return (
-    <section className="summary-bar mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
+    <section className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
       <MetricCard label="RUNNING BUILDS" value={running} sub="ACTIVE PIPELINES" id="builds-running-count" />
       <MetricCard label="QUEUED BUILDS" value={queued} sub="PENDING DISPATCH" id="builds-queued-count" />
       <MetricCard label="COMPLETED BUILDS" value={completed} sub="FINISHED RUNS" id="builds-completed-count" />
@@ -119,7 +119,7 @@ const BuildsMetrics = memo(function BuildsMetrics({ index }: { readonly index: r
         value={chunkProgress(index)}
         sub="COMPLETED / TOTAL"
         id="builds-chunks-progress"
-        className="value text-success"
+        tone="ok"
       />
     </section>
   );
@@ -160,11 +160,10 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
         <Button
           variant="secondary"
           size="sm"
-          className="cyber-btn-secondary min-h-[36px] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold"
           title="Sync builds from Vanadis"
           onClick={onRefresh}
         >
-          <span className="refresh-icon inline-flex items-center">
+          <span className="inline-flex items-center">
             <Icon name="refresh" />
           </span>{' '}
           Sync
@@ -204,7 +203,7 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
         const value = next[0] as BuildFilter | undefined;
         if (value !== undefined) onSelect(value);
       }}
-      className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+      className="mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
       aria-label="Build Queue Filter Pills"
     >
       {BUILD_FILTERS.map((pill) => (
@@ -213,15 +212,13 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
           value={pill}
           variant="pill"
           size="sm"
-          className={cn(
-            'cat-pill h-auto min-h-0 gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold',
-            pill === filter && 'active',
-          )}
+          className="h-auto min-h-0 gap-[0.4rem] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold"
         >
           {pill}{' '}
           <span
+            data-slot="pill-count"
             className={cn(
-              'pill-count rounded-[10px] px-1.5 py-px text-[0.65rem] tabular-nums',
+              'rounded-[10px] px-1.5 py-px text-[0.65rem] tabular-nums',
               pill === filter ? 'bg-white/20 text-inherit' : 'bg-[var(--ae-glass-inset)] text-inherit',
             )}
           >
@@ -238,11 +235,12 @@ function BuildsSkeleton() {
     <div
       key={i}
       aria-busy="true"
-      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
+      data-slot="build-skeleton"
+      className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
     >
-      <Skeleton variant="line" className="skeleton-box skeleton-build-title h-[18px] w-[40%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
-      <Skeleton variant="block" className="skeleton-box skeleton-build-body my-3 h-[60px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
-      <Skeleton variant="line" className="skeleton-box skeleton-build-meta h-[14px] w-[50%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <Skeleton variant="line" className="h-[18px] w-[40%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <Skeleton variant="block" className="my-3 h-[60px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <Skeleton variant="line" className="h-[14px] w-[50%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
     </div>
   ));
 }
@@ -254,7 +252,7 @@ function BuildsUnavailable({ error }: { readonly error: string }) {
       className="task-idle-card builds-error-card flex-row items-center justify-between border-dashed p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"
       role="alert"
     >
-      <div className="idle-indicator flex items-center gap-2.5 text-ok">
+      <div className="flex items-center gap-2.5 text-danger">
         <StatusDot tone="danger" size="sm" pulse /> <span>Unable to reach Vanadis</span>
       </div>
       <div>Error: {error}</div>
@@ -340,9 +338,9 @@ export default function BuildsView() {
 
       <BuildsPills index={index} filter={filter} onSelect={setFilter} />
 
-      <div className="results-telemetry-bar mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)]">
+      <div className="mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted">
         <span id="builds-results-count">{resultsLabel(visible.length, index.length)}</span>
-        <span className="telemetry-hint opacity-70">Press Esc to clear search</span>
+        <span className="opacity-70">Press Esc to clear search</span>
       </div>
 
       <section className="builds-grid-section mb-10">

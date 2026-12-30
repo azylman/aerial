@@ -19,27 +19,27 @@ const selectDetailError = (s: ConsoleState): string | null => s.builds.detail.er
 const EDGE_TONES = ['completed', 'active', 'failed', 'pending'] as const;
 
 const EDGE_STROKE: Readonly<Record<DagEdgeTone, string>> = {
-  completed: 'var(--accent-emerald)',
-  active: 'var(--accent-primary)',
-  failed: 'var(--accent-crimson)',
-  pending: 'var(--dag-node-pend-accent)',
+  completed: 'var(--ae-ok)',
+  active: 'var(--ae-accent)',
+  failed: 'var(--ae-danger)',
+  pending: 'var(--ae-ink-muted)',
 };
 
 const NODE_DONE = {
-  card: 'border-[var(--dag-node-done-border)] border-l-[var(--accent-emerald)] bg-[var(--dag-node-done-bg)] text-[var(--dag-node-done-ink)]',
-  port: 'border-[var(--accent-emerald)]',
+  card: 'border-[rgb(var(--ae-ok-rgb)/0.42)] border-l-ok bg-ok-soft text-ink',
+  port: 'border-ok',
 };
 const NODE_RUN = {
-  card: 'border-[var(--dag-node-run-border)] border-l-[var(--accent-indigo)] bg-[var(--dag-node-run-bg)] text-[var(--dag-node-run-ink)]',
-  port: 'border-[var(--accent-indigo)]',
+  card: 'border-[rgb(var(--ae-info-rgb)/0.48)] border-l-info bg-info-soft text-ink',
+  port: 'border-info',
 };
 const NODE_FAIL = {
-  card: 'border-[var(--dag-node-fail-border)] border-l-[var(--accent-crimson)] bg-[var(--dag-node-fail-bg)] text-[var(--dag-node-fail-ink)]',
-  port: 'border-[var(--accent-crimson)]',
+  card: 'border-[rgb(var(--ae-danger-rgb)/0.45)] border-l-danger bg-danger-soft text-ink',
+  port: 'border-danger',
 };
 const NODE_PEND = {
-  card: 'border-[var(--dag-node-pend-border)] border-l-[var(--dag-node-pend-accent)] bg-[var(--dag-node-pend-bg)] text-[var(--dag-node-pend-ink)]',
-  port: 'border-[var(--dag-node-pend-accent)]',
+  card: 'border-border border-l-ink-muted bg-surface-elevated text-ink-muted',
+  port: 'border-ink-muted',
 };
 
 const NODE_STYLE_MAP: Readonly<Record<string, { readonly card: string; readonly port: string }>> = {
@@ -73,7 +73,7 @@ const CHUNK_STATUS_MAP: Readonly<Record<string, BadgeTone>> = {
 function TagSection({ label, tags, className }: { readonly label: string; readonly tags: readonly string[]; readonly className: string }) {
   return (
     <div className="chunk-section flex flex-col gap-1">
-      <span className="chunk-section-label font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-[var(--text-dim)]">
+      <span className="chunk-section-label font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-ink-muted">
         {label}
       </span>
       <div className="chunk-tags-list flex flex-wrap gap-1">
@@ -106,7 +106,7 @@ export function BuildDagGraph({
   if (dag.ranks.length === 0) return null;
 
   return (
-    <div className="build-dag-viewport mt-2 mb-3 w-full overflow-auto rounded-[10px] border border-[var(--ae-glass-hairline)] bg-[var(--dag-bg)] bg-[radial-gradient(var(--dag-dot)_1px,transparent_1px)] bg-[length:16px_16px] py-[0.35rem] [-webkit-overflow-scrolling:touch]">
+    <div className="build-dag-viewport mt-2 mb-3 w-full overflow-auto rounded-[10px] border border-[var(--ae-glass-hairline)] bg-canvas bg-[radial-gradient(var(--ae-border)_1px,transparent_1px)] bg-[length:16px_16px] py-[0.35rem] [-webkit-overflow-scrolling:touch]">
       <div
         className="build-dag-graph relative mx-auto w-full shrink-0"
         style={{
@@ -181,9 +181,9 @@ export function BuildDagGraph({
                     'build-dag-node',
                     `node-status-${statusRaw}`,
                     isActive && 'active',
-                    'absolute z-[2] flex cursor-pointer flex-col items-stretch justify-center rounded-lg border border-l-[3.5px] px-2.5 py-1.5 text-left font-[family-name:var(--font-main)] shadow-[0_2px_5px_rgba(20,20,19,0.06)] transition-[border-color,box-shadow,transform,background-color] duration-[180ms] ease-out hover:-translate-y-px hover:border-[var(--accent-primary)] hover:shadow-[0_6px_14px_rgba(20,20,19,0.1)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    'absolute z-[2] flex cursor-pointer flex-col items-stretch justify-center rounded-lg border border-l-[3.5px] px-2.5 py-1.5 text-left font-sans shadow-[0_2px_5px_rgba(20,20,19,0.06)] transition-[border-color,box-shadow,transform,background-color] duration-[180ms] ease-out hover:-translate-y-px hover:border-accent hover:shadow-[0_6px_14px_rgba(20,20,19,0.1)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
                     nodeColors.card,
-                    isActive && 'border-[var(--accent-primary)] shadow-[0_0_0_2px_rgb(var(--ae-accent-rgb)/0.22)]',
+                    isActive && 'border-accent shadow-[0_0_0_2px_rgb(var(--ae-accent-rgb)/0.22)]',
                   )}
                   data-chunk-id={node.chunk.id}
                   data-chunk-index={node.number}
@@ -293,7 +293,7 @@ export const ChunkCard = memo(function ChunkCard({
           </Badge>
           {prUrl === null ? null : (
             <a
-              className="chunk-pr-link inline-flex items-center gap-1 rounded-[4px] border border-[rgb(var(--ae-accent-rgb)/0.3)] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.72rem] text-accent no-underline transition-[background-color,border-color] duration-200 hover:border-[var(--accent-primary)] hover:bg-[rgb(var(--ae-accent-rgb)/0.12)] motion-reduce:transition-none"
+              className="chunk-pr-link inline-flex items-center gap-1 rounded-[4px] border border-[rgb(var(--ae-accent-rgb)/0.3)] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.72rem] text-accent no-underline transition-[background-color,border-color] duration-200 hover:border-accent hover:bg-[rgb(var(--ae-accent-rgb)/0.12)] motion-reduce:transition-none"
               href={prUrl}
               target="_blank"
               rel="noopener noreferrer"
@@ -309,14 +309,14 @@ export const ChunkCard = memo(function ChunkCard({
             defaultOpen={Boolean(defaultOpen)}
             className="chunk-section chunk-instructions-details gap-1 rounded-[6px] border border-border bg-surface px-2.5 py-1.5"
           >
-            <Collapsible.Trigger className="chunk-section-label chunk-instructions-toggle flex w-full cursor-pointer items-center justify-start gap-1.5 rounded-none p-0 font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-[var(--accent-indigo)] select-none hover:bg-transparent focus-visible:ring-offset-0 after:ml-auto after:text-[0.6rem] after:text-[var(--text-dim)] after:content-['EXPAND'] data-[panel-open]:after:content-['COLLAPSE']">
+            <Collapsible.Trigger className="chunk-section-label chunk-instructions-toggle flex w-full cursor-pointer items-center justify-start gap-1.5 rounded-none p-0 font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-info select-none hover:bg-transparent focus-visible:ring-offset-0 after:ml-auto after:text-[0.6rem] after:text-ink-muted after:content-['EXPAND'] data-[panel-open]:after:content-['COLLAPSE']">
               <span className="chunk-instructions-chevron inline-block transition-transform duration-200 group-data-[panel-open]:rotate-90 motion-reduce:transition-none">
                 <Icon name="chevron-right" size={11} />
               </span>{' '}
               INSTRUCTIONS
             </Collapsible.Trigger>
             <Collapsible.Panel className="h-auto overflow-visible text-inherit transition-none">
-              <div className="chunk-instructions-box markdown-body mt-1.5 rounded-[4px] border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3 py-2.5 font-[family-name:var(--font-main)] text-[0.8rem] text-ink-muted">
+              <div className="chunk-instructions-box markdown-body mt-1.5 rounded-[4px] border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3 py-2.5 font-sans text-[0.8rem] text-ink-muted">
                 <Markdown source={chunk.instructions} />
               </div>
             </Collapsible.Panel>
@@ -326,10 +326,10 @@ export const ChunkCard = memo(function ChunkCard({
         {symbols.length > 0 ? <TagSection label="TARGET SYMBOLS" tags={symbols} className="chunk-tag symbol-tag" /> : null}
         {criteria.length > 0 ? (
           <div className="chunk-section flex flex-col gap-1">
-            <span className="chunk-section-label font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-[var(--text-dim)]">
+            <span className="chunk-section-label font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-ink-muted">
               ACCEPTANCE CRITERIA
             </span>
-            <ul className="chunk-criteria-list markdown-body ml-[1.2rem] list-disc font-[family-name:var(--font-main)] text-[0.78rem] text-ink-muted">
+            <ul className="chunk-criteria-list markdown-body ml-[1.2rem] list-disc font-sans text-[0.78rem] text-ink-muted">
               {criteria.map((c, i) => (
                 <li key={i}>
                   <InlineMarkdown source={c} />
@@ -370,25 +370,25 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
           >
             TIER {String(build.tier || 0)}
           </Badge>
-          <span className="build-id-pill rounded-[4px] border border-[var(--ae-glass-hairline)] bg-surface-elevated px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)]">
+          <span className="build-id-pill rounded-[4px] border border-[var(--ae-glass-hairline)] bg-surface-elevated px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted">
             {build.id || ''}
           </span>
         </div>
         <h3 className="build-drawer-title mb-4 text-[1.15rem] font-bold text-ink">{build.title || build.id}</h3>
         <div className="build-drawer-section mb-4">
-          <span className="build-drawer-section-label mb-[0.35rem] block font-[family-name:var(--font-mono)] text-[0.7rem] font-bold tracking-[0.5px] text-[var(--accent-indigo)]">
+          <span className="build-drawer-section-label mb-[0.35rem] block font-[family-name:var(--font-mono)] text-[0.7rem] font-bold tracking-[0.5px] text-info">
             OBJECTIVE
           </span>
-          <div className="build-objective-text markdown-body font-[family-name:var(--font-main)] text-[0.85rem] leading-[1.5] text-ink">
+          <div className="build-objective-text markdown-body font-sans text-[0.85rem] leading-[1.5] text-ink">
             <Markdown source={build.objective || 'No objective provided'} />
           </div>
         </div>
         {build.shared_context ? (
           <div className="build-drawer-section mb-4">
-            <span className="build-drawer-section-label mb-[0.35rem] block font-[family-name:var(--font-mono)] text-[0.7rem] font-bold tracking-[0.5px] text-[var(--accent-indigo)]">
+            <span className="build-drawer-section-label mb-[0.35rem] block font-[family-name:var(--font-mono)] text-[0.7rem] font-bold tracking-[0.5px] text-info">
               SHARED BUILD CONTEXT
             </span>
-            <div className="build-context-box markdown-body max-h-[240px] overflow-y-auto rounded-[6px] border border-[var(--ae-glass-hairline)] bg-surface-elevated px-3 py-2.5 font-[family-name:var(--font-main)] text-[0.8rem] text-ink-muted">
+            <div className="build-context-box markdown-body max-h-[240px] overflow-y-auto rounded-[6px] border border-[var(--ae-glass-hairline)] bg-surface-elevated px-3 py-2.5 font-sans text-[0.8rem] text-ink-muted">
               <Markdown source={build.shared_context} />
             </div>
           </div>
@@ -403,7 +403,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
         </h4>
         <div className="chunks-list flex flex-col gap-3">
           {chunks.length === 0 ? (
-            <div className="drawer-no-chunks rounded-[6px] bg-surface-elevated p-4 text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-[var(--text-dim)]">
+            <div className="drawer-no-chunks rounded-[6px] bg-surface-elevated p-4 text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-ink-muted">
               NO CHUNKS REGISTERED
             </div>
           ) : (

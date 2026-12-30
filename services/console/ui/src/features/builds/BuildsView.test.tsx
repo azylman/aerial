@@ -68,7 +68,7 @@ describe('BuildsView lifecycle', () => {
       if (error !== null) useConsoleStore.getState().failBuilds(error);
     });
     render(<BuildsView />);
-    expect(document.querySelectorAll('.fact-card-skeleton')).toHaveLength(wantSkeletons);
+    expect(document.querySelectorAll('[data-slot="build-skeleton"]')).toHaveLength(wantSkeletons);
     expect(document.querySelectorAll('.build-card')).toHaveLength(wantCards);
     expect(screen.queryByText('Reconnecting — showing cached data') !== null).toBe(wantBanner);
     expect(text('#builds-results-count')).toBe(wantResults);
@@ -81,7 +81,7 @@ describe('BuildsView lifecycle', () => {
     seed(payload());
     render(<BuildsView />);
     expect([text('#builds-running-count'), text('#builds-queued-count'), text('#builds-completed-count')]).toEqual(['1', '1', '2']);
-    expect([...document.querySelectorAll('.cat-pill')].map((p) => p.textContent)).toEqual(['ALL 4', 'RUNNING 1', 'QUEUED 1', 'COMPLETED 2']);
+    expect([...document.querySelectorAll('button[data-variant="pill"]')].map((p) => p.textContent)).toEqual(['ALL 4', 'RUNNING 1', 'QUEUED 1', 'COMPLETED 2']);
     expect(titles()).toEqual(['Kiosk refresh', 'Synapse hooks', 'Docs pass', 'Kiosk widgets']);
     // Base UI Progress.Root appends a visually-hidden <span role="presentation">x</span> for Safari/VoiceOver.
     const cardText = (id: string): string => {

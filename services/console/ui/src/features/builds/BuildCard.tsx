@@ -72,7 +72,7 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
           FAILED TO LOAD BUILD CHUNKS // {failed}
         </div>
       ) : (
-        <div className="overview-build-empty py-2 font-[family-name:var(--font-mono)] text-xs text-[var(--text-dim)]">
+        <div className="overview-build-empty py-2 font-[family-name:var(--font-mono)] text-xs text-ink-muted">
           NO CHUNKS REGISTERED
         </div>
       )}
@@ -102,11 +102,11 @@ export function BuildStatusBadge({ build }: { readonly build: VanadisBuildDTO })
 export function ChunkProgress({ stats, suffix }: { readonly stats: BuildChunkStats; readonly suffix: string }) {
   return (
     <Progress.Root value={stats.percent} size="sm" tone="accent" className="gap-[5px]">
-      <div className="build-chunk-progress-header flex justify-between font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums">
-        <Progress.Label className="build-chunk-progress-label text-[0.72rem] font-normal text-[var(--text-dim)]">
+      <div className="build-chunk-progress-header flex justify-between font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted tabular-nums">
+        <Progress.Label className="build-chunk-progress-label text-[0.72rem] font-normal text-ink-muted">
           {stats.completed} / {stats.total} {suffix}
         </Progress.Label>
-        <Progress.Value className="build-chunk-progress-pct text-[0.72rem] text-[var(--text-dim)] tabular-nums">
+        <Progress.Value className="build-chunk-progress-pct text-[0.72rem] text-ink-muted tabular-nums">
           {() => `${stats.percent}%`}
         </Progress.Value>
       </div>
@@ -171,7 +171,7 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
       className={cn(
         'build-card relative min-w-0 cursor-pointer justify-between gap-[0.9rem] overflow-hidden p-5 transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
         expanded
-          ? 'expanded border-[var(--accent-primary)] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] hover:translate-y-0 hover:border-[var(--accent-primary)]'
+          ? 'expanded border-accent shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] hover:translate-y-0 hover:border-accent'
           : 'hover:-translate-y-0.5 motion-reduce:hover:translate-y-0',
       )}
       data-build-id={build.id || ''}
@@ -202,11 +202,11 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
             </h3>
             <div className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5 font-[family-name:var(--font-mono)] text-[0.74rem] text-ink-muted tabular-nums">
               <span className="build-time-item">
-                <strong className="font-bold tracking-[0.4px] text-[var(--text-dim)]">START:</strong> {timing.startText}
+                <strong className="font-bold tracking-[0.4px] text-ink-muted">START:</strong> {timing.startText}
               </span>
               {timing.endText ? (
                 <span className="build-time-item">
-                  <strong className="font-bold tracking-[0.4px] text-[var(--text-dim)]">END:</strong> {timing.endText}
+                  <strong className="font-bold tracking-[0.4px] text-ink-muted">END:</strong> {timing.endText}
                 </span>
               ) : null}
             </div>

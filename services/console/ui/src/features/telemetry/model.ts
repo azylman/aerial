@@ -32,24 +32,36 @@ export function findServiceByName(services: readonly ServiceStatus[] | null, nam
 
 const isBuildingStage = (stage: string): boolean => stage === 'building' || stage === 'queued';
 
+const SECTION_BADGE_BASE =
+  'inline-flex items-center gap-1 rounded-[4px] border px-[0.6rem] py-1 text-[0.75rem] font-bold tabular-nums';
+
+/** Canonical Tailwind class strings for Telemetry section status badges. */
+export const SECTION_BADGE_CLASS = {
+  neutral: `${SECTION_BADGE_BASE} border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] text-ink`,
+  live: `${SECTION_BADGE_BASE} border-[rgb(var(--ae-ok-rgb)/0.3)] bg-[rgb(var(--ae-ok-rgb)/0.12)] text-ok`,
+  active: `${SECTION_BADGE_BASE} border-[rgb(var(--ae-accent-rgb)/0.3)] bg-[rgb(var(--ae-accent-rgb)/0.12)] text-accent`,
+  failed: `${SECTION_BADGE_BASE} border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-danger`,
+  swapping: `${SECTION_BADGE_BASE} border-[rgb(var(--ae-info-rgb)/0.3)] bg-[rgb(var(--ae-info-rgb)/0.12)] text-info`,
+} as const;
+
 /** Header badge for DEPLOYMENT PIPELINE: the first matching rule wins. */
 export function deployBadge(deploys: readonly DeploymentStatus[]): BadgeModel {
   const has = (stage: string): boolean => deploys.some((d) => d.stage === stage);
   const active = deploys.filter((d) => d.stage !== 'live' && d.stage !== 'completed').length;
-  if (has('failed')) return { icon: 'alert', text: 'CI BUILD FAILED', className: 'section-badge failed' };
-  if (has('degraded')) return { icon: 'alert', text: 'STACK DEGRADED', className: 'section-badge failed' };
-  if (active > 1) return { icon: null, text: `${active} DEPLOYS IN PROGRESS`, className: 'section-badge active' };
-  if (has('swapping')) return { icon: 'refresh', text: 'FLUX SWAPPING', className: 'section-badge swapping' };
-  if (has('pulling')) return { icon: 'download', text: 'FLUX PULLING', className: 'section-badge pulling' };
+  if (has('failed')) return { icon: 'alert', text: 'CI BUILD FAILED', className: SECTION_BADGE_CLASS.failed };
+  if (has('degraded')) return { icon: 'alert', text: 'STACK DEGRADED', className: SECTION_BADGE_CLASS.failed };
+  if (active > 1) return { icon: null, text: `${active} DEPLOYS IN PROGRESS`, className: SECTION_BADGE_CLASS.active };
+  if (has('swapping')) return { icon: 'refresh', text: 'FLUX SWAPPING', className: SECTION_BADGE_CLASS.swapping };
+  if (has('pulling')) return { icon: 'download', text: 'FLUX PULLING', className: SECTION_BADGE_CLASS.active };
   // Two or more building deploys already matched "N DEPLOYS IN PROGRESS" above, so a build that
   // reaches this rule is the only one.
   if (deploys.some((d) => isBuildingStage(d.stage))) {
-    return { icon: 'bolt', text: '1 CI BUILD ACTIVE', className: 'section-badge building' };
+    return { icon: 'bolt', text: '1 CI BUILD ACTIVE', className: SECTION_BADGE_CLASS.active };
   }
-  if (has('awaiting_pull')) return { icon: 'download', text: 'AWAITING FLUX SYNC', className: 'section-badge active' };
-  if (active > 0) return { icon: null, text: `${active} IN PROGRESS`, className: 'section-badge active' };
-  if (deploys.length > 0) return { icon: null, text: 'ALL SERVICES LIVE (STACK SYNCED)', className: 'section-badge live' };
-  return { icon: null, text: 'SYSTEM IN SYNC', className: 'section-badge' };
+  if (has('awaiting_pull')) return { icon: 'download', text: 'AWAITING FLUX SYNC', className: SECTION_BADGE_CLASS.active };
+  if (active > 0) return { icon: null, text: `${active} IN PROGRESS`, className: SECTION_BADGE_CLASS.active };
+  if (deploys.length > 0) return { icon: null, text: 'ALL SERVICES LIVE (STACK SYNCED)', className: SECTION_BADGE_CLASS.live };
+  return { icon: null, text: 'SYSTEM IN SYNC', className: SECTION_BADGE_CLASS.neutral };
 }
 
 /** Cards past the first two, and live cards when several deploys exist, render as compact rows. */

@@ -16,6 +16,7 @@ import { BuildDagGraph } from '../builds/BuildDetail';
 import { resolveBuildDetail } from '../builds/model';
 import { syncBuildDetail } from '../builds/data';
 import { DeployBadge, Deployments } from './Deployments';
+import { SECTION_BADGE_CLASS } from './model';
 import { HealthyCount, ServicesGrid } from './ServicesGrid';
 
 const expandTasks = (): void => useConsoleStore.getState().setActiveTab('tasks');
@@ -30,11 +31,11 @@ const EMPTY_ONE_SHOTS: readonly OneShotSchedule[] = Object.freeze([]);
 const BENTO_CELL_CLASS = 'mb-0 box-border gap-0 motion-reduce:transition-none';
 
 const SECTION_HEADER_CLASS =
-  'section-title-bar section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b-[0.5px] border-[var(--ae-glass-hairline)] pb-2';
+  'section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b-[0.5px] border-[var(--ae-glass-hairline)] pb-2';
 
-const SECTION_TITLE_CLASS = 'section-title flex min-w-0 items-center gap-[0.6rem]';
-const SECTION_HEADING_CLASS = 'font-[family-name:var(--font-heading)] text-[1.1rem] font-bold tracking-[0.5px] text-ink';
-const SECTION_ACTIONS_CLASS = 'section-actions section-header-actions flex shrink-0 items-center gap-2';
+const SECTION_TITLE_CLASS = 'flex min-w-0 items-center gap-[0.6rem]';
+const SECTION_HEADING_CLASS = 'font-sans text-[1.1rem] font-bold tracking-[0.5px] text-ink';
+const SECTION_ACTIONS_CLASS = 'section-header-actions flex shrink-0 items-center gap-2';
 
 const EXPAND_BTN_CLASS =
   'task-inspect-btn expand-tasks-btn h-auto min-h-0 gap-[0.35rem] px-[10px] py-1 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold';
@@ -48,13 +49,13 @@ const OVERVIEW_STATUS_TONE: Readonly<Record<string, BadgeTone>> = {
 };
 
 const OVERVIEW_LOADING_CLASS =
-  'overview-build-loading box-border flex items-center justify-center gap-2 rounded-[6px] border border-dashed border-border bg-surface-elevated px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-[var(--text-dim)]';
+  'overview-build-loading box-border flex items-center justify-center gap-2 rounded-[6px] border border-dashed border-border bg-surface-elevated px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-ink-muted';
 
 const OVERVIEW_EMPTY_CLASS =
   'overview-build-empty px-4 py-[0.85rem] font-[family-name:var(--font-mono)] text-[0.8rem] text-ink-muted';
 
 const OVERVIEW_ERROR_CLASS =
-  'overview-build-error box-border rounded-[6px] border border-dashed border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.05)] px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-[var(--accent-crimson)]';
+  'overview-build-error box-border rounded-[6px] border border-dashed border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.05)] px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-danger';
 
 const OVERVIEW_IDLE_CLASS =
   'overview-idle-row p-4 text-[0.85rem] text-ink-muted';
@@ -233,13 +234,13 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
     >
       <div className={SECTION_HEADER_CLASS}>
         <div className={SECTION_TITLE_CLASS}>
-          <span className="title-icon text-[1.1rem]">
+          <span className="text-[1.1rem]">
             <Icon name="wrench" />
           </span>
           <h2 className={SECTION_HEADING_CLASS}>Vanadis Build Pipeline</h2>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
-          <span id="overview-builds-badge" className="section-badge badge">
+          <span id="overview-builds-badge" className={SECTION_BADGE_CLASS.neutral}>
             {activeCount} ACTIVE
           </span>
           <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={viewAllBuilds}>
@@ -302,7 +303,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                     <Accordion.Trigger className="overview-build-header gap-2 rounded-[8px] font-[inherit] text-inherit hover:bg-transparent">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                         <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
-                          <span className="overview-row-title truncate font-[family-name:var(--font-heading)] text-[0.85rem] font-bold text-ink">
+                          <span className="overview-row-title truncate font-sans text-[0.85rem] font-bold text-ink">
                             {build.title || `Build #${build.id}`}
                           </span>
                         </div>
@@ -314,7 +315,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                           >
                             {badge.label}
                           </Badge>
-                          <span className="overview-chunk-progress whitespace-nowrap font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums">
+                          <span className="overview-chunk-progress whitespace-nowrap font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted tabular-nums">
                             {stats.completed}/{stats.total} done{stats.running > 0 ? ` · ${stats.running} active` : ''}
                           </span>
                         </div>
@@ -406,13 +407,13 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
     >
       <div className={SECTION_HEADER_CLASS}>
         <div className={SECTION_TITLE_CLASS}>
-          <span className="title-icon text-[1.1rem]">
+          <span className="text-[1.1rem]">
             <Icon name="alarm" />
           </span>
           <h2 className={SECTION_HEADING_CLASS}>Upcoming Schedules</h2>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
-          <span id="overview-schedules-badge" className="section-badge badge">
+          <span id="overview-schedules-badge" className={SECTION_BADGE_CLASS.neutral}>
             {activeCount} ACTIVE
           </span>
           <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={viewSchedules}>
@@ -449,16 +450,16 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                     <Accordion.Trigger className="overview-schedule-header gap-2 rounded-[8px] font-[inherit] text-inherit hover:bg-transparent">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                         <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
-                          <span className="overview-row-title truncate font-[family-name:var(--font-heading)] text-[0.85rem] font-bold text-ink">
+                          <span className="overview-row-title truncate font-sans text-[0.85rem] font-bold text-ink">
                             {item.title}
                           </span>
                         </div>
                         <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-                          <span className="overview-cron-expr whitespace-nowrap rounded-[4px] border border-[rgb(var(--ae-info-rgb)/0.2)] bg-[rgb(var(--ae-info-rgb)/0.08)] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.75rem] text-[var(--accent-indigo)]">
+                          <span className="overview-cron-expr whitespace-nowrap rounded-[4px] border border-[rgb(var(--ae-info-rgb)/0.2)] bg-[rgb(var(--ae-info-rgb)/0.08)] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.75rem] text-info">
                             {item.expr}
                           </span>
                           {item.desc ? (
-                            <span className="overview-cron-desc max-w-[180px] truncate text-[0.75rem] text-[var(--text-dim)] max-md:hidden">
+                            <span className="overview-cron-desc max-w-[180px] truncate text-[0.75rem] text-ink-muted max-md:hidden">
                               {item.desc}
                             </span>
                           ) : null}
@@ -467,8 +468,8 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                     </Accordion.Trigger>
                   </Accordion.Header>
                   <Accordion.Panel className="h-auto overflow-visible text-inherit transition-none">
-                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-[6px] border border-[var(--ae-glass-hairline)] border-l-[3px] border-l-[var(--accent-primary)] bg-surface-elevated px-[0.85rem] py-[0.65rem]">
-                      <span className="overview-schedule-prompt-label font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-[var(--text-dim)]">
+                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-[6px] border border-[var(--ae-glass-hairline)] border-l-[3px] border-l-accent bg-surface-elevated px-[0.85rem] py-[0.65rem]">
+                      <span className="overview-schedule-prompt-label font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-ink-muted">
                         PROMPT DIRECTIVE
                       </span>
                       <div className="overview-schedule-prompt-body break-words whitespace-pre-wrap font-[family-name:var(--font-mono)] text-[0.8rem] leading-[1.45] text-ink">
@@ -516,7 +517,7 @@ export default function TelemetryView() {
           >
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
-                <span className="title-icon text-[1.1rem]">
+                <span className="text-[1.1rem]">
                   <Icon name="bolt" />
                 </span>
                 <h2 className={SECTION_HEADING_CLASS}>Cluster Service Matrix</h2>
@@ -535,12 +536,12 @@ export default function TelemetryView() {
           >
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
-                <span className="title-icon text-[1.1rem]">
+                <span className="text-[1.1rem]">
                   <Icon name="rocket" />
                 </span>
                 <h2 className={SECTION_HEADING_CLASS}>Deployment Pipeline</h2>
               </div>
-              <div className="section-actions section-header-badges flex shrink-0 items-center gap-2">
+              <div className="section-header-badges flex shrink-0 items-center gap-2">
                 <DeployBadge />
               </div>
             </div>
@@ -559,7 +560,7 @@ export default function TelemetryView() {
           >
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
-                <span className="title-icon text-[1.1rem]">
+                <span className="text-[1.1rem]">
                   <Icon name="bolt" />
                 </span>
                 <h2 className={SECTION_HEADING_CLASS}>Active Agent Turns</h2>
