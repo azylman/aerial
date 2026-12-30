@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Card, CopyButton, Tabs, cn } from '@aerial/ui';
+import { Badge, Banner, Card, CopyButton, Tabs } from '@aerial/ui';
 
 export type QuickstartPlatformId = 'macos' | 'windows' | 'linux' | 'gcp';
 export type CliQuickstartPlatformId = Exclude<QuickstartPlatformId, 'gcp'>;
@@ -306,10 +306,8 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                     <Card
                       variant="recessed"
                       size="md"
-                      className={cn(
-                        'gap-[0.85rem] rounded-[0.625rem]',
-                        platform.id === 'gcp' && 'border-accent/45',
-                      )}
+                      tone={platform.id === 'gcp' ? 'accent' : 'default'}
+                      className="gap-[0.85rem] rounded-[0.625rem]"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-[0.6rem]">
@@ -411,21 +409,23 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
       </div>
 
       {/* Scaling Callout */}
-      <Card
-        variant="glass"
+      <Banner
+        tone="info"
         size="md"
-        className="flex-row items-center gap-4 border-info bg-info/10 p-4 text-[0.9375rem] sm:px-6 sm:py-5"
+        className="items-center gap-4 p-4 text-[0.9375rem] sm:px-6 sm:py-5 [&>svg]:hidden"
         data-testid="scaling-callout"
       >
-        <div className="shrink-0 text-2xl" aria-hidden="true">
-          {LIGHTBULB_ICON}
+        <div className="flex items-center gap-4">
+          <div className="shrink-0 text-2xl text-info" aria-hidden="true">
+            {LIGHTBULB_ICON}
+          </div>
+          <div>
+            <strong>Need a bare-host Linux server or multi-node cluster?</strong> See the{' '}
+            <strong>Prerequisites &amp; Cluster Bootstrap</strong> guide in the Docs for direct Linux server installs,
+            high-availability PostgreSQL, and dedicated GPU nodes.
+          </div>
         </div>
-        <div>
-          <strong>Need a bare-host Linux server or multi-node cluster?</strong> See the{' '}
-          <strong>Prerequisites &amp; Cluster Bootstrap</strong> guide in the Docs for direct Linux server installs,
-          high-availability PostgreSQL, and dedicated GPU nodes.
-        </div>
-      </Card>
+      </Banner>
     </div>
   );
 }

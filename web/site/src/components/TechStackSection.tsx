@@ -126,11 +126,9 @@ export function TechStackSection() {
             key={layer.id}
             variant="glass"
             size="md"
+            interactive
             role="article"
-            className={cn(
-              'gap-3 rounded-xl p-5 transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55',
-              layer.featured && 'col-span-full',
-            )}
+            className={cn('gap-3 rounded-xl p-5', layer.featured && 'col-span-full')}
             data-testid={`tech-stack-card-${layer.id}`}
           >
             <div className="flex items-center gap-[0.7rem]">

@@ -109,8 +109,9 @@ function InstallPill({
     <Card
       variant="glass"
       size="sm"
+      interactive
       className={cn(
-        'mx-auto mb-8 max-w-[760px] gap-[0.65rem] rounded-xl p-[0.85rem] transition-[border-color] duration-150 ease-out hover:border-accent sm:gap-[0.55rem] sm:rounded-[0.875rem] sm:px-[0.9rem] sm:py-[0.65rem]',
+        'mx-auto mb-8 max-w-[760px] gap-[0.65rem] rounded-xl p-[0.85rem] sm:gap-[0.55rem] sm:rounded-[0.875rem] sm:px-[0.9rem] sm:py-[0.65rem]',
         className,
       )}
       data-testid={pillTestId}
@@ -269,7 +270,8 @@ export function LandingView() {
             key={pillar.id}
             variant="glass"
             size="md"
-            className="gap-0 rounded-xl p-[1.375rem] transition-[border-color,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-accent"
+            interactive
+            className="gap-0 rounded-xl p-[1.375rem] transition-[border-color,transform] duration-200 ease-out hover:-translate-y-0.5"
             data-testid={`pillar-card-${pillar.id}`}
           >
             <div className="mb-3 flex items-center gap-3">
@@ -384,7 +386,8 @@ export function LandingView() {
       <Card
         variant="glass"
         size="md"
-        className="mt-14 items-center gap-5 rounded-2xl border-accent/35 px-5 py-8 text-center shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] sm:mt-20 sm:px-8 sm:py-11"
+        tone="accent"
+        className="mt-14 items-center gap-5 rounded-2xl px-5 py-8 text-center shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] sm:mt-20 sm:px-8 sm:py-11"
         data-testid="bottom-cta"
       >
         <h2 className="text-[clamp(1.5rem,3vw,2rem)] font-extrabold leading-[1.2] text-ink">

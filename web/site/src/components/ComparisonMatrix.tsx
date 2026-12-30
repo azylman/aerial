@@ -159,7 +159,8 @@ export function ComparisonMatrix() {
       <Card
         variant="glass"
         size="md"
-        className="gap-0 rounded-xl border-accent/45 p-0"
+        tone="accent"
+        className="gap-0 rounded-xl p-0"
         data-testid="comparison-aerial-loop"
       >
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border bg-accent/[0.09] px-[1.125rem] py-[1.125rem] min-[601px]:px-6">
