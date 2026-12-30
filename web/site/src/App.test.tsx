@@ -9,13 +9,6 @@ import {
   useAerialTheme,
 } from './App';
 import { HANDBOOK_CATEGORIES } from './data/chapters';
-import {
-  applyTheme,
-  readStoredTheme,
-  subscribeTheme,
-  THEME_COLOR,
-  THEME_STORAGE_KEY,
-} from './theme';
 
 describe('parseRouteHash', () => {
   it('parses empty and default hashes as landing view', () => {
@@ -138,62 +131,22 @@ function clearThemeCookies(): void {
   for (let i = 0; i < 3; i++) document.cookie = 'theme=; path=/; max-age=0';
 }
 
-describe('theme helpers and useAerialTheme', () => {
-  let metaTag: HTMLMetaElement | null = null;
+function resetThemeToDark(): void {
+  window.localStorage.clear();
+  clearThemeCookies();
+  document.cookie = 'theme=dark; path=/; max-age=31536000; samesite=lax';
+  window.localStorage.setItem('aerial-theme', 'dark');
+  document.documentElement.dataset.theme = 'dark';
+}
 
+describe('useAerialTheme', () => {
   beforeEach(() => {
-    window.localStorage.clear();
-    clearThemeCookies();
-    applyTheme('dark');
-
-    metaTag = document.querySelector('meta[name="theme-color"]');
-    if (!metaTag) {
-      metaTag = document.createElement('meta');
-      metaTag.name = 'theme-color';
-      metaTag.content = '#171324';
-      document.head.appendChild(metaTag);
-    }
+    resetThemeToDark();
   });
 
   afterEach(() => {
     cleanup();
     clearThemeCookies();
-    if (metaTag && metaTag.parentNode) {
-      metaTag.parentNode.removeChild(metaTag);
-    }
-  });
-
-  it('reads stored theme from site mirror when cookie is absent', () => {
-    clearThemeCookies();
-    localStorage.setItem(THEME_STORAGE_KEY, 'light');
-    expect(readStoredTheme()).toBe('light');
-  });
-
-  it('applies theme and handles localStorage quota error gracefully', () => {
-    const setSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
-      throw new Error('QuotaExceededError');
-    });
-
-    applyTheme('light');
-
-    expect(document.documentElement.dataset.theme).toBe('light');
-    expect(document.documentElement.style.colorScheme).toBe('light');
-    expect(metaTag?.content).toBe(THEME_COLOR.light);
-
-    setSpy.mockRestore();
-  });
-
-  it('notifies subscribers and unsubscribes cleanly', () => {
-    const listener = vi.fn();
-    const unsub = subscribeTheme(listener);
-
-    applyTheme('light');
-    expect(listener).toHaveBeenCalledWith('light');
-
-    unsub();
-    listener.mockClear();
-    applyTheme('dark');
-    expect(listener).not.toHaveBeenCalled();
   });
 
   it('provides useAerialTheme hook with working toggle and setTheme', () => {
@@ -229,7 +182,7 @@ describe('theme helpers and useAerialTheme', () => {
 describe('App component', () => {
   beforeEach(() => {
     window.location.hash = '';
-    applyTheme('dark');
+    resetThemeToDark();
   });
 
   afterEach(() => {
@@ -556,14 +509,16 @@ describe('App component', () => {
   it('toggles theme when clicking the theme button in navbar', () => {
     render(<App />);
 
-    const themeBtn = screen.getByLabelText(/Switch to (light|dark) theme/i);
-    expect(themeBtn.textContent).toBe('☀️');
+    const themeBtn = screen.getByLabelText(/Switch to light theme/i);
+    expect(themeBtn.querySelector('svg')).toBeTruthy();
 
     fireEvent.click(themeBtn);
-    expect(screen.getByLabelText(/Switch to dark theme/i).textContent).toBe('🌙');
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(screen.getByLabelText(/Switch to dark theme/i).querySelector('svg')).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText(/Switch to dark theme/i));
-    expect(screen.getByLabelText(/Switch to light theme/i).textContent).toBe('☀️');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(screen.getByLabelText(/Switch to light theme/i).querySelector('svg')).toBeTruthy();
   });
 
   it('updates active navbar tab when scrolling up after jumping to FAQ and supports repeat clicks', () => {

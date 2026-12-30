@@ -287,14 +287,14 @@ describe('Aerial Desktop Popover View', () => {
     const cta = await screen.findByRole('button', { name: 'Set Up Aerial' });
     expect(screen.getByText('Downloads the local runtime once (~2–5 min)')).toBeTruthy();
 
-    const stepsList = screen.getByRole('list', { name: 'Setup steps' });
-    const stepItems = Array.from(stepsList.querySelectorAll('li'));
+    const stepsNav = screen.getByRole('navigation', { name: 'Setup steps' });
+    const stepItems = Array.from(stepsNav.querySelectorAll('li'));
     expect(stepItems).toHaveLength(2);
-    expect(stepItems[0]?.getAttribute('data-step-state')).toBe('active');
-    expect(stepItems[0]?.getAttribute('aria-current')).toBe('step');
+    expect(stepItems[0]?.getAttribute('data-status')).toBe('active');
+    expect(stepItems[0]?.querySelector('[aria-current="step"]')).toBeTruthy();
     expect(stepItems[0]?.textContent).toContain('Install Runtime');
-    expect(stepItems[1]?.getAttribute('data-step-state')).toBe('pending');
-    expect(stepItems[1]?.getAttribute('aria-current')).toBeNull();
+    expect(stepItems[1]?.getAttribute('data-status')).toBe('pending');
+    expect(stepItems[1]?.querySelector('[aria-current="step"]')).toBeNull();
     expect(stepItems[1]?.textContent).toContain('Finish Setup');
 
     fireEvent.click(cta);
@@ -324,13 +324,13 @@ describe('Aerial Desktop Popover View', () => {
       screen.getByText('Connect Discord, AI keys & persona in your browser'),
     ).toBeTruthy();
 
-    const stepsList = screen.getByRole('list', { name: 'Setup steps' });
-    const stepItems = Array.from(stepsList.querySelectorAll('li'));
+    const stepsNav = screen.getByRole('navigation', { name: 'Setup steps' });
+    const stepItems = Array.from(stepsNav.querySelectorAll('li'));
     expect(stepItems).toHaveLength(2);
-    expect(stepItems[0]?.getAttribute('data-step-state')).toBe('done');
-    expect(stepItems[0]?.getAttribute('aria-current')).toBeNull();
-    expect(stepItems[1]?.getAttribute('data-step-state')).toBe('active');
-    expect(stepItems[1]?.getAttribute('aria-current')).toBe('step');
+    expect(stepItems[0]?.getAttribute('data-status')).toBe('done');
+    expect(stepItems[0]?.querySelector('[aria-current="step"]')).toBeNull();
+    expect(stepItems[1]?.getAttribute('data-status')).toBe('active');
+    expect(stepItems[1]?.querySelector('[aria-current="step"]')).toBeTruthy();
 
     // Segmented Restart / Stop control track remains beneath the card.
     expect(screen.getByRole('toolbar', { name: 'Service controls' })).toBeTruthy();
@@ -640,14 +640,14 @@ describe('Aerial Desktop Onboarding View', () => {
     render(<App bridge={bridge} />);
 
     expect(await screen.findByRole('heading', { name: 'Welcome to Aerial' })).toBeTruthy();
-    const checklist = screen.getByRole('list', { name: 'Setup checklist' });
+    const checklist = screen.getByRole('navigation', { name: 'Setup checklist' });
     const initialItems = Array.from(checklist.querySelectorAll('li'));
     expect(initialItems).toHaveLength(2);
-    expect(initialItems[0]?.getAttribute('data-step-state')).toBe('active');
-    expect(initialItems[0]?.getAttribute('aria-current')).toBe('step');
+    expect(initialItems[0]?.getAttribute('data-status')).toBe('active');
+    expect(initialItems[0]?.querySelector('[aria-current="step"]')).toBeTruthy();
     expect(initialItems[0]?.textContent).toContain('Download & start local runtime');
-    expect(initialItems[1]?.getAttribute('data-step-state')).toBe('pending');
-    expect(initialItems[1]?.getAttribute('aria-current')).toBeNull();
+    expect(initialItems[1]?.getAttribute('data-status')).toBe('pending');
+    expect(initialItems[1]?.querySelector('[aria-current="step"]')).toBeNull();
     expect(initialItems[1]?.textContent).toContain('Configure Aerial in browser');
 
     const startBtn = screen.getByRole('button', { name: 'Get Started' });
@@ -677,12 +677,12 @@ describe('Aerial Desktop Onboarding View', () => {
 
     const handoffBtn = await screen.findByRole('button', { name: 'Open Setup in Browser' });
     const readyItems = Array.from(
-      screen.getByRole('list', { name: 'Setup checklist' }).querySelectorAll('li'),
+      screen.getByRole('navigation', { name: 'Setup checklist' }).querySelectorAll('li'),
     );
-    expect(readyItems[0]?.getAttribute('data-step-state')).toBe('done');
-    expect(readyItems[0]?.getAttribute('aria-current')).toBeNull();
-    expect(readyItems[1]?.getAttribute('data-step-state')).toBe('active');
-    expect(readyItems[1]?.getAttribute('aria-current')).toBe('step');
+    expect(readyItems[0]?.getAttribute('data-status')).toBe('done');
+    expect(readyItems[0]?.querySelector('[aria-current="step"]')).toBeNull();
+    expect(readyItems[1]?.getAttribute('data-status')).toBe('active');
+    expect(readyItems[1]?.querySelector('[aria-current="step"]')).toBeTruthy();
     expect(
       screen.getByText('Aerial stays accessible anytime from your menu bar.'),
     ).toBeTruthy();

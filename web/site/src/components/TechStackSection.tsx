@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Badge, Card, cn } from '@aerial/ui';
+import { Badge, Card, IconBadge, cn } from '@aerial/ui';
 
 export interface TechStackLayer {
   id: string;
@@ -131,23 +131,16 @@ export function TechStackSection() {
             data-testid={`tech-stack-card-${layer.id}`}
           >
             <div className="flex items-center gap-[0.7rem]">
-              <span
-                className="inline-flex size-[34px] shrink-0 items-center justify-center rounded-lg border border-accent/35 bg-accent/12 text-accent"
-                aria-hidden="true"
-              >
+              <IconBadge tone="accent" size="md" aria-hidden="true">
                 {TECH_STACK_ICONS[layer.id]}
-              </span>
+              </IconBadge>
               <h3 className="text-base font-extrabold leading-[1.25] text-ink">{layer.title}</h3>
             </div>
             <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">{layer.summary}</p>
             <ul className="m-0 flex list-none flex-wrap gap-[0.4rem] p-0" aria-label={`${layer.title} technologies`}>
               {layer.items.map((item) => (
                 <li key={item}>
-                  <Badge
-                    tone="accent"
-                    size="sm"
-                    className="rounded-[0.4rem] px-[0.52rem] py-[0.22rem] text-xs font-semibold leading-[1.3]"
-                  >
+                  <Badge tone="accent" size="sm">
                     {item}
                   </Badge>
                 </li>

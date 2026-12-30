@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Badge, Card, Tabs, cn } from '@aerial/ui';
+import { Badge, Card, StatusDot, Tabs, cn } from '@aerial/ui';
 
 export interface UseCaseStep {
   text: string;
@@ -408,36 +408,24 @@ export function UseCaseGallery() {
       >
         {/* Compact scenario selector */}
         <Tabs.List
-          variant="plain"
           activateOnFocus
           aria-label="Use cases navigation"
-          className="flex flex-wrap gap-2"
+          className="max-w-full overflow-x-auto"
         >
-          {USE_CASE_SCENARIOS.map((scenario) => {
-            const isSelected = activeScenario.id === scenario.id;
-            return (
-              <Tabs.Tab
-                key={scenario.id}
-                value={scenario.id}
-                className={cn(
-                  'inline-flex h-auto items-center gap-2 rounded-full border px-[0.95rem] py-[0.55rem] text-sm font-semibold transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:border-accent',
-                  isSelected
-                    ? 'active border-accent bg-accent/12 shadow-[0_0_0_1px_var(--ae-accent)]'
-                    : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)]',
-                )}
-                data-testid={`usecase-tab-${scenario.id}`}
-              >
-                <span
-                  className={cn(
-                    'size-2 shrink-0 rounded-full',
-                    scenario.kind === 'errand' ? 'bg-ok' : 'bg-accent',
-                  )}
-                  aria-hidden="true"
-                />
-                <span className="whitespace-nowrap">{scenario.pill}</span>
-              </Tabs.Tab>
-            );
-          })}
+          {USE_CASE_SCENARIOS.map((scenario) => (
+            <Tabs.Tab
+              key={scenario.id}
+              value={scenario.id}
+              data-testid={`usecase-tab-${scenario.id}`}
+            >
+              <StatusDot
+                tone={scenario.kind === 'errand' ? 'ok' : 'accent'}
+                size="sm"
+              />
+              <span className="whitespace-nowrap">{scenario.pill}</span>
+            </Tabs.Tab>
+          ))}
+          <Tabs.Indicator />
         </Tabs.List>
 
         {/* Chat-native Discord thread card */}
@@ -457,7 +445,7 @@ export function UseCaseGallery() {
                 <Badge
                   tone={scenario.kind === 'errand' ? 'ok' : 'accent'}
                   size="sm"
-                  className="px-[0.6rem] py-[0.2rem] font-bold uppercase tracking-[0.04em]"
+                  className="uppercase"
                 >
                   {scenario.category}
                 </Badge>
@@ -477,18 +465,10 @@ export function UseCaseGallery() {
                       <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
                         <div className="flex items-center gap-[0.45rem]">
                           <span className="text-sm font-bold text-ink">Aerial</span>
-                          <Badge
-                            tone="accent"
-                            size="sm"
-                            className="rounded px-[0.4rem] py-[0.1rem] text-[0.625rem] font-bold tracking-[0.05em]"
-                          >
+                          <Badge tone="accent" size="sm">
                             AGENT
                           </Badge>
-                          <Badge
-                            tone="ok"
-                            size="sm"
-                            className="rounded px-[0.4rem] py-[0.1rem] text-[0.625rem] font-bold tracking-[0.05em]"
-                          >
+                          <Badge tone="ok" size="sm">
                             {scenario.proactive.badge}
                           </Badge>
                           <span className="text-xs text-ink-muted">{scenario.proactive.meta}</span>
@@ -582,11 +562,7 @@ export function UseCaseGallery() {
                   <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
                     <div className="flex items-center gap-[0.45rem]">
                       <span className="text-sm font-bold text-ink">Aerial</span>
-                      <Badge
-                        tone="accent"
-                        size="sm"
-                        className="rounded px-[0.4rem] py-[0.1rem] text-[0.625rem] font-bold tracking-[0.05em]"
-                      >
+                      <Badge tone="accent" size="sm">
                         AGENT
                       </Badge>
                     </div>
@@ -619,14 +595,14 @@ export function UseCaseGallery() {
                               <span className="min-w-0 flex-1 text-ink">
                                 {step.text}
                                 {step.repo ? (
-                                  <span className="ml-[0.45rem] inline-block rounded border border-border bg-surface-elevated px-[0.4rem] py-[0.05rem] align-baseline font-mono text-[0.6875rem] font-semibold text-ink-muted">
+                                  <Badge tone="neutral" size="sm" className="ml-[0.45rem] align-baseline">
                                     {step.repo}
-                                  </span>
+                                  </Badge>
                                 ) : null}
                                 {step.tag ? (
-                                  <span className="ml-2 inline-block rounded-full border border-warn/35 bg-warn/16 px-[0.45rem] py-[0.05rem] align-baseline font-mono text-[0.6875rem] font-bold text-warn">
+                                  <Badge tone="warn" size="sm" className="ml-2 align-baseline">
                                     {step.tag}
-                                  </span>
+                                  </Badge>
                                 ) : null}
                                 {step.duration ? (
                                   <span className="whitespace-nowrap italic text-ink-muted"> · {step.duration}</span>
@@ -646,12 +622,7 @@ export function UseCaseGallery() {
                         <span className="font-mono text-xs font-bold text-ok">Duration {scenario.duration}</span>
                         <div className="flex flex-wrap gap-[0.4rem]">
                           {scenario.stackBadges.map((badge, idx) => (
-                            <Badge
-                              key={idx}
-                              tone="neutral"
-                              size="sm"
-                              className="rounded-md px-2 py-[0.15rem] font-semibold"
-                            >
+                            <Badge key={idx} tone="neutral" size="sm">
                               {badge}
                             </Badge>
                           ))}
@@ -672,11 +643,7 @@ export function UseCaseGallery() {
                   <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
                     <div className="flex items-center gap-[0.45rem]">
                       <span className="text-sm font-bold text-ink">Aerial</span>
-                      <Badge
-                        tone="accent"
-                        size="sm"
-                        className="rounded px-[0.4rem] py-[0.1rem] text-[0.625rem] font-bold tracking-[0.05em]"
-                      >
+                      <Badge tone="accent" size="sm">
                         AGENT
                       </Badge>
                     </div>

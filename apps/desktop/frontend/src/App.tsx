@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Banner, Button, Card, Spinner, Toolbar, cn } from '@aerial/ui';
+import { Banner, Button, Card, IconBadge, Kbd, Spinner, StatusDot, Stepper, Toolbar, cn, type StepperItem } from '@aerial/ui';
 import { defaultDesktopBridge } from './bridge';
 import { ProgressBanner } from './components/ProgressBanner';
 import { useDesktopStore } from './store/desktopStore';
@@ -101,18 +101,6 @@ const EXTERNAL_ARROW_ICON = (
   </svg>
 );
 
-const CHECK_ICON = (
-  <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M3.5 8.5 6.5 11.5 12.5 4.5"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
 const PLUG_ICON = (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <path
@@ -194,18 +182,17 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
         data-state={badgeState}
         role="status"
       >
-        <span
-          className={cn(
-            'size-[7px] rounded-full',
+        <StatusDot
+          tone={
             badgeState === 'running'
-              ? 'bg-ok'
+              ? 'ok'
               : badgeState === 'starting'
-                ? 'bg-warn'
+                ? 'warn'
                 : badgeState === 'error'
-                  ? 'bg-danger'
-                  : 'bg-ink-muted',
-          )}
-          aria-hidden="true"
+                  ? 'danger'
+                  : 'neutral'
+          }
+          size="sm"
         />
         <span>{badgeLabel}</span>
       </span>
@@ -694,6 +681,15 @@ export function App({
     : 'Open channel';
   const showStopConfirm = confirmingStop && isRunning && !isBusy;
 
+  const freshInstallSteps: readonly StepperItem[] = [
+    { id: 'install', label: 'Install Runtime', status: 'active' },
+    { id: 'finish', label: 'Finish Setup', status: 'pending' },
+  ];
+  const finishSetupSteps: readonly StepperItem[] = [
+    { id: 'install', label: 'Install Runtime', status: 'done' },
+    { id: 'finish', label: 'Finish Setup', status: 'active' },
+  ];
+
   return (
     <main className="mx-auto flex max-w-[340px] flex-col gap-2.5 overscroll-contain p-3" ref={popoverRef}>
       <PopoverStatusHeader onRender={onHeaderRender} />
@@ -718,7 +714,6 @@ export function App({
                 <Button
                   variant="primary"
                   size="sm"
-                  className="h-7 px-2.5"
                   disabled={isBusy}
                   onClick={() => void handleApplyClusterUpdates()}
                 >
@@ -730,7 +725,6 @@ export function App({
                   <Button
                     variant={allUpdates.any_cluster ? 'secondary' : 'primary'}
                     size="sm"
-                    className="h-7 px-2.5"
                     disabled={isBusy}
                     onClick={() => void handleUpdateDesktopApp()}
                   >
@@ -744,7 +738,6 @@ export function App({
                   <Button
                     variant={allUpdates.any_cluster ? 'secondary' : 'primary'}
                     size="sm"
-                    className="h-7 px-2.5"
                     onClick={() =>
                       void openLink('open release notes', () => bridge.openURL(desktopReleaseURL))
                     }
@@ -772,7 +765,6 @@ export function App({
               <Button
                 variant="primary"
                 size="sm"
-                className="h-7 px-2.5"
                 disabled={isBusy}
                 onClick={() => void handleUpdateDesktopApp()}
               >
@@ -819,33 +811,12 @@ export function App({
               tone="accent"
               className="gap-2.5 p-3"
             >
-              <ol className="m-0 flex list-none items-center gap-2.5 p-0" aria-label="Setup steps">
-                <li
-                  className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-ink"
-                  data-step-state="active"
-                  aria-current="step"
-                >
-                  <span
-                    className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[rgb(var(--ae-accent-rgb)/0.22)] text-[10px] font-semibold text-accent tabular-nums"
-                    aria-hidden="true"
-                  >
-                    1
-                  </span>
-                  <span className="truncate">Install Runtime</span>
-                </li>
-                <li
-                  className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-ink-muted"
-                  data-step-state="pending"
-                >
-                  <span
-                    className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[rgb(var(--ae-ink-muted-rgb)/0.16)] text-[10px] font-semibold text-ink-muted tabular-nums"
-                    aria-hidden="true"
-                  >
-                    2
-                  </span>
-                  <span className="truncate">Finish Setup</span>
-                </li>
-              </ol>
+              <Stepper
+                aria-label="Setup steps"
+                variant="pills"
+                steps={freshInstallSteps}
+                className="[&_ol]:flex-nowrap [&_ol]:gap-1.5 [&_li>div]:px-2 [&_li>div]:py-1 [&_li>div]:text-[11px]"
+              />
               <p className="m-0 text-xs leading-[1.45] text-ink-muted">
                 Downloads the local runtime once (~2–5 min)
               </p>
@@ -878,12 +849,9 @@ export function App({
                       onClick={() => void openLink('open console', () => bridge.openConsole(), true)}
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <span
-                          className="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] bg-[rgb(var(--ae-accent-rgb)/0.18)] text-accent"
-                          aria-hidden="true"
-                        >
+                        <IconBadge tone="accent" size="xs" aria-hidden="true">
                           {CONSOLE_GRID_ICON}
-                        </span>
+                        </IconBadge>
                         <span
                           className="inline-flex shrink-0 items-center justify-center text-ink-muted"
                           aria-hidden="true"
@@ -908,12 +876,9 @@ export function App({
                         }
                       >
                         <div className="flex items-center justify-between gap-1.5">
-                          <span
-                            className="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] bg-[rgb(var(--ae-info-rgb)/0.18)] text-info"
-                            aria-hidden="true"
-                          >
+                          <IconBadge tone="info" size="xs" aria-hidden="true">
                             {DISCORD_CHAT_ICON}
-                          </span>
+                          </IconBadge>
                           <span
                             className="inline-flex shrink-0 items-center justify-center text-ink-muted"
                             aria-hidden="true"
@@ -945,12 +910,9 @@ export function App({
                       }
                     >
                       <span className="inline-flex min-w-0 items-center gap-2">
-                        <span
-                          className="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] bg-[rgb(var(--ae-ok-rgb)/0.18)] text-ok"
-                          aria-hidden="true"
-                        >
+                        <IconBadge tone="ok" size="xs" aria-hidden="true">
                           {PLUG_ICON}
-                        </span>
+                        </IconBadge>
                         <span className="truncate text-[13px] font-medium text-ink">
                           Connections
                         </span>
@@ -967,33 +929,12 @@ export function App({
                   tone="accent"
                   className="gap-2.5 p-3"
                 >
-                  <ol className="m-0 flex list-none items-center gap-2.5 p-0" aria-label="Setup steps">
-                    <li
-                      className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-ok"
-                      data-step-state="done"
-                    >
-                      <span
-                        className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[rgb(var(--ae-ok-rgb)/0.2)] text-[10px] font-semibold text-ok tabular-nums"
-                        aria-hidden="true"
-                      >
-                        {CHECK_ICON}
-                      </span>
-                      <span className="truncate">Install Runtime</span>
-                    </li>
-                    <li
-                      className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-ink"
-                      data-step-state="active"
-                      aria-current="step"
-                    >
-                      <span
-                        className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[rgb(var(--ae-accent-rgb)/0.22)] text-[10px] font-semibold text-accent tabular-nums"
-                        aria-hidden="true"
-                      >
-                        2
-                      </span>
-                      <span className="truncate">Finish Setup</span>
-                    </li>
-                  </ol>
+                  <Stepper
+                    aria-label="Setup steps"
+                    variant="pills"
+                    steps={finishSetupSteps}
+                    className="[&_ol]:flex-nowrap [&_ol]:gap-1.5 [&_li>div]:px-2 [&_li>div]:py-1 [&_li>div]:text-[11px]"
+                  />
                   <p className="m-0 text-xs leading-[1.45] text-ink-muted">
                     Connect Discord, AI keys &amp; persona in your browser
                   </p>
@@ -1092,9 +1033,9 @@ export function App({
             </span>
             <span>Settings</span>
           </span>
-          <span className="text-[11px] text-ink-muted tabular-nums" aria-hidden="true">
+          <Kbd size="sm" aria-hidden="true">
             ⌘,
-          </span>
+          </Kbd>
         </button>
         <button
           type="button"
@@ -1110,12 +1051,9 @@ export function App({
             </span>
             <span>Quit Aerial</span>
           </span>
-          <span
-            className="text-[11px] text-ink-muted tabular-nums group-hover:text-danger"
-            aria-hidden="true"
-          >
+          <Kbd size="sm" className="group-hover:text-danger" aria-hidden="true">
             ⌘Q
-          </span>
+          </Kbd>
         </button>
       </nav>
     </main>

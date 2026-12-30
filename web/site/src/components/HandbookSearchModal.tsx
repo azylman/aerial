@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Combobox, Dialog, EmptyState, cn } from '@aerial/ui';
+import { Combobox, Dialog, EmptyState, Kbd, cn } from '@aerial/ui';
 import {
   type HandbookSearchDocument,
   type HandbookSearchHit,
@@ -129,7 +129,7 @@ export function HandbookSearchModal({
               <Dialog.Close
                 aria-label="Close search"
                 data-testid="handbook-search-close"
-                className="h-auto rounded-[0.3rem] px-2 py-[0.2rem] font-mono text-xs font-normal text-ink-muted hover:text-ink"
+                className="h-auto px-2 py-0.5 font-mono text-xs font-normal text-ink-muted hover:text-ink"
               >
                 Esc
               </Dialog.Close>
@@ -210,18 +210,21 @@ export function HandbookSearchModal({
           </Combobox.Root>
 
           <div
-            className="flex flex-wrap items-center gap-[0.65rem] border-t border-border bg-surface-elevated px-4 py-2 text-xs text-ink-muted sm:gap-4 [&_kbd]:mr-[0.2rem] [&_kbd]:inline-block [&_kbd]:rounded-[0.2rem] [&_kbd]:border [&_kbd]:border-border [&_kbd]:bg-surface [&_kbd]:px-[0.3rem] [&_kbd]:py-[0.05rem] [&_kbd]:text-[0.7rem] [&_kbd]:text-ink"
+            className="flex flex-wrap items-center gap-[0.65rem] border-t border-border bg-surface-elevated px-4 py-2 text-xs text-ink-muted sm:gap-4"
             aria-hidden="true"
           >
-            <span>
-              <kbd>&uarr;</kbd>
-              <kbd>&darr;</kbd> Navigate
+            <span className="inline-flex items-center gap-1">
+              <Kbd size="sm">&uarr;</Kbd>
+              <Kbd size="sm">&darr;</Kbd>
+              <span>Navigate</span>
             </span>
-            <span>
-              <kbd>&crarr;</kbd> Open section
+            <span className="inline-flex items-center gap-1">
+              <Kbd size="sm">&crarr;</Kbd>
+              <span>Open section</span>
             </span>
-            <span>
-              <kbd>Esc</kbd> Close
+            <span className="inline-flex items-center gap-1">
+              <Kbd size="sm">Esc</Kbd>
+              <span>Close</span>
             </span>
           </div>
         </Dialog.Popup>

@@ -1,7 +1,7 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import aerialTileSvg from '@aerial-theme/aerial-tile.svg';
-import { Badge, Button, cn, Toggle, ToggleGroup } from '@aerial/ui';
-import { useAerialTheme } from './theme';
+import { Badge, Button, cn, Kbd, ThemeToggle, Toggle, ToggleGroup, useAerialTheme } from '@aerial/ui';
+import '@aerial-theme/aerial-theme.js';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
 import { type ChangelogFilter, ChangelogView } from './components/ChangelogView';
@@ -211,7 +211,6 @@ export function syncLandingSectionHash(sectionId: string | undefined): void {
 
 export function App() {
   const route = useHashRoute();
-  const { theme, toggleTheme } = useAerialTheme();
   const [activeSection, setActiveSection] = useState<string | undefined>(route.sectionId);
   const [changelogFilter, setChangelogFilter] = useState<ChangelogFilter>('all');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -449,12 +448,9 @@ export function App() {
                 <line x1="21" y1="21" x2="16.65" y2="16.65" />
               </svg>
               <span className="hidden sm:inline">Search docs...</span>
-              <kbd
-                className="ml-auto hidden items-center rounded border border-border bg-surface-elevated px-1.5 py-0.5 text-[0.7rem] leading-[1.2] text-ink-muted sm:inline-flex"
-                aria-hidden="true"
-              >
+              <Kbd size="sm" className="ml-auto hidden sm:inline-flex" aria-hidden="true">
                 {isMac ? '⌘K' : 'Ctrl K'}
-              </kbd>
+              </Kbd>
             </Button>
             <a
               href="https://github.com/azylman/aerial"
@@ -474,17 +470,7 @@ export function App() {
               </svg>
               <span className="hidden sm:inline">GitHub</span>
             </a>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="size-8 min-w-8 p-0 text-[0.8125rem] font-semibold"
-              onClick={toggleTheme}
-              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-              title={`Theme: ${theme === 'dark' ? 'Catppuccin Mocha' : 'Polar Slate'}`}
-            >
-              {theme === 'dark' ? '☀️' : '🌙'}
-            </Button>
+            <ThemeToggle variant="icon" size="sm" />
           </div>
         </div>
 

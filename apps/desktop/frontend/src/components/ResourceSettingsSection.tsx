@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Card, Field, Slider, Spinner, Toggle, ToggleGroup, cn } from '@aerial/ui';
+import { Card, Field, IconBadge, Slider, Spinner, Toggle, ToggleGroup, cn } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 import type { BuildConcurrencySettings, ResourceLimits } from '../types';
 
@@ -286,12 +286,9 @@ export function ResourceSettingsSection({
           <div className="flex min-w-0 flex-col items-stretch gap-2.5 px-3.5 py-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <span
-                  className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-info-rgb)/0.18)] text-info"
-                  aria-hidden="true"
-                >
+                <IconBadge tone="info" size="xs" aria-hidden="true">
                   {PERFORMANCE_ICON}
-                </span>
+                </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="text-[13px] font-medium text-ink">Resource Profile</span>
                   <span className="text-[11px] leading-[1.4] text-ink-muted tabular-nums">
@@ -504,12 +501,9 @@ export function ResourceSettingsSection({
             className="gap-2.5"
           >
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span
-                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-accent-rgb)/0.18)] text-accent"
-                aria-hidden="true"
-              >
+              <IconBadge tone="accent" size="xs" aria-hidden="true">
                 {CONCURRENCY_ICON}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <div className="flex items-center justify-between gap-2">
                   <Slider.Label className="text-[13px] font-medium text-ink">

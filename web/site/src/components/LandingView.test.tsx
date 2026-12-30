@@ -162,7 +162,7 @@ describe('FactoryStepper Component', () => {
     expect(detail.textContent).toContain('Stage 4: CI & Adversarial Review');
 
     // Jump directly to Stage 2
-    fireEvent.click(screen.getByTestId('stage-btn-2'));
+    fireEvent.click(screen.getByRole('button', { name: /Isolated Branch & Pre-PR Review/i }));
     expect(detail.textContent).toContain('Stage 2: Isolated Branch & Pre-PR Review');
   });
 
@@ -623,14 +623,12 @@ describe('UseCaseGallery Component', () => {
       expect(screen.getByTestId(`usecase-tab-${scenario.id}`).textContent).toContain(scenario.pill);
     }
 
-    expect(screen.getByTestId('usecase-tab-portal-watch-phone').classList.contains('active')).toBe(true);
     expect(screen.getByTestId('usecase-tab-portal-watch-phone').getAttribute('aria-selected')).toBe('true');
 
     for (const scenario of USE_CASE_SCENARIOS) {
       const tab = screen.getByTestId(`usecase-tab-${scenario.id}`);
       fireEvent.click(tab);
 
-      expect(tab.classList.contains('active')).toBe(true);
       expect(tab.getAttribute('aria-selected')).toBe('true');
 
       const panel = screen.getByTestId('usecase-active-panel');

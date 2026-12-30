@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import changelogRaw from '@changelog?raw';
-import { Badge, cn, EmptyState, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, cn, EmptyState, InlineCode, Toggle, ToggleGroup } from '@aerial/ui';
 import { type ChangelogEntry, parseChangelog } from '../data/changelogParser';
 
 export type ChangelogFilter = 'all' | 'day' | 'week';
@@ -31,12 +31,9 @@ export function renderInlineMarkdown(text: string): ReactNode[] {
       nodes.push(<strong key={key}>{token.slice(2, -2)}</strong>);
     } else if (token.startsWith('`') && token.endsWith('`')) {
       nodes.push(
-        <code
-          key={key}
-          className="rounded border border-border bg-surface-elevated px-[0.35rem] py-[0.05rem] text-[0.85em]"
-        >
+        <InlineCode key={key}>
           {token.slice(1, -1)}
-        </code>
+        </InlineCode>
       );
     } else {
       const linkMatch = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(token);

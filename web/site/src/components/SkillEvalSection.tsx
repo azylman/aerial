@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Card, Tabs } from '@aerial/ui';
+import { Badge, Card, IconBadge, InlineCode, Tabs } from '@aerial/ui';
 
 export interface SkillEvalStage {
   id: string;
@@ -249,7 +249,7 @@ export function SkillEvalSection() {
               </span>
               <p className="text-sm leading-[1.5] text-ink-muted">
                 Every worker loads these skills on demand via progressive disclosure — inspect any{' '}
-                <code className="font-mono text-[0.8125rem] text-ink">SKILL.md</code> or its benchmark suites directly on GitHub.
+                <InlineCode>SKILL.md</InlineCode> or its benchmark suites directly on GitHub.
               </p>
             </div>
 
@@ -377,12 +377,9 @@ export function SkillEvalSection() {
               data-testid={`skill-eval-stage-${stage.id}`}
             >
               <div className="flex items-center gap-[0.85rem]">
-                <span
-                  className="inline-flex size-10 shrink-0 items-center justify-center rounded-[0.55rem] border border-accent/35 bg-accent/12 text-accent"
-                  aria-hidden="true"
-                >
+                <IconBadge tone="accent" size="lg" aria-hidden="true">
                   {SKILL_EVAL_ICONS[stage.id]}
-                </span>
+                </IconBadge>
                 <div className="flex min-w-0 flex-col gap-[0.15rem]">
                   <span className="font-mono text-[0.72rem] font-bold text-accent">{stage.badge}</span>
                   <h3 className="text-[1.0625rem] font-extrabold leading-[1.25] text-ink">{stage.title}</h3>
