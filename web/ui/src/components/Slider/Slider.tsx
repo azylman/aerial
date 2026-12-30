@@ -59,7 +59,7 @@ const TRACK_SIZE_CLASSES: Record<SliderSize, string> = {
 };
 
 const INDICATOR_CLASSES =
-  'rounded-full bg-accent bg-[image:var(--ae-control-fill-sheen)] shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-alpha))] data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full data-[disabled]:bg-ink-muted/60 data-[disabled]:bg-none data-[disabled]:shadow-none';
+  'rounded-full bg-accent bg-[image:var(--ae-control-fill-sheen)] shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-alpha))] data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full data-[disabled]:bg-ink-subtle data-[disabled]:bg-none data-[disabled]:shadow-none';
 
 const THUMB_BASE_CLASSES =
   'rounded-full border border-[var(--ae-control-slider-thumb-border)] bg-[var(--ae-control-slider-thumb-bg)] shadow-[var(--ae-control-slider-thumb-shadow)] backdrop-blur-[8px] backdrop-saturate-[180%] backdrop-brightness-110 outline-none transition-[scale,background-color,box-shadow,border-color] duration-250 ease-[var(--ae-ease-spring)] hover:scale-[1.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[dragging]:scale-[1.22] data-[dragging]:bg-[var(--ae-control-slider-thumb-bg-drag)] data-[dragging]:shadow-[var(--ae-control-slider-thumb-shadow-drag)] data-[disabled]:pointer-events-none data-[disabled]:border-ink-muted data-[disabled]:bg-surface-elevated data-[disabled]:shadow-none motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:data-[dragging]:scale-100';

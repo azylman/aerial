@@ -77,7 +77,7 @@ describe('Toast', () => {
     expect(okToast?.className).toContain('t-collapsed');
     expect(okToast?.className).toContain('rounded-xl');
     expect(okToast?.className).toContain('data-[limited]:hidden');
-    expect(okToast?.className).toContain('border-ok/40');
+    expect(okToast?.className).toContain('border-ok-border');
     expect(neutralToast?.className).toContain('border-border');
     expect(document.querySelector('.custom-content')).not.toBeNull();
 
@@ -120,7 +120,7 @@ describe('Toast', () => {
       manager.add({ title: 'Deploy failed', type: 'ok' });
     });
 
-    expect(host.querySelector('[data-tone="danger"]')?.className).toContain('border-danger/40');
+    expect(host.querySelector('[data-tone="danger"]')?.className).toContain('border-danger-border');
     expect(host.querySelector('.vp-cb')?.className).toContain('z-[var(--ae-z-toast)]');
     expect(screen.getByRole('button', { name: 'Retry' }).className).not.toContain('bg-surface-elevated');
     // Base UI keeps Toast.Close aria-hidden until hovered/expanded or focused.

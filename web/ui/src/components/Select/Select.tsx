@@ -29,7 +29,7 @@ export interface SelectItemProps extends BaseSelect.Item.Props {
 }
 
 const TRIGGER_BASE_CLASSES =
-  'inline-flex w-full min-w-[8rem] cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-surface text-ink select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:border-accent/50 hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:border-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'inline-flex w-full min-w-[8rem] cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-surface text-ink select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:border-accent-border hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:border-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const TRIGGER_SIZE_CLASSES: Record<SelectSize, string> = {
   sm: 'h-8 px-2.5 text-xs',
@@ -44,7 +44,7 @@ const POPUP_ANIMATED_CLASSES =
   'transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const ITEM_BASE_CLASSES =
-  'relative flex cursor-pointer items-center justify-between gap-2 rounded-lg text-ink select-none outline-none transition-colors duration-100 data-[highlighted]:bg-accent/15 data-[highlighted]:text-ink data-[selected]:font-medium data-[selected]:text-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'relative flex cursor-pointer items-center justify-between gap-2 rounded-lg text-ink select-none outline-none transition-colors duration-100 data-[highlighted]:bg-accent-soft data-[highlighted]:text-ink data-[selected]:font-medium data-[selected]:text-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const ITEM_SIZE_CLASSES: Record<SelectSize, string> = {
   sm: 'px-2.5 py-1.5 text-xs',

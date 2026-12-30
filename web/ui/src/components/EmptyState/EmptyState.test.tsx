@@ -119,7 +119,7 @@ describe('EmptyState', () => {
     );
     const defaultEl = screen.getByTestId('empty');
     expect(defaultEl.getAttribute('data-tone')).toBe('default');
-    expect(defaultEl.className).not.toContain('border-danger/45');
+    expect(defaultEl.className).not.toContain('border-danger-border');
     expect(screen.getByText('Failed to load').className).toContain('text-ink');
     expect(container.querySelector('[data-slot="pulse-dot"]')?.getAttribute('data-tone')).toBe(
       'accent',
@@ -137,7 +137,7 @@ describe('EmptyState', () => {
     );
     const dangerDashed = screen.getByTestId('empty');
     expect(dangerDashed.getAttribute('data-tone')).toBe('danger');
-    expect(dangerDashed.className).toContain('border-danger/45');
+    expect(dangerDashed.className).toContain('border-danger-border');
     expect(dangerDashed.className).toContain('bg-danger-soft');
     expect(screen.getByText('Failed to load').className).toContain('text-danger');
     expect(screen.getByTestId('icon').parentElement?.parentElement?.className).toContain(

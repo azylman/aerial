@@ -24,10 +24,10 @@ const ROOT_BASE_CLASSES =
 
 const ROOT_TONE_CLASSES: Record<ToastTone, string> = {
   neutral: 'border-border shadow-[var(--ae-glass-shadow-sm)]',
-  info: 'border-info/40 shadow-[inset_3px_0_0_var(--ae-info),var(--ae-glass-shadow-sm)]',
-  ok: 'border-ok/40 shadow-[inset_3px_0_0_var(--ae-ok),var(--ae-glass-shadow-sm)]',
-  warn: 'border-warn/40 shadow-[inset_3px_0_0_var(--ae-warn),var(--ae-glass-shadow-sm)]',
-  danger: 'border-danger/40 shadow-[inset_3px_0_0_var(--ae-danger),var(--ae-glass-shadow-sm)]',
+  info: 'border-info-border shadow-[inset_3px_0_0_var(--ae-info),var(--ae-glass-shadow-sm)]',
+  ok: 'border-ok-border shadow-[inset_3px_0_0_var(--ae-ok),var(--ae-glass-shadow-sm)]',
+  warn: 'border-warn-border shadow-[inset_3px_0_0_var(--ae-warn),var(--ae-glass-shadow-sm)]',
+  danger: 'border-danger-border shadow-[inset_3px_0_0_var(--ae-danger),var(--ae-glass-shadow-sm)]',
 };
 
 const CONTENT_CLASSES = 'flex min-w-0 items-start gap-3';
@@ -37,7 +37,7 @@ const TITLE_CLASSES = 'text-sm font-semibold leading-5 text-ink';
 const DESCRIPTION_CLASSES = 'text-xs leading-5 text-ink-muted';
 
 const ACTION_CLASSES =
-  'inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface-elevated px-3 text-xs font-medium text-ink transition-[background-color,border-color,opacity] duration-150 ease-out hover:border-accent/50 hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface-elevated px-3 text-xs font-medium text-ink transition-[background-color,border-color,opacity] duration-150 ease-out hover:border-accent-border hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const CLOSE_ICON_CLASSES =
   'inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-ink-muted transition-[background-color,color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';

@@ -49,11 +49,11 @@ const PADDING_CLASSES: Record<CardPadding, string> = {
 
 const TONE_CLASSES: Record<CardTone, string> = {
   default: '',
-  accent: 'border-accent/45',
-  ok: 'border-ok/45',
-  info: 'border-info/45',
-  warn: 'border-warn/45',
-  danger: 'border-danger/55',
+  accent: 'border-accent-border',
+  ok: 'border-ok-border',
+  info: 'border-info-border',
+  warn: 'border-warn-border',
+  danger: 'border-danger-border',
 };
 
 const HEADER_SIZE_CLASSES: Record<CardSize, string> = {
@@ -94,7 +94,7 @@ export function Card({
           SIZE_TEXT_CLASSES[size],
           PADDING_CLASSES[resolvedPadding],
           TONE_CLASSES[tone],
-          interactive && 'transition-[border-color,box-shadow] duration-150 ease-out hover:border-accent/50',
+          interactive && 'transition-[border-color,box-shadow] duration-150 ease-out hover:border-accent-border',
           selected && 'border-accent ring-1 ring-accent',
           className,
         )}

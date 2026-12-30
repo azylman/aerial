@@ -18,11 +18,11 @@ export interface BannerProps extends Omit<ComponentPropsWithRef<'div'>, 'title'>
 const BASE_CLASSES = 'flex w-full items-start rounded-xl border text-ink';
 
 const TONE_CLASSES: Record<BannerTone, string> = {
-  accent: 'border-accent/35 bg-accent/10',
-  info: 'border-info/35 bg-info/10',
-  ok: 'border-ok/35 bg-ok/10',
-  warn: 'border-warn/35 bg-warn/10',
-  danger: 'border-danger/35 bg-danger/10',
+  accent: 'border-accent-border bg-accent-soft',
+  info: 'border-info-border bg-info-soft',
+  ok: 'border-ok-border bg-ok-soft',
+  warn: 'border-warn-border bg-warn-soft',
+  danger: 'border-danger-border bg-danger-soft',
 };
 
 const ICON_TONE_CLASSES: Record<BannerTone, string> = {
@@ -158,7 +158,7 @@ export function Banner({
       )}
       <div className="min-w-0 flex-1 space-y-0.5">
         {title !== undefined ? <div className="font-semibold text-ink">{title}</div> : null}
-        {children !== undefined ? <div className="text-ink/90">{children}</div> : null}
+        {children !== undefined ? <div className="text-ink">{children}</div> : null}
       </div>
       {action !== undefined || onDismiss !== undefined ? (
         <div className="flex shrink-0 items-center gap-1.5">

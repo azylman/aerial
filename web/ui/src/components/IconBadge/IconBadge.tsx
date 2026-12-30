@@ -13,11 +13,11 @@ export interface IconBadgeProps extends ComponentPropsWithRef<'span'> {
 
 const TONE_CLASSES: Record<IconBadgeTone, string> = {
   neutral: 'border-border bg-surface-elevated text-ink-muted',
-  accent: 'border-accent/25 bg-accent-soft text-accent',
-  ok: 'border-ok/25 bg-ok-soft text-ok',
-  info: 'border-info/25 bg-info-soft text-info',
-  warn: 'border-warn/25 bg-warn-soft text-warn',
-  danger: 'border-danger/25 bg-danger-soft text-danger',
+  accent: 'border-accent-border bg-accent-soft text-accent',
+  ok: 'border-ok-border bg-ok-soft text-ok',
+  info: 'border-info-border bg-info-soft text-info',
+  warn: 'border-warn-border bg-warn-soft text-warn',
+  danger: 'border-danger-border bg-danger-soft text-danger',
 };
 
 const SIZE_CLASSES: Record<IconBadgeSize, string> = {

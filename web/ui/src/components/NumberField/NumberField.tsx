@@ -27,7 +27,7 @@ export type NumberFieldScrubAreaCursorProps = BaseNumberField.ScrubAreaCursor.Pr
 const ROOT_CLASSES = 'flex min-w-0 flex-col items-start gap-1.5';
 
 const GROUP_BASE_CLASSES =
-  'inline-flex min-w-0 items-center overflow-hidden rounded-lg border border-border bg-surface text-ink transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent/50 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/40 data-[invalid]:border-danger data-[invalid]:focus-within:ring-danger/40 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'inline-flex min-w-0 items-center overflow-hidden rounded-lg border border-border bg-surface text-ink transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent-border focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-ring data-[invalid]:border-danger data-[invalid]:focus-within:ring-danger-ring data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const GROUP_SIZE_CLASSES: Record<NumberFieldSize, string> = {
   sm: 'h-8 text-xs',

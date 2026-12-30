@@ -9,7 +9,7 @@ export interface SkeletonProps extends ComponentPropsWithRef<'div'> {
   label?: string;
 }
 
-const PLACEHOLDER_CLASSES = 'animate-pulse bg-ink/10 motion-reduce:animate-none';
+const PLACEHOLDER_CLASSES = 'animate-pulse bg-border motion-reduce:animate-none';
 
 const VARIANT_CLASSES: Record<SkeletonVariant, string> = {
   line: 'h-3.5 w-full rounded',

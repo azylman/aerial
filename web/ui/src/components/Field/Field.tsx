@@ -38,7 +38,7 @@ const LABEL_SIZE_CLASSES: Record<FieldSize, string> = {
 };
 
 const CONTROL_BASE_CLASSES =
-  'w-full min-w-0 rounded-lg border border-border bg-surface text-ink placeholder:text-ink-muted transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 data-[invalid]:border-danger data-[invalid]:focus-visible:ring-danger/40 aria-invalid:border-danger data-[disabled]:pointer-events-none data-[disabled]:opacity-50 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none';
+  'w-full min-w-0 rounded-lg border border-border bg-surface text-ink placeholder:text-ink-muted transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent-border focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring data-[invalid]:border-danger data-[invalid]:focus-visible:ring-danger-ring aria-invalid:border-danger data-[disabled]:pointer-events-none data-[disabled]:opacity-50 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none';
 
 const CONTROL_SIZE_CLASSES: Record<FieldSize, string> = {
   sm: 'h-8 px-2.5 text-xs',
