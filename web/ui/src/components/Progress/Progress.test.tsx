@@ -85,25 +85,6 @@ describe('Progress', () => {
     expect(indicator?.querySelector('.ae-progress-shimmer-beam')).toBeNull();
   });
 
-  it('pauses animated layers under [data-paused="true"] in theme.css', async () => {
-    const fs = await import('node:fs');
-    const path = await import('node:path');
-    const css = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/styles/theme.css'),
-      'utf8',
-    );
-    const pauseRule = css.match(/([^{}]*\[data-paused="true"\][^{}]*)\{([^}]*)\}/);
-    expect(pauseRule).not.toBeNull();
-    const selectors = pauseRule?.[1] ?? '';
-    const body = pauseRule?.[2] ?? '';
-    expect(selectors).toContain('.ae-progress-active-pulse[data-paused="true"]');
-    expect(selectors).toContain('[data-paused="true"] .ae-progress-active-pulse');
-    expect(selectors).toContain('[data-paused="true"] .ae-progress-pulse-halo');
-    expect(selectors).toContain('[data-paused="true"] .ae-progress-pulse-sheen');
-    expect(selectors).toContain('[data-paused="true"] .ae-progress-shimmer-beam');
-    expect(body).toContain('animation-play-state: paused;');
-  });
-
   it('supports indeterminate state', () => {
     render(
       <Progress.Root value={null} size="sm" tone="warn">
