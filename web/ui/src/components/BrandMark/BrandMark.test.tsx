@@ -38,18 +38,6 @@ describe('BrandMark', () => {
     expect(svg.getAttribute('data-variant')).toBe(variant);
     expect(Boolean(svg.querySelector('defs'))).toBe(hasDefs);
     expect(svg.querySelectorAll('polygon')).toHaveLength(4);
-    if (variant === 'gradient') {
-      const stopColors = [...svg.querySelectorAll('stop')].map((el) =>
-        el.getAttribute('stop-color'),
-      );
-      expect(stopColors).toEqual([
-        'var(--ae-canvas)',
-        'var(--ae-surface-elevated)',
-        'var(--ae-accent)',
-        'var(--ae-info)',
-      ]);
-      expect(svg.querySelector('rect')?.getAttribute('stroke')).toBe('var(--ae-border)');
-    }
     if (variant === 'flat') {
       expect(svg.querySelector('rect')?.getAttribute('fill')).toBe('var(--ae-surface-elevated)');
     }

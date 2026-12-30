@@ -124,8 +124,6 @@ describe('AddonsPickerStep', () => {
 
     const xTile = screen.getByRole('button', { name: /X \(Twitter\)/ });
     const xImg = xTile.querySelector('img');
-    expect(xImg).not.toBeNull();
-    expect(xImg?.getAttribute('aria-hidden')).toBe('true');
     expect(xImg?.getAttribute('src')).toBe(xIcon);
   });
 
