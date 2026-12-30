@@ -304,10 +304,10 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                     data-testid={`quickstart-panel-${platform.id}`}
                   >
                     <Card
-                      variant="surface"
+                      variant="recessed"
                       size="md"
                       className={cn(
-                        'gap-[0.85rem] rounded-[0.625rem] bg-canvas',
+                        'gap-[0.85rem] rounded-[0.625rem]',
                         platform.id === 'gcp' && 'border-accent/45',
                       )}
                     >

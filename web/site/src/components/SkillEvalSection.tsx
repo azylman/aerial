@@ -295,10 +295,10 @@ export function SkillEvalSection() {
                 {categorySkills.map((skill) => (
                   <Card
                     key={skill.id}
-                    variant="surface"
+                    variant="recessed"
                     size="sm"
                     role="article"
-                    className="gap-[0.65rem] rounded-[0.65rem] bg-canvas px-5 py-[1.15rem] transition-[border-color] duration-150 ease-out hover:border-accent/55"
+                    className="gap-[0.65rem] rounded-[0.65rem] px-5 py-[1.15rem] transition-[border-color] duration-150 ease-out hover:border-accent/55"
                     data-testid={`skill-card-${skill.id}`}
                   >
                     <div className="flex items-start justify-between gap-3">
