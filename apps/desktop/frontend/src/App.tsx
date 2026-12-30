@@ -1,5 +1,5 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Banner, Button, Card, IconBadge, Kbd, Spinner, StatusDot, Stepper, Toolbar, cn, type StepperItem } from '@aerial/ui';
+import { Suspense, lazy, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Banner, Button, Card, IconBadge, Kbd, Spinner, StatusDot, Stepper, cn, type StepperItem } from '@aerial/ui';
 import aerialLogoTile from './assets/aerial-logo-tile.svg';
 import { defaultDesktopBridge } from './bridge';
 import { ProgressBanner } from './components/ProgressBanner';
@@ -94,6 +94,44 @@ const POWER_ICON = (
   </svg>
 );
 
+function handleRovingToolbarKeyDown(
+  event: ReactKeyboardEvent<HTMLDivElement>,
+  setActiveIndex: (index: number) => void,
+) {
+  if (
+    event.key !== 'ArrowRight' &&
+    event.key !== 'ArrowLeft' &&
+    event.key !== 'Home' &&
+    event.key !== 'End'
+  ) {
+    return;
+  }
+  const buttons = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('button'),
+  ).filter((btn) => !btn.disabled);
+  if (buttons.length === 0) {
+    return;
+  }
+  const currentIdx = buttons.findIndex((btn) => btn === document.activeElement);
+  const startIdx = currentIdx === -1 ? 0 : currentIdx;
+  let nextIdx = startIdx;
+  if (event.key === 'ArrowRight') {
+    nextIdx = (startIdx + 1) % buttons.length;
+  } else if (event.key === 'ArrowLeft') {
+    nextIdx = (startIdx - 1 + buttons.length) % buttons.length;
+  } else if (event.key === 'Home') {
+    nextIdx = 0;
+  } else if (event.key === 'End') {
+    nextIdx = buttons.length - 1;
+  }
+  const target = buttons[nextIdx];
+  if (target) {
+    event.preventDefault();
+    setActiveIndex(nextIdx);
+    target.focus();
+  }
+}
+
 export function resolveDesktopView(explicitView?: DesktopView): DesktopView {
   if (explicitView) {
     return explicitView;
@@ -184,6 +222,8 @@ export function App({
 
   const [cancelling, setCancelling] = useState(false);
   const [confirmingStop, setConfirmingStop] = useState(false);
+  const [quickFocusIndex, setQuickFocusIndex] = useState(0);
+  const [serviceFocusIndex, setServiceFocusIndex] = useState(0);
   const [allUpdates, setAllUpdates] = useState<AllUpdatesStatus | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
@@ -638,6 +678,7 @@ export function App({
     ? `#${wizard.discord_channel_name}`
     : 'Open channel';
   const showStopConfirm = confirmingStop && isRunning && !isBusy;
+  const effectiveQuickFocusIndex = hasDiscordLink ? Math.min(quickFocusIndex, 1) : 0;
 
   const freshInstallSteps: readonly StepperItem[] = [
     { id: 'install', label: 'Install Runtime', status: 'active' },
@@ -661,7 +702,6 @@ export function App({
           title="Updates available"
           dismissLabel="Dismiss update"
           onDismiss={() => setUpdateDismissed(true)}
-          className="px-2.5 py-2"
         >
           <div className="flex flex-col gap-1.5">
             <span className="text-[11px] leading-[1.35] text-ink-muted">
@@ -715,7 +755,6 @@ export function App({
           size="sm"
           dismissLabel="Dismiss update error"
           onDismiss={handleDismissSelfUpdateError}
-          className="px-2.5 py-2"
         >
           <div className="flex flex-col gap-2">
             <span className="break-words">{activeSelfUpdateError}</span>
@@ -750,7 +789,6 @@ export function App({
           size="sm"
           dismissLabel="Dismiss error"
           onDismiss={() => useDesktopStore.getState().setErrorMessage(null)}
-          className="px-2.5 py-2"
         >
           <span className="break-words">{errorMessage}</span>
         </Banner>
@@ -764,16 +802,12 @@ export function App({
       {statusLoaded ? (
         <section className="flex flex-col gap-2" aria-label="Primary actions">
           {isFreshInstall ? (
-            <Card
-              size="sm"
-              tone="accent"
-              className="gap-2.5 p-3"
-            >
+            <Card size="sm" padding="sm" tone="accent">
               <Stepper
                 aria-label="Setup steps"
                 variant="pills"
+                size="sm"
                 steps={freshInstallSteps}
-                className="[&_ol]:flex-nowrap [&_ol]:gap-1.5 [&_li>div]:px-2 [&_li>div]:py-1 [&_li>div]:text-[11px]"
               />
               <p className="m-0 text-xs leading-[1.45] text-ink-muted">
                 Downloads the local runtime once (~2–5 min)
@@ -781,7 +815,7 @@ export function App({
               <Button
                 variant="primary"
                 size="sm"
-                className="w-full font-semibold"
+                className="w-full"
                 disabled={isBusy}
                 onClick={() => void runAction('install', () => bridge.start())}
               >
@@ -792,17 +826,20 @@ export function App({
             <>
               {setupComplete ? (
                 <>
-                  <Toolbar.Root
-                    variant="plain"
+                  <div
+                    role="toolbar"
                     aria-label="Quick actions"
+                    onKeyDown={(event) => handleRovingToolbarKeyDown(event, setQuickFocusIndex)}
                     className={cn(
-                      'grid gap-2',
+                      'grid min-w-0 gap-2',
                       hasDiscordLink ? 'grid-cols-2' : 'grid-cols-1',
                     )}
                   >
-                    <Toolbar.Button
-                      focusableWhenDisabled={false}
-                      className="flex h-auto min-w-0 flex-col items-stretch justify-start gap-2.5 rounded-xl border border-accent/35 bg-accent/10 p-2.5 text-left whitespace-normal text-ink transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-accent/15 motion-safe:active:not-disabled:scale-[0.98] data-[disabled]:opacity-55 motion-reduce:transition-none"
+                    <button
+                      type="button"
+                      tabIndex={effectiveQuickFocusIndex === 0 ? 0 : -1}
+                      onFocus={() => setQuickFocusIndex(0)}
+                      className="flex min-w-0 cursor-pointer flex-col items-stretch justify-start gap-2.5 rounded-xl border border-accent/35 bg-accent/10 p-2.5 text-left whitespace-normal text-ink transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-accent/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-55 motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => void openLink('open console', () => bridge.openConsole(), true)}
                     >
@@ -823,11 +860,13 @@ export function App({
                           Open dashboard
                         </span>
                       </div>
-                    </Toolbar.Button>
+                    </button>
                     {hasDiscordLink ? (
-                      <Toolbar.Button
-                        focusableWhenDisabled={false}
-                        className="flex h-auto min-w-0 flex-col items-stretch justify-start gap-2.5 rounded-xl border border-border bg-surface p-2.5 text-left whitespace-normal text-ink transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-surface-elevated motion-safe:active:not-disabled:scale-[0.98] data-[disabled]:opacity-55 motion-reduce:transition-none"
+                      <button
+                        type="button"
+                        tabIndex={effectiveQuickFocusIndex === 1 ? 0 : -1}
+                        onFocus={() => setQuickFocusIndex(1)}
+                        className="flex min-w-0 cursor-pointer flex-col items-stretch justify-start gap-2.5 rounded-xl border border-border bg-surface p-2.5 text-left whitespace-normal text-ink transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-55 motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                         disabled={isBusy}
                         onClick={() =>
                           void openLink('open Discord', () => bridge.openDiscord(), true)
@@ -852,13 +891,10 @@ export function App({
                             {discordSubtitle}
                           </span>
                         </div>
-                      </Toolbar.Button>
+                      </button>
                     ) : null}
-                  </Toolbar.Root>
-                  <Card
-                    size="sm"
-                    className="gap-0 p-0"
-                  >
+                  </div>
+                  <Card size="sm" padding="none">
                     <button
                       type="button"
                       className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2.5 border-0 bg-transparent px-2.5 py-2 text-left text-[13px] font-medium text-ink transition-[background-color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.99] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
@@ -882,16 +918,12 @@ export function App({
                   </Card>
                 </>
               ) : (
-                <Card
-                  size="sm"
-                  tone="accent"
-                  className="gap-2.5 p-3"
-                >
+                <Card size="sm" padding="sm" tone="accent">
                   <Stepper
                     aria-label="Setup steps"
                     variant="pills"
+                    size="sm"
                     steps={finishSetupSteps}
-                    className="[&_ol]:flex-nowrap [&_ol]:gap-1.5 [&_li>div]:px-2 [&_li>div]:py-1 [&_li>div]:text-[11px]"
                   />
                   <p className="m-0 text-xs leading-[1.45] text-ink-muted">
                     Connect Discord, AI keys &amp; persona in your browser
@@ -899,7 +931,7 @@ export function App({
                   <Button
                     variant="primary"
                     size="sm"
-                    className="w-full font-semibold"
+                    className="w-full"
                     disabled={isBusy}
                     onClick={() =>
                       void openLink('open setup', () => bridge.openSetupWizard(), true)
@@ -910,60 +942,75 @@ export function App({
                   </Button>
                 </Card>
               )}
-              <Toolbar.Root
-                variant="plain"
+              <div
+                role="toolbar"
                 aria-label="Service controls"
-                className="grid grid-cols-2 gap-[3px] rounded-lg border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-[3px]"
+                onKeyDown={(event) => handleRovingToolbarKeyDown(event, setServiceFocusIndex)}
+                className="grid min-w-0 grid-cols-2 gap-[3px] rounded-lg border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-[3px]"
               >
                 {showStopConfirm ? (
                   <>
-                    <Toolbar.Button
+                    <button
+                      type="button"
                       key="confirm-stop"
-                      focusableWhenDisabled={false}
-                      className="h-auto rounded-md border-0 bg-danger px-2.5 py-1.5 text-xs font-semibold text-canvas transition-[background-color,color,transform,opacity] duration-120 ease-out hover:bg-danger/90 hover:text-canvas motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      tabIndex={serviceFocusIndex === 0 ? 0 : -1}
+                      onFocus={() => setServiceFocusIndex(0)}
+                      className="cursor-pointer rounded-md border-0 bg-danger px-2.5 py-1.5 text-xs font-semibold text-canvas transition-[background-color,color,transform,opacity] duration-120 ease-out hover:bg-danger/90 hover:text-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       onClick={() => void runAction('stop', () => bridge.stop())}
                     >
                       Confirm Stop
-                    </Toolbar.Button>
-                    <Toolbar.Button
+                    </button>
+                    <button
+                      type="button"
                       key="cancel-stop"
-                      focusableWhenDisabled={false}
                       autoFocus
-                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-control-segment-bg)] hover:not-disabled:text-ink hover:not-disabled:shadow-[var(--ae-control-segment-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
-                      onClick={() => setConfirmingStop(false)}
+                      tabIndex={serviceFocusIndex === 1 ? 0 : -1}
+                      onFocus={() => setServiceFocusIndex(1)}
+                      className="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-control-segment-bg)] hover:not-disabled:text-ink hover:not-disabled:shadow-[var(--ae-control-segment-shadow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      onClick={() => {
+                        setConfirmingStop(false);
+                        setServiceFocusIndex(0);
+                      }}
                     >
                       Cancel
-                    </Toolbar.Button>
+                    </button>
                   </>
                 ) : (
                   <>
-                    <Toolbar.Button
+                    <button
+                      type="button"
                       key="restart"
-                      focusableWhenDisabled={false}
-                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-control-segment-bg)] hover:not-disabled:text-ink hover:not-disabled:shadow-[var(--ae-control-segment-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      tabIndex={serviceFocusIndex === 0 ? 0 : -1}
+                      onFocus={() => setServiceFocusIndex(0)}
+                      className="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-control-segment-bg)] hover:not-disabled:text-ink hover:not-disabled:shadow-[var(--ae-control-segment-shadow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => void runAction('restart', () => bridge.restart())}
                     >
                       {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
-                    </Toolbar.Button>
-                    <Toolbar.Button
+                    </button>
+                    <button
+                      type="button"
                       key="stop"
-                      focusableWhenDisabled={false}
-                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-danger transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-danger-rgb)/0.16)] hover:not-disabled:text-danger motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      tabIndex={serviceFocusIndex === 1 ? 0 : -1}
+                      onFocus={() => setServiceFocusIndex(1)}
+                      className="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-danger transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-danger-rgb)/0.16)] hover:not-disabled:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
-                      onClick={() => setConfirmingStop(true)}
+                      onClick={() => {
+                        setServiceFocusIndex(1);
+                        setConfirmingStop(true);
+                      }}
                     >
                       {busyAction === 'stop' ? 'Stopping...' : 'Stop'}
-                    </Toolbar.Button>
+                    </button>
                   </>
                 )}
-              </Toolbar.Root>
+              </div>
             </>
           ) : (
             <Button
               variant="primary"
               size="sm"
-              className="w-full font-semibold"
+              className="w-full"
               disabled={isBusy || status.state === 'starting'}
               onClick={() => void runAction('start', () => bridge.start())}
             >
@@ -1009,7 +1056,7 @@ export function App({
             </span>
             <span>Quit Aerial</span>
           </span>
-          <Kbd size="sm" className="group-hover:text-danger" aria-hidden="true">
+          <Kbd size="sm" aria-hidden="true">
             ⌘Q
           </Kbd>
         </button>

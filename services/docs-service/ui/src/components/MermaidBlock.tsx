@@ -146,7 +146,7 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
                 <Dialog.Title>Mermaid Diagram</Dialog.Title>
                 <Dialog.Close aria-label="Close expanded diagram" />
               </Dialog.Header>
-              <Dialog.Body className="flex items-center justify-center p-6">
+              <Dialog.Body className="flex items-center justify-center">
                 <div
                   className="docs-mermaid-svg w-full overflow-x-auto"
                   data-theme={theme}

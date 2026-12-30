@@ -96,9 +96,9 @@ export function TopChrome() {
         <div className="chrome-progress col-span-full flex w-full min-w-0 flex-col items-center justify-center gap-1.5">
           <Stepper
             variant="pills"
+            size="sm"
             orientation="horizontal"
             aria-label="Setup progress"
-            className="w-full [&>ol]:justify-center [&>ol]:gap-1.5"
             steps={stepperItems}
             onStepSelect={(stepId) => {
               const target = TOP_NAV_STEPS.find((s) => String(s.targetStep) === stepId);
