@@ -13,7 +13,7 @@ APPS=(
     "services/console/ui" "services/setup-wizard/ui" "services/preview/ui"
     "services/docs-service/ui" "apps/desktop/frontend" "web/site" "web/ui/oauth"
 )
-TSX_EXTRA_ROOTS=("web/ui/src/components")
+TSX_EXTRA_ROOTS=("web/ui/src/components" "web/ui/src/lib")
 
 check_tsx_tree() {
     local root="$1" f
@@ -41,6 +41,13 @@ for app in "${APPS[@]}"; do
         fi
         check_tsx_tree "$app_src"
     fi
+    if [ -d "$app/.storybook" ]; then
+        sb_css=$(find "$app/.storybook" -type f -name '*.css' 2>/dev/null || true)
+        if [ -n "$sb_css" ]; then
+            echo "🚨 [Aerial Verify] Extra CSS files under .storybook/ are forbidden (use Tailwind + @aerial/ui): $sb_css" >&2
+            failed=1
+        fi
+    fi
     [ -f "$app/index.html" ] && { awk -v file="$app/index.html" -f "$HTML_GUARD" "$app/index.html" || failed=1; }
 done
 
@@ -51,7 +58,7 @@ done
 # Guard non-test Go files against hand-written <style> blocks or inline CSS rules.
 # Only pkg/oauthpage/page.go's single-line Vite-built CSS placeholder is permitted.
 GO_ROOTS=()
-for d in services mcp pkg; do [ -d "$d" ] && GO_ROOTS+=("$d"); done
+for d in services mcp pkg apps; do [ -d "$d" ] && GO_ROOTS+=("$d"); done
 if [ "${#GO_ROOTS[@]}" -gt 0 ]; then
     find "${GO_ROOTS[@]}" -type f -name '*.go' ! -name '*_test.go' -print0 2>/dev/null | xargs -0 -r awk '
         /^[ \t]*\/\// { next }

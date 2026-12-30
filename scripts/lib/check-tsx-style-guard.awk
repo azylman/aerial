@@ -97,6 +97,12 @@ function check_color_literals(text, str_text,    norm, norm_str, len, i, c, sc, 
                     continue
                 }
                 token = substr(norm, i, hlen + 1)
+                # web/ui/src/lib/useAerialTheme.ts is the canonical TypeScript source for
+                # <meta name="theme-color">, which requires literal hex theme colors.
+                if (file == "web/ui/src/lib/useAerialTheme.ts" && (tolower(token) == "#171324" || tolower(token) == "#ebe5da")) {
+                    i = j - 1
+                    continue
+                }
                 emit(1 + count_newlines(substr(norm, 1, i - 1)),
                     "hardcoded hex color \"" token "\" is forbidden in TSX/TS (use Tailwind theme tokens or .svg assets)")
                 i = j - 1
@@ -156,8 +162,61 @@ function check_arbitrary_radii(text,    s, off, tok, lead_len, open_pos, val) {
         val = substr(tok, open_pos + 1, length(tok) - open_pos - 1)
         if (val != "inherit") {
             emit(1 + count_newlines(substr(text, 1, off + RSTART + lead_len - 1)),
-                "arbitrary border-radius utility \"" tok "\" is forbidden in app TSX/TS (use Tailwind rounded-* scale tokens or rounded-[inherit])")
+                "arbitrary border-radius utility \"" tok "\" is forbidden in TSX/TS (use Tailwind rounded-* scale tokens or rounded-[inherit])")
         }
+        off += RSTART + RLENGTH - 1
+        s = substr(s, RSTART + RLENGTH)
+    }
+}
+
+function check_tailwind_palette(text,    pal, s, off, tok, lead_len) {
+    pal = "(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)"
+
+    s = text
+    off = 0
+    while (match(s, "(^|[^a-zA-Z0-9_-])(bg|text|border|border-[tblrxyse]|ring|ring-offset|outline|fill|stroke|from|via|to|decoration|accent|caret|divide|placeholder|shadow|drop-shadow|inset-ring|inset-shadow)-" pal "-(50|100|200|300|400|500|600|700|800|900|950)([^a-zA-Z0-9_-]|$)")) {
+        tok = substr(s, RSTART, RLENGTH)
+        lead_len = 0
+        if (substr(tok, 1, 1) ~ /[^a-zA-Z0-9_-]/) {
+            lead_len = 1
+            tok = substr(tok, 2)
+        }
+        if (substr(tok, length(tok), 1) ~ /[^a-zA-Z0-9_-]/) {
+            tok = substr(tok, 1, length(tok) - 1)
+        }
+        emit(1 + count_newlines(substr(text, 1, off + RSTART + lead_len - 1)),
+            "raw Tailwind palette color utility \"" tok "\" is forbidden in TSX/TS (use semantic @aerial/ui theme tokens)")
+        off += RSTART + RLENGTH - 1
+        s = substr(s, RSTART + RLENGTH)
+        if (off > 0 && substr(text, off, 1) ~ /[^a-zA-Z0-9_-]/) {
+            s = substr(text, off, 1) s
+            off--
+        }
+    }
+
+    s = text
+    off = 0
+    while (match(s, "var[ \t\r\n]*\\([ \t\r\n]*--color-" pal "-[a-zA-Z0-9_-]*([^a-zA-Z0-9_-]|$)")) {
+        tok = substr(s, RSTART, RLENGTH)
+        sub(/^var[ \t\r\n]*\([ \t\r\n]*/, "", tok)
+        gsub(/[^a-zA-Z0-9_-]+$/, "", tok)
+        emit(1 + count_newlines(substr(text, 1, off + RSTART - 1)),
+            "raw Tailwind palette CSS variable \"var(" tok ")\" is forbidden in TSX/TS (use semantic --ae-* tokens)")
+        off += RSTART + RLENGTH - 1
+        s = substr(s, RSTART + RLENGTH)
+    }
+}
+
+function check_dom_style_mutations(text,    s, off, tok, prop) {
+    s = text
+    off = 0
+    while (match(s, /(\.|\?\.)[ \t\r\n]*style(\.|\?\.)[ \t\r\n]*(color|background|backgroundColor|borderColor|boxShadow|fill|stroke|fontFamily)[ \t\r\n]*=([^=]|$)/)) {
+        tok = substr(s, RSTART, RLENGTH)
+        prop = tok
+        sub(/^(\.|\?\.)[ \t\r\n]*style(\.|\?\.)[ \t\r\n]*/, "", prop)
+        sub(/[ \t\r\n]*=.*$/, "", prop)
+        emit(1 + count_newlines(substr(text, 1, off + RSTART - 1)),
+            "imperative DOM style mutation \"style." prop " = ...\" is forbidden in TSX/TS (use Tailwind classes and CSS custom properties)")
         off += RSTART + RLENGTH - 1
         s = substr(s, RSTART + RLENGTH)
     }
@@ -447,10 +506,10 @@ END {
     errors = 0
     check_color_literals(clean, str_only)
     check_font_arbitrary(clean)
-    if (file !~ /^web\/ui\//) {
-        check_arbitrary_radii(clean)
-    }
+    check_arbitrary_radii(clean)
+    check_tailwind_palette(str_only)
     check_legacy_vars(clean)
     check_inline_styles(clean)
+    check_dom_style_mutations(clean)
     exit (errors > 0 ? 1 : 0)
 }

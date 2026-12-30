@@ -179,6 +179,7 @@ func NewServer(store PreviewStore, cfg config.Config, broker *Broker, logger *sl
 	mux.HandleFunc("DELETE /api/v1/previews/{slug}", s.handleDelete)
 
 	topMux := http.NewServeMux()
+	topMux.HandleFunc("GET /preview/favicon.svg", s.handleUIFavicon)
 	topMux.HandleFunc("GET /preview/_api/previews", s.handleUIPreviews)
 	topMux.HandleFunc("GET /preview/_api/previews/{slug}", s.handleUIPreview)
 	topMux.HandleFunc("GET /preview/_assets/{path...}", s.handleUIAsset)
@@ -255,6 +256,44 @@ func (s *Server) serveUIIndex(w http.ResponseWriter, r *http.Request, indexPath 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	httpkit.WriteResponse(w, r, "preview", data)
+}
+
+func (s *Server) handleUIFavicon(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.UIDir == "" {
+		http.NotFound(w, r)
+		return
+	}
+	root, err := os.OpenRoot(s.cfg.UIDir)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer httpkit.CloseWarn(root, "preview ui root")
+
+	f, err := root.Open("favicon.svg")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer httpkit.CloseWarn(f, "preview ui favicon")
+
+	info, err := f.Stat()
+	if err != nil || info.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+
+	etag, err := contentETag(f)
+	if err != nil {
+		http.Error(w, "failed to hash preview favicon", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("ETag", etag)
+	http.ServeContent(w, r, "favicon.svg", time.Time{}, f)
 }
 
 func (s *Server) handleUIAsset(w http.ResponseWriter, r *http.Request) {

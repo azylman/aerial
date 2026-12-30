@@ -991,6 +991,7 @@ func TestServer_UIAPIAndAssets(t *testing.T) {
 
 	uiDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(uiDir, "index.html"), []byte(`<!doctype html><html lang="en"><head><title>Aerial Preview</title></head><body><div id="root"></div></body></html>`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(uiDir, "favicon.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`), 0o644))
 	assetsDir := filepath.Join(uiDir, "_assets")
 	require.NoError(t, os.MkdirAll(filepath.Join(assetsDir, "sub"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, "app.js"), []byte("export const v = 1;"), 0o644))
@@ -1109,6 +1110,27 @@ func TestServer_UIAPIAndAssets(t *testing.T) {
 	require.NoError(t, err)
 	rec = httptest.NewRecorder()
 	srvNoAssets.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_assets/app.js", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
+	// favicon.svg serves from UIDir with image/svg+xml, cache headers, and content ETag.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/favicon.svg", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, `<svg xmlns="http://www.w3.org/2000/svg"></svg>`, rec.Body.String())
+	assert.Equal(t, "image/svg+xml", rec.Header().Get("Content-Type"))
+	assert.Equal(t, "public, max-age=86400", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
+	assert.Empty(t, rec.Header().Get("Last-Modified"))
+	assert.NotEmpty(t, rec.Header().Get("ETag"))
+
+	// Empty UIDir and missing favicon.svg return 404.
+	rec = httptest.NewRecorder()
+	srvEmpty.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/favicon.svg", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
+	rec = httptest.NewRecorder()
+	srvNoAssets.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/favicon.svg", http.NoBody))
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
