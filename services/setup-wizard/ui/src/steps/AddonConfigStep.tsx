@@ -1110,7 +1110,7 @@ export default function AddonConfigStep() {
                   }}
                 >
                   <span
-                    className="inline-flex size-[15px] shrink-0 items-center justify-center [&>svg]:block [&>svg]:size-[15px]"
+                    className="inline-flex size-[15px] shrink-0 items-center justify-center [&>img]:block [&>img]:size-[15px] [&>svg]:block [&>svg]:size-[15px]"
                     aria-hidden="true"
                   >
                     {icon}
