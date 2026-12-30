@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   OAuthApp,
@@ -138,6 +138,7 @@ describe('OAuthApp start screen', () => {
           { label: 'View profile', icon_key: 'user' },
           { label: 'Manage tasks', icon_key: 'check' },
           { label: 'Custom scope', icon_key: 'shield' },
+          { label: 'Unknown icon scope', icon_key: 'unknown-key' },
         ],
         raw_scopes: ['calendar.readonly', 'gmail.send'],
       }),
@@ -147,6 +148,31 @@ describe('OAuthApp start screen', () => {
     expect(screen.getByRole('heading', { name: 'Connect Google' })).toBeTruthy();
     expect(screen.getByText('work@example.com')).toBeTruthy();
     expect(screen.getByText('Aerial will be able to')).toBeTruthy();
+    const expectedScopeLabels = [
+      'Refresh tokens',
+      'Read email',
+      'Read messages',
+      'Read calendar',
+      'Read files',
+      'View profile',
+      'Manage tasks',
+      'Custom scope',
+      'Unknown icon scope',
+    ];
+    const scopeIconsByLabel = new Map<string, string>();
+    for (const label of expectedScopeLabels) {
+      const row = screen.getByText(label).closest('li');
+      const iconMarkup = row?.querySelector('svg')?.innerHTML ?? '';
+      expect(iconMarkup, `missing icon SVG for "${label}"`).not.toBe('');
+      scopeIconsByLabel.set(label, iconMarkup);
+    }
+    const knownIconMarkups = expectedScopeLabels
+      .slice(0, 8)
+      .map((label) => scopeIconsByLabel.get(label));
+    expect(new Set(knownIconMarkups).size).toBe(8);
+    expect(scopeIconsByLabel.get('Unknown icon scope')).toBe(
+      scopeIconsByLabel.get('Custom scope'),
+    );
     expect(screen.getByText('Technical details')).toBeTruthy();
     expect(screen.getByText('calendar.readonly')).toBeTruthy();
     expect(screen.getByText('gmail.send')).toBeTruthy();
@@ -170,27 +196,50 @@ describe('OAuthApp start screen', () => {
     expect(secondSubmit.defaultPrevented).toBe(true);
   });
 
-  it.each([
-    'x',
-    'twitter',
-    'github',
-    'discord',
-    'bluesky',
-    'openai',
-    'anthropic',
-    'stripe',
-    'custom-app',
-  ])('renders provider mark for %s without scopes', (providerKey) => {
-    const state = parseOAuthState(
-      JSON.stringify({
-        variant: 'start',
-        provider_key: providerKey,
-        provider_label: providerKey === 'custom-app' ? '---' : providerKey,
-      }),
-    );
-    render(<OAuthApp state={state} />);
-    expect(screen.queryByText('Aerial will be able to')).toBeNull();
-    expect(screen.getByRole('button', { name: /Continue with/i })).toBeTruthy();
+  it('renders distinct provider marks, aliases twitter to x, and falls back to initial A', () => {
+    const getProviderBadge = (providerKey: string, providerLabel: string): HTMLElement => {
+      cleanup();
+      const state = parseOAuthState(
+        JSON.stringify({
+          variant: 'start',
+          provider_key: providerKey,
+          provider_label: providerLabel,
+        }),
+      );
+      const { container } = render(<OAuthApp state={state} />);
+      expect(screen.queryByText('Aerial will be able to')).toBeNull();
+      expect(screen.getByRole('button', { name: /Continue with/i })).toBeTruthy();
+      const badges = container.querySelectorAll('section [aria-hidden="true"] > [data-tone="neutral"]');
+      const providerBadge = badges[1] as HTMLElement | undefined;
+      expect(providerBadge, `missing provider mark badge for "${providerKey}"`).toBeTruthy();
+      return providerBadge!;
+    };
+
+    const distinctBrands = [
+      'x',
+      'google',
+      'github',
+      'discord',
+      'bluesky',
+      'openai',
+      'anthropic',
+      'stripe',
+    ];
+    const markByProvider = new Map<string, string>();
+    for (const brand of distinctBrands) {
+      const badge = getProviderBadge(brand, brand);
+      const svgMarkup = badge.querySelector('svg')?.innerHTML ?? '';
+      expect(svgMarkup, `missing SVG mark for "${brand}"`).not.toBe('');
+      markByProvider.set(brand, svgMarkup);
+    }
+    expect(new Set(markByProvider.values()).size).toBe(distinctBrands.length);
+
+    const twitterBadge = getProviderBadge('twitter', 'twitter');
+    expect(twitterBadge.querySelector('svg')?.innerHTML).toBe(markByProvider.get('x'));
+
+    const fallbackBadge = getProviderBadge('custom-app', '---');
+    expect(fallbackBadge.querySelector('svg')).toBeNull();
+    expect(fallbackBadge.textContent?.trim()).toBe('A');
   });
 
   it('omits raw scopes disclosure when raw_scopes is empty', () => {
@@ -328,7 +377,7 @@ describe('OAuthApp error screen', () => {
     expect(retry.getAttribute('href')).toBe('/oauth/google/start');
   });
 
-  it('omits try-again button when try_again_url is empty or unsafe and supports theme toggle', () => {
+  it('omits try-again button when try_again_url is empty or unsafe', () => {
     const state = parseOAuthState(
       JSON.stringify({
         variant: 'error',
@@ -340,6 +389,5 @@ describe('OAuthApp error screen', () => {
     render(<OAuthApp state={state} />);
     expect(screen.queryByRole('button', { name: 'Try Again' })).toBeNull();
     expect(screen.getByText('You can close this tab or retry from Aerial.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Toggle color theme' }));
   });
 });

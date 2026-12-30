@@ -211,8 +211,9 @@ func TestWriteStart_DefaultsAndSecurityHeaders(t *testing.T) {
 	assert.NotContains(t, csp, "unsafe-inline")
 
 	body := rec.Body.String()
-	assert.Contains(t, body, `<meta name="theme-color" content="#171324">`)
-	assert.Contains(t, body, `'#ebe5da' : '#171324'`)
+	lowerBody := strings.ToLower(body)
+	assert.Equal(t, 1, strings.Count(lowerBody, "</style"))
+	assert.Equal(t, 3, strings.Count(lowerBody, "</script"))
 	assert.Contains(t, body, `<div id="root"></div>`)
 	assert.Contains(t, body, `<style nonce="`+nonce+`">`)
 	assert.Contains(t, body, `<script type="module" nonce="`+nonce+`">`)
@@ -222,12 +223,10 @@ func TestWriteStart_DefaultsAndSecurityHeaders(t *testing.T) {
 	require.Len(t, cssMatch, 2)
 	assert.NotEmpty(t, cssMatch[1])
 	assert.Contains(t, cssMatch[1], "--ae-canvas")
-	assert.NotContains(t, strings.ToLower(cssMatch[1]), "</style")
 
 	jsMatch := moduleTagRE.FindStringSubmatch(body)
 	require.Len(t, jsMatch, 2)
 	assert.NotEmpty(t, jsMatch[1])
-	assert.NotContains(t, strings.ToLower(jsMatch[1]), "</script")
 
 	state := extractState(t, body)
 	assert.Equal(t, "start", state.Variant)

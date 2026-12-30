@@ -57,6 +57,7 @@ PR_DESCRIPTION.md
 /web/ui/coverage/
 /web/ui/storybook-static/
 /web/ui/dist-pkg/
+/web/ui/oauth-dist/
 
 # Locally built code-health analyzer binary
 /scripts/code-health/code-health
