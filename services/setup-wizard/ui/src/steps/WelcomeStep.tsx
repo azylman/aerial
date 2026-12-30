@@ -1,19 +1,10 @@
-import { Button, Card, Combobox, Field } from '@aerial/ui';
+import { BrandMark, Button, Card, Combobox, Field } from '@aerial/ui';
 import { useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
 
 const TIMEZONE_OPTIONS: readonly string[] = Intl.supportedValuesOf('timeZone');
-
-const AERIAL_HERO_MARK = (
-  <svg width="36" height="27" viewBox="0 0 128 96" fill="currentColor" aria-hidden="true">
-    <polygon points="8,17.5 32.5,30.5 39,41.5 39,48 56,74.5 42,67 39,62.5 32,72.5 8,82.5 30.5,50" />
-    <polygon points="120,17.5 95.5,30.5 89,41.5 89,48 72,74.5 86,67 89,62.5 96,72.5 120,82.5 97.5,50" />
-    <polygon points="42.5,25.5 64,62 85.5,25.5 85.5,45.5 64,80.5 42.5,45.5" />
-    <polygon points="49.5,31.5 64,41 78.5,31.5 64,55.5" />
-  </svg>
-);
 
 export default function WelcomeStep() {
   const { assistantName, timezone, apiClient, setAssistantName, setTimezone, setStep } = useWizardStore(
@@ -72,7 +63,7 @@ export default function WelcomeStep() {
           className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-accent/14 text-accent"
           aria-hidden="true"
         >
-          {AERIAL_HERO_MARK}
+          <BrandMark variant="monochrome" size="lg" />
         </div>
 
         <h1
@@ -158,7 +149,6 @@ export default function WelcomeStep() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  className="rounded-full"
                   onClick={() => setEditingTimezone(false)}
                 >
                   Done
@@ -192,7 +182,7 @@ export default function WelcomeStep() {
               type="submit"
               variant="primary"
               size="touch"
-              className="rounded-full px-7"
+              className="px-7"
               disabled={saving}
             >
               {saving ? 'Saving…' : 'Get Started →'}

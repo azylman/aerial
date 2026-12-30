@@ -15,7 +15,6 @@ import {
   useWizardStore,
   type ActiveView,
   type BannerState,
-  type ThemeMode,
   type WizardStepId,
   type WizardView,
 } from '../store/wizardStore';
@@ -413,7 +412,7 @@ export interface WizardStoreSeed {
   savedAddons?: Record<string, boolean>;
   funnelPrSkipped?: boolean;
   banner?: BannerState | null;
-  theme?: ThemeMode;
+  theme?: 'dark' | 'light';
   apiClient?: SetupApiClient;
   clientOptions?: MockSetupClientOptions;
 }
@@ -446,7 +445,6 @@ function seedWizardStore(seed: WizardStoreSeed): void {
     addonDrafts: {},
     funnelPrSkipped: seed.funnelPrSkipped ?? false,
     banner: seed.banner ?? null,
-    ...(seed.theme !== undefined ? { theme: seed.theme } : {}),
     // Prevent App mount hydration and step navigation from mutating the host Storybook URL.
     hydrate: async () => undefined,
     setStep: (step) => {

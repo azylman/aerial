@@ -282,8 +282,8 @@ describe('AddonConfigStep', () => {
       ),
     ).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Account nickname'), { target: { value: 'primary' } });
-    fireEvent.click(screen.getByLabelText('Stay signed in'));
-    fireEvent.click(screen.getByLabelText('Publish posts'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Stay signed in' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Publish posts' }));
     fireEvent.click(screen.getByRole('button', { name: '+ Add X Account' }));
     expect(screen.getByText('X Account 2')).toBeTruthy();
     const xAliases = screen.getAllByLabelText('Account nickname');
@@ -452,8 +452,8 @@ describe('AddonConfigStep', () => {
     });
 
     // X minimal (uncheck default scopes)
-    fireEvent.click(screen.getByLabelText('Read posts & profile'));
-    fireEvent.click(screen.getByLabelText('Stay signed in'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Read posts & profile' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Stay signed in' }));
     fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Connect Home Assistant' })).toBeTruthy();

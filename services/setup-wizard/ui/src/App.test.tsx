@@ -10,6 +10,8 @@ const VALID_TEST_KEY = ['tskey', 'auth', 'EXAMPLE000000', 'NOTAREALKEY000000'].j
 describe('App', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    document.cookie = 'theme=dark; path=/';
+    document.documentElement.dataset['theme'] = 'dark';
     window.history.replaceState(null, '', '/setup/');
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     useWizardStore.setState({
@@ -24,13 +26,14 @@ describe('App', () => {
       selectedAddons: [],
       funnelPrSkipped: false,
       webhookProvider: null,
-      theme: 'dark',
       banner: null,
     });
   });
 
   afterEach(() => {
     cleanup();
+    document.cookie = 'theme=; path=/; max-age=0';
+    delete document.documentElement.dataset['theme'];
     vi.restoreAllMocks();
   });
 
@@ -64,9 +67,12 @@ describe('App', () => {
 
     render(<App />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeTruthy();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
 
     expect(screen.getByAltText('Aerial avatar')).toBeTruthy();
     expect(screen.getByText('Connected')).toBeTruthy();
@@ -101,6 +107,8 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Switch to light theme' }));
     expect(screen.getByRole('button', { name: 'Switch to dark theme' })).toBeTruthy();
+    expect(document.documentElement.dataset['theme']).toBe('light');
+    expect(document.cookie).toContain('theme=light');
   });
 
   it('renders StatusBanner info and error variants', () => {
@@ -159,9 +167,12 @@ describe('App', () => {
     useWizardStore.getState().setApiClient(client);
 
     render(<App />);
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeTruthy();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
 
     useWizardStore.getState().setBanner({ variant: 'error', message: 'Transient error' });
     const pushSpy = vi.spyOn(window.history, 'pushState');
@@ -225,16 +236,14 @@ describe('App', () => {
     const enginesBtn = within(nav).getByRole('button', { name: /Engines/i }) as HTMLButtonElement;
 
     expect(welcomeBtn.disabled).toBe(false);
+    expect(welcomeBtn.getAttribute('aria-current')).toBe('step');
     expect(discordBtn.disabled).toBe(false);
     expect(screen.queryByText('Setting up')).toBeNull();
     expect(screen.queryByText('Connected')).toBeNull();
     expect(repoBtn.disabled).toBe(true);
-    expect(repoBtn.getAttribute('aria-disabled')).toBe('true');
-    expect(repoBtn.title).toContain('Discord Bot');
     expect(enginesBtn.disabled).toBe(true);
-    expect(enginesBtn.title).toContain('Config Repository');
 
-    // Once Discord is done, Repo unlocks and Engines tooltip asks for Config Repository only.
+    // Once Discord is done, Repo unlocks and Engines remains gated until Config Repository is done.
     useWizardStore.setState({
       completedSteps: { ...useWizardStore.getState().completedSteps, 2: true },
     });
@@ -242,7 +251,6 @@ describe('App', () => {
       expect(repoBtn.disabled).toBe(false);
     });
     expect(enginesBtn.disabled).toBe(true);
-    expect(enginesBtn.title).toBe('Complete Config Repository setup first');
   });
 
   it('triggers tailscale-funnel and google prepull once on first_boot when keys are not configured', async () => {

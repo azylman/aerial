@@ -1,5 +1,6 @@
 import {
   Badge,
+  Banner,
   Button,
   Card,
   CopyButton,
@@ -92,8 +93,6 @@ const STEP_BADGE_BASE =
 const STEP_BADGE_IDLE = `${STEP_BADGE_BASE} border-border bg-surface text-ink-muted`;
 const STEP_BADGE_ACTIVE = `${STEP_BADGE_BASE} border-accent/65 bg-accent/18 text-accent`;
 const STEP_BADGE_DONE = `${STEP_BADGE_BASE} border-ok/55 bg-ok/16 text-ok`;
-const LIVE_WAIT_CLASS =
-  'inline-flex items-center gap-2 text-[0.82rem] leading-[1.4] text-[var(--ae-subtle-ink)]';
 
 const TERMINAL_LOGIN_STATUSES = new Set(['completed', 'failed', 'cancelled', 'error']);
 const AGY_LOGIN_WINDOW_SECONDS = 60;
@@ -693,7 +692,6 @@ export default function EnginesStep() {
                           <Button
                             variant="secondary"
                             size="sm"
-                            className="rounded-full"
                             disabled={cancellingLogin}
                             onClick={() => void handleCancelLogin(activeLogin.id)}
                           >
@@ -714,7 +712,6 @@ export default function EnginesStep() {
                           <Button
                             variant="secondary"
                             size="sm"
-                            className="rounded-full"
                             disabled={startingLoginId === selectedEngine.id}
                             onClick={() => void handleStartCLILogin(selectedEngine)}
                           >
@@ -750,7 +747,6 @@ export default function EnginesStep() {
                               <Button
                                 variant="primary"
                                 size="sm"
-                                className="rounded-full"
                                 disabled={startingLoginId === selectedEngine.id}
                                 onClick={() => void handleStartCLILogin(selectedEngine)}
                               >
@@ -768,17 +764,27 @@ export default function EnginesStep() {
                         !activeLogin.auth_url &&
                         !deviceCode &&
                         !activeLogin.needs_code) ? (
-                        <div className={LIVE_WAIT_CLASS} role="status">
-                          <Spinner size="sm" className="size-3.5 text-accent" />
-                          <span>Preparing sign-in link…</span>
-                        </div>
+                        <Banner
+                          tone="info"
+                          size="sm"
+                          role="status"
+                          aria-live="polite"
+                          icon={<Spinner size="sm" className="size-3.5 text-accent" />}
+                        >
+                          Preparing sign-in link…
+                        </Banner>
                       ) : activeLoginStatus === 'completing' ||
                         activeLoginStatus === 'verifying' ||
                         (!activeLogin.needs_code && !activeLogin.auth_url && !deviceCode) ? (
-                        <div className={LIVE_WAIT_CLASS} role="status">
-                          <Spinner size="sm" className="size-3.5 text-accent" />
-                          <span>Verifying and saving credentials…</span>
-                        </div>
+                        <Banner
+                          tone="info"
+                          size="sm"
+                          role="status"
+                          aria-live="polite"
+                          icon={<Spinner size="sm" className="size-3.5 text-accent" />}
+                        >
+                          Verifying and saving credentials…
+                        </Banner>
                       ) : activeLogin.needs_code ? (
                         <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
                           {activeLogin.auth_url ? (
@@ -853,8 +859,8 @@ export default function EnginesStep() {
                                       variant={openedAuthPage || !activeLogin.auth_url ? 'primary' : 'secondary'}
                                       className={
                                         openedAuthPage || !activeLogin.auth_url
-                                          ? 'btn-primary rounded-full'
-                                          : 'btn-secondary rounded-full'
+                                          ? 'btn-primary'
+                                          : 'btn-secondary'
                                       }
                                       disabled={submittingCode || !loginCode.trim()}
                                     >
@@ -887,7 +893,6 @@ export default function EnginesStep() {
                                   value={deviceCode}
                                   variant="secondary"
                                   size="sm"
-                                  className="rounded-full"
                                   label="Copy Code"
                                   copiedLabel="Copied"
                                   failedLabel="Copy Code"
@@ -924,10 +929,15 @@ export default function EnginesStep() {
                                   </a>
                                 </div>
                               ) : null}
-                              <div className={LIVE_WAIT_CLASS} role="status">
-                                <Spinner size="sm" className="size-3.5 text-accent" />
-                                <span>Waiting for browser approval — updates automatically</span>
-                              </div>
+                              <Banner
+                                tone="info"
+                                size="sm"
+                                role="status"
+                                aria-live="polite"
+                                icon={<Spinner size="sm" className="size-3.5 text-accent" />}
+                              >
+                                Waiting for browser approval — updates automatically
+                              </Banner>
                             </div>
                           </li>
                         </ol>
@@ -953,10 +963,15 @@ export default function EnginesStep() {
                                   </a>
                                 </div>
                               ) : null}
-                              <div className={LIVE_WAIT_CLASS} role="status">
-                                <Spinner size="sm" className="size-3.5 text-accent" />
-                                <span>Waiting for browser approval — updates automatically</span>
-                              </div>
+                              <Banner
+                                tone="info"
+                                size="sm"
+                                role="status"
+                                aria-live="polite"
+                                icon={<Spinner size="sm" className="size-3.5 text-accent" />}
+                              >
+                                Waiting for browser approval — updates automatically
+                              </Banner>
                             </div>
                           </li>
                         </ol>
@@ -970,7 +985,6 @@ export default function EnginesStep() {
                         <div className="flex flex-wrap items-center gap-2.5">
                           <Button
                             variant="primary"
-                            className="rounded-full"
                             disabled={startingLoginId === selectedEngine.id}
                             onClick={() => void handleStartCLILogin(selectedEngine)}
                           >
@@ -1077,13 +1091,12 @@ export default function EnginesStep() {
         )}
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
-          <Button variant="ghost" className="rounded-full" onClick={() => setStep(3)}>
+          <Button variant="ghost" onClick={() => setStep(3)}>
             ← Back
           </Button>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="primary"
-              className="rounded-full"
               disabled={savingEngineId !== null || (!hasConfiguredEngine && !hasPendingManualSecret)}
               title={
                 !hasConfiguredEngine && !hasPendingManualSecret

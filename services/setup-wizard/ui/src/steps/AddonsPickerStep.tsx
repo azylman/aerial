@@ -284,7 +284,6 @@ export default function AddonsPickerStep() {
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
           <Button
             variant="ghost"
-            className="rounded-full"
             onClick={() => setStep(5)}
           >
             ← Back
@@ -292,7 +291,6 @@ export default function AddonsPickerStep() {
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant={selectedCount === 0 ? 'secondary' : 'primary'}
-              className="rounded-full"
               onClick={handlePrimaryAction}
             >
               {primaryActionLabel}
