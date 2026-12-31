@@ -29,7 +29,7 @@ const EDGE_PATH_CLASS: Readonly<Record<DagEdgeTone, string>> = {
   completed: 'stroke-ok stroke-2',
   active: 'stroke-accent stroke-2',
   failed: 'stroke-danger stroke-2',
-  pending: 'stroke-ink-muted stroke-[1.85px]',
+  pending: 'stroke-ink-muted stroke-2',
 };
 
 const NODE_DONE = {

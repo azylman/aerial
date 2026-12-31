@@ -461,7 +461,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                 const isDimmed = hasSelection && !isHighlighted;
                 const edgeClass = cn(
                   'entity-edge transition-opacity duration-[160ms] ease-out motion-reduce:transition-none',
-                  isHighlighted ? 'highlighted' : isDimmed ? 'dimmed opacity-[0.22]' : 'opacity-100',
+                  isHighlighted ? 'highlighted' : isDimmed ? 'dimmed opacity-20' : 'opacity-100',
                 );
                 const markerUrl = isHighlighted ? 'url(#entity-arrow-active)' : 'url(#entity-arrow)';
                 return (
@@ -477,8 +477,8 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                       className={cn(
                         'entity-edge-path fill-none',
                         isHighlighted
-                          ? 'stroke-accent stroke-[2.5px]'
-                          : 'stroke-border stroke-[1.75px]',
+                          ? 'stroke-accent stroke-2'
+                          : 'stroke-border stroke-1',
                       )}
                       data-highlighted={isHighlighted ? 'true' : undefined}
                       data-dimmed={isDimmed ? 'true' : undefined}
@@ -518,10 +518,10 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                 const kindCls = kindClassName(entity.kind);
                 const accentFillClass = KIND_ACCENT_FILL_CLASS[normalizeEntityKind(entity.kind)] ?? 'fill-ink-muted';
                 const rectClass = isSelected
-                  ? 'entity-node-rect fill-surface-elevated stroke-accent stroke-[2.5px]'
+                  ? 'entity-node-rect fill-surface-elevated stroke-accent stroke-2'
                   : isNeighbor
-                    ? 'entity-node-rect fill-surface stroke-info stroke-[2px] group-hover:stroke-accent group-focus-visible:stroke-accent'
-                    : 'entity-node-rect fill-surface stroke-border stroke-[1.5px] group-hover:stroke-accent group-hover:stroke-[2px] group-focus-visible:stroke-accent group-focus-visible:stroke-[2px]';
+                    ? 'entity-node-rect fill-surface stroke-info stroke-2 group-hover:stroke-accent group-focus-visible:stroke-accent'
+                    : 'entity-node-rect fill-surface stroke-border stroke-1 group-hover:stroke-accent group-hover:stroke-2 group-focus-visible:stroke-accent group-focus-visible:stroke-2';
                 return (
                   <g
                     key={entity.id}
@@ -531,7 +531,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                       'entity-node group cursor-pointer outline-none transition-opacity duration-[160ms] ease-out motion-reduce:transition-none',
                       kindCls,
                       stateClass,
-                      isDimmed ? 'opacity-[0.28]' : 'opacity-100',
+                      isDimmed ? 'opacity-30' : 'opacity-100',
                     )}
                     transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}
                     role="button"
