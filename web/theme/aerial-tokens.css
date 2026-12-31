@@ -36,8 +36,8 @@
     --ae-media-ink-rgb: 255 255 255;
     /* Catppuccin Mocha (Mauve) (dark) */
     --ae-dark-canvas: #181825;
-    --ae-dark-surface: #1e1e2e;
-    --ae-dark-surface-elevated: #313244;
+    --ae-dark-surface: #313244;
+    --ae-dark-surface-elevated: #3b3d52;
     /* Translucent hairline blends over canvas/surface/elevated layers; -rgb twin is the opaque Surface1 fallback. */
     --ae-dark-border: rgba(205, 214, 244, 0.13);
     --ae-dark-ink: #cdd6f4;
@@ -53,8 +53,8 @@
     --ae-dark-red: #f38ba8;
 
     --ae-dark-canvas-rgb: 24 24 37;
-    --ae-dark-surface-rgb: 30 30 46;
-    --ae-dark-surface-elevated-rgb: 49 50 68;
+    --ae-dark-surface-rgb: 49 50 68;
+    --ae-dark-surface-elevated-rgb: 59 61 82;
     /* Opaque Surface1 twin keeps rgb(var(--ae-border-rgb) / a) symmetric with light mode (not 255 255 255). */
     --ae-dark-border-rgb: 69 71 90;
     --ae-dark-ink-rgb: 205 214 244;
@@ -230,7 +230,7 @@ html.dark,
     --ae-progress-pulse-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.42) 0%, rgb(255 255 255 / 0.12) 55%, transparent 100%);
     --ae-progress-pulse-glow-alpha: 0.62;
     --ae-progress-pulse-glow-sm-alpha: 0.44;
-    --ae-ambient-backdrop: radial-gradient(ellipse 85% 55% at 14% 6%, rgb(var(--ae-accent-rgb) / 0.14), transparent 58%), radial-gradient(ellipse 75% 50% at 90% 18%, rgb(var(--ae-danger-rgb) / 0.10), transparent 56%), radial-gradient(ellipse 80% 55% at 50% 94%, rgb(var(--ae-ok-rgb) / 0.06), transparent 60%);
+    --ae-ambient-backdrop: radial-gradient(ellipse 85% 55% at 14% 6%, rgb(var(--ae-ink-rgb) / 0.04), transparent 58%), radial-gradient(ellipse 75% 50% at 90% 18%, rgb(var(--ae-ink-rgb) / 0.04), transparent 56%), radial-gradient(ellipse 80% 55% at 50% 94%, rgb(var(--ae-ink-rgb) / 0.04), transparent 60%);
 }
 
 :root[data-theme="light"],
@@ -339,5 +339,5 @@ html.light,
     --ae-progress-pulse-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.58) 0%, rgb(255 255 255 / 0.18) 55%, transparent 100%);
     --ae-progress-pulse-glow-alpha: 0.46;
     --ae-progress-pulse-glow-sm-alpha: 0.30;
-    --ae-ambient-backdrop: radial-gradient(ellipse 85% 55% at 15% 8%, rgb(114 135 253 / 0.16), transparent 60%), radial-gradient(ellipse 75% 50% at 88% 14%, rgb(136 57 239 / 0.13), transparent 58%), radial-gradient(ellipse 80% 55% at 50% 92%, rgb(23 146 153 / 0.11), transparent 62%);
+    --ae-ambient-backdrop: radial-gradient(ellipse 85% 55% at 15% 8%, rgb(var(--ae-ink-rgb) / 0.03), transparent 60%), radial-gradient(ellipse 75% 50% at 88% 14%, rgb(var(--ae-ink-rgb) / 0.03), transparent 58%), radial-gradient(ellipse 80% 55% at 50% 92%, rgb(var(--ae-ink-rgb) / 0.03), transparent 62%);
 }

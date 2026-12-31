@@ -138,7 +138,7 @@ const TELEMETRY_COUNTS: readonly CountExpectation[] = [
   { selector: '#telemetry-view .step-panel.step-active', count: 1 },
   { selector: '#telemetry-view .step-panel.step-pending', count: 2 },
   { selector: '#telemetry-view .deploy-timer-badge', count: 4 },
-  { selector: '#telemetry-view #deploy-count-badge.text-danger', count: 1 },
+  { selector: '#telemetry-view #deploy-count-badge.bg-danger', count: 1 },
   { selector: '#telemetry-view .task-card', count: 5 },
   { selector: '#telemetry-view .overview-build-row', count: 3 },
   { selector: '#telemetry-view .overview-schedule-row', count: 4 },
