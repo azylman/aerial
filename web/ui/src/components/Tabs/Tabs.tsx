@@ -45,7 +45,7 @@ const TAB_SIZE_CLASSES: Record<TabsSize, string> = {
 const TAB_VARIANT_CLASSES: Record<TabsListVariant, string> = {
   pill: 'rounded-full',
   plain: 'rounded-full',
-  rail: 'w-full justify-start gap-2.5 rounded-lg hover:bg-surface-muted',
+  rail: 'w-full justify-start gap-2.5 rounded-lg hover:bg-surface-muted data-[active]:hover:bg-transparent data-[selected]:hover:bg-transparent',
   'bottom-bar':
     'h-auto min-h-12 flex-1 flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5 text-[11px] leading-tight touch-manipulation [-webkit-tap-highlight-color:transparent]',
 };

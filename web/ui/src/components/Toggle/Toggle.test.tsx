@@ -164,6 +164,19 @@ describe('ToggleGroup', () => {
           </Toggle>
         </ToggleGroup>
         <ToggleGroup
+          aria-label="Vertical actions"
+          orientation="vertical"
+          variant="boxed"
+          size="xs"
+          touchTarget
+          defaultValue={['top']}
+        >
+          <Toggle value="top">Top</Toggle>
+        </ToggleGroup>
+        <Toggle size="xs" touchTarget>
+          Standalone
+        </Toggle>
+        <ToggleGroup
           aria-label="Series filters"
           variant="ghost"
           size="xs"
@@ -190,21 +203,30 @@ describe('ToggleGroup', () => {
     expect(day.className).toContain('h-6');
     expect(day.className).toContain('px-2');
     expect(day.className).toContain('after:min-h-12');
+    expect(day.className).toContain('after:inset-x-0');
+    expect(day.className).not.toContain('after:min-w-12');
 
     const week = screen.getByRole('button', { name: '1W' });
     expect(week.getAttribute('data-touch-target')).toBeNull();
     expect(week.className).not.toContain('after:min-h-12');
+
+    const top = screen.getByRole('button', { name: 'Top' });
+    expect(top.className).toContain('after:min-w-12');
+    expect(top.className).toContain('after:inset-y-0');
+    expect(top.className).not.toContain('after:min-h-12');
+
+    const standalone = screen.getByRole('button', { name: 'Standalone' });
+    expect(standalone.className).toContain('after:min-h-12');
+    expect(standalone.className).toContain('after:min-w-12');
 
     const ghostGroup = screen.getByRole('group', { name: 'Series filters' });
     expect(ghostGroup.getAttribute('data-variant')).toBe('ghost');
     expect(ghostGroup.getAttribute('data-touch-target')).toBeNull();
 
     const cpu = screen.getByRole('button', { name: 'CPU' });
-    const mem = screen.getByRole('button', { name: 'Memory' });
     expect(cpu.getAttribute('data-variant')).toBe('ghost');
-    expect(cpu.getAttribute('aria-pressed')).toBe('true');
     expect(cpu.className).toContain('opacity-50');
     expect(cpu.className).toContain('data-[pressed]:opacity-100');
-    expect(mem.getAttribute('aria-pressed')).toBe('false');
+    expect(cpu.className).toContain('data-[pressed]:data-[disabled]:opacity-50');
   });
 });

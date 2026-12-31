@@ -116,9 +116,11 @@
         background-image: var(--ae-ambient-backdrop);
         background-attachment: fixed;
     }
-    * {
-        scrollbar-width: thin;
-        scrollbar-color: rgb(var(--ae-border-rgb) / 0.7) transparent;
+    @supports not selector(::-webkit-scrollbar) {
+        * {
+            scrollbar-width: thin;
+            scrollbar-color: rgb(var(--ae-border-rgb) / 0.7) transparent;
+        }
     }
     *::-webkit-scrollbar {
         width: 6px;

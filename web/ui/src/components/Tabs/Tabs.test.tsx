@@ -125,6 +125,8 @@ describe('Tabs', () => {
     expect(homeTab.className).toContain('text-xs');
     expect(homeTab.className).toContain('rounded-lg');
     expect(homeTab.className).toContain('justify-start');
+    expect(homeTab.className).toContain('data-[active]:hover:bg-transparent');
+    expect(homeTab.className).toContain('data-[selected]:hover:bg-transparent');
 
     const railIndicator = document.querySelector('.rail-indicator');
     expect(railIndicator?.getAttribute('data-variant')).toBe('rail');

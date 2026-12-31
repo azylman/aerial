@@ -10,6 +10,7 @@ interface ToggleGroupContextValue {
   variant: ToggleVariant;
   size: ToggleSize;
   touchTarget: boolean;
+  orientation: 'horizontal' | 'vertical';
 }
 
 const ToggleGroupContext = createContext<ToggleGroupContextValue | null>(null);
@@ -52,7 +53,7 @@ const TOGGLE_VARIANT_CLASSES: Record<ToggleVariant, string> = {
   boxed:
     'rounded-lg border border-transparent bg-transparent text-ink-muted hover:text-ink data-[pressed]:border-[var(--ae-control-segment-border)] data-[pressed]:bg-[var(--ae-control-segment-bg)] data-[pressed]:text-ink data-[pressed]:shadow-[var(--ae-control-segment-shadow)]',
   ghost:
-    'rounded-md border border-transparent bg-transparent text-ink-muted opacity-50 hover:bg-surface-elevated hover:text-ink hover:opacity-80 data-[pressed]:bg-surface-muted data-[pressed]:text-ink data-[pressed]:opacity-100',
+    'rounded-md border border-transparent bg-transparent text-ink-muted opacity-50 hover:bg-surface-elevated hover:text-ink hover:opacity-80 data-[pressed]:bg-surface-muted data-[pressed]:text-ink data-[pressed]:opacity-100 data-[pressed]:data-[disabled]:opacity-50',
 };
 
 const TOGGLE_SIZE_CLASSES: Record<ToggleSize, string> = {
@@ -62,8 +63,14 @@ const TOGGLE_SIZE_CLASSES: Record<ToggleSize, string> = {
   touch: 'h-12 px-4 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]',
 };
 
-const TOUCH_TARGET_CLASSES =
-  "relative touch-manipulation [-webkit-tap-highlight-color:transparent] after:absolute after:top-1/2 after:left-1/2 after:min-h-12 after:min-w-12 after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']";
+const TOUCH_TARGET_BASE_CLASSES =
+  "relative touch-manipulation [-webkit-tap-highlight-color:transparent] after:absolute after:content-['']";
+
+const TOUCH_TARGET_STANDALONE_CLASSES = `${TOUCH_TARGET_BASE_CLASSES} after:top-1/2 after:left-1/2 after:min-h-12 after:min-w-12 after:-translate-x-1/2 after:-translate-y-1/2`;
+
+const TOUCH_TARGET_HORIZONTAL_GROUP_CLASSES = `${TOUCH_TARGET_BASE_CLASSES} after:inset-x-0 after:top-1/2 after:min-h-12 after:-translate-y-1/2`;
+
+const TOUCH_TARGET_VERTICAL_GROUP_CLASSES = `${TOUCH_TARGET_BASE_CLASSES} after:inset-y-0 after:left-1/2 after:min-w-12 after:-translate-x-1/2`;
 
 function mergeClassName<S>(
   base: string,
@@ -76,13 +83,15 @@ export function ToggleGroup({
   variant = 'segmented',
   size = 'md',
   touchTarget = false,
+  orientation = 'horizontal',
   className,
   ...props
 }: ToggleGroupProps) {
   const baseClasses = cn(GROUP_BASE_CLASSES, GROUP_VARIANT_CLASSES[variant]);
   return (
-    <ToggleGroupContext.Provider value={{ variant, size, touchTarget }}>
+    <ToggleGroupContext.Provider value={{ variant, size, touchTarget, orientation }}>
       <BaseToggleGroup
+        orientation={orientation}
         data-variant={variant}
         data-size={size}
         data-touch-target={touchTarget ? 'true' : undefined}
@@ -104,11 +113,18 @@ export function Toggle({
   const resolvedVariant = variant ?? group?.variant ?? 'pill';
   const resolvedSize = size ?? group?.size ?? 'md';
   const resolvedTouchTarget = touchTarget ?? group?.touchTarget ?? false;
+  const touchTargetClasses = !resolvedTouchTarget
+    ? undefined
+    : group === null
+      ? TOUCH_TARGET_STANDALONE_CLASSES
+      : group.orientation === 'vertical'
+        ? TOUCH_TARGET_VERTICAL_GROUP_CLASSES
+        : TOUCH_TARGET_HORIZONTAL_GROUP_CLASSES;
   const baseClasses = cn(
     TOGGLE_BASE_CLASSES,
     TOGGLE_VARIANT_CLASSES[resolvedVariant],
     TOGGLE_SIZE_CLASSES[resolvedSize],
-    resolvedTouchTarget && TOUCH_TARGET_CLASSES,
+    touchTargetClasses,
   );
   return (
     <BaseToggle
