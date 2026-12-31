@@ -2,8 +2,8 @@ import { Button as BaseButton } from '@base-ui/react/button';
 import { cn } from '../../lib/cn';
 import { handleSpecularPointerMove } from '../../lib/specular';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
-export type ButtonSize = 'sm' | 'md' | 'touch';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'link';
+export type ButtonSize = 'xs' | 'sm' | 'md' | 'touch';
 
 export interface ButtonProps extends BaseButton.Props {
   variant?: ButtonVariant;
@@ -23,15 +23,18 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
     'border-transparent bg-transparent text-ink-muted hover:bg-surface-elevated hover:text-ink active:opacity-90',
   danger:
     'ae-glass-specular border-[var(--ae-control-danger-border)] bg-[var(--ae-control-danger-bg)] text-canvas shadow-[var(--ae-control-danger-shadow)] hover:scale-[1.025] hover:opacity-95 active:scale-[0.96] active:opacity-85 data-[disabled]:border-transparent data-[disabled]:bg-danger data-[disabled]:shadow-none data-[disabled]:hover:scale-100 data-[disabled]:active:scale-100 motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
+  link: 'h-auto rounded-sm border-transparent bg-transparent px-0 text-accent underline underline-offset-4 hover:opacity-80 active:opacity-70',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
+  xs: 'h-7 px-2.5 text-xs',
   sm: 'h-8 px-3 text-xs',
   md: 'h-9 px-4 text-sm',
   touch: 'h-12 px-5 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]',
 };
 
 const SPINNER_SIZE_CLASSES: Record<ButtonSize, string> = {
+  xs: 'size-3',
   sm: 'size-3.5',
   md: 'size-4',
   touch: 'size-4.5',
@@ -75,8 +78,8 @@ export function Button({
 }: ButtonProps) {
   const isDisabled = disabled || loading;
   const isFocusableWhenDisabled = focusableWhenDisabled ?? loading;
-  const composedClasses = cn(BASE_CLASSES, VARIANT_CLASSES[variant], SIZE_CLASSES[size]);
-  const trackSpecular = variant !== 'ghost' && !isDisabled;
+  const composedClasses = cn(BASE_CLASSES, SIZE_CLASSES[size], VARIANT_CLASSES[variant]);
+  const trackSpecular = variant !== 'ghost' && variant !== 'link' && !isDisabled;
 
   return (
     <BaseButton

@@ -111,4 +111,54 @@ describe('Button', () => {
     expect(button.className).toContain('[-webkit-tap-highlight-color:transparent]');
     expect(button.querySelector('svg')?.getAttribute('class')).toContain('size-4.5');
   });
+
+  it('supports xs size and link variant without specular tracking', () => {
+    const onPointerMove = vi.fn();
+    render(
+      <>
+        <Button size="xs" loading>
+          Tiny
+        </Button>
+        <Button variant="link" onPointerMove={onPointerMove}>
+          View details
+        </Button>
+        <Button variant="ghost" onPointerMove={onPointerMove}>
+          Dismiss
+        </Button>
+        <Button variant="primary" onPointerMove={onPointerMove}>
+          Confirm
+        </Button>
+      </>,
+    );
+
+    const xsBtn = screen.getByRole('button', { name: 'Tiny' });
+    expect(xsBtn.getAttribute('data-size')).toBe('xs');
+    expect(xsBtn.className).toContain('h-7');
+    expect(xsBtn.className).toContain('px-2.5');
+    expect(xsBtn.className).toContain('text-xs');
+    expect(xsBtn.querySelector('svg')?.getAttribute('class')).toContain('size-3');
+
+    const linkBtn = screen.getByRole('button', { name: 'View details' });
+    expect(linkBtn.getAttribute('data-variant')).toBe('link');
+    expect(linkBtn.className).toContain('h-auto');
+    expect(linkBtn.className).toContain('px-0');
+    expect(linkBtn.className).toContain('border-transparent');
+    expect(linkBtn.className).toContain('rounded-sm');
+    expect(linkBtn.className).toContain('underline');
+    expect(linkBtn.className).not.toContain('ae-glass-specular');
+    expect(linkBtn.className).not.toContain('h-9');
+    expect(linkBtn.className).not.toContain('rounded-full');
+
+    fireEvent.pointerMove(linkBtn, { clientX: 10, clientY: 10 });
+    expect(linkBtn.style.getPropertyValue('--ae-mx')).toBe('');
+
+    const ghostBtn = screen.getByRole('button', { name: 'Dismiss' });
+    fireEvent.pointerMove(ghostBtn, { clientX: 10, clientY: 10 });
+    expect(ghostBtn.style.getPropertyValue('--ae-mx')).toBe('');
+
+    const primaryBtn = screen.getByRole('button', { name: 'Confirm' });
+    fireEvent.pointerMove(primaryBtn, { clientX: 10, clientY: 10 });
+    expect(primaryBtn.style.getPropertyValue('--ae-mx')).not.toBe('');
+    expect(onPointerMove).toHaveBeenCalledTimes(3);
+  });
 });

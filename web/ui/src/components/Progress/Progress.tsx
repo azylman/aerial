@@ -2,8 +2,8 @@ import { createContext, useContext } from 'react';
 import { Progress as BaseProgress } from '@base-ui/react/progress';
 import { cn } from '../../lib/cn';
 
-export type ProgressSize = 'sm' | 'md';
-export type ProgressTone = 'accent' | 'ok' | 'warn' | 'danger';
+export type ProgressSize = 'xs' | 'sm' | 'md';
+export type ProgressTone = 'accent' | 'ok' | 'info' | 'warn' | 'danger';
 
 interface ProgressContextValue {
   size: ProgressSize;
@@ -35,11 +35,13 @@ export type ProgressValueProps = BaseProgress.Value.Props;
 const ROOT_CLASSES = 'flex w-full min-w-0 flex-col gap-1.5';
 
 const LABEL_SIZE_CLASSES: Record<ProgressSize, string> = {
+  xs: 'text-[11px]',
   sm: 'text-xs',
   md: 'text-sm',
 };
 
 const VALUE_SIZE_CLASSES: Record<ProgressSize, string> = {
+  xs: 'text-[11px]',
   sm: 'text-xs',
   md: 'text-sm',
 };
@@ -48,6 +50,7 @@ const TRACK_BASE_CLASSES =
   'relative w-full overflow-visible rounded-full border border-[var(--ae-control-well-border)] bg-[var(--ae-control-well-bg)] shadow-[var(--ae-control-well-shadow)] data-[indeterminate]:overflow-hidden';
 
 const TRACK_SIZE_CLASSES: Record<ProgressSize, string> = {
+  xs: 'h-1',
   sm: 'h-1.5',
   md: 'h-2.5',
 };
@@ -60,6 +63,7 @@ const INDICATOR_TONE_CLASSES: Record<ProgressSize, Record<ProgressTone, string>>
     accent:
       'bg-accent shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-alpha))]',
     ok: 'bg-ok shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-ok-rgb)/var(--ae-control-fill-glow-alpha))]',
+    info: 'bg-info shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-info-rgb)/var(--ae-control-fill-glow-alpha))]',
     warn: 'bg-warn shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-warn-rgb)/var(--ae-control-fill-glow-alpha))]',
     danger:
       'bg-danger shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-danger-rgb)/var(--ae-control-fill-glow-alpha))]',
@@ -68,9 +72,19 @@ const INDICATOR_TONE_CLASSES: Record<ProgressSize, Record<ProgressTone, string>>
     accent:
       'bg-accent shadow-[var(--ae-control-fill-rim),0_0_8px_-1px_rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
     ok: 'bg-ok shadow-[var(--ae-control-fill-rim),0_0_8px_-1px_rgb(var(--ae-ok-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
+    info: 'bg-info shadow-[var(--ae-control-fill-rim),0_0_8px_-1px_rgb(var(--ae-info-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
     warn: 'bg-warn shadow-[var(--ae-control-fill-rim),0_0_8px_-1px_rgb(var(--ae-warn-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
     danger:
       'bg-danger shadow-[var(--ae-control-fill-rim),0_0_8px_-1px_rgb(var(--ae-danger-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
+  },
+  xs: {
+    accent:
+      'bg-accent shadow-[var(--ae-control-fill-rim),0_0_6px_-1px_rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
+    ok: 'bg-ok shadow-[var(--ae-control-fill-rim),0_0_6px_-1px_rgb(var(--ae-ok-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
+    info: 'bg-info shadow-[var(--ae-control-fill-rim),0_0_6px_-1px_rgb(var(--ae-info-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
+    warn: 'bg-warn shadow-[var(--ae-control-fill-rim),0_0_6px_-1px_rgb(var(--ae-warn-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
+    danger:
+      'bg-danger shadow-[var(--ae-control-fill-rim),0_0_6px_-1px_rgb(var(--ae-danger-rgb)/var(--ae-control-fill-glow-sm-alpha))]',
   },
 };
 
@@ -78,14 +92,23 @@ const HALO_TONE_CLASSES: Record<ProgressSize, Record<ProgressTone, string>> = {
   md: {
     accent: 'shadow-[0_0_18px_2px_rgb(var(--ae-accent-rgb)/var(--ae-progress-pulse-glow-alpha))]',
     ok: 'shadow-[0_0_18px_2px_rgb(var(--ae-ok-rgb)/var(--ae-progress-pulse-glow-alpha))]',
+    info: 'shadow-[0_0_18px_2px_rgb(var(--ae-info-rgb)/var(--ae-progress-pulse-glow-alpha))]',
     warn: 'shadow-[0_0_18px_2px_rgb(var(--ae-warn-rgb)/var(--ae-progress-pulse-glow-alpha))]',
     danger: 'shadow-[0_0_18px_2px_rgb(var(--ae-danger-rgb)/var(--ae-progress-pulse-glow-alpha))]',
   },
   sm: {
     accent: 'shadow-[0_0_12px_1px_rgb(var(--ae-accent-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
     ok: 'shadow-[0_0_12px_1px_rgb(var(--ae-ok-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
+    info: 'shadow-[0_0_12px_1px_rgb(var(--ae-info-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
     warn: 'shadow-[0_0_12px_1px_rgb(var(--ae-warn-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
     danger: 'shadow-[0_0_12px_1px_rgb(var(--ae-danger-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
+  },
+  xs: {
+    accent: 'shadow-[0_0_8px_1px_rgb(var(--ae-accent-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
+    ok: 'shadow-[0_0_8px_1px_rgb(var(--ae-ok-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
+    info: 'shadow-[0_0_8px_1px_rgb(var(--ae-info-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
+    warn: 'shadow-[0_0_8px_1px_rgb(var(--ae-warn-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
+    danger: 'shadow-[0_0_8px_1px_rgb(var(--ae-danger-rgb)/var(--ae-progress-pulse-glow-sm-alpha))]',
   },
 };
 

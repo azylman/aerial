@@ -1,11 +1,13 @@
-import { createContext, useContext, type ComponentPropsWithRef } from 'react';
+import { createContext, useContext, type ComponentPropsWithRef, type ReactElement } from 'react';
+import { useRender } from '@base-ui/react/use-render';
 import { cn } from '../../lib/cn';
 
 export type CardVariant = 'default' | 'recessed' | 'inset';
 export type CardElevation = 'sm' | 'md';
 export type CardSize = 'sm' | 'md';
-export type CardPadding = 'none' | 'sm' | 'md' | 'lg';
+export type CardPadding = 'none' | 'xs' | 'sm' | 'md' | 'lg';
 export type CardTone = 'default' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
+export type CardSurface = 'default' | 'soft';
 
 const CardSizeContext = createContext<CardSize>('md');
 
@@ -15,8 +17,10 @@ export interface CardProps extends ComponentPropsWithRef<'div'> {
   size?: CardSize;
   padding?: CardPadding;
   tone?: CardTone;
+  surface?: CardSurface;
   interactive?: boolean;
   selected?: boolean;
+  render?: ReactElement;
 }
 
 export interface CardHeaderProps extends ComponentPropsWithRef<'div'> {
@@ -50,6 +54,7 @@ const SIZE_TEXT_CLASSES: Record<CardSize, string> = {
 
 const PADDING_CLASSES: Record<CardPadding, string> = {
   none: 'gap-0 p-0',
+  xs: 'gap-2 p-2.5',
   sm: 'gap-3 p-3.5',
   md: 'gap-4 p-5',
   lg: 'gap-5 p-6 sm:p-8',
@@ -62,6 +67,15 @@ const TONE_CLASSES: Record<CardTone, string> = {
   info: 'border-info-border',
   warn: 'border-warn-border',
   danger: 'border-danger-border',
+};
+
+const SOFT_SURFACE_CLASSES: Record<CardTone, string> = {
+  default: '',
+  accent: 'bg-accent-soft',
+  ok: 'bg-ok-soft',
+  info: 'bg-info-soft',
+  warn: 'bg-warn-soft',
+  danger: 'bg-danger-soft',
 };
 
 const INTERACTIVE_HOVER_BORDER_CLASSES: Record<CardTone, string> = {
@@ -89,45 +103,54 @@ export function Card({
   size = 'md',
   padding,
   tone = 'default',
+  surface = 'default',
   interactive = false,
   selected = false,
+  render,
   className,
   children,
   ...props
 }: CardProps) {
   const resolvedPadding = padding ?? size;
-
-  return (
-    <CardSizeContext.Provider value={size}>
-      <div
-        data-variant={variant}
-        data-elevation={elevation}
-        data-size={size}
-        data-padding={resolvedPadding}
-        data-tone={tone}
-        data-interactive={interactive ? 'true' : undefined}
-        data-selected={selected ? 'true' : undefined}
-        className={cn(
-          'relative flex min-w-0 flex-col overflow-hidden border',
-          VARIANT_CLASSES[variant],
-          variant === 'default' && ELEVATION_CLASSES[elevation],
-          SIZE_TEXT_CLASSES[size],
-          PADDING_CLASSES[resolvedPadding],
-          TONE_CLASSES[tone],
-          interactive &&
-            cn(
-              'transition-[border-color,box-shadow] duration-150 ease-out',
-              INTERACTIVE_HOVER_BORDER_CLASSES[tone],
-            ),
-          selected && 'border-accent ring-1 ring-accent',
-          className,
-        )}
-        {...props}
-      >
-        {children}
-      </div>
-    </CardSizeContext.Provider>
+  const isNativeInteractive = render?.type === 'button' || render?.type === 'a';
+  const cardClassName = cn(
+    'relative flex min-w-0 flex-col overflow-hidden border',
+    VARIANT_CLASSES[variant],
+    variant === 'default' && ELEVATION_CLASSES[elevation],
+    SIZE_TEXT_CLASSES[size],
+    PADDING_CLASSES[resolvedPadding],
+    TONE_CLASSES[tone],
+    surface === 'soft' && SOFT_SURFACE_CLASSES[tone],
+    (interactive || isNativeInteractive) &&
+      'cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
+    interactive &&
+      cn(
+        'transition-[border-color,box-shadow] duration-150 ease-out',
+        INTERACTIVE_HOVER_BORDER_CLASSES[tone],
+      ),
+    selected && 'border-accent ring-1 ring-accent',
+    className,
   );
+
+  const element = useRender({
+    defaultTagName: 'div',
+    ...(render !== undefined ? { render } : {}),
+    props: {
+      'data-variant': variant,
+      'data-elevation': elevation,
+      'data-size': size,
+      'data-padding': resolvedPadding,
+      'data-tone': tone,
+      'data-surface': surface,
+      'data-interactive': interactive ? 'true' : undefined,
+      'data-selected': selected ? 'true' : undefined,
+      className: cardClassName,
+      ...(children !== undefined ? { children } : {}),
+      ...props,
+    },
+  });
+
+  return <CardSizeContext.Provider value={size}>{element}</CardSizeContext.Provider>;
 }
 
 export function CardHeader({ size, className, children, ...props }: CardHeaderProps) {

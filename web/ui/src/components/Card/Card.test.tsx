@@ -1,6 +1,6 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   Card,
   CardBody,
@@ -99,6 +99,7 @@ describe('Card', () => {
 
   it.each<[CardPadding, string]>([
     ['none', 'gap-0 p-0'],
+    ['xs', 'gap-2 p-2.5'],
     ['sm', 'gap-3 p-3.5'],
     ['md', 'gap-4 p-5'],
     ['lg', 'gap-5 p-6 sm:p-8'],
@@ -150,5 +151,77 @@ describe('Card', () => {
     expect(bodyRef.current?.className).toContain('c-body');
     expect(footerRef.current?.getAttribute('data-size')).toBe('sm');
     expect(footerRef.current?.className).toContain('c-foot');
+  });
+
+  it('supports surface="soft" tinted backgrounds when a tone is set', () => {
+    render(
+      <>
+        <Card data-testid="soft-default" surface="soft">
+          Neutral
+        </Card>
+        <Card data-testid="soft-danger" surface="soft" tone="danger">
+          Alert
+        </Card>
+      </>,
+    );
+
+    const neutral = screen.getByTestId('soft-default');
+    expect(neutral.getAttribute('data-surface')).toBe('soft');
+    expect(neutral.className).toContain('bg-[var(--ae-glass-card)]');
+
+    const danger = screen.getByTestId('soft-danger');
+    expect(danger.getAttribute('data-surface')).toBe('soft');
+    expect(danger.className).toContain('bg-danger-soft');
+    expect(danger.className).toContain('border-danger-border');
+    expect(danger.className).not.toContain('bg-[var(--ae-glass-card)]');
+  });
+
+  it('supports polymorphic render prop for native buttons, links, and generic elements', () => {
+    const onClick = vi.fn();
+    const buttonRef = createRef<HTMLButtonElement>();
+    render(
+      <>
+        <Card
+          interactive
+          padding="xs"
+          render={<button ref={buttonRef} type="button" onClick={onClick} className="btn-inner" />}
+          className="btn-outer"
+        >
+          Open build
+        </Card>
+        <Card render={<a href="/builds/1" />}>Build link</Card>
+        <Card data-testid="section-card" render={<section />}>
+          Section card
+        </Card>
+      </>,
+    );
+
+    const button = screen.getByRole('button', { name: 'Open build' });
+    expect(button.tagName).toBe('BUTTON');
+    expect(button.getAttribute('type')).toBe('button');
+    expect(buttonRef.current).toBe(button);
+    expect(button.className).toContain('btn-inner');
+    expect(button.className).toContain('btn-outer');
+    expect(button.className).toContain('cursor-pointer');
+    expect(button.className).toContain('text-left');
+    expect(button.className).toContain('focus-visible:ring-2');
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    const link = screen.getByRole('link', { name: 'Build link' });
+    expect(link.tagName).toBe('A');
+    expect(link.getAttribute('href')).toBe('/builds/1');
+    expect(link.className).toContain('cursor-pointer');
+    expect(link.className).toContain('focus-visible:ring-2');
+
+    const section = screen.getByTestId('section-card');
+    expect(section.tagName).toBe('SECTION');
+    expect(section.className).not.toContain('cursor-pointer');
+  });
+
+  it('preserves render element children when Card children is omitted', () => {
+    render(<Card render={<a href="/docs">Docs</a>} />);
+    const link = screen.getByRole('link', { name: 'Docs' });
+    expect(link.textContent).toBe('Docs');
   });
 });

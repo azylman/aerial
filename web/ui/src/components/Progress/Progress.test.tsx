@@ -130,4 +130,29 @@ describe('Progress', () => {
     expect(document.querySelector('.track-override')?.getAttribute('data-size')).toBe('sm');
     expect(document.querySelector('.ind-override')?.getAttribute('data-tone')).toBe('ok');
   });
+
+  it('supports xs size and info tone across all progress class maps', () => {
+    render(
+      <Progress.Root value={50} size="xs" tone="info">
+        <Progress.Label className="xs-label">Indexing</Progress.Label>
+        <Progress.Value className="xs-value" />
+        <Progress.Track className="xs-track">
+          <Progress.Indicator className="xs-indicator" />
+        </Progress.Track>
+      </Progress.Root>,
+    );
+
+    const bar = screen.getByRole('progressbar', { name: 'Indexing' });
+    expect(bar.getAttribute('data-size')).toBe('xs');
+    expect(bar.getAttribute('data-tone')).toBe('info');
+    expect(document.querySelector('.xs-label')?.className).toContain('text-[11px]');
+    expect(document.querySelector('.xs-value')?.className).toContain('text-[11px]');
+    expect(document.querySelector('.xs-track')?.className).toContain('h-1');
+
+    const indicator = document.querySelector('.xs-indicator');
+    expect(indicator?.className).toContain('bg-info');
+    expect(indicator?.className).toContain('--ae-info-rgb');
+    const halo = indicator?.querySelector('.ae-progress-pulse-halo');
+    expect(halo?.className).toContain('--ae-info-rgb');
+  });
 });
