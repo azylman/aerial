@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Banner, Button, CopyButton, Drawer, EmptyState, Spinner, Toolbar } from '@aerial/ui';
+import { Banner, Button, CodeBlock, CopyButton, Drawer, EmptyState, Spinner, Toolbar } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 24;
@@ -154,15 +154,18 @@ export default function LogDrawer({
                 <span className="break-words">{logsState.message}</span>
               </Banner>
             ) : logsState.kind === 'ready' && logsState.lines.length > 0 ? (
-              <pre
-                ref={logOutputRef}
-                role="log"
-                aria-label="Log output"
-                className="m-0 max-h-[200px] overflow-auto overscroll-contain rounded-md border border-border bg-scrim p-2 font-mono text-xs leading-snug break-words whitespace-pre-wrap tabular-nums"
-                onScroll={handleLogScroll}
-              >
-                {logText}
-              </pre>
+              <CodeBlock
+                code={logText}
+                copyable={false}
+                wrap
+                maxHeight={200}
+                preRef={logOutputRef}
+                preProps={{
+                  role: 'log',
+                  'aria-label': 'Log output',
+                  onScroll: handleLogScroll,
+                }}
+              />
             ) : (
               <EmptyState
                 variant="inline"

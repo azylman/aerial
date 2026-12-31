@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Banner, Button, Card, IconBadge, Kbd, Spinner, StatusDot, Stepper, cn, type StepperItem } from '@aerial/ui';
+import { AppHeader, Banner, Button, Card, Icon, IconBadge, Kbd, Spinner, StatusDot, Stepper, cn, type StepperItem } from '@aerial/ui';
 import aerialLogoTile from './assets/aerial-logo-tile.svg';
 import { defaultDesktopBridge } from './bridge';
 import { ProgressBanner } from './components/ProgressBanner';
@@ -27,72 +27,17 @@ const LOGO_ICON = (
   <img src={aerialLogoTile} alt="" width={24} height={24} aria-hidden="true" className="shrink-0" />
 );
 
-const CONSOLE_GRID_ICON = (
-  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <rect x="2" y="2" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
-    <rect x="9" y="2" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
-    <rect x="2" y="9" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
-    <rect x="9" y="9" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
-  </svg>
-);
+const CONSOLE_GRID_ICON = <Icon name="grid" size={14} strokeWidth={1.75} />;
 
-const DISCORD_CHAT_ICON = (
-  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M3 3.5h10a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 12H7.2l-2.9 2.1c-.4.3-.9 0-.9-.5V12H3a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 3 3.5Z"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+const DISCORD_CHAT_ICON = <Icon name="chat" size={14} strokeWidth={1.75} />;
 
-const EXTERNAL_ARROW_ICON = (
-  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M5.5 10.5 11 5m0 0H6.5M11 5v4.5"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+const EXTERNAL_ARROW_ICON = <Icon name="external" size={12} strokeWidth={1.75} />;
 
-const PLUG_ICON = (
-  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.25a3.5 3.5 0 0 1-7 0V5.5ZM8 11.25V14"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+const PLUG_ICON = <Icon name="plug" size={14} strokeWidth={1.75} />;
 
-const SETTINGS_GEAR_ICON = (
-  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <circle cx="8" cy="8" r="2.2" stroke="currentColor" strokeWidth="1.35" />
-    <path
-      d="M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l1 1M11.1 11.1l1 1M12.1 3.9l-1 1M4.9 11.1l-1 1"
-      stroke="currentColor"
-      strokeWidth="1.35"
-      strokeLinecap="round"
-    />
-  </svg>
-);
+const SETTINGS_GEAR_ICON = <Icon name="settings" size={14} strokeWidth={1.75} />;
 
-const POWER_ICON = (
-  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M8 2.5v5M11.2 4.3a4.8 4.8 0 1 1-6.4 0"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-    />
-  </svg>
-);
+const POWER_ICON = <Icon name="power" size={14} strokeWidth={1.75} />;
 
 function handleRovingToolbarKeyDown(
   event: ReactKeyboardEvent<HTMLDivElement>,
@@ -168,31 +113,38 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
       : STATE_LABELS[statusState];
 
   return (
-    <header className="flex items-center justify-between gap-2">
-      <div className="flex min-w-0 items-center gap-2">
-        {LOGO_ICON}
-        <h1 className="m-0 text-sm font-semibold tracking-tight">Aerial</h1>
+    <AppHeader
+      variant="transparent"
+      sticky={false}
+      blur={false}
+      className="-mx-4 w-auto sm:-mx-5"
+    >
+      <div className="flex w-full items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          {LOGO_ICON}
+          <h1 className="m-0 text-sm font-semibold tracking-tight">Aerial</h1>
+        </div>
+        <span
+          className="inline-flex shrink-0 items-center gap-1.5 py-0.5 text-xs font-medium text-ink-muted"
+          data-state={badgeState}
+          role="status"
+        >
+          <StatusDot
+            tone={
+              badgeState === 'running'
+                ? 'ok'
+                : badgeState === 'starting'
+                  ? 'warn'
+                  : badgeState === 'error'
+                    ? 'danger'
+                    : 'neutral'
+            }
+            size="sm"
+          />
+          <span>{badgeLabel}</span>
+        </span>
       </div>
-      <span
-        className="inline-flex shrink-0 items-center gap-1.5 py-0.5 text-xs font-medium text-ink-muted"
-        data-state={badgeState}
-        role="status"
-      >
-        <StatusDot
-          tone={
-            badgeState === 'running'
-              ? 'ok'
-              : badgeState === 'starting'
-                ? 'warn'
-                : badgeState === 'error'
-                  ? 'danger'
-                  : 'neutral'
-          }
-          size="sm"
-        />
-        <span>{badgeLabel}</span>
-      </span>
-    </header>
+    </AppHeader>
   );
 }
 
