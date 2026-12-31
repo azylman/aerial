@@ -172,4 +172,70 @@ describe('Slider', () => {
     expect(defaultTrack?.className).toContain('border-[var(--ae-control-well-border)]');
     expect(defaultTrack?.className).toContain('shadow-[var(--ae-control-well-shadow)]');
   });
+
+  it('defaults to accent tone and supports danger tone on root, indicator, and thumb', () => {
+    render(
+      <>
+        <Slider.Root defaultValue={50} className="accent-root">
+          <Slider.Label>Default Accent</Slider.Label>
+          <Slider.Control>
+            <Slider.Track>
+              <Slider.Indicator className="accent-indicator" />
+              <Slider.Thumb className="accent-thumb" />
+            </Slider.Track>
+          </Slider.Control>
+        </Slider.Root>
+        <Slider.Root defaultValue={75} tone="danger" className="danger-root">
+          <Slider.Label>Danger Limit</Slider.Label>
+          <Slider.Control>
+            <Slider.Track>
+              <Slider.Indicator className="danger-indicator" />
+              <Slider.Thumb className="danger-thumb" />
+            </Slider.Track>
+          </Slider.Control>
+        </Slider.Root>
+        <Slider.Root defaultValue={30} className="override-root">
+          <Slider.Label>Override Indicator</Slider.Label>
+          <Slider.Control>
+            <Slider.Track>
+              <Slider.Indicator tone="danger" className="override-indicator" />
+              <Slider.Thumb className="override-thumb" />
+            </Slider.Track>
+          </Slider.Control>
+        </Slider.Root>
+      </>,
+    );
+
+    const accentRoot = document.querySelector('.accent-root');
+    const accentIndicator = document.querySelector('.accent-indicator');
+    const accentThumb = document.querySelector('.accent-thumb');
+    expect(accentRoot?.getAttribute('data-tone')).toBe('accent');
+    expect(accentIndicator?.getAttribute('data-tone')).toBe('accent');
+    expect(accentIndicator?.className).toContain('bg-accent');
+    expect(accentIndicator?.className).toContain('rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-alpha))');
+    expect(accentIndicator?.className).toContain('bg-[image:var(--ae-control-fill-sheen)]');
+    expect(accentThumb?.getAttribute('data-tone')).toBe('accent');
+    expect(accentThumb?.className).toContain('focus-visible:ring-accent');
+    expect(accentThumb?.className).not.toContain('focus-visible:ring-danger');
+
+    const dangerRoot = document.querySelector('.danger-root');
+    const dangerIndicator = document.querySelector('.danger-indicator');
+    const dangerThumb = document.querySelector('.danger-thumb');
+    expect(dangerRoot?.getAttribute('data-tone')).toBe('danger');
+    expect(dangerIndicator?.getAttribute('data-tone')).toBe('danger');
+    expect(dangerIndicator?.className).toContain('bg-danger');
+    expect(dangerIndicator?.className).toContain('rgb(var(--ae-danger-rgb)/var(--ae-control-fill-glow-alpha))');
+    expect(dangerIndicator?.className).toContain('bg-[image:var(--ae-control-fill-sheen)]');
+    expect(dangerIndicator?.className).not.toContain('bg-accent');
+    expect(dangerThumb?.getAttribute('data-tone')).toBe('danger');
+    expect(dangerThumb?.className).toContain('focus-visible:ring-danger');
+    expect(dangerThumb?.className).not.toContain('focus-visible:ring-accent');
+
+    const overrideIndicator = document.querySelector('.override-indicator');
+    const overrideThumb = document.querySelector('.override-thumb');
+    expect(overrideIndicator?.getAttribute('data-tone')).toBe('danger');
+    expect(overrideIndicator?.className).toContain('bg-danger');
+    expect(overrideThumb?.getAttribute('data-tone')).toBe('accent');
+    expect(overrideThumb?.className).toContain('focus-visible:ring-accent');
+  });
 });

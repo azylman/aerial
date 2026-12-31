@@ -11,6 +11,11 @@ const LEGACY_ALIAS_RE =
 const LEGACY_CLASS_RE = /\.(cyber-input|cat-pill|summary-card)(?=[^a-zA-Z0-9_-]|$)/g;
 const IMPORTANT_RE = /!\s*important(?=[^a-z0-9_-]|$)/gi;
 const AE_SELECTOR_RE = /\.ae-[a-zA-Z0-9_-]+/g;
+const PRIVATE_AE_VAR_RE =
+  /var\s*\(\s*(--ae-(?:glass|control|progress)-[a-zA-Z0-9_-]+)(?=[^a-zA-Z0-9_-]|$)/gi;
+const UI_SLOT_SELECTOR_RE = /\[\s*data-slot(?=[\s=~|^$*\]])/gi;
+const THEME_BRANCH_SELECTOR_RE =
+  /\[\s*data-theme\s*[~|^$*]?=|\.(?:dark|light)(?=$|[^a-zA-Z0-9_-])/i;
 const CUSTOM_PROP_DECL_RE = /(^|[^a-zA-Z0-9_-])(--[a-zA-Z0-9_-]+)\s*:/g;
 const COLOR_FN_RE =
   /(^|[^a-z0-9_-])((?:rgb|rgba|hsl|hsla|oklch|oklab|lch|lab)\s*\(\s*(?:[0-9]|\.[0-9]))/gi;
@@ -20,6 +25,7 @@ const REDUCED_MOTION_RE = /^@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*
 interface BlockContext {
   readonly isHtmlOrBody: boolean;
   readonly isTokenOwnerSelector: boolean;
+  readonly isThemeBranchSelector: boolean;
   readonly isReducedMotion: boolean;
   readonly isPropertyRule: boolean;
   readonly isKeyframes: boolean;
@@ -123,6 +129,12 @@ function isHiddenPreflightPrelude(prelude: string): boolean {
   return HIDDEN_PREFLIGHT_RE.test(prelude);
 }
 
+function isThemeBranchSelectorPrelude(prelude: string): boolean {
+  const lower = prelude.trim().toLowerCase();
+  if (!lower || lower.startsWith('@')) return false;
+  return THEME_BRANCH_SELECTOR_RE.test(lower);
+}
+
 function isSafeTailwindZeroHex(
   token: string,
   declProp: string,
@@ -208,6 +220,33 @@ function checkLegacyClasses(file: string, text: string, baseLine: number, out: L
   }
 }
 
+function checkPrivateAeVars(file: string, text: string, baseLine: number, out: LintViolation[]): void {
+  PRIVATE_AE_VAR_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = PRIVATE_AE_VAR_RE.exec(text)) !== null) {
+    const token = match[1]!;
+    out.push({
+      file,
+      line: baseLine + countNewlines(text.slice(0, match.index)),
+      rule: 'css-private-ae-var',
+      message: `private @aerial/ui CSS variable "${token}" is forbidden in app CSS (use public semantic --ae-* tokens)`,
+    });
+  }
+}
+
+function checkUiSlotSelectors(file: string, prelude: string, baseLine: number, out: LintViolation[]): void {
+  UI_SLOT_SELECTOR_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = UI_SLOT_SELECTOR_RE.exec(prelude)) !== null) {
+    out.push({
+      file,
+      line: baseLine + countNewlines(prelude.slice(0, match.index)),
+      rule: 'css-ui-slot-override',
+      message: 'selector targeting internal "[data-slot...]" is forbidden in app CSS (use @aerial/ui props/variants)',
+    });
+  }
+}
+
 function checkImportant(file: string, text: string, baseLine: number, rule: string, out: LintViolation[]): void {
   IMPORTANT_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -275,6 +314,8 @@ function nextContext(prelude: string, stack: readonly BlockContext[]): BlockCont
     Boolean(parent?.isReducedMotion) || isReducedMotionPrelude(trimmed);
   const isTokenOwner =
     Boolean(parent?.isTokenOwnerSelector) || isTokenOwnerSelector(trimmed);
+  const isThemeBranchSelector =
+    Boolean(parent?.isThemeBranchSelector) || isThemeBranchSelectorPrelude(trimmed);
   const isPropertyRule =
     Boolean(parent?.isPropertyRule) || /^@property\b/i.test(trimmed);
   const isKeyframes =
@@ -288,6 +329,7 @@ function nextContext(prelude: string, stack: readonly BlockContext[]): BlockCont
   return {
     isHtmlOrBody,
     isTokenOwnerSelector: isTokenOwner,
+    isThemeBranchSelector,
     isReducedMotion,
     isPropertyRule,
     isKeyframes,
@@ -303,6 +345,7 @@ function checkApply(file: string, text: string, baseLine: number, out: LintViola
   const colorBody = body.replace(/_/g, ' ');
 
   checkLegacyAliases(file, body, bodyLine, out);
+  checkPrivateAeVars(file, body, bodyLine, out);
   checkColorLiterals(file, colorBody, bodyLine, 'css-color-literal', '@apply', false, false, out);
   checkImportant(file, body, bodyLine, 'css-important', out);
 
@@ -357,6 +400,7 @@ export function lintSourceCss(file: string, content: string): LintViolation[] {
             message: `custom ".ae-*" selector "${match[0]}" is forbidden in app CSS (owned by @aerial/ui)`,
           });
         }
+        checkUiSlotSelectors(file, prelude, line, out);
         checkLegacyClasses(file, prelude, line, out);
       }
       checkLegacyAliases(file, prelude, line, out);
@@ -366,7 +410,16 @@ export function lintSourceCss(file: string, content: string): LintViolation[] {
     (stmt, line, stack) => {
       const trimmed = stmt.trim();
       if (!trimmed) return;
+      const top = stack[stack.length - 1];
       if (trimmed.startsWith('@')) {
+        if (top?.isThemeBranchSelector && /^\s*@apply\b/i.test(stmt)) {
+          out.push({
+            file,
+            line,
+            rule: 'css-theme-selector-override',
+            message: '@apply inside a manual theme selector ("[data-theme=...]", ".dark", ".light") is forbidden (only color-scheme is allowed; use semantic --ae-* tokens)',
+          });
+        }
         checkApply(file, stmt, line, out);
         return;
       }
@@ -385,6 +438,7 @@ export function lintSourceCss(file: string, content: string): LintViolation[] {
       }
 
       checkLegacyAliases(file, stmt, line, out);
+      checkPrivateAeVars(file, stmt, line, out);
       checkLegacyClasses(file, stmt, line, out);
       checkImportant(file, stmt, line, 'css-important', out);
 
@@ -395,7 +449,24 @@ export function lintSourceCss(file: string, content: string): LintViolation[] {
         const valLine = line + countNewlines(stmt.slice(0, colonIdx + 1));
         checkColorLiterals(file, val, valLine, 'css-color-literal', prop, false, false, out);
 
-        const top = stack[stack.length - 1];
+        if (top?.isThemeBranchSelector && prop !== 'color-scheme') {
+          out.push({
+            file,
+            line,
+            rule: 'css-theme-selector-override',
+            message: `declaration "${prop}" inside a manual theme selector ("[data-theme=...]", ".dark", ".light") is forbidden (only color-scheme is allowed; use semantic --ae-* tokens)`,
+          });
+        }
+
+        if (top?.isHtmlOrBody && prop === 'letter-spacing') {
+          out.push({
+            file,
+            line,
+            rule: 'css-body-typography-override',
+            message: 'body/html "letter-spacing" override is forbidden (owned globally by @aerial/ui theme.css)',
+          });
+        }
+
         if (top?.isHtmlOrBody && (prop === 'background-image' || prop === 'background')) {
           const ambMatch = /var\s*\(\s*--ae-ambient-backdrop(?=[^a-z0-9_-]|$)/i.exec(val);
           if (ambMatch) {

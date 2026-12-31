@@ -223,6 +223,7 @@ export {
   type SliderRootProps,
   type SliderSize,
   type SliderThumbProps,
+  type SliderTone,
   type SliderTrackProps,
   type SliderTrackVariant,
   type SliderValueProps,
