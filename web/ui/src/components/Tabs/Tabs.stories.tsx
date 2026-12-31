@@ -76,3 +76,43 @@ export const Touch: Story = {
     </Tabs.Root>
   ),
 };
+
+export const Rail: Story = {
+  render: () => (
+    <Tabs.Root defaultValue="overview" orientation="vertical" size="sm" className="max-w-lg">
+      <Tabs.List variant="rail" aria-label="Navigation rail" className="w-44">
+        <Tabs.Tab value="overview">Overview</Tabs.Tab>
+        <Tabs.Tab value="builds">Builds</Tabs.Tab>
+        <Tabs.Tab value="settings">Settings</Tabs.Tab>
+        <Tabs.Indicator />
+      </Tabs.List>
+      <Tabs.Panel value="overview" className="flex-1 rounded-lg border border-border bg-surface p-4 text-sm text-ink-muted">
+        Overview panel.
+      </Tabs.Panel>
+      <Tabs.Panel value="builds" className="flex-1 rounded-lg border border-border bg-surface p-4 text-sm text-ink-muted">
+        Builds panel.
+      </Tabs.Panel>
+      <Tabs.Panel value="settings" className="flex-1 rounded-lg border border-border bg-surface p-4 text-sm text-ink-muted">
+        Settings panel.
+      </Tabs.Panel>
+    </Tabs.Root>
+  ),
+};
+
+export const BottomBar: Story = {
+  render: () => (
+    <Tabs.Root defaultValue="feed" className="pb-20">
+      <Tabs.Panel value="feed" className="rounded-lg border border-border bg-surface p-4 text-sm text-ink-muted">
+        Activity feed panel.
+      </Tabs.Panel>
+      <Tabs.Panel value="alerts" className="rounded-lg border border-border bg-surface p-4 text-sm text-ink-muted">
+        Alerts panel.
+      </Tabs.Panel>
+      <Tabs.List variant="bottom-bar" aria-label="Mobile tabs">
+        <Tabs.Tab value="feed">Feed</Tabs.Tab>
+        <Tabs.Tab value="alerts">Alerts</Tabs.Tab>
+        <Tabs.Indicator />
+      </Tabs.List>
+    </Tabs.Root>
+  ),
+};

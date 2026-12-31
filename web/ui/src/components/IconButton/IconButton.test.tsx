@@ -87,5 +87,56 @@ describe('IconButton', () => {
     expect(button.className).toContain('size-12');
     expect(button.className).toContain('touch-manipulation');
     expect(button.className).toContain('[-webkit-tap-highlight-color:transparent]');
+    expect(button.className).toContain('ae-glass-specular');
+  });
+
+  it('supports xs size and touchTarget hit area without colliding with specular pseudo-elements', () => {
+    const onPointerMove = vi.fn();
+    render(
+      <>
+        <IconButton aria-label="Close chip" size="xs" touchTarget variant="ghost">
+          <svg aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          aria-label="Touch secondary"
+          size="xs"
+          touchTarget
+          variant="secondary"
+          onPointerMove={onPointerMove}
+        >
+          <svg aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          aria-label="Specular secondary"
+          size="sm"
+          variant="secondary"
+          onPointerMove={onPointerMove}
+        >
+          <svg aria-hidden="true" />
+        </IconButton>
+      </>,
+    );
+
+    const ghostBtn = screen.getByRole('button', { name: 'Close chip' });
+    expect(ghostBtn.getAttribute('data-size')).toBe('xs');
+    expect(ghostBtn.getAttribute('data-touch-target')).toBe('true');
+    expect(ghostBtn.className).toContain('size-6');
+    expect(ghostBtn.className).toContain('after:min-h-12');
+    expect(ghostBtn.className).toContain('after:min-w-12');
+    expect(ghostBtn.className).toContain('touch-manipulation');
+
+    const touchSecondary = screen.getByRole('button', { name: 'Touch secondary' });
+    expect(touchSecondary.getAttribute('data-touch-target')).toBe('true');
+    expect(touchSecondary.className).toContain('overflow-visible');
+    expect(touchSecondary.className).not.toContain('ae-glass-specular');
+    fireEvent.pointerMove(touchSecondary, { clientX: 8, clientY: 8 });
+    expect(touchSecondary.style.getPropertyValue('--ae-mx')).toBe('');
+
+    const specularSecondary = screen.getByRole('button', { name: 'Specular secondary' });
+    expect(specularSecondary.getAttribute('data-touch-target')).toBeNull();
+    expect(specularSecondary.className).toContain('ae-glass-specular');
+    fireEvent.pointerMove(specularSecondary, { clientX: 8, clientY: 8 });
+    expect(specularSecondary.style.getPropertyValue('--ae-mx')).not.toBe('');
+    expect(onPointerMove).toHaveBeenCalledTimes(2);
   });
 });

@@ -147,4 +147,86 @@ describe('ToggleGroup', () => {
     expect(auto.className).toContain('h-12');
     expect(auto.className).toContain('touch-manipulation');
   });
+
+  it('supports boxed and ghost variants, xs size, and touchTarget propagation', () => {
+    render(
+      <>
+        <ToggleGroup
+          aria-label="Chart range"
+          variant="boxed"
+          size="xs"
+          touchTarget
+          defaultValue={['day']}
+        >
+          <Toggle value="day">1D</Toggle>
+          <Toggle value="week" touchTarget={false}>
+            1W
+          </Toggle>
+        </ToggleGroup>
+        <ToggleGroup
+          aria-label="Vertical actions"
+          orientation="vertical"
+          variant="boxed"
+          size="xs"
+          touchTarget
+          defaultValue={['top']}
+        >
+          <Toggle value="top">Top</Toggle>
+        </ToggleGroup>
+        <Toggle size="xs" touchTarget>
+          Standalone
+        </Toggle>
+        <ToggleGroup
+          aria-label="Series filters"
+          variant="ghost"
+          size="xs"
+          multiple
+          defaultValue={['cpu']}
+        >
+          <Toggle value="cpu">CPU</Toggle>
+          <Toggle value="mem">Memory</Toggle>
+        </ToggleGroup>
+      </>,
+    );
+
+    const boxedGroup = screen.getByRole('group', { name: 'Chart range' });
+    expect(boxedGroup.getAttribute('data-variant')).toBe('boxed');
+    expect(boxedGroup.getAttribute('data-size')).toBe('xs');
+    expect(boxedGroup.getAttribute('data-touch-target')).toBe('true');
+    expect(boxedGroup.className).toContain('rounded-xl');
+
+    const day = screen.getByRole('button', { name: '1D' });
+    expect(day.getAttribute('data-variant')).toBe('boxed');
+    expect(day.getAttribute('data-size')).toBe('xs');
+    expect(day.getAttribute('data-touch-target')).toBe('true');
+    expect(day.className).toContain('rounded-lg');
+    expect(day.className).toContain('h-6');
+    expect(day.className).toContain('px-2');
+    expect(day.className).toContain('after:min-h-12');
+    expect(day.className).toContain('after:inset-x-0');
+    expect(day.className).not.toContain('after:min-w-12');
+
+    const week = screen.getByRole('button', { name: '1W' });
+    expect(week.getAttribute('data-touch-target')).toBeNull();
+    expect(week.className).not.toContain('after:min-h-12');
+
+    const top = screen.getByRole('button', { name: 'Top' });
+    expect(top.className).toContain('after:min-w-12');
+    expect(top.className).toContain('after:inset-y-0');
+    expect(top.className).not.toContain('after:min-h-12');
+
+    const standalone = screen.getByRole('button', { name: 'Standalone' });
+    expect(standalone.className).toContain('after:min-h-12');
+    expect(standalone.className).toContain('after:min-w-12');
+
+    const ghostGroup = screen.getByRole('group', { name: 'Series filters' });
+    expect(ghostGroup.getAttribute('data-variant')).toBe('ghost');
+    expect(ghostGroup.getAttribute('data-touch-target')).toBeNull();
+
+    const cpu = screen.getByRole('button', { name: 'CPU' });
+    expect(cpu.getAttribute('data-variant')).toBe('ghost');
+    expect(cpu.className).toContain('opacity-50');
+    expect(cpu.className).toContain('data-[pressed]:opacity-100');
+    expect(cpu.className).toContain('data-[pressed]:data-[disabled]:opacity-50');
+  });
 });

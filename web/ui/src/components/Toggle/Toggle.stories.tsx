@@ -14,11 +14,14 @@ const meta: Meta<typeof Toggle> = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['pill', 'segmented'],
+      options: ['pill', 'segmented', 'boxed', 'ghost'],
     },
     size: {
       control: 'select',
-      options: ['sm', 'md', 'touch'],
+      options: ['xs', 'sm', 'md', 'touch'],
+    },
+    touchTarget: {
+      control: 'boolean',
     },
   },
 };
@@ -62,6 +65,22 @@ export const Groups: Story = {
           <Toggle value="auto">Auto</Toggle>
           <Toggle value="manual">Manual</Toggle>
           <Toggle value="sleep">Sleep</Toggle>
+        </ToggleGroup>
+      </div>
+      <div className="space-y-2">
+        <p className="text-xs font-medium text-ink-muted">Boxed (xs, touch target)</p>
+        <ToggleGroup aria-label="Timeframe" variant="boxed" size="xs" touchTarget defaultValue={['day']}>
+          <Toggle value="day">1D</Toggle>
+          <Toggle value="week">1W</Toggle>
+          <Toggle value="month">1M</Toggle>
+        </ToggleGroup>
+      </div>
+      <div className="space-y-2">
+        <p className="text-xs font-medium text-ink-muted">Ghost legend filters</p>
+        <ToggleGroup aria-label="Series filters" variant="ghost" size="xs" multiple defaultValue={['cpu']}>
+          <Toggle value="cpu">CPU</Toggle>
+          <Toggle value="mem">Memory</Toggle>
+          <Toggle value="disk">Disk</Toggle>
         </ToggleGroup>
       </div>
     </div>
