@@ -674,12 +674,12 @@ export function UseCaseGallery() {
                     </div>
                     <Banner
                       tone="ok"
-                      size="sm"
+                      size="md"
                       icon={null}
                       role="status"
                       data-testid="usecase-outcome"
                     >
-                      {scenario.reply}
+                      <p className="m-0 text-base leading-normal text-ink">{scenario.reply}</p>
                     </Banner>
                   </div>
                 </div>

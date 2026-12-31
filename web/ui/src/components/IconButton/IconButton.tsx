@@ -13,7 +13,7 @@ export interface IconButtonProps extends Omit<BaseButton.Props, 'aria-label'> {
 }
 
 const BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border select-none transition-[background-color,border-color,box-shadow,color,opacity,scale] duration-200 ease-[var(--ae-ease-spring)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border no-underline hover:no-underline select-none transition-[background-color,border-color,box-shadow,color,opacity,scale] duration-200 ease-[var(--ae-ease-spring)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const VARIANT_CLASSES: Record<IconButtonVariant, string> = {
   ghost:

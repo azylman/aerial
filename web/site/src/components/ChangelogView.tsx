@@ -158,7 +158,7 @@ export function ChangelogView({
                 selected={isHighlighted}
                 padding="md"
                 className={cn(
-                  'scroll-mt-[7.5rem]',
+                  'scroll-mt-[7.5rem] gap-0',
                   isHighlighted && 'changelog-entry-active'
                 )}
                 data-testid={`changelog-entry-${entry.id}`}
@@ -216,7 +216,7 @@ export function ChangelogView({
                         tone="warn"
                         surface="soft"
                         padding="sm"
-                        className="changelog-section-breaking gap-2"
+                        className="changelog-section-breaking gap-0"
                       >
                         {content}
                       </Card>
