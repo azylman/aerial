@@ -4,7 +4,7 @@
  *
  * (a) Raw primitives for BOTH palettes, always defined on :root:
  *     --ae-dark-*  Catppuccin Mocha (Mauve)
- *     --ae-light-* Catppuccin Latte (Blue)
+ *     --ae-light-* Catppuccin Latte (Lavender)
  *     Each literal hex colour also has a space-separated RGB triplet (-rgb) for rgb(var(--x) / a) consumers.
  * (b) Semantic vars (--ae-canvas, --ae-ink, ...) mapped to dark by default, on [data-theme="dark"]
  *     and on html.dark, and to light on [data-theme="light"] and html.light (including nested theme
@@ -74,7 +74,7 @@
     --ae-dark-warn-rgb: var(--ae-dark-yellow-rgb);
     --ae-dark-danger-rgb: var(--ae-dark-red-rgb);
 
-    /* Catppuccin Latte (Blue) (light) */
+    /* Catppuccin Latte (Lavender) (light) */
     --ae-light-canvas: #eff1f5;
     --ae-light-surface: #ffffff;
     --ae-light-surface-elevated: #e6e9ef;
@@ -82,12 +82,12 @@
     --ae-light-ink: #4c4f69;
     /* Deepened light text and status primitives meet WCAG AA 4.5:1 on canvas, surface, elevated, and 10% -soft layers. */
     --ae-light-ink-muted: #5c5f77;
-    --ae-light-cobalt: #1655d6;
-    --ae-light-accent-solid: #1655d6;
-    --ae-light-accent-solid-hover: #1145b3;
+    --ae-light-cobalt: #424ec9;
+    --ae-light-accent-solid: #424ec9;
+    --ae-light-accent-solid-hover: #3a46bf;
     --ae-light-accent-fg: #ffffff;
     --ae-light-emerald: #236d19;
-    --ae-light-info: #7a2ede;
+    --ae-light-info: #145fa4;
     --ae-light-amber: #895300;
     --ae-light-red: #ba0d32;
 
@@ -97,12 +97,12 @@
     --ae-light-border-rgb: 204 208 218;
     --ae-light-ink-rgb: 76 79 105;
     --ae-light-ink-muted-rgb: 92 95 119;
-    --ae-light-cobalt-rgb: 22 85 214;
-    --ae-light-accent-solid-rgb: 22 85 214;
-    --ae-light-accent-solid-hover-rgb: 17 69 179;
+    --ae-light-cobalt-rgb: 66 78 201;
+    --ae-light-accent-solid-rgb: 66 78 201;
+    --ae-light-accent-solid-hover-rgb: 58 70 191;
     --ae-light-accent-fg-rgb: 255 255 255;
     --ae-light-emerald-rgb: 35 109 25;
-    --ae-light-info-rgb: 122 46 222;
+    --ae-light-info-rgb: 20 95 164;
     --ae-light-amber-rgb: 137 83 0;
     --ae-light-red-rgb: 186 13 50;
 
@@ -333,5 +333,5 @@ html.light,
     --ae-progress-pulse-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.58) 0%, rgb(255 255 255 / 0.18) 55%, transparent 100%);
     --ae-progress-pulse-glow-alpha: 0.46;
     --ae-progress-pulse-glow-sm-alpha: 0.30;
-    --ae-ambient-backdrop: radial-gradient(ellipse 85% 55% at 15% 8%, rgb(30 102 245 / 0.16), transparent 60%), radial-gradient(ellipse 75% 50% at 88% 14%, rgb(136 57 239 / 0.14), transparent 58%), radial-gradient(ellipse 80% 55% at 50% 92%, rgb(23 146 153 / 0.12), transparent 62%);
+    --ae-ambient-backdrop: radial-gradient(ellipse 85% 55% at 15% 8%, rgb(114 135 253 / 0.16), transparent 60%), radial-gradient(ellipse 75% 50% at 88% 14%, rgb(136 57 239 / 0.13), transparent 58%), radial-gradient(ellipse 80% 55% at 50% 92%, rgb(23 146 153 / 0.11), transparent 62%);
 }
