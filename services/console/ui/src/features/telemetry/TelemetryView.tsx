@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Button, Card, cn, EmptyState, StatusDot } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Banner, Button, Card, cn, EmptyState, StatusDot } from '@aerial/ui';
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { Icon, type IconName } from '../../components/Icon';
@@ -47,13 +47,7 @@ const OVERVIEW_STATUS_TONE: Readonly<Record<string, BadgeTone>> = {
   cancelled: 'neutral',
 };
 
-const OVERVIEW_LOADING_CLASS =
-  'overview-build-loading box-border flex items-center justify-center gap-2 rounded-md border border-dashed border-border bg-surface-elevated px-4 py-[0.85rem] text-center font-mono text-sm text-ink-muted';
-
 const OVERVIEW_EMPTY_CLASS = 'overview-build-empty';
-
-const OVERVIEW_ERROR_CLASS =
-  'overview-build-error box-border rounded-md border border-dashed border-danger-border bg-danger-soft px-4 py-[0.85rem] text-center font-mono text-sm text-danger';
 
 const OVERVIEW_IDLE_CLASS = 'overview-idle-row';
 
@@ -247,18 +241,19 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
       </div>
       <div className="overview-bento-body flex flex-col gap-[0.6rem]">
         {panel === 'builds' && listError !== null ? (
-          <div className={cn(OVERVIEW_ERROR_CLASS, 'overview-builds-stale')} role="alert">
+          <Banner tone="danger" size="sm" role="alert" className="overview-build-error overview-builds-stale">
             Unable to reach Vanadis — showing last snapshot: {listError}
-          </div>
+          </Banner>
         ) : null}
         {panel === 'error' ? (
-          <div className={OVERVIEW_ERROR_CLASS} role="alert">
+          <Banner tone="danger" size="sm" role="alert" className="overview-build-error">
             Unable to reach Vanadis: {listError}
-          </div>
+          </Banner>
         ) : panel === 'loading' ? (
-          <div className={OVERVIEW_LOADING_CLASS}>
-            <StatusDot tone="ok" size="sm" /> Loading builds...
-          </div>
+          <Card variant="inset" padding="xs" className="overview-build-loading flex-row items-center justify-center gap-2">
+            <StatusDot tone="ok" size="sm" />
+            <span className="font-mono text-sm text-ink-muted">Loading builds...</span>
+          </Card>
         ) : panel === 'idle' ? (
           <EmptyState
             variant="dashed"
@@ -325,11 +320,14 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                       {resolvedChunks.length > 0 ? (
                         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
                       ) : isPending ? (
-                        <div className={OVERVIEW_LOADING_CLASS}>
-                          <StatusDot tone="ok" size="sm" /> Loading build chunks...
-                        </div>
+                        <Card variant="inset" padding="xs" className="overview-build-loading flex-row items-center justify-center gap-2">
+                          <StatusDot tone="ok" size="sm" />
+                          <span className="font-mono text-sm text-ink-muted">Loading build chunks...</span>
+                        </Card>
                       ) : hasFailed ? (
-                        <div className={OVERVIEW_ERROR_CLASS}>Failed to load build chunks: {failed.error}</div>
+                        <Banner tone="danger" size="sm" role="alert" className="overview-build-error">
+                          Failed to load build chunks: {failed.error}
+                        </Banner>
                       ) : (
                         <EmptyState
                           variant="dashed"
@@ -467,14 +465,14 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                     </Accordion.Trigger>
                   </Accordion.Header>
                   <Accordion.Panel className="overflow-visible transition-none">
-                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-md border border-border border-l-4 border-l-accent bg-surface-elevated px-[0.85rem] py-[0.65rem]">
+                    <Card variant="inset" padding="sm" className="overview-schedule-prompt gap-[0.35rem]">
                       <span className="overview-schedule-prompt-label font-mono text-xs font-bold tracking-wide text-ink-muted">
                         PROMPT DIRECTIVE
                       </span>
                       <div className="overview-schedule-prompt-body break-words whitespace-pre-wrap font-mono text-sm leading-normal text-ink">
                         {item.prompt}
                       </div>
-                    </div>
+                    </Card>
                   </Accordion.Panel>
                 </Accordion.Item>
               );

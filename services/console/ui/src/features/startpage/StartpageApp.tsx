@@ -1,4 +1,4 @@
-import { BrandMark, Button, SearchInput, StatusDot, ThemeToggle } from '@aerial/ui';
+import { Badge, BrandMark, Button, SearchInput, ThemeToggle } from '@aerial/ui';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { TabActiveContext } from '../../hooks/useTabActive';
 import { useConsoleStore, type ConsoleStore } from '../../store/store';
@@ -46,15 +46,17 @@ const UpCountIndicator = memo(function UpCountIndicator() {
   const label = `${up} of ${total} monitored services healthy`;
 
   return (
-    <span
+    <Badge
+      tone={dotTone}
+      size="sm"
+      dot
       role="status"
       aria-label={label}
       title={label}
-      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface-muted px-2.5 py-1 font-mono text-xs font-semibold text-ink tabular-nums"
+      className="shrink-0"
     >
-      <StatusDot tone={dotTone} size="sm" ring />
       <span>{summary} up</span>
-    </span>
+    </Badge>
   );
 });
 

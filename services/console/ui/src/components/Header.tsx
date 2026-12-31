@@ -1,4 +1,4 @@
-import { cn, IconButton, StatusDot, type StatusDotTone, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, type BadgeTone, cn, IconButton, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { getAgentPaletteIndex } from '../lib/formatters';
 import { type PermetTone, permetScore } from '../store/selectors';
@@ -47,18 +47,11 @@ export function useIsDesktop(): boolean {
   return useSyncExternalStore(subscribeDesktopQuery, getDesktopSnapshot, () => true);
 }
 
-const TONE_DOT_TONE: Readonly<Record<PermetTone, StatusDotTone>> = {
-  idle: 'ok',
+const TONE_BADGE_TONE: Readonly<Record<PermetTone, BadgeTone>> = {
+  idle: 'neutral',
   optimal: 'ok',
   stable: 'warn',
   warning: 'danger',
-};
-
-const TONE_TEXT_CLASS: Readonly<Record<PermetTone, string>> = {
-  idle: 'text-ink-muted',
-  optimal: 'text-ok',
-  stable: 'text-warn',
-  warning: 'text-danger',
 };
 
 export interface PermetGaugeProps {
@@ -70,26 +63,28 @@ export const PermetGauge = memo(function PermetGauge({ compact = false, classNam
   const services = useConsoleStore((s) => s.status.cluster.data?.services ?? null);
   const score = useMemo(() => permetScore(services), [services]);
   return (
-    <div
+    <Badge
+      tone={TONE_BADGE_TONE[score.tone]}
+      size="sm"
+      dot={score.tone === 'warning' ? 'pulse' : true}
       title={score.label}
       className={cn(
-        'permet-gauge status-pill inline-flex items-center rounded-full border border-border bg-surface-muted font-mono text-xs font-semibold leading-none whitespace-nowrap text-ink',
-        compact ? 'size-9 justify-center gap-0 p-0' : 'gap-1.5 px-2.5 py-1.5',
+        'permet-gauge status-pill',
+        compact && 'justify-center gap-0',
         className,
       )}
     >
-      <StatusDot tone={TONE_DOT_TONE[score.tone]} size="sm" pulse={score.tone === 'warning'} />
       <span
         id="permet-score-val"
         className={cn(
           'permet-val tabular-nums',
           score.tone,
-          compact ? 'sr-only' : cn('truncate', TONE_TEXT_CLASS[score.tone]),
+          compact ? 'sr-only' : 'truncate',
         )}
       >
         {score.label}
       </span>
-    </div>
+    </Badge>
   );
 });
 
@@ -223,7 +218,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
       >
         <PermetGauge
           compact={collapsed}
-          {...(collapsed ? {} : { className: 'w-full justify-start rounded-lg px-2.5 py-2' })}
+          {...(collapsed ? {} : { className: 'w-full justify-start' })}
         />
         <ThemeToggle
           variant={collapsed ? 'icon' : 'pill'}

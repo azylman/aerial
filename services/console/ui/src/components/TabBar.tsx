@@ -1,5 +1,5 @@
-import { cn, StatusDot } from '@aerial/ui';
-import { type KeyboardEvent, memo, useCallback } from 'react';
+import { Badge, cn, StatusDot, Tabs } from '@aerial/ui';
+import { memo, useCallback } from 'react';
 import { type ConsoleState, type TabId, useConsoleStore } from '../store/store';
 import { buildsBadgeCount, memoryBadgeCount, schedulesBadgeCount, tasksBadgeCount } from '../store/selectors';
 import { Icon, type IconName } from './Icon';
@@ -41,12 +41,9 @@ export function formatCompactBadge(count: number): string {
 
 const noBadge = (): null => null;
 
-const TAB_BUTTON_BASE_CLASS =
-  'view-tab-btn relative z-[1] inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap font-sans font-medium text-ink-muted no-underline select-none transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset motion-reduce:transition-none';
-
 /**
- * One button per tab, each subscribed to just its own `active` flag and badge count (both
- * primitives), so a tab switch re-renders two buttons and a poll re-renders at most one.
+ * One tab trigger, each subscribed to just its own `active` flag and badge count (both
+ * primitives), so a tab switch re-renders two tabs and a poll re-renders at most one.
  */
 const TabButton = memo(function TabButton({
   tab,
@@ -63,26 +60,19 @@ const TabButton = memo(function TabButton({
   const count = useConsoleStore(tab.badge ?? noBadge);
   const collapsedTitle = count === null ? tab.label : `${tab.label} (${count})`;
   return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      tabIndex={active ? 0 : -1}
+    <Tabs.Tab
+      value={tab.id}
       id={tabButtonId(tab.id, mobile)}
       aria-controls={tabPanelId(tab.id)}
       {...(!mobile && collapsed ? { title: collapsedTitle } : {})}
       className={cn(
-        TAB_BUTTON_BASE_CLASS,
+        'view-tab-btn',
+        active && 'active',
         mobile
-          ? 'min-h-12 min-w-0 flex-col gap-[3px] rounded-md px-0 py-1 text-xs'
+          ? 'min-w-0'
           : collapsed
-            ? 'h-10 w-full gap-0 rounded-lg px-0 py-0 text-sm'
-            : 'h-auto min-h-9 w-full justify-start gap-2.5 rounded-lg px-2.5 py-2 text-sm',
-        active
-          ? mobile
-            ? 'active bg-surface-elevated text-ink'
-            : 'active bg-surface-elevated text-ink before:pointer-events-none before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-full before:bg-accent'
-          : 'hover:bg-surface-muted',
+            ? 'w-full justify-center gap-0'
+            : 'w-full',
       )}
       onClick={() => onSelect(tab.id)}
     >
@@ -93,17 +83,15 @@ const TabButton = memo(function TabButton({
               <Icon name={tab.icon} size={12} />
             </span>
             {count === null ? null : (
-              <span
+              <Badge
+                tone={active ? 'accent' : 'neutral'}
+                size="xs"
+                shape="square"
                 title={count >= 1000 ? String(count) : undefined}
-                className={cn(
-                  'tab-badge rounded-sm px-0.5 py-px font-mono text-xs font-semibold leading-none tracking-tight whitespace-nowrap tabular-nums',
-                  active
-                    ? 'bg-surface text-ink'
-                    : 'bg-surface-muted text-ink-muted',
-                )}
+                className="tab-badge"
               >
                 {formatCompactBadge(count)}
-              </span>
+              </Badge>
             )}
           </span>
           <span className="max-w-full truncate leading-tight tracking-tight">{tab.label}</span>
@@ -115,20 +103,14 @@ const TabButton = memo(function TabButton({
           </span>
           <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate text-left'}>{tab.label}</span>
           {count === null ? null : (
-            <span
-              className={cn(
-                'tab-badge',
-                collapsed
-                  ? 'sr-only'
-                  : 'ml-auto shrink-0 rounded-sm px-[5px] py-[1px] font-mono text-xs font-semibold tabular-nums',
-                !collapsed &&
-                  (active
-                    ? 'bg-surface text-ink'
-                    : 'bg-surface-muted text-ink-muted'),
-              )}
+            <Badge
+              tone={active ? 'accent' : 'neutral'}
+              size="xs"
+              shape="square"
+              className={cn('tab-badge', collapsed ? 'sr-only' : 'ml-auto shrink-0')}
             >
               {count}
-            </span>
+            </Badge>
           )}
           {collapsed && count !== null && count > 0 ? (
             <StatusDot
@@ -139,7 +121,7 @@ const TabButton = memo(function TabButton({
           ) : null}
         </>
       )}
-    </button>
+    </Tabs.Tab>
   );
 });
 
@@ -151,47 +133,41 @@ export interface TabBarProps {
 }
 
 export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }: TabBarProps) {
+  const activeTab = useConsoleStore((s) => s.ui.activeTab);
   const selectTab = useCallback((id: TabId) => {
     useConsoleStore.getState().setActiveTab(id);
     if (window.scrollY !== 0) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, []);
 
-  const handleKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLDivElement>) => {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const prevKey = mobile ? 'ArrowLeft' : 'ArrowUp';
-      const nextKey = mobile ? 'ArrowRight' : 'ArrowDown';
-      const activeTab = useConsoleStore.getState().ui.activeTab;
-      const idx = TABS.findIndex((t) => t.id === activeTab);
-      let nextIdx = -1;
-      if (event.key === nextKey) nextIdx = (idx + 1) % TABS.length;
-      else if (event.key === prevKey) nextIdx = (idx - 1 + TABS.length) % TABS.length;
-      else if (event.key === 'Home') nextIdx = 0;
-      else if (event.key === 'End') nextIdx = TABS.length - 1;
-      if (nextIdx === -1) return;
-      const targetTab = TABS[nextIdx];
-      if (!targetTab) return;
-      event.preventDefault();
-      selectTab(targetTab.id);
-      document.getElementById(tabButtonId(targetTab.id, mobile))?.focus();
+  const handleValueChange = useCallback(
+    (next: unknown) => {
+      if (typeof next === 'string') {
+        selectTab(next as TabId);
+      }
     },
-    [mobile, selectTab],
+    [selectTab],
   );
 
   return (
-    <div className={mobile ? 'flex min-w-0 flex-col md:hidden' : 'flex w-full min-w-0 flex-col max-md:hidden'}>
-      <div
-        role="tablist"
-        aria-orientation={mobile ? 'horizontal' : 'vertical'}
+    <Tabs.Root
+      value={activeTab}
+      orientation={mobile ? 'horizontal' : 'vertical'}
+      size={mobile ? 'sm' : 'md'}
+      onValueChange={handleValueChange}
+      className={mobile ? 'flex min-w-0 flex-col md:hidden' : 'flex w-full min-w-0 flex-col max-md:hidden'}
+    >
+      <Tabs.List
+        variant={mobile ? 'bottom-bar' : 'rail'}
+        activateOnFocus
         id={mobile ? undefined : 'command-rail-nav'}
-        onKeyDown={handleKeyDown}
         className={
           mobile
-            ? 'hud-view-tabs hud-view-tabs-mobile fixed inset-x-0 bottom-0 z-[150] grid min-h-16 w-full grid-cols-6 border-0 border-t border-solid border-t-border bg-surface px-0 pt-1 pb-[calc(4px+env(safe-area-inset-bottom,0px))] shadow-sm backdrop-blur-lg md:hidden'
-            : 'hud-view-tabs relative flex w-full flex-col items-stretch gap-1'
+            ? 'hud-view-tabs hud-view-tabs-mobile grid w-full grid-cols-6 md:hidden'
+            : 'hud-view-tabs w-full'
         }
         aria-label={mobile ? 'Command Center Views (Mobile)' : 'Command Center Views'}
       >
+        <Tabs.Indicator />
         {TABS.map((tab) => (
           <TabButton
             key={tab.id}
@@ -201,7 +177,7 @@ export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }
             onSelect={selectTab}
           />
         ))}
-      </div>
-    </div>
+      </Tabs.List>
+    </Tabs.Root>
   );
 });

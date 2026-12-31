@@ -164,13 +164,13 @@ describe('service card render isolation', () => {
 describe('opening the service drawer', () => {
   it.each([
     { name: 'click', key: null, want: { kind: 'service', name: 'aerial-vision' } },
-    { name: 'Enter', key: 'Enter', want: { kind: 'service', name: 'aerial-vision' } },
-    { name: 'Space', key: ' ', want: { kind: 'service', name: 'aerial-vision' } },
     { name: 'other key', key: 'a', want: { kind: 'closed' } },
   ])('card $name', ({ key, want }) => {
     render(<ServicesGrid />);
     seed(cluster());
     const card = screen.getByRole('button', { name: 'aerial-vision diagnostics' });
+    expect(card.tagName).toBe('BUTTON');
+    expect(card.getAttribute('type')).toBe('button');
     act(() => {
       if (key === null) fireEvent.click(card);
       else fireEvent.keyDown(card, { key });
@@ -295,16 +295,16 @@ describe('Deployments', () => {
   });
 
   it.each([
-    { name: 'container chip click', chip: 'aerial-console', event: 'click', want: { kind: 'service', name: 'aerial-console' } },
-    { name: 'container chip Enter', chip: 'aerial-console', event: 'enter', want: { kind: 'service', name: 'aerial-console' } },
-    { name: 'chip without a service', chip: 'lint (31s)', event: 'click', want: { kind: 'closed' } },
-  ])('$name', ({ chip, event, want }) => {
+    { name: 'container chip click', chip: 'aerial-console', want: { kind: 'service', name: 'aerial-console' } },
+    { name: 'chip without a service', chip: 'lint (31s)', want: { kind: 'closed' } },
+  ])('$name', ({ chip, want }) => {
     render(<Deployments />);
     seed(cluster());
     const el = screen.getByRole('button', { name: chip });
+    expect(el.tagName).toBe('BUTTON');
+    expect(el.getAttribute('type')).toBe('button');
     act(() => {
-      if (event === 'click') fireEvent.click(el);
-      else fireEvent.keyDown(el, { key: 'Enter' });
+      fireEvent.click(el);
     });
     expect(useConsoleStore.getState().drawer).toEqual(want);
   });

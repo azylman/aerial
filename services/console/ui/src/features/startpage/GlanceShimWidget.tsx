@@ -1,4 +1,4 @@
-import { EmptyState, Skeleton } from '@aerial/ui';
+import { Banner, EmptyState, Skeleton } from '@aerial/ui';
 import { memo } from 'react';
 import type { StartpageWidgetResult } from '../../api/startpage';
 
@@ -21,9 +21,9 @@ export const GlanceShimWidget = memo(function GlanceShimWidget({ widget, loading
   }
   if (widget.status !== 'ok') {
     return (
-      <div role="alert" className="rounded-lg border border-danger-border bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
+      <Banner tone="danger" size="sm" role="alert">
         {widget.error ?? 'Widget unavailable'}
-      </div>
+      </Banner>
     );
   }
   const html = widget.html ?? '';

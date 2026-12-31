@@ -228,16 +228,19 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
 
 function BuildsSkeleton() {
   return [0, 1, 2, 3].map((i) => (
-    <div
+    <Card
       key={i}
+      variant="recessed"
+      padding="md"
       aria-busy="true"
       data-slot="build-skeleton"
-      className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-border bg-surface p-5 backdrop-blur-md"
     >
-      <Skeleton variant="line" className="h-[18px] w-[40%]" />
-      <Skeleton variant="block" className="my-3 h-[60px] w-full" />
-      <Skeleton variant="line" className="h-[14px] w-[50%]" />
-    </div>
+      <div className="flex h-[180px] flex-col justify-between">
+        <Skeleton variant="line" className="h-[18px] w-[40%]" />
+        <Skeleton variant="block" className="my-3 h-[60px] w-full" />
+        <Skeleton variant="line" className="h-[14px] w-[50%]" />
+      </div>
+    </Card>
   ));
 }
 

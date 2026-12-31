@@ -38,6 +38,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
       className={cn(
         'run-card',
         `run-${status.key}`,
+        status.key === 'running' && 'motion-ready:animate-[pulse-border_1.5s_infinite_alternate]',
         'gap-[0.65rem] transition-[border-color,box-shadow] duration-[250ms] ease-out motion-reduce:transition-none',
       )}
     >
@@ -46,7 +47,11 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           <Badge
             tone={CHIP_TONE[status.chipClass] ?? 'neutral'}
             size="sm"
-            className={cn('run-status-chip', status.chipClass)}
+            className={cn(
+              'run-status-chip',
+              status.chipClass,
+              status.chipClass === 'chip-running' && 'motion-ready:animate-[pulse-border_1.2s_infinite_alternate]',
+            )}
           >
             <Glyph name={status.icon} /> {status.label}
           </Badge>
@@ -66,8 +71,8 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           <RunAge at={run.started_at} />
         </div>
       </div>
-      <div className="run-prompt-preview rounded-md border border-border bg-surface-elevated px-[0.8rem] py-[0.6rem] text-xs leading-normal text-ink">
-        <div className="run-prompt-text max-h-[80px] overflow-y-auto whitespace-pre-wrap break-words">
+      <Card variant="inset" padding="xs" className="run-prompt-preview">
+        <div className="run-prompt-text max-h-[80px] overflow-y-auto text-xs leading-normal whitespace-pre-wrap break-words text-ink">
           <QueryHighlight text={run.prompt || ''} />
         </div>
         {run.error ? (
@@ -78,7 +83,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
             </span>
           </div>
         ) : null}
-      </div>
+      </Card>
       {thread === null ? null : (
         <div className="run-card-footer flex items-center justify-between border-t border-border pt-2 text-xs text-ink-muted max-md:flex-col max-md:items-start max-md:gap-1">
           <span className="run-thread-link font-bold text-accent">THREAD #{thread.slice(0, 8)}</span>

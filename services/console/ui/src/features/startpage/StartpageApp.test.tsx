@@ -147,7 +147,8 @@ describe('StartpageApp', () => {
     );
     const partialBadge = screen.getByRole('status', { name: '1 of 2 monitored services healthy' });
     expect(partialBadge.textContent).toContain('1/2 up');
-    expect(partialBadge.querySelector('span')?.className).toContain('bg-warn');
+    expect(partialBadge.getAttribute('data-tone')).toBe('warn');
+    expect(partialBadge.className).toContain('text-warn');
 
     act(() =>
       useConsoleStore.getState().setStartpageWidgets({
@@ -160,7 +161,8 @@ describe('StartpageApp', () => {
     );
     const downBadge = screen.getByRole('status', { name: '0 of 2 monitored services healthy' });
     expect(downBadge.textContent).toContain('0/2 up');
-    expect(downBadge.querySelector('span')?.className).toContain('bg-danger');
+    expect(downBadge.getAttribute('data-tone')).toBe('danger');
+    expect(downBadge.className).toContain('text-danger');
 
     // No health-monitored cards hides the indicator completely.
     act(() =>
