@@ -43,10 +43,10 @@ export default function OnboardingView({
       />
       <div className="flex w-full max-w-[400px] flex-col items-center gap-3 text-center">
         <div className="flex items-center justify-center">{ONBOARDING_LOGO}</div>
-        <h1 className="m-0 text-xl font-semibold tracking-[-0.025em]">
+        <h1 className="m-0 text-xl font-semibold tracking-tight">
           {isRunning ? 'Aerial is Ready' : 'Welcome to Aerial'}
         </h1>
-        <p className="m-0 max-w-[340px] text-[13px] leading-[1.5] text-ink-muted">
+        <p className="m-0 max-w-[340px] text-sm leading-normal text-ink-muted">
           {isRunning
             ? 'Finish setting up your personal assistant in your browser.'
             : isBusy
@@ -92,7 +92,7 @@ export default function OnboardingView({
               >
                 Open Setup in Browser
               </Button>
-              <p className="m-0 text-[11px] text-ink-muted">
+              <p className="m-0 text-xs text-ink-muted">
                 Aerial stays accessible anytime from your menu bar.
               </p>
             </>
