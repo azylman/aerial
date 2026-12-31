@@ -11,6 +11,7 @@ import {
   IconBadge,
   Skeleton,
   ThemeToggle,
+  Tooltip,
 } from '@aerial/ui';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { fetchPreviews, formatAge, formatRemaining, type PreviewListResponse } from '../api';
@@ -101,7 +102,7 @@ export function IndexView() {
   }, []);
 
   return (
-    <main className="mx-auto w-full max-w-[960px] px-4 py-6 pb-12 sm:px-6">
+    <main className="mx-auto w-full max-w-5xl px-4 py-6 pb-12 sm:px-6">
       <AppHeader
         sticky={false}
         maxWidth="full"
@@ -120,16 +121,28 @@ export function IndexView() {
             <p className="text-sm text-ink-muted">Sandboxed live mockups and UI catalog</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button
-              iconOnly
-              variant="secondary"
-              size="sm"
-              aria-label="Refresh previews"
-              title="Refresh previews"
-              onClick={handleRetry}
-            >
-              {REFRESH_ICON}
-            </Button>
+            <Tooltip.Provider>
+              <Tooltip.Root>
+                <Tooltip.Trigger
+                  render={
+                    <Button
+                      iconOnly
+                      variant="secondary"
+                      size="sm"
+                      aria-label="Refresh previews"
+                      onClick={handleRetry}
+                    >
+                      {REFRESH_ICON}
+                    </Button>
+                  }
+                />
+                <Tooltip.Portal>
+                  <Tooltip.Positioner>
+                    <Tooltip.Popup>Refresh previews</Tooltip.Popup>
+                  </Tooltip.Positioner>
+                </Tooltip.Portal>
+              </Tooltip.Root>
+            </Tooltip.Provider>
             <ThemeToggle title="Toggle color theme" />
           </div>
         </div>

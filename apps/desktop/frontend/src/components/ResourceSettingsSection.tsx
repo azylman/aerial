@@ -318,7 +318,7 @@ export function ResourceSettingsSection({
                 onValueCommitted={(nextValue) => {
                   handleCommitVMResources(nextValue, vmResources.memory_gib);
                 }}
-                className="gap-[5px]"
+                className="gap-1.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <Slider.Label>CPU cores</Slider.Label>
@@ -380,7 +380,7 @@ export function ResourceSettingsSection({
                 onValueCommitted={(nextValue) => {
                   handleCommitVMResources(vmResources.cpus, nextValue);
                 }}
-                className="gap-[5px]"
+                className="gap-1.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <Slider.Label>Memory</Slider.Label>
