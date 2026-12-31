@@ -1,4 +1,6 @@
 import {
+  AppHeader,
+  Avatar,
   Badge,
   BrandMark,
   Button,
@@ -52,68 +54,71 @@ export function TopChrome() {
   });
 
   return (
-    <header className="top-chrome mx-auto mb-[18px] grid w-full max-w-[680px] grid-cols-[1fr_auto] items-center gap-x-2 gap-y-2.5 bg-transparent px-0 py-1 sm:mb-6 sm:gap-3 sm:px-0 sm:py-1.5">
-      <div className="chrome-brand flex min-w-0 items-center gap-2.5">
-        <div className="grid size-[30px] shrink-0 place-items-center overflow-hidden rounded-lg bg-transparent text-accent">
+    <AppHeader
+      variant="transparent"
+      sticky={false}
+      maxWidth="full"
+      className="top-chrome mx-auto mb-[18px] w-full max-w-[680px] sm:mb-6"
+    >
+      <div className="grid w-full grid-cols-[1fr_auto] items-center gap-x-2 gap-y-2.5 py-1 sm:gap-3 sm:py-1.5">
+        <div className="chrome-brand flex min-w-0 items-center gap-2.5">
           {avatarUrl ? (
-            <img
-              src={avatarUrl}
-              alt={`${assistantName} avatar`}
-              className="block size-full rounded-[inherit] object-cover"
-            />
+            <Avatar src={avatarUrl} alt={`${assistantName} avatar`} size="sm" shape="rounded" />
           ) : (
-            <BrandMark variant="monochrome" size="sm" />
+            <div className="grid size-[30px] shrink-0 place-items-center overflow-hidden rounded-lg bg-transparent text-accent">
+              <BrandMark variant="monochrome" size="sm" />
+            </div>
+          )}
+          {showOverviewReturn ? (
+            <Button variant="secondary" size="sm" onClick={openHub}>
+              ← Overview
+            </Button>
+          ) : (
+            <span className="hidden min-w-0 truncate text-base font-bold tracking-tight text-ink sm:inline">
+              {assistantName}
+            </span>
           )}
         </div>
-        {showOverviewReturn ? (
-          <Button variant="secondary" size="sm" onClick={openHub}>
-            ← Overview
-          </Button>
-        ) : (
-          <span className="hidden min-w-0 truncate text-base font-bold tracking-tight text-ink sm:inline">
-            {assistantName}
-          </span>
-        )}
-      </div>
 
-      <div className="chrome-right flex shrink-0 items-center justify-end gap-2">
-        {isConnected ? (
-          <Badge
-            tone="ok"
-            size="sm"
-            className="status-pill"
-            data-state="connected"
-            aria-live="polite"
-          >
-            <StatusDot tone="ok" size="xs" />
-            <span>Connected</span>
-          </Badge>
-        ) : null}
-        <ThemeToggle variant="icon" size="sm" />
-      </div>
-
-      {activeView === 'step' ? (
-        <div className="chrome-progress col-span-full flex w-full min-w-0 flex-col items-center justify-center gap-1.5">
-          <Stepper
-            variant="pills"
-            size="sm"
-            orientation="horizontal"
-            aria-label="Setup progress"
-            steps={stepperItems}
-            onStepSelect={(stepId) => {
-              const target = TOP_NAV_STEPS.find((s) => String(s.targetStep) === stepId);
-              if (target) {
-                setStep(target.targetStep);
-              }
-            }}
-          />
-          {activeNav ? (
-            <span className="whitespace-nowrap text-xs font-semibold text-ink-muted tabular-nums">
-              {activeNav.displayIndex} / {TOP_NAV_STEPS.length} · {activeNav.shortLabel}
-            </span>
+        <div className="chrome-right flex shrink-0 items-center justify-end gap-2">
+          {isConnected ? (
+            <Badge
+              tone="ok"
+              size="sm"
+              className="status-pill"
+              data-state="connected"
+              aria-live="polite"
+            >
+              <StatusDot tone="ok" size="xs" />
+              <span>Connected</span>
+            </Badge>
           ) : null}
+          <ThemeToggle variant="icon" size="sm" />
         </div>
-      ) : null}
-    </header>
+
+        {activeView === 'step' ? (
+          <div className="chrome-progress col-span-full flex w-full min-w-0 flex-col items-center justify-center gap-1.5">
+            <Stepper
+              variant="pills"
+              size="sm"
+              orientation="horizontal"
+              aria-label="Setup progress"
+              steps={stepperItems}
+              onStepSelect={(stepId) => {
+                const target = TOP_NAV_STEPS.find((s) => String(s.targetStep) === stepId);
+                if (target) {
+                  setStep(target.targetStep);
+                }
+              }}
+            />
+            {activeNav ? (
+              <span className="whitespace-nowrap text-xs font-semibold text-ink-muted tabular-nums">
+                {activeNav.displayIndex} / {TOP_NAV_STEPS.length} · {activeNav.shortLabel}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </AppHeader>
   );
 }

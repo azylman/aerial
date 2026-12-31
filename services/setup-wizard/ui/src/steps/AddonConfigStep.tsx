@@ -4,7 +4,12 @@ import {
   Card,
   Checkbox,
   CheckboxGroup,
+  CodeBlock,
   Field,
+  Icon,
+  IconBadge,
+  InlineCode,
+  Link,
   PasswordField,
   Progress,
   Spinner,
@@ -38,8 +43,10 @@ const HELP_STEPS_CLASS =
 const CONFIGURED_STATUS_CLASS =
   "inline-flex items-center gap-[5px] text-xs font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
 
+const SWITCH_ROW_WRAPPER_CLASS = 'px-3.5 py-[11px]';
+
 const SWITCH_ROW_CLASS =
-  'flex cursor-pointer select-none items-center justify-between gap-3 px-3.5 py-[11px] font-normal';
+  'flex cursor-pointer select-none items-center justify-between gap-3';
 
 interface BlueskyAccountDraft {
   id: number;
@@ -96,21 +103,7 @@ const ADDON_SHORT_TITLES: Readonly<Record<string, string>> = {
   custom: 'Custom',
 };
 
-const SUBSTEP_CHECK_ICON = (
-  <svg
-    width="11"
-    height="11"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M20 6L9 17l-5-5" />
-  </svg>
-);
+const SUBSTEP_CHECK_ICON = <Icon name="check" size={11} strokeWidth={1.75} />;
 
 const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
   google: 'Connect Gmail and Google Calendar with optional proactive email & calendar monitoring.',
@@ -700,12 +693,9 @@ export default function AddonConfigStep() {
       <section aria-labelledby="step-addon-config-heading">
         <Card padding="lg" className={CARD_SHELL_CENTERED_CLASS}>
           <div className="my-2 mb-[22px] text-center">
-            <div
-              className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent-soft text-accent"
-              aria-hidden="true"
-            >
+            <IconBadge size="xl" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
               {DEFAULT_ADDON_LOGO}
-            </div>
+            </IconBadge>
             <h1 id="step-addon-config-heading" className={HERO_TITLE_CLASS}>
               Connect Apps
             </h1>
@@ -1106,12 +1096,9 @@ export default function AddonConfigStep() {
               );
             })}
           </nav>
-          <div
-            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent-soft text-accent"
-            aria-hidden="true"
-          >
+          <IconBadge size="xl" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
             {heroIcon}
-          </div>
+          </IconBadge>
           <h1 id="step-addon-config-heading" className={HERO_TITLE_CLASS}>
             {currentAddon === 'custom' ? displayName : `Connect ${displayName}`}
           </h1>
@@ -1187,63 +1174,49 @@ export default function AddonConfigStep() {
               <Disclosure summary="Need help getting a Google OAuth Client ID and Secret?">
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
-                    <a
-                      href="https://console.cloud.google.com/projectcreate"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
+                    <Link href="https://console.cloud.google.com/projectcreate" external>
                       Create a Google Cloud project
-                    </a>{' '}
+                    </Link>{' '}
                     (or pick an existing one from the project selector in the top bar).
                   </li>
                   <li>
                     Enable the{' '}
-                    <a
+                    <Link
                       href="https://console.cloud.google.com/apis/library/gmail.googleapis.com"
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      external
                     >
                       Gmail API
-                    </a>{' '}
+                    </Link>{' '}
                     and{' '}
-                    <a
+                    <Link
                       href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com"
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      external
                     >
                       Google Calendar API
-                    </a>{' '}
+                    </Link>{' '}
                     for that project.
                   </li>
                   <li>
                     Open{' '}
-                    <a
-                      href="https://console.cloud.google.com/auth/overview"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
+                    <Link href="https://console.cloud.google.com/auth/overview" external>
                       Google Auth Platform
-                    </a>
+                    </Link>
                     , click <strong>Get Started</strong> (if prompted), choose <strong>External</strong>{' '}
                     under <strong>Audience</strong>, and add your email under{' '}
                     <strong>Audience → Test users</strong> while the app is in testing mode.
                   </li>
                   <li>
                     Open{' '}
-                    <a
-                      href="https://console.cloud.google.com/auth/clients"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
+                    <Link href="https://console.cloud.google.com/auth/clients" external>
                       Google Auth Platform Clients
-                    </a>
+                    </Link>
                     , click <strong>Create client</strong>, choose <strong>Web application</strong>, add
                     the redirect URI below under <strong>Authorized redirect URIs</strong>, and copy the{' '}
                     <strong>Client ID</strong> and <strong>Client Secret</strong> above.
                     <Card variant="inset" padding="xs" className="mt-2 flex-row flex-wrap items-center justify-between gap-2">
-                      <code className="min-w-0 break-all font-mono text-xs text-ink">
-                        {googleRedirectUri}
-                      </code>
+                      <span className="min-w-0 break-all text-xs">
+                        <InlineCode variant="plain">{googleRedirectUri}</InlineCode>
+                      </span>
                       <Button
                         variant="secondary"
                         size="sm"
@@ -1298,28 +1271,34 @@ export default function AddonConfigStep() {
                 </Field.Root>
               </div>
               <Card variant="inset" padding="none">
-                <label className={SWITCH_ROW_CLASS}>
-                  <span className="text-sm text-ink">Enable Gmail</span>
-                  <Switch
-                    checked={enableGmail}
-                    onCheckedChange={(checked) => {
-                      setEnableGmail(checked);
-                      setGoogleFormDirty(true);
-                    }}
-                  />
-                </label>
-                <label
-                  className={`${SWITCH_ROW_CLASS} border-t border-border`}
-                >
-                  <span className="text-sm text-ink">Enable Calendar</span>
-                  <Switch
-                    checked={enableCalendar}
-                    onCheckedChange={(checked) => {
-                      setEnableCalendar(checked);
-                      setGoogleFormDirty(true);
-                    }}
-                  />
-                </label>
+                <div className={SWITCH_ROW_WRAPPER_CLASS}>
+                  <Field.Root>
+                    <Field.Label className={SWITCH_ROW_CLASS}>
+                      <span className="text-sm font-normal text-ink">Enable Gmail</span>
+                      <Switch
+                        checked={enableGmail}
+                        onCheckedChange={(checked) => {
+                          setEnableGmail(checked);
+                          setGoogleFormDirty(true);
+                        }}
+                      />
+                    </Field.Label>
+                  </Field.Root>
+                </div>
+                <div className={`${SWITCH_ROW_WRAPPER_CLASS} border-t border-border`}>
+                  <Field.Root>
+                    <Field.Label className={SWITCH_ROW_CLASS}>
+                      <span className="text-sm font-normal text-ink">Enable Calendar</span>
+                      <Switch
+                        checked={enableCalendar}
+                        onCheckedChange={(checked) => {
+                          setEnableCalendar(checked);
+                          setGoogleFormDirty(true);
+                        }}
+                      />
+                    </Field.Label>
+                  </Field.Root>
+                </div>
               </Card>
               {showGoogleAuthPanel ? (
                 <Card variant="inset" padding="sm">
@@ -1549,13 +1528,9 @@ export default function AddonConfigStep() {
                     <ol className={HELP_STEPS_CLASS}>
                       <li>
                         Open{' '}
-                        <a
-                          href="https://bsky.app/settings/app-passwords"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
+                        <Link href="https://bsky.app/settings/app-passwords" external>
                           Bluesky App Passwords
-                        </a>{' '}
+                        </Link>{' '}
                         and click <strong>Add App Password</strong>.
                       </li>
                       <li>
@@ -1565,32 +1540,38 @@ export default function AddonConfigStep() {
                     </ol>
                   </Disclosure>
                   <Card variant="inset" padding="none">
-                    <label className={SWITCH_ROW_CLASS}>
-                      <span className="text-sm text-ink">
-                        Require approval before posting
-                      </span>
-                      <Switch
-                        checked={acct.requireApproval}
-                        onCheckedChange={(checked) =>
-                          setBskyAccounts((prev) =>
-                            prev.map((item) => (item.id === acct.id ? { ...item, requireApproval: checked } : item)),
-                          )
-                        }
-                      />
-                    </label>
-                    <label
-                      className={`${SWITCH_ROW_CLASS} border-t border-border`}
-                    >
-                      <span className="text-sm text-ink">Watch mentions</span>
-                      <Switch
-                        checked={acct.watchEvents}
-                        onCheckedChange={(checked) =>
-                          setBskyAccounts((prev) =>
-                            prev.map((item) => (item.id === acct.id ? { ...item, watchEvents: checked } : item)),
-                          )
-                        }
-                      />
-                    </label>
+                    <div className={SWITCH_ROW_WRAPPER_CLASS}>
+                      <Field.Root>
+                        <Field.Label className={SWITCH_ROW_CLASS}>
+                          <span className="text-sm font-normal text-ink">
+                            Require approval before posting
+                          </span>
+                          <Switch
+                            checked={acct.requireApproval}
+                            onCheckedChange={(checked) =>
+                              setBskyAccounts((prev) =>
+                                prev.map((item) => (item.id === acct.id ? { ...item, requireApproval: checked } : item)),
+                              )
+                            }
+                          />
+                        </Field.Label>
+                      </Field.Root>
+                    </div>
+                    <div className={`${SWITCH_ROW_WRAPPER_CLASS} border-t border-border`}>
+                      <Field.Root>
+                        <Field.Label className={SWITCH_ROW_CLASS}>
+                          <span className="text-sm font-normal text-ink">Watch mentions</span>
+                          <Switch
+                            checked={acct.watchEvents}
+                            onCheckedChange={(checked) =>
+                              setBskyAccounts((prev) =>
+                                prev.map((item) => (item.id === acct.id ? { ...item, watchEvents: checked } : item)),
+                              )
+                            }
+                          />
+                        </Field.Label>
+                      </Field.Root>
+                    </div>
                   </Card>
                 </Card>
               ))}
@@ -1647,13 +1628,9 @@ export default function AddonConfigStep() {
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
                     Open the{' '}
-                    <a
-                      href="https://developer.x.com/en/portal/dashboard"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
+                    <Link href="https://developer.x.com/en/portal/dashboard" external>
                       X Developer Portal
-                    </a>{' '}
+                    </Link>{' '}
                     and select your project app.
                   </li>
                   <li>
@@ -1690,9 +1667,9 @@ export default function AddonConfigStep() {
                 {xCallbackFullUrl ? (
                   <>
                     <Card variant="inset" padding="xs" className="mt-2 flex-row flex-wrap items-center justify-between gap-2">
-                      <code className="min-w-0 break-all font-mono text-xs text-ink">
-                        {xCallbackFullUrl}
-                      </code>
+                      <span className="min-w-0 break-all text-xs">
+                        <InlineCode variant="plain">{xCallbackFullUrl}</InlineCode>
+                      </span>
                       <Button
                         variant="secondary"
                         size="sm"
@@ -1715,13 +1692,9 @@ export default function AddonConfigStep() {
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
                     Open the{' '}
-                    <a
-                      href="https://developer.x.com/en/portal/dashboard"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
+                    <Link href="https://developer.x.com/en/portal/dashboard" external>
                       X Developer Portal
-                    </a>
+                    </Link>
                     , select your app, and open <strong>User authentication settings</strong> (click{' '}
                     <strong>Edit</strong> if already enabled).
                   </li>
@@ -1795,30 +1768,29 @@ export default function AddonConfigStep() {
                             const scopeSet = parseScopeSet(acct.scopes);
                             const checked = opt.scopes.every((sc) => scopeSet.has(sc));
                             return (
-                              <label
-                                key={opt.id}
-                                className="inline-flex cursor-pointer items-center gap-2 text-sm text-ink"
-                              >
-                                <Checkbox.Root
-                                  size="sm"
-                                  checked={checked}
-                                  onCheckedChange={(nextChecked) =>
-                                    setXAccounts((prev) =>
-                                      prev.map((item) =>
-                                        item.id === acct.id
-                                          ? {
-                                              ...item,
-                                              scopes: toggleScopeOption(item.scopes, opt.scopes, nextChecked),
-                                            }
-                                          : item,
-                                      ),
-                                    )
-                                  }
-                                >
-                                  <Checkbox.Indicator />
-                                </Checkbox.Root>
-                                <span>{opt.label}</span>
-                              </label>
+                              <Field.Root key={opt.id}>
+                                <Field.Label className="inline-flex cursor-pointer flex-row items-center gap-2">
+                                  <Checkbox.Root
+                                    size="sm"
+                                    checked={checked}
+                                    onCheckedChange={(nextChecked) =>
+                                      setXAccounts((prev) =>
+                                        prev.map((item) =>
+                                          item.id === acct.id
+                                            ? {
+                                                ...item,
+                                                scopes: toggleScopeOption(item.scopes, opt.scopes, nextChecked),
+                                              }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                  >
+                                    <Checkbox.Indicator />
+                                  </Checkbox.Root>
+                                  <span className="text-sm font-normal text-ink">{opt.label}</span>
+                                </Field.Label>
+                              </Field.Root>
                             );
                           })}
                         </CheckboxGroup>
@@ -1863,13 +1835,9 @@ export default function AddonConfigStep() {
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
                     Install the open-source{' '}
-                    <a
-                      href="https://github.com/homeassistant-ai/ha-mcp"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
+                    <Link href="https://github.com/homeassistant-ai/ha-mcp" external>
                       Home Assistant Bridge Add-on
-                    </a>{' '}
+                    </Link>{' '}
                     or HACS component inside your Home Assistant instance.
                   </li>
                   <li>
@@ -1931,13 +1899,9 @@ export default function AddonConfigStep() {
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
                     Open{' '}
-                    <a
-                      href={cloudflareTokenUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
+                    <Link href={cloudflareTokenUrl} external>
                       Cloudflare API Tokens
-                    </a>{' '}
+                    </Link>{' '}
                     and click <strong>Create Token</strong>.
                   </li>
                   <li>
@@ -2079,13 +2043,9 @@ export default function AddonConfigStep() {
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
                     Open the{' '}
-                    <a
-                      href="https://console.twilio.com"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
+                    <Link href="https://console.twilio.com" external>
                       Twilio Console
-                    </a>{' '}
+                    </Link>{' '}
                     and copy your <strong>Account SID</strong>, <strong>Auth Token</strong>, and{' '}
                     <strong>Phone Number</strong> with country code (e.g. +15551234567).
                   </li>
@@ -2099,13 +2059,9 @@ export default function AddonConfigStep() {
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
                     Open{' '}
-                    <a
-                      href="https://aistudio.google.com/apikey"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
+                    <Link href="https://aistudio.google.com/apikey" external>
                       Google AI Studio
-                    </a>{' '}
+                    </Link>{' '}
                     and click <strong>Create API key</strong>.
                   </li>
                   <li>
@@ -2129,9 +2085,7 @@ export default function AddonConfigStep() {
                 Once setup finishes, send a message like this in Discord and {assistantName} will
                 walk you through the process.
               </p>
-              <pre className="my-3 rounded-xl border border-border bg-surface-muted p-[18px] text-left text-base leading-normal whitespace-pre-wrap [overflow-wrap:anywhere]">
-                {customPrompt}
-              </pre>
+              <CodeBlock code={customPrompt} wrap copyable={false} className="my-3 text-left" />
               <div className="flex flex-wrap items-center gap-2.5">
                 <Button
                   variant="secondary"
@@ -2246,9 +2200,9 @@ export default function AddonConfigStep() {
                 <Card variant="inset" padding="sm" className="gap-1.5 break-words">
                   <div>
                     <strong>Config Pull Request:</strong>{' '}
-                    <a href={submitState.response.pr.url} target="_blank" rel="noreferrer">
+                    <Link href={submitState.response.pr.url} external>
                       {submitState.response.pr.url}
-                    </a>
+                    </Link>
                   </div>
                 </Card>
               ) : null}

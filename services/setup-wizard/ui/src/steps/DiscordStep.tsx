@@ -1,4 +1,16 @@
-import { Badge, Banner, Button, Card, Combobox, Field, PasswordField } from '@aerial/ui';
+import {
+  Avatar,
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Combobox,
+  Field,
+  Icon,
+  IconBadge,
+  Link,
+  PasswordField,
+} from '@aerial/ui';
 import {
   useCallback,
   useEffect,
@@ -23,88 +35,15 @@ type ChannelLookupState =
   | { kind: 'resolved'; name: string; guildName?: string }
   | { kind: 'error' };
 
-const CHAT_HERO_ICON = (
-  <svg
-    width="30"
-    height="30"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-  </svg>
-);
+const CHAT_HERO_ICON = <Icon name="chat" size={30} strokeWidth={1.75} />;
 
-const CHECK_HERO_ICON = (
-  <svg
-    width="30"
-    height="30"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M20 6L9 17l-5-5" />
-  </svg>
-);
+const CHECK_HERO_ICON = <Icon name="check" size={30} strokeWidth={1.75} />;
 
-const STRIP_CHECK_ICON = (
-  <svg
-    width="15"
-    height="15"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    className="shrink-0"
-  >
-    <path d="M20 6L9 17l-5-5" />
-  </svg>
-);
+const STRIP_CHECK_ICON = <Icon name="check" size={15} strokeWidth={1.75} />;
 
-const CHECKLIST_WARN_ICON = (
-  <svg
-    width="15"
-    height="15"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 8v4" />
-    <path d="M12 16h.01" />
-  </svg>
-);
+const CHECKLIST_WARN_ICON = <Icon name="warning" size={15} strokeWidth={1.75} />;
 
-const CHECKLIST_PENDING_ICON = (
-  <svg
-    width="15"
-    height="15"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <circle cx="12" cy="12" r="9" />
-  </svg>
-);
+const CHECKLIST_PENDING_ICON = <Icon name="circle" size={15} strokeWidth={1.75} />;
 
 const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
@@ -554,27 +493,25 @@ export default function DiscordStep() {
   );
 
   const manualChannelInput = (
-    <>
+    <Field.Root className="gap-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor="discord-channel-id" className="text-sm font-semibold text-ink">
+        <Field.Label htmlFor="discord-channel-id">
           Default Discord Channel ID
-        </label>
+        </Field.Label>
         <span className="text-xs text-ink-muted">Required</span>
       </div>
       <div className="flex items-stretch gap-2">
-        <Field.Root className="flex-1 min-w-0 gap-0">
-          <Field.Control
-            id="discord-channel-id"
-            type="text"
-            inputMode="numeric"
-            required
-            className={STEP_INPUT_CLASS}
-            value={discordChannelId}
-            onChange={(e) => setDiscordChannelId(e.target.value)}
-            placeholder="123456789012345678"
-            autoComplete="off"
-          />
-        </Field.Root>
+        <Field.Control
+          id="discord-channel-id"
+          type="text"
+          inputMode="numeric"
+          required
+          className={STEP_INPUT_CLASS}
+          value={discordChannelId}
+          onChange={(e) => setDiscordChannelId(e.target.value)}
+          placeholder="123456789012345678"
+          autoComplete="off"
+        />
         <Button
           variant="secondary"
           disabled={!hasValidChannelId || savingChannel}
@@ -583,7 +520,7 @@ export default function DiscordStep() {
           {savingChannel ? 'Saving…' : 'Save'}
         </Button>
       </div>
-    </>
+    </Field.Root>
   );
 
   const hasChannelOptions = isConfigured && availableChannels.length > 0;
@@ -634,14 +571,9 @@ export default function DiscordStep() {
         {isIntentDisabled ? (
           <>
             <div className="ml-auto inline-flex flex-wrap items-center gap-2">
-              <a
-                href={intentPortalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="whitespace-nowrap text-sm font-semibold text-warn underline"
-              >
+              <Link href={intentPortalUrl} external className="whitespace-nowrap">
                 Enable in Developer Portal ↗
-              </a>
+              </Link>
               <Button
                 variant="secondary"
                 size="sm"
@@ -684,9 +616,11 @@ export default function DiscordStep() {
       {hasChannelOptions ? (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor="discord-channel-select" className="text-sm font-semibold text-ink">
-              Default Discord Channel
-            </label>
+            <Field.Root className="gap-0">
+              <Field.Label htmlFor="discord-channel-select">
+                Default Discord Channel
+              </Field.Label>
+            </Field.Root>
             <span className="text-xs text-ink-muted">Required</span>
           </div>
           <div className="flex items-stretch gap-2">
@@ -852,14 +786,14 @@ export default function DiscordStep() {
     <section aria-labelledby="step-discord-heading">
       <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
-          <div
-            className={`mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl ${
-              isDiscordReady ? 'bg-ok-soft text-ok' : 'bg-info-soft text-info'
-            }`}
+          <IconBadge
+            size="xl"
+            tone={isDiscordReady ? 'ok' : 'info'}
+            className="mx-auto mb-[18px] flex"
             aria-hidden="true"
           >
             {isDiscordReady ? CHECK_HERO_ICON : CHAT_HERO_ICON}
-          </div>
+          </IconBadge>
           <h1 id="step-discord-heading" className={HERO_TITLE_CLASS}>
             {heroHeading}
           </h1>
@@ -875,12 +809,10 @@ export default function DiscordStep() {
                 <Banner tone="ok" size="sm" role="status" icon={null}>
                   <div className="flex min-w-0 items-center gap-2.5">
                     {activeBot.avatar_url ? (
-                      <img
+                      <Avatar
                         src={activeBot.avatar_url}
                         alt={`${activeBot.username} avatar`}
-                        className="size-7 shrink-0 rounded-full border border-ok-border bg-surface object-cover"
-                        width={28}
-                        height={28}
+                        size="sm"
                       />
                     ) : (
                       <span className="inline-flex shrink-0 items-center text-ok" aria-hidden="true">
@@ -1046,13 +978,9 @@ export default function DiscordStep() {
                   <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-ink-muted">
                     <li>
                       Open the{' '}
-                      <a
-                        href="https://discord.com/developers/applications"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
+                      <Link href="https://discord.com/developers/applications" external>
                         Discord Developer Portal
-                      </a>{' '}
+                      </Link>{' '}
                       and create a New Application.
                     </li>
                     <li>
