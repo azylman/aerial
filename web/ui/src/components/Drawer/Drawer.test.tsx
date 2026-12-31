@@ -112,7 +112,7 @@ describe('Drawer', () => {
     const defaultBd = screen.getByTestId('drawer-bd');
     expect(defaultBd.className).toContain('backdrop-blur-sm');
     expect(defaultBd.className).toContain('transition-opacity');
-    expect(defaultBd.className).toContain('duration-200');
+    expect(defaultBd.className).toContain('duration-250');
     expect(defaultBd.className).toContain('ease-out');
     expect(defaultBd.className).toContain('data-[starting-style]:');
     expect(defaultBd.className).toContain('data-[ending-style]:');
@@ -120,8 +120,8 @@ describe('Drawer', () => {
     const defaultPopup = screen.getByTestId('drawer-popup');
     expect(defaultPopup.className).toContain('backdrop-blur-md');
     expect(defaultPopup.className).toContain('transition-[translate,opacity,visibility]');
-    expect(defaultPopup.className).toContain('duration-300');
-    expect(defaultPopup.className).toContain('ease-[cubic-bezier(0.16,1,0.3,1)]');
+    expect(defaultPopup.className).toContain('duration-250');
+    expect(defaultPopup.className).toContain('ease-out');
     expect(defaultPopup.className).toContain('data-[starting-style]:translate-x-full');
     expect(defaultPopup.className).toContain('data-[ending-style]:translate-x-full');
   });

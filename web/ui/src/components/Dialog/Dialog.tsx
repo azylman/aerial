@@ -11,6 +11,7 @@ import {
   MODAL_CLOSE_ICON_BASE_CLASSES,
   MODAL_CLOSE_TEXT_BASE_CLASSES,
   MODAL_DESCRIPTION_CLASSES,
+  MODAL_DIALOG_SURFACE_CLASSES,
   MODAL_FOOTER_CLASSES,
   MODAL_HEADER_BASE_CLASSES,
   MODAL_POPUP_BASE_CLASSES,
@@ -42,7 +43,8 @@ const BACKDROP_CLASSES = cn(
 
 const POPUP_BASE_SURFACE_CLASSES = cn(
   MODAL_POPUP_BASE_CLASSES,
-  'rounded-dialog border-[var(--ae-glass-dialog-border)] bg-[image:var(--ae-glass-dialog-bg)] shadow-[var(--ae-glass-dialog-shadow)] backdrop-blur-[26px] backdrop-saturate-[185%] backdrop-brightness-105 transition-[opacity,scale] duration-250 ease-[var(--ae-ease-spring)] data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none',
+  MODAL_DIALOG_SURFACE_CLASSES,
+  'rounded-lg transition-[opacity,scale] duration-250 ease-[var(--ae-ease-spring)] data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none',
 );
 
 const POPUP_SIZE_CLASSES: Record<DialogSize, string> = {

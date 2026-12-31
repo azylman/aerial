@@ -71,7 +71,7 @@ describe('NumberField', () => {
     expect(input.getAttribute('data-size')).toBe('sm');
     expect(document.querySelector('.r-en')?.className).toContain('flex-col');
     expect(document.querySelector('.scrub-cb')?.className).toContain('cursor-ew-resize');
-    expect(document.querySelector('.grp-cb')?.className).toContain('rounded-lg');
+    expect(document.querySelector('.grp-cb')?.className).toContain('rounded-md');
     expect(document.querySelector('.inp-cb')?.className).toContain('tabular-nums');
     expect(document.querySelector('.dec-r')?.className).toBe('dec-r');
     expect(screen.getByRole('button', { name: 'Add one' }).getAttribute('data-size')).toBe('md');

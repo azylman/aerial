@@ -50,7 +50,7 @@ export interface SelectItemProps extends BaseSelect.Item.Props {
 const TRIGGER_BASE_CLASSES = cn(
   INPUT_SURFACE_CLASSES,
   INPUT_DISABLED_CLASSES,
-  'inline-flex w-full min-w-[8rem] cursor-pointer items-center justify-between gap-2 rounded-lg select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:border-accent',
+  'inline-flex w-full min-w-[8rem] cursor-pointer items-center justify-between gap-2 rounded-md select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:border-accent',
 );
 
 const TOUCH_TARGET_CLASSES = cn(

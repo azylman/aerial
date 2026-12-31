@@ -33,7 +33,7 @@ export interface SearchInputProps
 const WRAPPER_BASE_CLASSES = cn(
   INPUT_SURFACE_CLASSES,
   INPUT_FOCUS_WITHIN_CLASSES,
-  'flex w-full items-center rounded-lg transition-[border-color,background-color,box-shadow,opacity] duration-150 ease-out has-[input:disabled]:pointer-events-none has-[input:disabled]:opacity-50 has-[input[aria-invalid=true]]:border-danger has-[input[aria-invalid=true]]:focus-within:ring-danger-ring',
+  'flex w-full items-center rounded-md transition-[border-color,background-color,box-shadow,opacity] duration-150 ease-out has-[input:disabled]:pointer-events-none has-[input:disabled]:opacity-50 has-[input[aria-invalid=true]]:border-danger has-[input[aria-invalid=true]]:focus-within:ring-danger-ring',
 );
 
 const SIZE_CLASSES: Record<SearchInputSize, string> = {

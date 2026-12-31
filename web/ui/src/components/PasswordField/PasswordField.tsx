@@ -36,7 +36,7 @@ const GROUP_BASE_CLASSES = cn(
   INPUT_FOCUS_WITHIN_CLASSES,
   INPUT_GROUP_INVALID_CLASSES,
   INPUT_DISABLED_CLASSES,
-  'flex w-full items-center rounded-lg',
+  'flex w-full items-center rounded-md',
 );
 
 const INPUT_BASE_CLASSES = cn(INPUT_INNER_CLASSES, 'w-full flex-1');
@@ -48,7 +48,7 @@ const INPUT_SIZE_CLASSES: Record<PasswordFieldSize, string> = {
 
 const TOGGLE_BASE_CLASSES = cn(
   INPUT_ICON_BUTTON_CLASSES,
-  'rounded-r-lg border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset',
+  'rounded-r-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset',
 );
 
 const TOGGLE_SIZE_CLASSES: Record<PasswordFieldSize, string> = {

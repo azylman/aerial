@@ -63,12 +63,12 @@ const INPUT_BASE_CLASSES = cn(
   INPUT_FOCUS_VISIBLE_CLASSES,
   INPUT_INVALID_CLASSES,
   INPUT_DISABLED_CLASSES,
-  'w-full rounded-lg placeholder:text-ink-muted pointer-coarse:text-base',
+  'w-full rounded-md placeholder:text-ink-muted pointer-coarse:text-base',
 );
 
 const TRIGGER_BASE_CLASSES = cn(
   INPUT_ICON_BUTTON_CLASSES,
-  'rounded-lg border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas data-[open]:text-ink',
+  'rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas data-[open]:text-ink',
 );
 
 const TRIGGER_SIZE_CLASSES: Record<ComboboxSize, string> = {
@@ -78,7 +78,7 @@ const TRIGGER_SIZE_CLASSES: Record<ComboboxSize, string> = {
 
 const CLEAR_CLASSES = cn(
   INPUT_ICON_BUTTON_CLASSES,
-  'size-7 rounded-lg border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas',
+  'size-7 rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas',
 );
 
 const POPUP_CLASSES = cn(

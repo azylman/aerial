@@ -13,7 +13,7 @@ export interface BannerProps extends Omit<ComponentPropsWithRef<'div'>, 'title'>
   dismissLabel?: string;
 }
 
-const BASE_CLASSES = 'flex w-full items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-5 text-ink';
+const BASE_CLASSES = 'flex w-full items-start gap-3 rounded-lg border px-4 py-3 text-sm leading-5 text-ink';
 
 const TONE_CLASSES: Record<BannerTone, string> = {
   accent: 'border-accent-border bg-accent-soft',

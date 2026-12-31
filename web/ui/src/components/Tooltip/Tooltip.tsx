@@ -17,7 +17,7 @@ export type TooltipPopupProps = BaseTooltip.Popup.Props;
 const POPUP_CLASSES = cn(
   POPUP_OPEN_CLOSED_CLASSES,
   POPUP_ANIMATED_CLASSES,
-  'max-w-xs rounded-lg border border-border bg-surface-elevated px-2.5 py-1.5 text-xs font-medium leading-4 text-ink shadow-[var(--ae-glass-shadow-sm)] outline-none',
+  'max-w-xs rounded-md border border-border bg-surface-elevated px-2.5 py-1.5 text-xs font-medium leading-4 text-ink shadow-md outline-none',
 );
 
 function TooltipProvider(props: TooltipProviderProps) {

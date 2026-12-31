@@ -27,7 +27,8 @@ describe('Sidebar', () => {
     expect(aside.className).toContain('h-[calc(100dvh-var(--ae-sidebar-offset,0px))]');
     expect(aside.className).toContain('z-[var(--ae-z-sticky)]');
     expect(aside.className).toContain('border-r');
-    expect(aside.className).toContain('border-[var(--ae-border)]');
+    expect(aside.className).toContain('border-border');
+    expect(aside.className).toContain('text-ink');
     expect(aside.className).toContain('bg-[var(--ae-glass-card)]');
     expect(aside.className).toContain('w-64');
     expect(aside.className).toContain('custom-sidebar');

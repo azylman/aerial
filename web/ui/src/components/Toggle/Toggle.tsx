@@ -42,7 +42,7 @@ const GROUP_BASE_CLASSES =
 const GROUP_VARIANT_CLASSES: Record<ToggleVariant, string> = {
   segmented: cn(CONTROL_TRACK_SURFACE_CLASSES, 'rounded-full'),
   media:
-    'gap-0.5 rounded-full border border-[rgb(var(--ae-media-ink-rgb)/0.20)] bg-[rgb(var(--ae-media-scrim-rgb)/0.72)] p-[3px] backdrop-blur-md',
+    'gap-0.5 rounded-full border border-[rgb(var(--ae-media-ink-rgb)/0.20)] bg-[rgb(var(--ae-media-scrim-rgb)/0.72)] p-[3px] backdrop-blur-sm',
 };
 
 const TOGGLE_BASE_CLASSES = cn(
@@ -58,7 +58,7 @@ const TOGGLE_VARIANT_CLASSES: Record<ToggleVariant, string> = {
     CONTROL_SEGMENT_PRESSED_CLASSES,
   ),
   media:
-    'rounded-full border border-[rgb(var(--ae-media-ink-rgb)/0.25)] bg-[rgb(var(--ae-media-scrim-rgb)/0.72)] text-[var(--ae-media-ink)] backdrop-blur-sm hover:border-[rgb(var(--ae-media-ink-rgb)/0.45)] hover:bg-[rgb(var(--ae-media-scrim-rgb)/0.88)] focus-visible:ring-offset-media-stage data-[pressed]:border-transparent data-[pressed]:bg-accent-solid data-[pressed]:text-accent-fg data-[pressed]:hover:bg-accent-solid-hover',
+    'rounded-full border border-[rgb(var(--ae-media-ink-rgb)/0.25)] bg-[rgb(var(--ae-media-scrim-rgb)/0.72)] text-media-ink backdrop-blur-sm hover:border-[rgb(var(--ae-media-ink-rgb)/0.45)] hover:bg-[rgb(var(--ae-media-scrim-rgb)/0.88)] focus-visible:ring-offset-media-stage data-[pressed]:border-transparent data-[pressed]:bg-accent-solid data-[pressed]:text-accent-fg data-[pressed]:hover:bg-accent-solid-hover',
 };
 
 const TOGGLE_SIZE_CLASSES: Record<ToggleSize, string> = {

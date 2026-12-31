@@ -23,7 +23,9 @@ describe('AppHeader', () => {
     expect(header.className).toContain('sticky');
     expect(header.className).toContain('top-0');
     expect(header.className).toContain('z-[var(--ae-z-header)]');
-    expect(header.className).toContain('border-[var(--ae-border)]');
+    expect(header.className).toContain('border-border');
+    expect(header.className).toContain('text-ink');
+    expect(header.className).toContain('shadow-md');
     expect(header.className).toContain('backdrop-blur-md');
     expect(header.className).toContain('custom-header');
 

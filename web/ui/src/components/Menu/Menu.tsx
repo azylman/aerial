@@ -34,12 +34,12 @@ const POPUP_CLASSES = cn(
 
 const ITEM_CLASSES = cn(
   POPUP_ITEM_BASE_CLASSES,
-  'gap-2 px-2.5 py-1.5 text-sm transition-[background-color,color] duration-100 ease-out',
+  'gap-2 px-2.5 py-1.5 text-sm transition-[background-color,color] duration-150 ease-out',
 );
 
 const CHOICE_ITEM_CLASSES = cn(
   POPUP_ITEM_BASE_CLASSES,
-  'justify-between gap-3 px-2.5 py-1.5 text-sm transition-[background-color,color] duration-100 ease-out data-[checked]:font-medium data-[checked]:text-accent',
+  'justify-between gap-3 px-2.5 py-1.5 text-sm transition-[background-color,color] duration-150 ease-out data-[checked]:font-medium data-[checked]:text-accent',
 );
 
 const GROUP_LABEL_CLASSES = cn(

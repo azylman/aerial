@@ -33,14 +33,14 @@ const SPECULAR_VARIANTS = new Set<ButtonVariant>(['primary', 'secondary', 'dange
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'border-[var(--ae-control-primary-border)] bg-[var(--ae-control-primary-bg)] text-[var(--ae-accent-fg)] no-underline hover:no-underline shadow-[var(--ae-control-primary-shadow)] hover:scale-[1.025] hover:bg-[var(--ae-control-primary-bg-hover)] hover:shadow-[var(--ae-control-primary-shadow-hover)] active:scale-[0.96] active:opacity-90 data-[disabled]:border-transparent data-[disabled]:bg-[var(--ae-accent-solid)] data-[disabled]:shadow-none data-[disabled]:hover:scale-100 data-[disabled]:active:scale-100 motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
+    'border-[var(--ae-control-primary-border)] bg-[var(--ae-control-primary-bg)] text-accent-fg no-underline hover:no-underline shadow-sm hover:scale-[1.025] hover:bg-[var(--ae-control-primary-bg-hover)] hover:shadow-md active:scale-[0.96] active:opacity-90 data-[disabled]:border-transparent data-[disabled]:bg-accent-solid data-[disabled]:shadow-none data-[disabled]:hover:scale-100 data-[disabled]:active:scale-100 motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
   secondary: cn(
     CONTROL_SECONDARY_SURFACE_CLASSES,
     'no-underline hover:no-underline hover:scale-[1.025] active:scale-[0.96]',
   ),
   ghost: cn(CONTROL_GHOST_CLASSES, 'no-underline hover:no-underline'),
   danger:
-    'border-[var(--ae-control-danger-border)] bg-[var(--ae-control-danger-bg)] text-canvas no-underline hover:no-underline shadow-[var(--ae-control-danger-shadow)] hover:scale-[1.025] hover:opacity-95 active:scale-[0.96] active:opacity-85 data-[disabled]:border-transparent data-[disabled]:bg-danger data-[disabled]:shadow-none data-[disabled]:hover:scale-100 data-[disabled]:active:scale-100 motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
+    'border-[var(--ae-control-danger-border)] bg-[var(--ae-control-danger-bg)] text-canvas no-underline hover:no-underline shadow-sm hover:scale-[1.025] hover:opacity-95 active:scale-[0.96] active:opacity-85 data-[disabled]:border-transparent data-[disabled]:bg-danger data-[disabled]:shadow-none data-[disabled]:hover:scale-100 data-[disabled]:active:scale-100 motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
 };
 
 const TOUCH_TARGET_CLASSES = cn(CONTROL_TOUCH_TARGET_CENTERED_CLASSES, 'after:size-full');

@@ -9,7 +9,7 @@ export interface BadgeProps extends ComponentPropsWithRef<'span'> {
 }
 
 const BASE_CLASSES =
-  'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium leading-4 whitespace-nowrap tabular-nums';
+  'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-xs font-medium leading-4 whitespace-nowrap tabular-nums';
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
   neutral: 'border-border bg-surface-elevated text-ink-muted',

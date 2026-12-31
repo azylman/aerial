@@ -75,7 +75,7 @@ export const Groups: Story = {
           <Toggle value="month">1M</Toggle>
         </ToggleGroup>
       </div>
-      <div className="space-y-2 rounded-xl bg-media-stage p-4">
+      <div className="space-y-2 rounded-lg bg-media-stage p-4">
         <p className="text-xs font-medium text-media-ink">Media overlay controls</p>
         <div className="flex flex-wrap items-center gap-2">
           <Toggle variant="media" size="sm">

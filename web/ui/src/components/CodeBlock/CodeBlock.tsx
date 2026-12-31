@@ -11,7 +11,7 @@ import { CopyButton } from '../CopyButton/CopyButton';
 export type InlineCodeProps = ComponentPropsWithRef<'code'>;
 
 const INLINE_CODE_CLASSES =
-  'rounded-sm border border-border bg-surface-elevated px-1.5 py-0.5 font-mono text-[0.875em] font-medium text-ink';
+  'rounded-md border border-border bg-surface-elevated px-1.5 py-0.5 font-mono text-[0.875em] font-medium text-ink';
 
 export interface CodeBlockProps extends Omit<ComponentPropsWithRef<'div'>, 'children' | 'onCopy'> {
   code?: string;
@@ -96,7 +96,7 @@ export function CodeBlock({
       data-slot="code-block"
       data-language={hasLanguage ? language : undefined}
       className={cn(
-        'min-w-0 overflow-hidden rounded-xl border border-border bg-surface text-ink',
+        'min-w-0 overflow-hidden rounded-lg border border-border bg-surface text-ink',
         className,
       )}
       {...props}
@@ -114,7 +114,7 @@ export function CodeBlock({
               <span
                 className={cn(
                   'shrink-0 font-mono text-xs font-medium text-ink-muted',
-                  hasLabel && 'rounded-sm border border-border bg-surface px-1.5 py-0.5 text-[11px]',
+                  hasLabel && 'rounded-md border border-border bg-surface px-1.5 py-0.5 text-xs',
                 )}
               >
                 {language}
@@ -144,7 +144,7 @@ export function CodeBlock({
         {...(preRef !== undefined ? { ref: preRef } : {})}
         style={preStyle}
         className={cn(
-          'm-0 overflow-x-auto overscroll-contain p-3.5 font-mono text-[13px] leading-6 text-ink',
+          'm-0 overflow-x-auto overscroll-contain p-3.5 font-mono text-sm leading-6 text-ink',
           maxHeight !== undefined && 'overflow-y-auto',
         )}
       >

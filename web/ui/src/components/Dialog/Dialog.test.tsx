@@ -159,7 +159,7 @@ describe('Dialog', () => {
     const defaultBd = screen.getByTestId('dialog-bd');
     expect(defaultBd.className).toContain('backdrop-blur-sm');
     expect(defaultBd.className).toContain('transition-opacity');
-    expect(defaultBd.className).toContain('duration-200');
+    expect(defaultBd.className).toContain('duration-250');
     expect(defaultBd.className).toContain('ease-out');
     expect(defaultBd.className).toContain('data-[starting-style]:');
     expect(defaultBd.className).toContain('data-[ending-style]:');
@@ -167,7 +167,9 @@ describe('Dialog', () => {
 
     const defaultPopup = screen.getByTestId('dialog-popup');
     expect(defaultPopup.className).toContain('bg-[image:var(--ae-glass-dialog-bg)]');
-    expect(defaultPopup.className).toContain('backdrop-blur-[26px]');
+    expect(defaultPopup.className).toContain('backdrop-blur-md');
+    expect(defaultPopup.className).toContain('shadow-lg');
+    expect(defaultPopup.className).toContain('rounded-lg');
     expect(defaultPopup.className).toContain('transition-[opacity,scale]');
     expect(defaultPopup.className).toContain('duration-250');
     expect(defaultPopup.className).toContain('ease-[var(--ae-ease-spring)]');
