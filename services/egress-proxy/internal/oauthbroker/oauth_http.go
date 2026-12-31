@@ -34,10 +34,7 @@ func oauthAssetsDir(broker *Broker) string {
 	if broker != nil && broker.getenv != nil {
 		getenv = broker.getenv
 	}
-	if dir := strings.TrimSpace(getenv("OAUTH_ASSETS_DIR")); dir != "" {
-		return dir
-	}
-	return oauthpage.DefaultAssetsDir
+	return oauthpage.ResolveAssetsDir(getenv("OAUTH_ASSETS_DIR"))
 }
 
 // OAuthHandler serves the LAN-only OAuth2 browser routes:

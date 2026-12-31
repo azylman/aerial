@@ -31,6 +31,20 @@ sh_test(
 )
 
 sh_test(
+    name = "oauth_css_lint_test",
+    srcs = ["lint-oauth-css.sh"],
+    data = [
+        "//web/ui:aerial_ui_lint",
+        "//web/ui:oauth_dist",
+    ],
+    env = {
+        "AERIAL_UI_LINT_BIN": "$(rlocationpath //web/ui:aerial_ui_lint)",
+        "OAUTH_DIST_DIR": "$(rlocationpath //web/ui:oauth_dist)",
+    },
+    tags = ["no-sandbox"],
+)
+
+sh_test(
     name = "affected_oci_images_test",
     srcs = ["affected-oci-images_test.sh"],
     data = ["affected-oci-images.sh"],

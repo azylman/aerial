@@ -95,11 +95,10 @@ func googleOAuthCallbackErrorMessage(queryErr string, statusCode int) string {
 func writeGoogleCallbackInfraError(w http.ResponseWriter, r *http.Request, status int, err error, userMsg string) {
 	if oauthpage.WantsHTML(r) {
 		oauthpage.WriteError(w, status, oauthpage.ErrorData{
-			Provider:      addonGoogle,
-			Heading:       "Google Workspace authorization failed",
-			Message:       sanitizeOAuthErrorMessage(userMsg),
-			TryAgainURL:   "/",
-			AssetBasePath: setupOAuthAssetBasePath,
+			Provider:    addonGoogle,
+			Heading:     "Google Workspace authorization failed",
+			Message:     sanitizeOAuthErrorMessage(userMsg),
+			TryAgainURL: "/",
 		})
 		return
 	}
@@ -158,20 +157,18 @@ func (s *Server) handleGoogleOAuthCallback(w http.ResponseWriter, r *http.Reques
 		s.googleOAuthConnected = true
 		s.mu.Unlock()
 		oauthpage.WriteSuccess(w, resp.StatusCode, oauthpage.SuccessData{
-			Provider:      addonGoogle,
-			Heading:       "Google Workspace connected",
-			Message:       "Authorization complete. You can close this tab and return to the Aerial Setup Wizard.",
-			AssetBasePath: setupOAuthAssetBasePath,
+			Provider: addonGoogle,
+			Heading:  "Google Workspace connected",
+			Message:  "Authorization complete. You can close this tab and return to the Aerial Setup Wizard.",
 		})
 		return
 	}
 
 	oauthpage.WriteError(w, resp.StatusCode, oauthpage.ErrorData{
-		Provider:      "google",
-		Heading:       "Google Workspace authorization failed",
-		Message:       googleOAuthCallbackErrorMessage(queryErr, resp.StatusCode),
-		TryAgainURL:   "/",
-		AssetBasePath: setupOAuthAssetBasePath,
+		Provider:    "google",
+		Heading:     "Google Workspace authorization failed",
+		Message:     googleOAuthCallbackErrorMessage(queryErr, resp.StatusCode),
+		TryAgainURL: "/",
 	})
 }
 

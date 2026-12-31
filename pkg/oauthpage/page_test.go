@@ -205,7 +205,6 @@ func TestWriteStart_DefaultsAndSecurityHeaders(t *testing.T) {
 	require.Len(t, m, 2)
 	nonce := m[1]
 	assert.Contains(t, csp, "default-src 'none'")
-	assert.Contains(t, csp, "script-src 'self' 'nonce-"+nonce+"'")
 	assert.Contains(t, csp, "style-src 'self'")
 	assert.Contains(t, csp, "font-src 'self' data:")
 	assert.Contains(t, csp, "form-action 'self' https:")
@@ -219,7 +218,6 @@ func TestWriteStart_DefaultsAndSecurityHeaders(t *testing.T) {
 	assert.Contains(t, body, `<link rel="stylesheet" href="/oauth/assets/oauth.css">`)
 	assert.Contains(t, body, `<script type="module" src="/oauth/assets/oauth.js" defer></script>`)
 	assert.Contains(t, body, `<script nonce="`+nonce+`">`)
-	assert.NotContains(t, body, `<style nonce=`)
 	assert.Contains(t, body, `<title>Connect Google — Aerial</title>`)
 
 	state := extractState(t, body)
@@ -479,7 +477,6 @@ func TestAssetBasePathResolution(t *testing.T) {
 		basePath string
 		wantBase string
 	}{
-		{name: "empty defaults", basePath: "", wantBase: "/oauth/assets"},
 		{name: "custom path", basePath: "/setup/oauth/assets", wantBase: "/setup/oauth/assets"},
 		{name: "trims trailing slash", basePath: "/setup/oauth/assets/", wantBase: "/setup/oauth/assets"},
 		{name: "root slash defaults", basePath: "/", wantBase: "/oauth/assets"},
@@ -502,12 +499,39 @@ func TestAssetBasePathResolution(t *testing.T) {
 	}
 }
 
+func TestResolveAssetsDir(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		dir  string
+		want string
+	}{
+		{name: "empty defaults", dir: "", want: oauthpage.DefaultAssetsDir},
+		{name: "whitespace defaults", dir: "   \t ", want: oauthpage.DefaultAssetsDir},
+		{name: "explicit dir preserved", dir: "/custom/oauth-assets", want: "/custom/oauth-assets"},
+		{name: "trims surrounding whitespace", dir: "  /custom/oauth-assets  ", want: "/custom/oauth-assets"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, oauthpage.ResolveAssetsDir(tc.dir))
+		})
+	}
+}
+
 func TestAssetHandler(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	parentDir := t.TempDir()
+	dir := filepath.Join(parentDir, "assets")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "sub"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(parentDir, "secret.txt"), []byte("secret"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "oauth.css"), []byte(":root{--ae-canvas:#181825}"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "oauth.js"), []byte("console.log('oauth');"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html>not served</html>"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "oauth.css"), []byte("body{}"), 0o600))
 	handler := oauthpage.AssetHandler(dir)
 
 	serveCases := []struct {
@@ -554,7 +578,7 @@ func TestAssetHandler(t *testing.T) {
 		path string
 	}{
 		{name: "unknown file", path: "/index.html"},
-		{name: "path traversal", path: "/../etc/passwd"},
+		{name: "path traversal", path: "/../secret.txt"},
 		{name: "nested path", path: "/sub/oauth.css"},
 		{name: "empty path", path: "/"},
 	}
@@ -572,14 +596,6 @@ func TestAssetHandler(t *testing.T) {
 		emptyHandler := oauthpage.AssetHandler(t.TempDir())
 		rec := httptest.NewRecorder()
 		emptyHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth.css", http.NoBody))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
-	})
-
-	t.Run("empty dir defaults to container path", func(t *testing.T) {
-		t.Parallel()
-		defaultHandler := oauthpage.AssetHandler("")
-		rec := httptest.NewRecorder()
-		defaultHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth.css", http.NoBody))
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
 

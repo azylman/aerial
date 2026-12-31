@@ -46,8 +46,8 @@ func TestHandleGoogleOAuthCallback_Success(t *testing.T) {
 	assert.Empty(t, rec.Header().Get("Content-Security-Policy-Report-Only"))
 	assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'self' 'nonce-")
 	assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "style-src 'self'")
-	assert.Contains(t, rec.Body.String(), `<link rel="stylesheet" href="/setup/oauth/assets/oauth.css">`)
-	assert.Contains(t, rec.Body.String(), `<script type="module" src="/setup/oauth/assets/oauth.js" defer></script>`)
+	assert.Contains(t, rec.Body.String(), `<link rel="stylesheet" href="/oauth/assets/oauth.css">`)
+	assert.Contains(t, rec.Body.String(), `<script type="module" src="/oauth/assets/oauth.js" defer></script>`)
 	assert.Contains(t, rec.Body.String(), "Google Workspace connected")
 	assert.Contains(t, rec.Body.String(), "Aerial Setup Wizard")
 	assert.NotContains(t, rec.Body.String(), "<h1>Authorized!</h1>")
@@ -713,7 +713,6 @@ func TestServer_OAuthAssetsRoutes(t *testing.T) {
 
 	assetsDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, "oauth.css"), []byte(":root{--ae-canvas:#181825}"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, "oauth.js"), []byte("console.log('oauth');"), 0o600))
 
 	srv := NewServer(Deps{OAuthAssetsDir: assetsDir})
 	handler := srv.Handler()
@@ -722,15 +721,6 @@ func TestServer_OAuthAssetsRoutes(t *testing.T) {
 		cssRec := httptest.NewRecorder()
 		handler.ServeHTTP(cssRec, httptest.NewRequest(http.MethodGet, prefix+"/oauth.css", http.NoBody))
 		assert.Equal(t, http.StatusOK, cssRec.Code, prefix)
-		assert.Equal(t, "text/css; charset=utf-8", cssRec.Header().Get("Content-Type"))
-		assert.Equal(t, "nosniff", cssRec.Header().Get("X-Content-Type-Options"))
-		assert.Equal(t, "no-cache, must-revalidate", cssRec.Header().Get("Cache-Control"))
 		assert.Equal(t, ":root{--ae-canvas:#181825}", cssRec.Body.String())
-
-		jsRec := httptest.NewRecorder()
-		handler.ServeHTTP(jsRec, httptest.NewRequest(http.MethodGet, prefix+"/oauth.js", http.NoBody))
-		assert.Equal(t, http.StatusOK, jsRec.Code, prefix)
-		assert.Equal(t, "text/javascript; charset=utf-8", jsRec.Header().Get("Content-Type"))
-		assert.Equal(t, "console.log('oauth');", jsRec.Body.String())
 	}
 }

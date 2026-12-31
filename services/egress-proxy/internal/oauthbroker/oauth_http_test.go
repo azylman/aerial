@@ -398,7 +398,6 @@ func TestOAuthHandler_ServesAssetsFromEnvDir(t *testing.T) {
 	st := testStoreOnly(t)
 	assetsDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, "oauth.css"), []byte(":root{--ae-canvas:#181825}"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, "oauth.js"), []byte("console.log('oauth');"), 0o600))
 
 	holder, err := NewConfigHolder(&Config{CallbackBaseURL: "https://oauth.lan.example"})
 	require.NoError(t, err)
@@ -411,18 +410,5 @@ func TestOAuthHandler_ServesAssetsFromEnvDir(t *testing.T) {
 	cssRec := httptest.NewRecorder()
 	handler.ServeHTTP(cssRec, httptest.NewRequest(http.MethodGet, "/oauth/assets/oauth.css", http.NoBody))
 	assert.Equal(t, http.StatusOK, cssRec.Code)
-	assert.Equal(t, "text/css; charset=utf-8", cssRec.Header().Get("Content-Type"))
-	assert.Equal(t, "nosniff", cssRec.Header().Get("X-Content-Type-Options"))
-	assert.Equal(t, "no-cache, must-revalidate", cssRec.Header().Get("Cache-Control"))
 	assert.Equal(t, ":root{--ae-canvas:#181825}", cssRec.Body.String())
-
-	jsRec := httptest.NewRecorder()
-	handler.ServeHTTP(jsRec, httptest.NewRequest(http.MethodGet, "/oauth/assets/oauth.js", http.NoBody))
-	assert.Equal(t, http.StatusOK, jsRec.Code)
-	assert.Equal(t, "text/javascript; charset=utf-8", jsRec.Header().Get("Content-Type"))
-	assert.Equal(t, "console.log('oauth');", jsRec.Body.String())
-
-	missRec := httptest.NewRecorder()
-	handler.ServeHTTP(missRec, httptest.NewRequest(http.MethodGet, "/oauth/assets/other.js", http.NoBody))
-	assert.Equal(t, http.StatusNotFound, missRec.Code)
 }

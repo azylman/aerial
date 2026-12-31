@@ -379,10 +379,7 @@ func marshalStateJSON(state pageState) (template.JS, error) {
 // with nosniff and revalidation caching headers. Callers mounting under a URL
 // prefix should wrap it with http.StripPrefix.
 func AssetHandler(dir string) http.Handler {
-	root := strings.TrimSpace(dir)
-	if root == "" {
-		root = DefaultAssetsDir
-	}
+	root := ResolveAssetsDir(dir)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -425,6 +422,15 @@ func AssetHandler(dir string) http.Handler {
 			return
 		}
 	})
+}
+
+// ResolveAssetsDir returns dir trimmed of surrounding whitespace, falling back
+// to DefaultAssetsDir when dir is empty or whitespace-only.
+func ResolveAssetsDir(dir string) string {
+	if root := strings.TrimSpace(dir); root != "" {
+		return root
+	}
+	return DefaultAssetsDir
 }
 
 func resolveAssetBasePath(raw string) string {

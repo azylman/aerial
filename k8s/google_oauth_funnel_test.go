@@ -2,6 +2,7 @@ package k8s_test
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -113,4 +114,11 @@ func ruleHasBackend(rule httpRouteRule, name string) bool {
 		}
 	}
 	return false
+}
+
+func TestCloudflaredEdgeHTTPRoutes(t *testing.T) {
+	t.Parallel()
+	relPath := filepath.Join("addons", "cloudflared", "httproute.yaml")
+	assertHTTPRouteMatch(t, relPath, "cloudflared-webhooks", "edge-gateway", "http-edge", "PathPrefix", "/oauth/", "egress-proxy", 4032)
+	assertHTTPRouteMatch(t, relPath, "cloudflared-webhooks", "edge-gateway", "http-edge", "Exact", "/oauth2callback", "setup-wizard", 8090)
 }
