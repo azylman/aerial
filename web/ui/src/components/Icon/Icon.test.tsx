@@ -59,6 +59,41 @@ describe('Icon', () => {
   it('exposes a frozen icon name registry', () => {
     expect(Object.isFrozen(ICON_NAMES)).toBe(true);
   });
+
+  it('includes shared UI chrome and media icons', () => {
+    const required = [
+      'arrow-left',
+      'arrow-right',
+      'arrow-up-right',
+      'arrow-down',
+      'chevron-left',
+      'chevron-right',
+      'chevron-down',
+      'chevron-up',
+      'check',
+      'x',
+      'alert-triangle',
+      'play',
+      'pause',
+      'skip-back',
+      'skip-forward',
+      'volume-1',
+      'volume-2',
+      'star',
+      'umbrella',
+      'plus',
+      'minus',
+    ] as const;
+
+    for (const name of required) {
+      expect(ICON_NAMES).toContain(name);
+      const { unmount } = render(<Icon name={name} data-testid={`icon-${name}`} />);
+      const svg = screen.getByTestId(`icon-${name}`);
+      expect(svg.getAttribute('data-name')).toBe(name);
+      expect(svg.querySelector('path')?.getAttribute('d')).toBeTruthy();
+      unmount();
+    }
+  });
 });
 
 describe('MaskIcon', () => {
