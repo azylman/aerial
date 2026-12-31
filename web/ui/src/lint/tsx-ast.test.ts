@@ -7,9 +7,15 @@ import {
   isAllowedStyleProp,
   isArbitraryBackdrop,
   isArbitraryBorderWidth,
+  isArbitraryFilter,
+  isArbitraryOpacity,
+  isArbitraryOutline,
   isArbitraryShadow,
+  isArbitraryStroke,
   isArbitraryTypography,
   isColorOpacityModifier,
+  isDarkVariant,
+  isRawBwColor,
   isRawGlassUtility,
   lintTsxSource,
   type TsParserSession,
@@ -946,6 +952,167 @@ describe('lintTsxSource', () => {
       'shadow-glass-sm',
       'ae-glass-specular',
     ]);
+
+    const libHits = lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
+      isUiLibraryFile: true,
+    });
+    expect(libHits).toEqual([]);
+  });
+
+  it('enforces dark variant, raw black/white color, and arbitrary opacity/stroke/outline/filter rules outside @aerial/ui', () => {
+    for (const bad of [
+      'dark:bg-surface',
+      'dark:text-canvas',
+      'hover:dark:border-border',
+      'dark:hover:text-accent',
+      '!dark:bg-surface-elevated',
+      'dark:text-ink!',
+    ]) {
+      expect(isDarkVariant(bad), bad).toBe(true);
+    }
+    for (const ok of ['hover:bg-surface', 'data-[theme=dark]:bg-surface', 'dark-mode:flex', 'bg-surface']) {
+      expect(isDarkVariant(ok), ok).toBe(false);
+    }
+
+    for (const bad of [
+      'bg-white',
+      'bg-black',
+      'text-white',
+      'text-black',
+      'border-white',
+      'border-black',
+      'border-t-white',
+      'border-r-black',
+      'border-b-white',
+      'border-l-black',
+      'border-x-white',
+      'border-y-black',
+      'border-s-white',
+      'border-e-black',
+      'border-bs-white',
+      'border-be-black',
+      'ring-white',
+      'ring-offset-black',
+      'inset-ring-white',
+      'outline-white',
+      'outline-black',
+      'divide-white',
+      'fill-white',
+      'stroke-black',
+      'from-black',
+      'via-white',
+      'to-black',
+      'decoration-white',
+      'accent-black',
+      'caret-white',
+      'shadow-black',
+      'drop-shadow-black',
+      'inset-shadow-white',
+      'placeholder-white',
+      'focus-visible:outline-white',
+      '!bg-black',
+      'text-white!',
+    ]) {
+      expect(isRawBwColor(bad), bad).toBe(true);
+    }
+    for (const ok of [
+      'bg-media-stage',
+      'text-media-ink',
+      'bg-accent-fg',
+      'border-border',
+      'bg-surface',
+      'text-ink',
+      'focus-visible:outline-accent',
+      'bg-white-custom',
+      'text-blackish',
+    ]) {
+      expect(isRawBwColor(ok), ok).toBe(false);
+    }
+
+    for (const bad of ['opacity-[0.92]', 'hover:opacity-[0.78]', '!opacity-[0.5]', 'opacity-[0.999]!']) {
+      expect(isArbitraryOpacity(bad), bad).toBe(true);
+    }
+    for (const ok of ['opacity-0', 'opacity-80', 'opacity-90', 'opacity-100', 'backdrop-opacity-80']) {
+      expect(isArbitraryOpacity(ok), ok).toBe(false);
+    }
+
+    for (const bad of ['stroke-[1.85px]', 'md:stroke-[2]', '!stroke-[1.5px]', 'hover:stroke-[2.5px]!']) {
+      expect(isArbitraryStroke(bad), bad).toBe(true);
+    }
+    for (const ok of ['stroke-1', 'stroke-2', 'stroke-accent', 'stroke-current']) {
+      expect(isArbitraryStroke(ok), ok).toBe(false);
+    }
+
+    for (const bad of [
+      'outline-[2px]',
+      'outline-offset-[3px]',
+      '-outline-offset-[3px]',
+      'focus-visible:!outline-[1.5px]',
+      'hover:outline-offset-[4px]!',
+    ]) {
+      expect(isArbitraryOutline(bad), bad).toBe(true);
+    }
+    for (const ok of ['outline', 'outline-2', 'outline-offset-2', '-outline-offset-2', 'outline-accent', 'outline-none']) {
+      expect(isArbitraryOutline(ok), ok).toBe(false);
+    }
+
+    for (const bad of [
+      'blur-[32px]',
+      'brightness-[0.82]',
+      'contrast-[1.15]',
+      'grayscale-[50%]',
+      'hue-rotate-[90deg]',
+      '-hue-rotate-[90deg]',
+      'invert-[20%]',
+      'saturate-[1.2]',
+      'sepia-[30%]',
+      'hover:!blur-[8px]',
+      'md:saturate-[150%]!',
+    ]) {
+      expect(isArbitraryFilter(bad), bad).toBe(true);
+    }
+    for (const ok of [
+      'blur-2xl',
+      'brightness-75',
+      'contrast-100',
+      'grayscale',
+      'saturate-125',
+      '-hue-rotate-90',
+      'backdrop-blur-md',
+      'drop-shadow-[0_2px_4px_black]',
+    ]) {
+      expect(isArbitraryFilter(ok), ok).toBe(false);
+    }
+
+    const src = `
+      export const Locked = () => (
+        <div className="bg-media-stage text-media-ink bg-warn text-accent-fg focus-visible:outline-accent hover:opacity-90 opacity-80 stroke-2 outline-2 outline-offset-2 -outline-offset-2 blur-2xl saturate-125 brightness-75 -hue-rotate-90 dark:border-border dark:text-canvas bg-black text-white focus-visible:outline-white hover:opacity-[0.92] stroke-[1.85px] outline-[2px] outline-offset-[3px] -outline-offset-[3px] blur-[32px] saturate-[1.2] brightness-[0.82] -hue-rotate-[90deg] drop-shadow-[0_2px_4px_currentColor]" />
+      );
+    `;
+    const appHits = lintTsxSource(session, 'services/console/ui/src/Locked.tsx', src);
+    const byRule = (rule: string) =>
+      appHits.filter((v) => v.rule === rule).map((v) => v.message.match(/"([^"]+)"/)?.[1]);
+    expect(byRule('tsx-dark-variant')).toEqual(['dark:border-border', 'dark:text-canvas']);
+    expect(byRule('tsx-raw-bw-color')).toEqual(['bg-black', 'text-white', 'focus-visible:outline-white']);
+    expect(
+      appHits
+        .filter((v) => v.rule === 'tsx-raw-bw-color')
+        .every((v) => v.message.includes('bg-media-stage') && v.message.includes('text-media-ink')),
+    ).toBe(true);
+    expect(byRule('tsx-arbitrary-opacity')).toEqual(['hover:opacity-[0.92]']);
+    expect(byRule('tsx-arbitrary-stroke')).toEqual(['stroke-[1.85px]']);
+    expect(byRule('tsx-arbitrary-outline')).toEqual([
+      'outline-[2px]',
+      'outline-offset-[3px]',
+      '-outline-offset-[3px]',
+    ]);
+    expect(byRule('tsx-arbitrary-filter')).toEqual([
+      'blur-[32px]',
+      'saturate-[1.2]',
+      'brightness-[0.82]',
+      '-hue-rotate-[90deg]',
+    ]);
+    expect(byRule('tsx-arbitrary-shadow')).toEqual(['drop-shadow-[0_2px_4px_currentColor]']);
 
     const libHits = lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
       isUiLibraryFile: true,

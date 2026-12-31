@@ -109,7 +109,7 @@ describe('lintSourceCss', () => {
 describe('lintCompiledCss', () => {
   it('allows color literals in :root/[data-theme]/@theme/@property and !important in prefers-reduced-motion', () => {
     const dist = [
-      '@layer theme { :root, :host { --color-white: #ffffff; --ae-dark-canvas: #181825; } }',
+      '@layer theme { :root, :host { --ae-media-ink: #ffffff; --ae-media-stage: #000000; --ae-dark-canvas: #181825; } }',
       '@property --tw-shadow-color { syntax: "*"; inherits: false; initial-value: #0000; }',
       '[data-theme="light"] { --ae-canvas: #eff1f5; }',
       'html.dark { --ae-ink: #cdd6f4; }',
