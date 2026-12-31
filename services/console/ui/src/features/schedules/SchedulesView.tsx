@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, cn, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, Icon, SearchInput, Skeleton, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, ScheduleRun, ScheduleSummaryMetrics } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -44,11 +44,10 @@ const selectRunsLoaded = (s: ConsoleState): boolean => s.schedules.runs.data !==
 const selectListError = (s: ConsoleState): string | null => s.schedules.list.error;
 const selectScheduleCount = (s: ConsoleState): number => selectCrons(s).length + selectOneShots(s).length;
 
-const SUMMARY_CARD_CLASS =
-  'gap-0 transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+const SUMMARY_CARD_CLASS = 'gap-0';
 const SUMMARY_LABEL_CLASS = 'mb-2 block text-xs font-bold tracking-wider text-ink-muted';
 const SUMMARY_VALUE_CLASS = 'font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums';
-const SUMMARY_SUB_CLASS = 'mt-[0.4rem] block text-xs text-ink-muted';
+const SUMMARY_SUB_CLASS = 'mt-1.5 block text-xs text-ink-muted';
 
 /**
  * Lifecycle of the schedules list (fetchSchedules): skeleton until the first answer, the error
@@ -170,7 +169,7 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
         const value = next[0] as ScheduleFilter | undefined;
         if (value !== undefined) onSelect(value);
       }}
-      className="mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+      className="mb-2.5 flex flex-wrap gap-2"
       aria-label="Schedule Category Filters"
     >
       {SCHEDULE_FILTERS.map((pill) => (
@@ -179,17 +178,12 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
           value={pill.id}
           variant="segmented"
           size="sm"
-          className="gap-[0.4rem]"
+          className="gap-1.5"
         >
           {pill.label}{' '}
-          <span
-            className={cn(
-              'rounded-lg px-1.5 py-px text-xs tabular-nums',
-              pill.id === filter ? 'bg-transparent text-inherit' : 'bg-surface-muted text-inherit',
-            )}
-          >
+          <Badge tone="neutral" size="sm">
             {counts[pill.id]}
-          </span>
+          </Badge>
         </Toggle>
       ))}
     </ToggleGroup>
@@ -228,7 +222,7 @@ function SchedulesSkeleton() {
       aria-busy="true"
       className="fact-card-skeleton relative"
     >
-      <div className="relative flex h-[180px] flex-col justify-between overflow-hidden after:absolute after:inset-0 after:-translate-x-full after:bg-gradient-to-r after:from-transparent after:via-surface-muted after:to-transparent after:content-[''] motion-ready:after:animate-[skeleton-shimmer_1.8s_infinite]">
+      <div className="flex h-[180px] flex-col justify-between">
         <Skeleton variant="line" className="h-[18px] w-[40%]" />
         <Skeleton variant="block" className="my-3 h-[60px] w-full" />
         <Skeleton variant="line" className="h-[14px] w-[50%]" />
@@ -288,7 +282,7 @@ const ScheduleGrid = memo(function ScheduleGrid({ phase, crons, oneShots, onRetr
         data-empty-state="true"
         className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm"
       >
-        <span aria-hidden="true" className="mb-[0.6rem] inline-flex shrink-0 text-2xl text-ink-muted">
+        <span aria-hidden="true" className="mb-2.5 inline-flex shrink-0 text-2xl text-ink-muted">
           <Glyph name="timer" />
         </span>
         <div className="max-w-md min-w-0 space-y-1">
@@ -326,13 +320,13 @@ const RunsList = memo(function RunsList({ runs }: { readonly runs: readonly Sche
   const loaded = useConsoleStore(selectRunsLoaded);
   const shown = useFirstPassLimit(loaded ? runs.length : 0, FIRST_PASS_RUNS);
   return (
-    <div className="runs-feed-container flex flex-col gap-[0.85rem]" id="runs-feed-container" aria-live="polite">
+    <div className="runs-feed-container flex flex-col gap-3.5" id="runs-feed-container" aria-live="polite">
       {!loaded ? null : runs.length === 0 ? (
         <div
           data-empty-state="true"
           className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm"
         >
-          <span aria-hidden="true" className="mb-[0.6rem] inline-flex shrink-0 text-2xl text-ink-muted">
+          <span aria-hidden="true" className="mb-2.5 inline-flex shrink-0 text-2xl text-ink-muted">
             <Glyph name="clipboard" />
           </span>
           <div className="max-w-md min-w-0 space-y-1">
@@ -380,17 +374,23 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
         className="min-w-[min(280px,100%)] flex-1"
       />
       <div className="toolbar-actions flex items-center gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          title="Sync schedules"
-          onClick={onRefresh}
-        >
-          <span className="inline-flex items-center">
-            <Icon name="refresh" size={14} />
-          </span>{' '}
-          Sync
-        </Button>
+        <Tooltip.Root>
+          <Tooltip.Trigger
+            render={
+              <Button variant="secondary" size="sm" onClick={onRefresh}>
+                <span className="inline-flex items-center">
+                  <Icon name="refresh" size={14} />
+                </span>{' '}
+                Sync
+              </Button>
+            }
+          />
+          <Tooltip.Portal>
+            <Tooltip.Positioner>
+              <Tooltip.Popup>Sync schedules</Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
       </div>
     </Card>
   );

@@ -21,13 +21,7 @@ export const CountdownBadge = memo(function CountdownBadge({ target }: { readonl
     <Badge
       tone={tone}
       size="sm"
-      className={cn(
-        'schedule-countdown-badge',
-        cd.cssClass,
-        cd.cssClass === 'countdown-triggering' && 'motion-ready:animate-[pulse-trigger_0.8s_infinite_alternate]',
-        cd.cssClass === 'countdown-urgent' && 'motion-ready:animate-[pulse-border_1.2s_infinite_alternate]',
-        'transition-[background-color,border-color,color] duration-300 ease-out tabular-nums motion-reduce:transition-none',
-      )}
+      className={cn('schedule-countdown-badge', cd.cssClass)}
     >
       <GlyphText icon={cd.icon} text={cd.text} />
     </Badge>

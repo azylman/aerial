@@ -1,4 +1,4 @@
-import { Banner, Button, Card, cn, Icon, SearchInput, Skeleton, StatusDot, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, Icon, SearchInput, Skeleton, StatusDot, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildsAPIResponse, VanadisBuildDTO } from '../../api/types';
 import { useFirstPassLimit } from '../../hooks/useFirstPassLimit';
@@ -67,10 +67,7 @@ function MetricCard({ label, value, sub, id, tone = 'default' }: {
   readonly tone?: 'default' | 'ok';
 }) {
   return (
-    <Card
-      interactive
-      className="gap-0 transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
-    >
+    <Card interactive className="gap-0">
       <div className="card-glow" />
       <span className="mb-2 block text-xs font-bold tracking-wider text-ink-muted">{label}</span>{' '}
       <span
@@ -82,7 +79,7 @@ function MetricCard({ label, value, sub, id, tone = 'default' }: {
       >
         {value}
       </span>{' '}
-      <span className="mt-[0.4rem] block text-xs text-ink-muted">{sub}</span>
+      <span className="mt-1.5 block text-xs text-ink-muted">{sub}</span>
     </Card>
   );
 }
@@ -150,17 +147,23 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
         className="min-w-[min(280px,100%)] flex-1"
       />
       <div className="toolbar-actions flex items-center gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          title="Sync builds from Vanadis"
-          onClick={onRefresh}
-        >
-          <span className="inline-flex items-center">
-            <Icon name="refresh" size={14} />
-          </span>{' '}
-          Sync
-        </Button>
+        <Tooltip.Root>
+          <Tooltip.Trigger
+            render={
+              <Button variant="secondary" size="sm" onClick={onRefresh}>
+                <span className="inline-flex items-center">
+                  <Icon name="refresh" size={14} />
+                </span>{' '}
+                Sync
+              </Button>
+            }
+          />
+          <Tooltip.Portal>
+            <Tooltip.Positioner>
+              <Tooltip.Popup>Sync builds from Vanadis</Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
       </div>
     </Card>
   );
@@ -196,7 +199,7 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
         const value = next[0] as BuildFilter | undefined;
         if (value !== undefined) onSelect(value);
       }}
-      className="mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+      className="mb-2.5 flex flex-wrap gap-2"
       aria-label="Build Queue Filter Pills"
     >
       {BUILD_FILTERS.map((pill) => (
@@ -205,18 +208,12 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
           value={pill}
           variant="segmented"
           size="sm"
-          className="gap-[0.4rem]"
+          className="gap-1.5"
         >
           {pill}{' '}
-          <span
-            data-slot="pill-count"
-            className={cn(
-              'rounded-lg px-1.5 py-px text-xs tabular-nums',
-              pill === filter ? 'bg-transparent text-inherit' : 'bg-surface-muted text-inherit',
-            )}
-          >
+          <Badge tone="neutral" size="sm" data-slot="pill-count">
             {counts[pill]}
-          </span>
+          </Badge>
         </Toggle>
       ))}
     </ToggleGroup>
@@ -242,16 +239,16 @@ function BuildsSkeleton() {
 
 function BuildsUnavailable({ error }: { readonly error: string }) {
   return (
-    <Card
+    <Banner
       tone="danger"
-      className="task-idle-card builds-error-card flex-row items-center justify-between max-md:flex-col max-md:items-start max-md:gap-2"
       role="alert"
+      className="task-idle-card builds-error-card flex-row items-center justify-between max-md:flex-col max-md:items-start max-md:gap-2"
     >
-      <div className="flex items-center gap-2.5 text-danger">
-        <StatusDot tone="danger" pulse /> <span>Unable to reach Vanadis</span>
+      <div className="flex w-full flex-row items-center justify-between gap-2 max-md:flex-col max-md:items-start">
+        <span>Unable to reach Vanadis</span>
+        <span>Error: {error}</span>
       </div>
-      <div>Error: {error}</div>
-    </Card>
+    </Banner>
   );
 }
 

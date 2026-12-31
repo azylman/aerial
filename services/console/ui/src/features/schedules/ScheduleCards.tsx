@@ -1,4 +1,4 @@
-import { Badge, Card, CopyButton, InlineCode, StatusDot } from '@aerial/ui';
+import { Badge, Card, CopyButton, InlineCode, StatusDot, Tooltip } from '@aerial/ui';
 import { memo } from 'react';
 import type { CronSchedule, OneShotSchedule } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -17,7 +17,7 @@ import { linkableThread } from './model';
 function PromptBox({ text }: { readonly text: string }) {
   return (
     <Card variant="recessed" className="schedule-prompt-wrap gap-0">
-      <div className="schedule-prompt-header mb-[0.4rem] flex items-center justify-between">
+      <div className="schedule-prompt-header mb-1.5 flex items-center justify-between">
         <span className="prompt-lbl text-xs font-bold tracking-wide text-ink-muted">
           PROMPT DIRECTIVE
         </span>
@@ -40,10 +40,10 @@ function PromptBox({ text }: { readonly text: string }) {
   );
 }
 
-const CARD_CLASS =
-  'schedule-card relative min-w-0 justify-between gap-[0.9rem] overflow-hidden transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+const CARD_CLASS = 'schedule-card relative min-w-0 justify-between gap-3.5 overflow-hidden';
 
 export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSchedule }) {
+  const statusLabel = cron.enabled ? 'Active & Enabled' : 'Disabled';
   return (
     <Card interactive className={`${CARD_CLASS} cron-card`}>
       <div className="schedule-card-header flex items-center justify-between [&>*]:min-w-0">
@@ -57,15 +57,25 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
           </Badge>
         </div>
         <div className="schedule-status-group flex items-center gap-2">
-          <StatusDot
-            tone={cron.enabled ? 'ok' : 'danger'}
-            pulse={!cron.enabled}
-            title={cron.enabled ? 'Active & Enabled' : 'Disabled'}
-          />
+          <Tooltip.Root>
+            <Tooltip.Trigger
+              render={
+                <StatusDot
+                  tone={cron.enabled ? 'ok' : 'danger'}
+                  pulse={!cron.enabled}
+                />
+              }
+            />
+            <Tooltip.Portal>
+              <Tooltip.Positioner>
+                <Tooltip.Popup>{statusLabel}</Tooltip.Popup>
+              </Tooltip.Positioner>
+            </Tooltip.Portal>
+          </Tooltip.Root>
           <CountdownBadge target={cron.next_run_at} />
         </div>
       </div>
-      <div className="schedule-title-bar my-[0.1rem]">
+      <div className="schedule-title-bar my-0.5">
         <h3 className="schedule-title font-sans text-base font-bold leading-tight text-ink">
           <QueryHighlight text={cron.title_prefix || 'RECURRING ROUTINE'} />
         </h3>
@@ -80,7 +90,7 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
         </span>
       </div>
       <PromptBox text={cron.prompt || ''} />
-      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-[0.6rem] text-xs text-ink-muted [&>*]:min-w-0">
+      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-2.5 text-xs text-ink-muted [&>*]:min-w-0">
         <span>NEXT: {formatTimestamp(cron.next_run_at)}</span>
       </div>
     </Card>
@@ -108,11 +118,18 @@ export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly one
           <AgentBadge agent={oneShot.agent} />
         </div>
         <div className="schedule-status-group flex items-center gap-2">
-          <StatusDot tone="ok" title="Pending execution" />
+          <Tooltip.Root>
+            <Tooltip.Trigger render={<StatusDot tone="ok" />} />
+            <Tooltip.Portal>
+              <Tooltip.Positioner>
+                <Tooltip.Popup>Pending execution</Tooltip.Popup>
+              </Tooltip.Positioner>
+            </Tooltip.Portal>
+          </Tooltip.Root>
           <CountdownBadge target={oneShot.run_at} />
         </div>
       </div>
-      <div className="schedule-title-bar my-[0.1rem]">
+      <div className="schedule-title-bar my-0.5">
         <h3 className="schedule-title font-sans text-base font-bold leading-tight text-ink">
           ONE-TIME REMINDER
         </h3>
@@ -126,7 +143,7 @@ export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly one
         </span>
       </div>
       <PromptBox text={oneShot.prompt || ''} />
-      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-[0.6rem] text-xs text-ink-muted [&>*]:min-w-0">
+      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-2.5 text-xs text-ink-muted [&>*]:min-w-0">
         <span>RUN AT: {formatTimestamp(oneShot.run_at)}</span>
       </div>
     </Card>

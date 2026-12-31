@@ -81,9 +81,9 @@ function DrawerBody({ drawer, panels }: { readonly drawer: OpenDrawer; readonly 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 const prefersReducedMotion = (): boolean => window.matchMedia?.(REDUCED_MOTION).matches === true;
 
-const BACKDROP_CLASS = 'drawer-overlay z-[200]';
+const BACKDROP_CLASS = 'drawer-overlay';
 
-const POPUP_CLASS = 'diagnostic-drawer z-[201]';
+const POPUP_CLASS = 'diagnostic-drawer';
 
 function DrawerPanel({
   drawer,
@@ -177,7 +177,7 @@ function DrawerPanel({
           onTransitionCancel={onTransitionDone}
         >
           <UiDrawer.Header className="drawer-header">
-            <div className="drawer-title flex min-w-0 items-center gap-[0.8rem]">
+            <div className="drawer-title flex min-w-0 items-center gap-3">
               <span className="drawer-icon inline-flex text-accent">
                 <Icon name={drawer ? DRAWER_ICON[drawer.kind] : 'bolt'} size={16} />
               </span>

@@ -1,3 +1,4 @@
+import { Tooltip } from '@aerial/ui';
 import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react';
 import {
   loadBuildsView,
@@ -154,7 +155,7 @@ export function App() {
   // Visited panels stay mounted with their layout cached; hidden ones idle their polling and live
   // clocks through TabActiveContext (see ViewPanel).
   return (
-    <>
+    <Tooltip.Provider>
       <Header>
         <Suspense fallback={null}>
           {visited.map((tab) => (
@@ -164,6 +165,6 @@ export function App() {
       </Header>
       <TabBar mobile />
       <Drawer panels={DRAWER_PANELS} />
-    </>
+    </Tooltip.Provider>
   );
 }

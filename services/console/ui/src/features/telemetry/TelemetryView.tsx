@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Banner, Button, Card, cn, Icon, type IconName, StatusDot } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Banner, Button, Card, cn, Icon, IconBadge, type IconBadgeTone, type IconName, StatusDot } from '@aerial/ui';
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import {
@@ -15,7 +15,6 @@ import { BuildDagGraph } from '../builds/BuildDetail';
 import { resolveBuildDetail } from '../builds/model';
 import { syncBuildDetail } from '../builds/data';
 import { DeployBadge, Deployments } from './Deployments';
-import { SECTION_BADGE_CLASS } from './model';
 import { HealthyCount, ServicesGrid } from './ServicesGrid';
 
 const expandTasks = (): void => useConsoleStore.getState().setActiveTab('tasks');
@@ -27,16 +26,16 @@ const EMPTY_CHUNKS: readonly VanadisChunkDTO[] = Object.freeze([]);
 const EMPTY_CRONS: readonly CronSchedule[] = Object.freeze([]);
 const EMPTY_ONE_SHOTS: readonly OneShotSchedule[] = Object.freeze([]);
 
-const BENTO_CELL_CLASS = 'mb-0 box-border gap-0 motion-reduce:transition-none';
+const BENTO_CELL_CLASS = 'mb-0 box-border gap-0';
 
 const SECTION_HEADER_CLASS =
   'section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2';
 
-const SECTION_TITLE_CLASS = 'flex min-w-0 items-center gap-[0.6rem]';
+const SECTION_TITLE_CLASS = 'flex min-w-0 items-center gap-2.5';
 const SECTION_HEADING_CLASS = 'font-sans text-lg font-bold tracking-wide text-ink';
 const SECTION_ACTIONS_CLASS = 'section-header-actions flex shrink-0 items-center gap-2';
 
-const EXPAND_BTN_CLASS = 'task-inspect-btn expand-tasks-btn gap-[0.35rem]';
+const EXPAND_BTN_CLASS = 'task-inspect-btn expand-tasks-btn gap-1.5';
 
 const OVERVIEW_STATUS_TONE: Readonly<Record<string, BadgeTone>> = {
   running: 'warn',
@@ -56,28 +55,23 @@ interface KpiCardProps {
   readonly value: string | number;
   readonly sublabel: string;
   readonly icon: IconName;
-  readonly iconClassName: string;
+  readonly iconTone: IconBadgeTone;
 }
 
-function KpiCard({ kpiId, label, value, sublabel, icon, iconClassName }: KpiCardProps) {
+function KpiCard({ kpiId, label, value, sublabel, icon, iconTone }: KpiCardProps) {
   return (
     <Card
       interactive
       data-kpi={kpiId}
-      className="overview-kpi-card gap-2.5 motion-reduce:transition-none"
+      className="overview-kpi-card gap-2.5"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
           {label}
         </span>
-        <span
-          className={cn(
-            'inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface-elevated',
-            iconClassName,
-          )}
-        >
+        <IconBadge tone={iconTone} size="sm">
           <Icon name={icon} size={13} />
-        </span>
+        </IconBadge>
       </div>
       <div className="overview-kpi-value font-mono text-2xl font-bold leading-none text-ink tabular-nums">
         {value}
@@ -101,7 +95,7 @@ export const PermetKpiCard = memo(function PermetKpiCard() {
       value={loaded ? `${percent}%` : '—'}
       sublabel={loaded ? label : failed ? 'Unavailable' : 'Awaiting status'}
       icon="pulse"
-      iconClassName="text-ok"
+      iconTone="ok"
     />
   );
 });
@@ -117,7 +111,7 @@ export const ActiveTurnsKpiCard = memo(function ActiveTurnsKpiCard() {
       value={count}
       sublabel={loaded ? (count === 0 ? 'Workers idle' : 'In flight / queued') : failed ? 'Unavailable' : 'Loading...'}
       icon="bolt"
-      iconClassName="text-info"
+      iconTone="info"
     />
   );
 });
@@ -133,7 +127,7 @@ export const ActiveBuildsKpiCard = memo(function ActiveBuildsKpiCard() {
       value={count}
       sublabel={loaded ? (count === 0 ? 'No active pipelines' : 'Running & queued') : failed ? 'Unavailable' : 'Loading...'}
       icon="wrench"
-      iconClassName="text-warn"
+      iconTone="warn"
     />
   );
 });
@@ -149,7 +143,7 @@ export const ActiveSchedulesKpiCard = memo(function ActiveSchedulesKpiCard() {
       value={count}
       sublabel={loaded ? (count === 0 ? 'No active routines' : 'Crons & one-shots') : failed ? 'Unavailable' : 'Loading...'}
       icon="alarm"
-      iconClassName="text-accent"
+      iconTone="accent"
     />
   );
 });
@@ -229,15 +223,17 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
           <h2 className={SECTION_HEADING_CLASS}>Vanadis Build Pipeline</h2>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
-          <span id="overview-builds-badge" className={SECTION_BADGE_CLASS.neutral}>
+          <Badge tone="neutral" size="sm" id="overview-builds-badge">
             {activeCount} ACTIVE
-          </span>
+          </Badge>
           <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={viewAllBuilds}>
-            <span>Builds ↗</span>
+            <span className="inline-flex items-center gap-1">
+              Builds <Icon name="arrow-up-right" size={12} />
+            </span>
           </Button>
         </div>
       </div>
-      <div className="overview-bento-body flex flex-col gap-[0.6rem]">
+      <div className="overview-bento-body flex flex-col gap-2.5">
         {panel === 'builds' && listError !== null ? (
           <Banner tone="danger" role="alert" className="overview-build-error overview-builds-stale">
             Unable to reach Vanadis — showing last snapshot: {listError}
@@ -268,7 +264,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
               setExpandedId(next[0] ?? null);
               setFailed(null);
             }}
-            className="gap-[0.6rem]"
+            className="gap-2.5"
           >
             {topBuilds.map((build, i) => {
               const stats = computeBuildChunkStats(build);
@@ -410,15 +406,17 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
           <h2 className={SECTION_HEADING_CLASS}>Upcoming Schedules</h2>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
-          <span id="overview-schedules-badge" className={SECTION_BADGE_CLASS.neutral}>
+          <Badge tone="neutral" size="sm" id="overview-schedules-badge">
             {activeCount} ACTIVE
-          </span>
+          </Badge>
           <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={viewSchedules}>
-            <span>Schedules ↗</span>
+            <span className="inline-flex items-center gap-1">
+              Schedules <Icon name="arrow-up-right" size={12} />
+            </span>
           </Button>
         </div>
       </div>
-      <div className="overview-bento-body flex flex-col gap-[0.6rem]">
+      <div className="overview-bento-body flex flex-col gap-2.5">
         {upcoming.length === 0 ? (
           <div
             className={cn(
@@ -432,7 +430,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
           <Accordion.Root
             value={expandedId === null ? [] : [expandedId]}
             onValueChange={(next) => setExpandedId(next[0] ?? null)}
-            className="gap-[0.6rem]"
+            className="gap-2.5"
           >
             {upcoming.map((item) => {
               const expanded = expandedId === item.id;
@@ -454,9 +452,9 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                           </span>
                         </div>
                         <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-                          <span className="overview-cron-expr whitespace-nowrap rounded-sm border border-info-border bg-info-soft px-1.5 py-0.5 font-mono text-xs text-info">
+                          <Badge tone="info" size="sm" className="overview-cron-expr">
                             {item.expr}
-                          </span>
+                          </Badge>
                           {item.desc ? (
                             <span className="overview-cron-desc max-w-[180px] truncate text-xs text-ink-muted max-md:hidden">
                               {item.desc}
@@ -467,7 +465,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                     </Accordion.Trigger>
                   </Accordion.Header>
                   <Accordion.Panel className="overflow-visible transition-none">
-                    <Card variant="recessed" className="overview-schedule-prompt gap-[0.35rem]">
+                    <Card variant="recessed" className="overview-schedule-prompt gap-1.5">
                       <span className="overview-schedule-prompt-label font-mono text-xs font-bold tracking-wide text-ink-muted">
                         PROMPT DIRECTIVE
                       </span>
@@ -567,7 +565,9 @@ export default function TelemetryView() {
               <div className={SECTION_ACTIONS_CLASS}>
                 <QueueBadge id="tasks-count-badge" />
                 <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={expandTasks}>
-                  <span>Tasks ↗</span>
+                  <span className="inline-flex items-center gap-1">
+                    Tasks <Icon name="arrow-up-right" size={12} />
+                  </span>
                 </Button>
               </div>
             </div>

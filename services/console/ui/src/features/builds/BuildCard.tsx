@@ -60,7 +60,7 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
   const isPending = !isLoaded && !hasFailed;
 
   return (
-    <div className="build-card-dag mt-[0.15rem] border-t border-border pt-[0.85rem]">
+    <div className="build-card-dag mt-0.5 border-t border-border pt-3.5">
       {resolvedChunks.length > 0 ? (
         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
       ) : isPending ? (
@@ -105,7 +105,7 @@ export function ChunkProgress({
   readonly active?: boolean;
 }) {
   return (
-    <Progress.Root value={stats.percent} size="sm" tone="accent" active={active} className="gap-[5px]">
+    <Progress.Root value={stats.percent} size="sm" tone="accent" active={active} className="gap-1.5">
       <div className="build-chunk-progress-header flex justify-between font-mono text-xs text-ink-muted tabular-nums">
         <Progress.Label className="build-chunk-progress-label">
           {stats.completed} / {stats.total} {suffix}
@@ -117,7 +117,7 @@ export function ChunkProgress({
       <Progress.Track size="sm" className="build-progress-bar-bg">
         <Progress.Indicator
           tone="accent"
-          className="build-progress-bar-fill transition-[width] duration-300 ease-out motion-reduce:transition-none"
+          className="build-progress-bar-fill"
         />
       </Progress.Track>
     </Progress.Root>
@@ -169,10 +169,8 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
       interactive
       selected={expanded}
       className={cn(
-        'build-card relative min-w-0 cursor-pointer justify-between gap-[0.9rem] overflow-hidden transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
-        expanded
-          ? 'expanded hover:translate-y-0'
-          : 'hover:-translate-y-0.5 motion-reduce:hover:translate-y-0',
+        'build-card relative min-w-0 justify-between gap-3.5 overflow-hidden',
+        expanded && 'expanded',
       )}
       data-build-id={build.id || ''}
       onClick={onCardClick}
@@ -183,7 +181,7 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
           const open = next.includes('dag');
           if (build.id && open !== expanded) onToggle(build.id);
         }}
-        className="gap-[0.9rem]"
+        className="gap-3.5"
       >
         <Accordion.Item value="dag">
           <Accordion.Header>
@@ -192,7 +190,7 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
               render={<div />}
               className="build-card-summary flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 text-left"
             >
-              <div className="flex w-full min-w-0 flex-col items-stretch justify-between gap-[0.9rem]">
+              <div className="flex w-full min-w-0 flex-col items-stretch justify-between gap-3.5">
                 <div className="build-card-header flex items-center justify-between gap-2 max-md:flex-col max-md:items-start max-md:gap-1.5">
                   <div className="build-badge-group flex flex-wrap items-center gap-1.5">
                     <BuildStatusBadge build={build} />
@@ -200,7 +198,7 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
                   </div>
                   {running ? <LiveDuration build={build} /> : <DurationBadge text={timing.durationText} />}
                 </div>
-                <div className="build-card-body flex min-w-0 flex-col gap-[0.45rem]">
+                <div className="build-card-body flex min-w-0 flex-col gap-2">
                   <h3 className="build-title min-w-0 text-base font-bold leading-tight text-ink">
                     {build.title || build.id || 'Untitled Build'}
                   </h3>
@@ -215,7 +213,7 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
                     ) : null}
                   </div>
                 </div>
-                <div className="build-chunk-progress-wrap mt-1 flex flex-col gap-[5px]">
+                <div className="build-chunk-progress-wrap mt-1 flex flex-col gap-1.5">
                   <ChunkProgress stats={stats} suffix="CHUNKS" active={running} />
                 </div>
               </div>

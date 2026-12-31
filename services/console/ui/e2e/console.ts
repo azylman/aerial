@@ -375,7 +375,7 @@ const BUILD_DRAWER_TEXTS = [
   'Port logic for Console React rewrite',
   'Shell for Console React rewrite',
   'MERGED',
-  '← Back to Build DAG',
+  'Back to Build DAG',
   'low',
   'azylman/aerial',
   'Objective',

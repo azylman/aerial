@@ -549,7 +549,7 @@ describe('BuildDetailPanel', () => {
     expect([...document.querySelectorAll('.chunk-status-badge')].map((b) => [...b.classList].filter((c) => c === 'chunk-status-badge' || c.startsWith('chunk-status-')).join(' '))).toEqual([
       'chunk-status-badge chunk-status-merged',
     ]);
-    expect(screen.getByRole('button', { name: '← Back to Build DAG' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back to Build DAG' })).toBeTruthy();
     expect(screen.getByRole('link', { name: /#41/ }).getAttribute('href')).toBe('https://github.com/acme/kiosk/pull/41');
     expect(screen.getByRole('heading', { name: 'Objective', level: 2 })).toBeTruthy();
     expect([...document.querySelectorAll('.chunk-instructions-box li')].map((li) => li.textContent)).toEqual(['keep the budget', 'add tests']);

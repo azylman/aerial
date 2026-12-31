@@ -262,7 +262,7 @@ describe('Deployments', () => {
     expect(card.classList.contains('stage-swapping')).toBe(true);
     expect(card.querySelector('.deploy-card-laser')).toBeNull();
     expect(card.querySelector('.deploy-repo-badge')?.textContent?.trim()).toBe('acme/aerial');
-    expect(within(card).getByRole('link', { name: 'a1b2c3d ↗' }).getAttribute('href')).toBe('https://github.com/acme/aerial/commit/a1b2c3d');
+    expect(within(card).getByRole('link', { name: 'a1b2c3d' }).getAttribute('href')).toBe('https://github.com/acme/aerial/commit/a1b2c3d');
     expect(card.querySelector('.timer-text')?.textContent?.trim()).toBe('03:00s');
     expect(card.querySelector('.deploy-stage-badge')?.textContent?.trim()).toBe('SWAPPING');
     expect([...card.querySelectorAll('.step-name')].map((e) => e.textContent)).toEqual(['CI Build & GHCR', 'Container Swap']);
@@ -327,9 +327,42 @@ describe('Deployments', () => {
     const chips = ['test-done', 'test-run', 'test-queue', 'test-fail'].map((name) =>
       screen.getByRole('button', { name }),
     );
+    const badge = document.querySelector('.step-status-badge');
+    expect(badge?.getAttribute('data-tone')).toBe('danger');
     expect(chips.map((el) => el.getAttribute('data-tone'))).toEqual(['ok', 'warn', 'default', 'danger']);
     expect(chips[3]?.className).toContain('overflow-visible');
     expect(chips[3]?.className).toContain('after:-inset-y-[10px]');
+  });
+
+  it('renders run log link and commit time badge with shared tooltip triggers', () => {
+    const { container } = render(<Deployments />);
+    seed(cluster({
+      deployments: [{
+        id: 'dep-links',
+        service: 'console',
+        repository: 'acme/aerial',
+        commit: 'a1b2c3d',
+        commit_time: '2026-11-08T11:56:00Z',
+        html_url: 'https://github.com/acme/aerial/actions/runs/42',
+        stage: 'swapping',
+        progress: 75,
+        steps: null,
+        started_at: '2026-11-08T11:57:00Z',
+      }],
+    }));
+    const runLink = within(container).getByRole('link', { name: 'RUN LOGS' });
+    expect(runLink.getAttribute('href')).toBe('https://github.com/acme/aerial/actions/runs/42');
+    expect(runLink.querySelector('[data-name="arrow-up-right"]')).not.toBeNull();
+    expect(container.querySelector('.deploy-commit-time')?.getAttribute('data-tone')).toBe('neutral');
+  });
+
+  it('falls back to neutral badge tone for an unknown service status', () => {
+    render(<ServicesGrid />);
+    seed(cluster({ services: [svc('aerial-mystery', 'starting', 10)] }));
+    const card = screen.getByRole('button', { name: 'aerial-mystery diagnostics' });
+    expect(card.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('neutral');
+    expect(card.querySelector('.badge')?.getAttribute('data-tone')).toBe('neutral');
+    expect(card.querySelector('.badge')?.textContent).toBe('STARTING');
   });
 });
 
@@ -502,7 +535,7 @@ describe('OverviewBuildsSection', () => {
     expect(header.getAttribute('aria-expanded')).toBe('false');
     expect(container.querySelector('.overview-build-dag')).toBeNull();
 
-    act(() => screen.getByRole('button', { name: 'Builds ↗' }).click());
+    act(() => screen.getByRole('button', { name: 'Builds' }).click());
     expect(useConsoleStore.getState().ui.activeTab).toBe('builds');
   });
 
@@ -676,7 +709,7 @@ describe('OverviewSchedulesSection', () => {
     act(() => trigger.click());
     expect(within(rows[0] as HTMLElement).queryByText('Standup')).toBeNull();
 
-    act(() => screen.getByRole('button', { name: 'Schedules ↗' }).click());
+    act(() => screen.getByRole('button', { name: 'Schedules' }).click());
     expect(useConsoleStore.getState().ui.activeTab).toBe('schedules');
   });
 
@@ -791,7 +824,7 @@ describe('TelemetryView', () => {
     ]);
 
     expect(screen.queryByText(/GIT SYNC/)).toBeNull();
-    act(() => screen.getByRole('button', { name: 'Tasks ↗' }).click());
+    act(() => screen.getByRole('button', { name: 'Tasks' }).click());
     expect(useConsoleStore.getState().ui.activeTab).toBe('tasks');
   });
 
