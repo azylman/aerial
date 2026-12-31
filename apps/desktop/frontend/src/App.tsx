@@ -748,13 +748,13 @@ export function App({
       {statusLoaded ? (
         <section className="flex flex-col gap-2" aria-label="Primary actions">
           {isFreshInstall ? (
-            <Card tone="accent">
+            <Card selected>
               <nav aria-label="Setup steps" className="min-w-0">
                 <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
                   {freshInstallSteps.map((step, index) => (
                     <li key={step.id} data-step-id={step.id} data-status={step.status}>
                       <div aria-current={step.status === 'active' ? 'step' : undefined}>
-                        <Badge tone={step.status === 'active' ? 'accent' : 'neutral'} size="sm">
+                        <Badge tone={step.status === 'active' ? 'accent' : 'neutral'}>
                           <span aria-hidden="true" className="font-mono tabular-nums">
                             {index + 1}
                           </span>
@@ -792,7 +792,7 @@ export function App({
                     )}
                   >
                     <Card
-                      tone="accent"
+                      selected
                       interactive
                       render={
                         <button
@@ -890,7 +890,7 @@ export function App({
                   </Card>
                 </>
               ) : (
-                <Card tone="accent">
+                <Card selected>
                   <nav aria-label="Setup steps" className="min-w-0">
                     <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
                       {finishSetupSteps.map((step, index) => (
@@ -898,7 +898,6 @@ export function App({
                           <div aria-current={step.status === 'active' ? 'step' : undefined}>
                             <Badge
                               tone={step.status === 'done' ? 'ok' : step.status === 'active' ? 'accent' : 'neutral'}
-                              size="sm"
                             >
                               <span aria-hidden="true" className="inline-flex items-center font-mono tabular-nums">
                                 {step.status === 'done' ? <Icon name="check" size={11} strokeWidth={2.25} /> : index + 1}

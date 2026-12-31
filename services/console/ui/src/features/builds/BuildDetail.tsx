@@ -1,6 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Button, Card, type CardProps, cn, Heading, Icon, Link, StatusDot, type StatusDotTone, Text, Tooltip } from '@aerial/ui';
-
-type CardTone = NonNullable<CardProps['tone']>;
+import { Accordion, Badge, type BadgeTone, Button, Card, cn, Heading, Icon, Link, StatusDot, type StatusDotTone, Text, Tooltip } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { usePollingSync } from '../../hooks/usePollingSync';
@@ -33,28 +31,24 @@ const EDGE_PATH_CLASS: Readonly<Record<DagEdgeTone, string>> = {
   pending: 'stroke-ink-muted stroke-2',
 };
 
-const NODE_DONE: { readonly tone: CardTone; readonly port: StatusDotTone; readonly surface: 'default' | 'soft' } = {
-  tone: 'ok',
+const NODE_DONE: { readonly port: StatusDotTone; readonly surface: 'default' | 'soft' } = {
   port: 'ok',
   surface: 'soft',
 };
-const NODE_RUN: { readonly tone: CardTone; readonly port: StatusDotTone; readonly surface: 'default' | 'soft' } = {
-  tone: 'info',
+const NODE_RUN: { readonly port: StatusDotTone; readonly surface: 'default' | 'soft' } = {
   port: 'info',
   surface: 'soft',
 };
-const NODE_FAIL: { readonly tone: CardTone; readonly port: StatusDotTone; readonly surface: 'default' | 'soft' } = {
-  tone: 'danger',
+const NODE_FAIL: { readonly port: StatusDotTone; readonly surface: 'default' | 'soft' } = {
   port: 'danger',
   surface: 'soft',
 };
-const NODE_PEND: { readonly tone: CardTone; readonly port: StatusDotTone; readonly surface: 'default' | 'soft' } = {
-  tone: 'default',
+const NODE_PEND: { readonly port: StatusDotTone; readonly surface: 'default' | 'soft' } = {
   port: 'neutral',
   surface: 'default',
 };
 
-const NODE_STYLE_MAP: Readonly<Record<string, { readonly tone: CardTone; readonly port: StatusDotTone; readonly surface: 'default' | 'soft' }>> = {
+const NODE_STYLE_MAP: Readonly<Record<string, { readonly port: StatusDotTone; readonly surface: 'default' | 'soft' }>> = {
   completed: NODE_DONE,
   merged: NODE_DONE,
   running: NODE_RUN,
@@ -93,7 +87,6 @@ function TagSection({ label, tags, className }: { readonly label: string; readon
           <Badge
             key={i}
             tone={className.includes('file-tag') ? 'info' : 'accent'}
-            size="sm"
             className={className}
           >
             {tag}
@@ -217,7 +210,6 @@ export function BuildDagGraph({
                           <Card
                             interactive
                             padding="none"
-                            tone={nodeColors.tone}
                             selected={isActive}
                             className={cn(
                               'build-dag-node',
@@ -299,16 +291,16 @@ export const ChunkCard = memo(function ChunkCard({
         </div>
         <div className="chunk-header-right flex flex-wrap items-center gap-1.5">
           {chunk.effort ? (
-            <Badge tone="info" size="sm" className="chunk-effort-badge">
+            <Badge tone="info" className="chunk-effort-badge">
               {chunk.effort}
             </Badge>
           ) : null}
           {chunk.repo ? (
-            <Badge tone="neutral" size="sm" className="chunk-repo-badge">
+            <Badge tone="neutral" className="chunk-repo-badge">
               {chunk.repo}
             </Badge>
           ) : null}
-          <Badge tone={statusTone} size="sm" className={status.className}>
+          <Badge tone={statusTone} className={status.className}>
             {status.label}
           </Badge>
           {prUrl === null ? null : (
@@ -395,10 +387,10 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
       <div className="build-drawer-header-summary mb-6">
         <div className="build-drawer-title-row mb-3 flex flex-wrap items-center gap-2">
           <BuildStatusBadge build={build} />
-          <Badge tone="info" size="sm" className="build-tier-badge">
+          <Badge tone="info" className="build-tier-badge">
             TIER {String(build.tier || 0)}
           </Badge>
-          <Badge tone="neutral" size="sm" className="build-id-pill">
+          <Badge tone="neutral" className="build-id-pill">
             {build.id || ''}
           </Badge>
         </div>

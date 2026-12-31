@@ -173,7 +173,7 @@ export function ShellView({ slug }: ShellViewProps) {
           {detail ? (
             <>
               <h1 className="min-w-0 truncate text-sm font-semibold text-ink">{detail.title}</h1>
-              <Badge tone="info" size="sm" className="hidden sm:inline-flex">
+              <Badge tone="info" className="hidden sm:inline-flex">
                 {detail.slug}
               </Badge>
             </>
@@ -185,10 +185,10 @@ export function ShellView({ slug }: ShellViewProps) {
 
           {detail && remaining ? (
             <>
-              <Badge tone={liveTone} size="sm" className="hidden sm:inline-flex">
+              <Badge tone={liveTone} className="hidden sm:inline-flex">
                 {liveLabel}
               </Badge>
-              <Badge tone={remaining.expired ? 'danger' : 'neutral'} size="sm">
+              <Badge tone={remaining.expired ? 'danger' : 'neutral'}>
                 {remaining.label || 'active'}
               </Badge>
             </>

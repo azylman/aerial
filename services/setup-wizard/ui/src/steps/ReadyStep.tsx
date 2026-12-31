@@ -451,7 +451,6 @@ export default function ReadyStep() {
             </Text>
             <Badge
               tone={summaryBadgeTone}
-              size="sm"
               dot={summaryBadgeTone === 'ok'}
             >
               {summaryBadgeLabel}

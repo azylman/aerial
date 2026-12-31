@@ -456,7 +456,7 @@ export default function DiscordStep() {
           <div className="flex items-center gap-1.5">
             <Text as="span" size="xs" tone="muted">Saved securely</Text>
             {isConfigured ? (
-              <Badge tone="ok" size="sm">
+              <Badge tone="ok">
                 Configured
               </Badge>
             ) : null}
@@ -840,7 +840,7 @@ export default function DiscordStep() {
                   role="status"
                   icon={STRIP_CHECK_ICON}
                   action={
-                    <Badge tone="ok" size="sm">
+                    <Badge tone="ok">
                       Configured
                     </Badge>
                   }
@@ -906,7 +906,7 @@ export default function DiscordStep() {
                       role="status"
                       icon={STRIP_CHECK_ICON}
                       action={
-                        <Badge tone="ok" size="sm">
+                        <Badge tone="ok">
                           Default channel
                         </Badge>
                       }

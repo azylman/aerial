@@ -341,11 +341,11 @@ export function OAuthApp({ state }: OAuthAppProps) {
             )}
 
             <div className="flex flex-wrap items-center justify-center gap-2">
-              <Badge tone="accent" size="sm">
+              <Badge tone="accent">
                 {state.providerLabel}
               </Badge>
               {state.account ? (
-                <Badge tone="neutral" size="sm">
+                <Badge tone="neutral">
                   {state.account}
                 </Badge>
               ) : null}

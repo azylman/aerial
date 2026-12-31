@@ -471,7 +471,7 @@ export function DocView({
           >
             {state.notFound ? (
               <div className="mb-4 flex items-center gap-2">
-                <Badge tone="warn" size="sm">
+                <Badge tone="warn">
                   404
                 </Badge>
                 <span className="font-mono text-xs text-ink-muted">{state.filePath}</span>

@@ -244,7 +244,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3">
                 <Heading level={3} size="xl">{step.title}</Heading>
-                <Badge tone="accent" size="sm">
+                <Badge tone="accent">
                   {step.badge}
                 </Badge>
               </div>
@@ -286,13 +286,13 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                   >
                     <Card
                       variant="recessed"
-                      tone={platform.id === 'gcp' ? 'accent' : 'default'}
+                      selected={platform.id === 'gcp'}
                       className="gap-3.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2.5">
                           <Heading level={4} size="md" className="m-0">{platform.title}</Heading>
-                          <Badge tone="accent" size="sm">
+                          <Badge tone="accent">
                             {platform.badge}
                           </Badge>
                         </div>

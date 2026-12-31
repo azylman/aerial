@@ -87,7 +87,7 @@ function KitchenSinkPreview() {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-semibold tracking-tight text-ink">@aerial/ui Kitchen Sink</h1>
-            <Badge tone="accent" size="sm">
+            <Badge tone="accent">
               26 Primitives
             </Badge>
           </div>
@@ -585,7 +585,7 @@ function BentoSnapshotPreview() {
         <div className="flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-lg font-semibold tracking-tight text-ink">Core Component Bento</h1>
-            <Badge tone="accent" size="sm">
+            <Badge tone="accent">
               @aerial/ui
             </Badge>
           </div>
@@ -593,16 +593,16 @@ function BentoSnapshotPreview() {
             Single-viewport snapshot of glass cards, nested recessed surfaces, KPI selection rings, status pills, segmented toggles, switches, and button hierarchy.
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <Badge tone="neutral" size="sm">
+            <Badge tone="neutral">
               glass + recessed
             </Badge>
-            <Badge tone="neutral" size="sm">
+            <Badge tone="neutral">
               kpi selection
             </Badge>
-            <Badge tone="ok" size="sm">
+            <Badge tone="ok">
               semantic tones
             </Badge>
-            <Badge tone="info" size="sm">
+            <Badge tone="info">
               interactive controls
             </Badge>
           </div>
@@ -613,7 +613,7 @@ function BentoSnapshotPreview() {
         tone="accent"
         icon={null}
         action={
-          <Badge tone="ok" dot size="sm">
+          <Badge tone="ok" dot>
             Healthy
           </Badge>
         }
@@ -669,7 +669,7 @@ function BentoSnapshotPreview() {
               <Card key={service.id} variant="recessed" className="gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-semibold text-ink">{service.name}</span>
-                  <Badge tone={service.tone} dot size="sm">
+                  <Badge tone={service.tone} dot>
                     {service.badge}
                   </Badge>
                 </div>
@@ -694,7 +694,7 @@ function BentoSnapshotPreview() {
         <Card variant="default" className="lg:col-span-2">
           <div className="flex min-w-0 items-center justify-between gap-2 font-semibold text-ink">
             <span className="text-sm font-semibold text-ink">Scheduled Routines</span>
-            <Badge tone="accent" size="sm">
+            <Badge tone="accent">
               {activeCount} Active
             </Badge>
           </div>
@@ -783,7 +783,7 @@ export const TokensAndSurfaces: Story = {
       <Card variant="default">
         <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
           <span>Typography &amp; Tabular Numerals</span>
-          <Badge tone="info" size="sm">
+          <Badge tone="info">
             tabular-nums
           </Badge>
         </div>

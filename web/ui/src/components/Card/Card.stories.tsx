@@ -9,7 +9,6 @@ const meta: Meta<typeof Card> = {
   args: {
     variant: 'default',
     padding: 'default',
-    tone: 'default',
     interactive: false,
     selected: false,
   },
@@ -21,10 +20,6 @@ const meta: Meta<typeof Card> = {
     padding: {
       control: 'select',
       options: ['none', 'default'],
-    },
-    tone: {
-      control: 'select',
-      options: ['default', 'accent', 'ok', 'info', 'warn', 'danger'],
     },
     interactive: {
       control: 'boolean',
@@ -43,9 +38,7 @@ export const Default: Story = {
     <Card {...args} className="max-w-md">
       <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
         <span>Cluster Status</span>
-        <Badge tone="ok" size="sm">
-          Online
-        </Badge>
+        <Badge tone="ok">Online</Badge>
       </div>
       <div className="min-w-0 flex-1">
         <p className="text-ink-muted">
@@ -81,29 +74,9 @@ export const Variants: Story = {
   ),
 };
 
-export const TonesAndStates: Story = {
+export const States: Story = {
   render: () => (
     <div className="grid max-w-5xl grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-      <Card tone="accent">
-        <div className="border-b border-border pb-3 font-semibold text-ink">Accent</div>
-        <div className="min-w-0 flex-1 text-ink-muted">Highlighted accent border tone.</div>
-      </Card>
-      <Card tone="ok">
-        <div className="border-b border-border pb-3 font-semibold text-ink">OK</div>
-        <div className="min-w-0 flex-1 text-ink-muted">Healthy status border tone.</div>
-      </Card>
-      <Card tone="info">
-        <div className="border-b border-border pb-3 font-semibold text-ink">Info</div>
-        <div className="min-w-0 flex-1 text-ink-muted">Informational status border tone.</div>
-      </Card>
-      <Card tone="warn">
-        <div className="border-b border-border pb-3 font-semibold text-ink">Warn</div>
-        <div className="min-w-0 flex-1 text-ink-muted">Warning status border tone.</div>
-      </Card>
-      <Card tone="danger">
-        <div className="border-b border-border pb-3 font-semibold text-ink">Danger</div>
-        <div className="min-w-0 flex-1 text-ink-muted">Critical error status border tone.</div>
-      </Card>
       <Card interactive>
         <div className="border-b border-border pb-3 font-semibold text-ink">Interactive</div>
         <div className="min-w-0 flex-1 text-ink-muted">Hover to preview accent border transition.</div>
@@ -116,10 +89,6 @@ export const TonesAndStates: Story = {
         <div className="bg-surface-elevated px-4 py-6 text-center text-xs text-ink-muted">
           Edge-to-edge media slot (padding="none")
         </div>
-      </Card>
-      <Card tone="info">
-        <div className="border-b border-border pb-3 font-semibold text-ink">Soft info</div>
-        <div className="min-w-0 flex-1 text-ink-muted">Tinted soft surface with xs padding.</div>
       </Card>
       <Card interactive render={<button type="button" />}>
         <div className="border-b border-border pb-3 font-semibold text-ink">Button card</div>

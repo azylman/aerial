@@ -1,19 +1,15 @@
 import type { ComponentPropsWithRef } from 'react';
 import { cn } from '../../lib/cn';
 
-export type BadgeTone = 'neutral' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
-export type BadgeSize = 'sm' | 'md';
-export type BadgeSurface = 'default' | 'media';
+export type BadgeTone = 'neutral' | 'accent' | 'ok' | 'info' | 'warn' | 'danger' | 'media';
 
 export interface BadgeProps extends ComponentPropsWithRef<'span'> {
   tone?: BadgeTone;
-  size?: BadgeSize;
-  surface?: BadgeSurface;
   dot?: boolean | 'pulse';
 }
 
 const BASE_CLASSES =
-  'inline-flex items-center gap-1.5 rounded-full border font-mono font-medium whitespace-nowrap tabular-nums';
+  'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium leading-4 whitespace-nowrap tabular-nums';
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
   neutral: 'border-border bg-surface-elevated text-ink-muted',
@@ -22,22 +18,12 @@ const TONE_CLASSES: Record<BadgeTone, string> = {
   info: 'border-info-border bg-surface text-info dark:bg-info-soft',
   warn: 'border-warn-border bg-surface text-warn dark:bg-warn-soft',
   danger: 'border-danger-border bg-surface text-danger dark:bg-danger-soft',
-};
-
-const SURFACE_CLASSES: Record<Exclude<BadgeSurface, 'default'>, string> = {
   media:
     'border-[rgb(var(--ae-media-ink-rgb)/0.24)] bg-[rgb(var(--ae-media-scrim-rgb)/0.80)] text-[rgb(var(--ae-media-ink-rgb)/0.96)] backdrop-blur-sm',
 };
 
-const SIZE_CLASSES: Record<BadgeSize, string> = {
-  sm: 'px-2 py-0.5 text-[11px] leading-4',
-  md: 'px-2.5 py-0.5 text-xs leading-5',
-};
-
 export function Badge({
   tone = 'neutral',
-  size = 'md',
-  surface = 'default',
   dot,
   className,
   children,
@@ -46,14 +32,7 @@ export function Badge({
   return (
     <span
       data-tone={tone}
-      data-size={size}
-      data-surface={surface}
-      className={cn(
-        BASE_CLASSES,
-        surface === 'default' ? TONE_CLASSES[tone] : SURFACE_CLASSES[surface],
-        SIZE_CLASSES[size],
-        className,
-      )}
+      className={cn(BASE_CLASSES, TONE_CLASSES[tone], className)}
       {...props}
     >
       {dot ? (

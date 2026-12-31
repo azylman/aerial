@@ -1,6 +1,4 @@
-import { Badge, type BadgeTone, Card, type CardProps, cn, Icon, Link, Progress, StatusDot, Text, type TextTone, Tooltip } from '@aerial/ui';
-
-type CardTone = NonNullable<CardProps['tone']>;
+import { Badge, type BadgeTone, Card, cn, Icon, Link, Progress, StatusDot, Text, type TextTone, Tooltip } from '@aerial/ui';
 import { type MouseEvent, memo } from 'react';
 import type { DeploymentStatus } from '../../api/types';
 import { TimerBadge } from '../../components/ElapsedTicker';
@@ -20,26 +18,6 @@ import { openServiceDrawer } from './openService';
 const EMPTY_DEPLOYS: readonly DeploymentStatus[] = Object.freeze([]);
 const selectDeploys = (s: ConsoleState): readonly DeploymentStatus[] => s.status.cluster.data?.deployments ?? EMPTY_DEPLOYS;
 
-const DEPLOY_CARD_TONE: Readonly<Record<string, NonNullable<CardProps['tone']>>> = {
-  'stage-live': 'ok',
-  'stage-swapping': 'info',
-  'stage-awaiting_pull': 'accent',
-  'stage-pulling': 'accent',
-  'stage-active': 'accent',
-  'stage-building': 'accent',
-  'stage-failed': 'danger',
-  'stage-degraded': 'danger',
-};
-
-const COMPACT_CARD_TONE: Readonly<Record<string, NonNullable<CardProps['tone']>>> = {
-  'stage-live': 'ok',
-  'stage-swapping': 'info',
-  'stage-pulling': 'accent',
-  'stage-awaiting_pull': 'accent',
-  'stage-failed': 'danger',
-  'stage-degraded': 'danger',
-};
-
 const BADGE_TONE: Readonly<Record<string, BadgeTone>> = {
   neutral: 'neutral',
   live: 'ok',
@@ -50,13 +28,6 @@ const BADGE_TONE: Readonly<Record<string, BadgeTone>> = {
 };
 
 const badgeTone = (key: string): BadgeTone => BADGE_TONE[key] ?? 'neutral';
-
-const STEP_PANEL_TONE: Readonly<Record<string, CardTone>> = {
-  'step-completed': 'ok',
-  'step-active': 'accent',
-  'step-failed': 'danger',
-  'step-pending': 'default',
-};
 
 const STEP_STATUS_TONE: Readonly<Record<string, TextTone>> = {
   'step-completed': 'ok',
@@ -70,13 +41,6 @@ function suffixToken(className: string): string {
   return idx === -1 ? className : className.slice(idx + 1);
 }
 
-const CHIP_TONE: Readonly<Record<string, CardTone>> = {
-  'chip-done': 'ok',
-  'chip-running': 'warn',
-  'chip-queued': 'default',
-  'chip-failed': 'danger',
-};
-
 const CHIP_TEXT_CLASS: Readonly<Record<string, string>> = {
   'chip-done': 'text-ok',
   'chip-running': 'text-warn',
@@ -87,7 +51,6 @@ const CHIP_TEXT_CLASS: Readonly<Record<string, string>> = {
 function MatrixChip({ chip }: { readonly chip: ChipModel }) {
   const open = (): void => openServiceDrawer(chip.name);
   const styleKey = suffixToken(chip.className);
-  const tone = CHIP_TONE[styleKey] ?? 'default';
   return (
     <Tooltip.Root>
       <Tooltip.Trigger
@@ -95,7 +58,6 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
           <Card
             variant="recessed"
             padding="none"
-            tone={tone}
             interactive
             render={
               <button
@@ -133,18 +95,16 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
 
 function StepPanel({ step }: { readonly step: StepModel }) {
   const statusKey = suffixToken(step.className);
-  const tone = STEP_PANEL_TONE[statusKey] ?? 'default';
   return (
     <Card
       variant="recessed"
-      tone={tone}
       className={cn(step.className, 'gap-1.5')}
     >
       <div className={cn('flex flex-col gap-1.5', statusKey === 'step-pending' && 'opacity-45')}>
         <div className="step-header flex items-center justify-between">
           <span className="step-icon text-lg">{step.icon}</span>
           {statusKey === 'step-failed' ? (
-            <Badge tone="danger" size="sm" className="step-status-badge">
+            <Badge tone="danger" className="step-status-badge">
               <Glyph name={step.statusIcon} /> {step.statusText}
             </Badge>
           ) : (
@@ -175,11 +135,9 @@ function StepPanel({ step }: { readonly step: StepModel }) {
 /** Full pipeline card; memoized on the reconciled deployment object. */
 export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: DeploymentStatus }) {
   const m = deployCardModel(dep);
-  const stageKey = suffixToken(m.className);
   const badgeKey = suffixToken(m.badgeClass);
   return (
     <Card
-      tone={DEPLOY_CARD_TONE[stageKey] ?? 'default'}
       interactive
       className={cn(m.className, 'gap-0')}
     >
@@ -189,7 +147,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
-                  <Badge tone="info" size="sm" className="deploy-repo-badge max-w-[180px] max-md:max-w-[130px]">
+                  <Badge tone="info" className="deploy-repo-badge max-w-[180px] max-md:max-w-[130px]">
                     <Glyph name="package" /> <span className="truncate">{m.repo}</span>
                   </Badge>
                 }
@@ -202,7 +160,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
             </Tooltip.Root>
           )}
           {m.commitUrl === null ? (
-            <Badge tone="accent" size="sm" className="deploy-commit">
+            <Badge tone="accent" className="deploy-commit">
               {m.commit}
             </Badge>
           ) : (
@@ -227,7 +185,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
-                  <Badge tone="neutral" size="sm" className="deploy-commit-time">
+                  <Badge tone="neutral" className="deploy-commit-time">
                     <Glyph name="clock" /> {m.commitTime.text}
                   </Badge>
                 }
@@ -260,7 +218,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
         </div>
         <div className="flex items-center gap-2">
           {m.timerStart === null ? null : <TimerBadge startedAt={m.timerStart} />}
-          <Badge tone={badgeTone(badgeKey)} size="sm" className={m.badgeClass}>
+          <Badge tone={badgeTone(badgeKey)} className={m.badgeClass}>
             <Glyph name="bolt" /> {m.stageText}
           </Badge>
         </div>
@@ -298,13 +256,11 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
 
 export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { readonly dep: DeploymentStatus }) {
   const m = compactDeployModel(dep);
-  const stageKey = suffixToken(m.className);
   const badgeKey = suffixToken(m.badgeClass);
   return (
     <Card
       padding="none"
       interactive
-      tone={COMPACT_CARD_TONE[stageKey] ?? 'default'}
       className={cn(m.className, 'mb-2')}
     >
       <div className="flex w-full items-center justify-between gap-3 px-3.5 py-2">
@@ -312,7 +268,7 @@ export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { read
           {m.commit}
         </Text>
         <Text as="span" size="sm" tone="muted" truncate className="compact-title min-w-0 flex-1">{m.title}</Text>
-        <Badge tone={badgeTone(badgeKey)} size="sm" className={m.badgeClass}>
+        <Badge tone={badgeTone(badgeKey)} className={m.badgeClass}>
           <GlyphText icon={m.badgeIcon} text={m.badgeText} />
         </Badge>
         <span className="compact-toggle inline-flex text-ink-muted">
@@ -360,7 +316,7 @@ export const DeployBadge = memo(function DeployBadge() {
   const deploys = useConsoleStore((s) => s.status.cluster.data?.deployments ?? null);
   const badge = deploys === null ? { icon: null, text: 'IN SYNC', className: 'neutral' } : deployBadge(deploys);
   return (
-    <Badge tone={badgeTone(badge.className)} size="sm" id="deploy-count-badge">
+    <Badge tone={badgeTone(badge.className)} id="deploy-count-badge">
       <GlyphText icon={badge.icon} text={badge.text} />
     </Badge>
   );

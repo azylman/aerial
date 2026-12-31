@@ -77,7 +77,7 @@ export const WeatherStrip = memo(function WeatherStrip() {
   if (weather === null) return null;
   if (weather.status !== 'ok') {
     return (
-      <Badge tone="warn" size="md">
+      <Badge tone="warn">
         <span>{weather.error ?? 'Weather unavailable'}</span>
       </Badge>
     );

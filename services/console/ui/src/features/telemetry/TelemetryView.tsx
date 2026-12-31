@@ -222,7 +222,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
           <Heading level={2} size="lg">Vanadis Build Pipeline</Heading>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
-          <Badge tone="neutral" size="sm" id="overview-builds-badge">
+          <Badge tone="neutral" id="overview-builds-badge">
             {activeCount} ACTIVE
           </Badge>
           <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={viewAllBuilds}>
@@ -297,7 +297,6 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                         <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
                           <Badge
                             tone={OVERVIEW_STATUS_TONE[badge.tone] ?? 'neutral'}
-                            size="sm"
                             className={`overview-status-pill status-${badge.tone}`}
                           >
                             {badge.label}
@@ -405,7 +404,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
           <Heading level={2} size="lg">Upcoming Schedules</Heading>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
-          <Badge tone="neutral" size="sm" id="overview-schedules-badge">
+          <Badge tone="neutral" id="overview-schedules-badge">
             {activeCount} ACTIVE
           </Badge>
           <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={viewSchedules}>
@@ -451,7 +450,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                           </Text>
                         </div>
                         <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-                          <Badge tone="info" size="sm" className="overview-cron-expr">
+                          <Badge tone="info" className="overview-cron-expr">
                             {item.expr}
                           </Badge>
                           {item.desc ? (

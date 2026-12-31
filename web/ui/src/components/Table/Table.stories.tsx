@@ -24,7 +24,7 @@ export const Default: Story = {
         <Table.Row>
           <Table.Cell className="font-mono">eri</Table.Cell>
           <Table.Cell>
-            <Badge tone="ok" size="sm" dot>
+            <Badge tone="ok" dot>
               Healthy
             </Badge>
           </Table.Cell>
@@ -33,7 +33,7 @@ export const Default: Story = {
         <Table.Row>
           <Table.Cell className="font-mono">haro</Table.Cell>
           <Table.Cell>
-            <Badge tone="info" size="sm" dot="pulse">
+            <Badge tone="info" dot="pulse">
               Syncing
             </Badge>
           </Table.Cell>
@@ -42,7 +42,7 @@ export const Default: Story = {
         <Table.Row>
           <Table.Cell className="font-mono">vanadis</Table.Cell>
           <Table.Cell>
-            <Badge tone="warn" size="sm">
+            <Badge tone="warn">
               Degraded
             </Badge>
           </Table.Cell>

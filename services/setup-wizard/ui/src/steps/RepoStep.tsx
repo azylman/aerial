@@ -482,7 +482,7 @@ export default function RepoStep() {
                     Select your repository
                   </Heading>
                   {bootstrapState.kind === 'done' ? (
-                    <Badge tone="ok" size="sm">
+                    <Badge tone="ok">
                       Connected
                     </Badge>
                   ) : null}

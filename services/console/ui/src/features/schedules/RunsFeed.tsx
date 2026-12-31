@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Banner, Card, type CardProps, cn, Text } from '@aerial/ui';
+import { Badge, type BadgeTone, Banner, Card, cn, Text } from '@aerial/ui';
 import { memo } from 'react';
 import type { ScheduleRun } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -6,13 +6,6 @@ import { useLiveNow } from '../../hooks/useLiveNow';
 import { formatDuration, formatTimeAgo } from '../../lib/formatters';
 import { QueryHighlight } from '../../lib/search';
 import { linkableThread, runStatus } from './model';
-
-const RUN_TONE: Readonly<Record<string, NonNullable<CardProps['tone']>>> = {
-  completed: 'ok',
-  running: 'accent',
-  enqueued: 'warn',
-  failed: 'danger',
-};
 
 const CHIP_TONE: Readonly<Record<string, BadgeTone>> = {
   'chip-completed': 'ok',
@@ -33,14 +26,12 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
   return (
     <Card
       interactive
-      tone={RUN_TONE[status.key] ?? 'default'}
       className={cn('run-card', `run-${status.key}`, 'gap-2.5')}
     >
       <div className="run-card-header flex flex-wrap items-center justify-between gap-2 max-md:flex-col max-md:items-start">
         <div className="run-header-left flex min-w-0 flex-wrap items-center gap-2.5">
           <Badge
             tone={CHIP_TONE[status.chipClass] ?? 'neutral'}
-            size="sm"
             className={cn('run-status-chip', status.chipClass)}
           >
             <Glyph name={status.icon} /> {status.label}
@@ -48,13 +39,13 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           <Text as="span" size="sm" weight="bold" className="run-title min-w-0">
             <QueryHighlight text={run.title || 'Schedule Run'} />
           </Text>
-          <Badge tone="neutral" size="sm" className="run-type-tag">
+          <Badge tone="neutral" className="run-type-tag">
             {(run.schedule_type || 'cron').toUpperCase()}
           </Badge>
         </div>
         <div className="run-header-right flex items-center gap-2.5">
           {run.duration_ms ? (
-            <Badge tone="accent" size="sm" className="run-duration-badge tabular-nums">
+            <Badge tone="accent" className="run-duration-badge tabular-nums">
               <Glyph name="timer" /> {formatDuration(run.duration_ms)}
             </Badge>
           ) : null}

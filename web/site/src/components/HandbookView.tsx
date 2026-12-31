@@ -215,7 +215,6 @@ export function HandbookView({
         >
           <Badge
             tone="accent"
-            size="md"
             className="mb-4"
             data-testid="handbook-category-badge"
           >
@@ -444,7 +443,7 @@ export function HandbookView({
                     >
                       <span className="font-medium">{link.label}</span>
                       {link.relation && (
-                        <Badge tone="neutral" size="sm" className="handbook-relation-badge">
+                        <Badge tone="neutral" className="handbook-relation-badge">
                           {link.relation}
                         </Badge>
                       )}

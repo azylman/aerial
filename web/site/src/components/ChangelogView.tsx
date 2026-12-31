@@ -157,7 +157,6 @@ export function ChangelogView({
                 key={entry.id}
                 id={entry.id}
                 render={<article />}
-                tone={isHighlighted ? 'accent' : 'default'}
                 selected={isHighlighted}
                 className={cn(
                   'scroll-mt-28 gap-0',
@@ -175,7 +174,6 @@ export function ChangelogView({
                   </Heading>
                   <Badge
                     tone={entry.kind === 'day' ? 'accent' : 'neutral'}
-                    size="sm"
                     className="shrink-0"
                   >
                     {entry.kind === 'day' ? 'Daily' : 'Weekly'}
@@ -211,7 +209,6 @@ export function ChangelogView({
                         key={`${entry.id}-${section.heading || idx}`}
                         render={<section />}
                         variant="recessed"
-                        tone="warn"
                         className="changelog-section-breaking gap-0"
                       >
                         {content}
