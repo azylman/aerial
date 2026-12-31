@@ -345,7 +345,7 @@ export function App() {
     <div className="flex min-h-screen flex-col" data-testid="site-shell">
       <a
         href="#main-content"
-        className="fixed -top-full left-3 z-[1000] rounded-md border-2 border-accent bg-surface px-4 py-2 text-sm font-bold text-ink no-underline shadow-glass focus-visible:top-3 focus-visible:no-underline"
+        className="fixed -top-full left-3 z-[1000] rounded-md border-2 border-accent bg-surface px-4 py-2 text-sm font-bold text-ink no-underline shadow-md focus-visible:top-3 focus-visible:no-underline"
         onClick={handleSkipToMain}
       >
         Skip to main content
@@ -353,7 +353,7 @@ export function App() {
       {/* Top Navigation Bar */}
       <header
         ref={headerRef}
-        className="sticky top-0 z-[100] border-b border-glass-hairline bg-canvas shadow-glass-sm sm:bg-glass-card sm:backdrop-blur-md"
+        className="sticky top-0 z-[100] border-b border-border bg-canvas shadow-sm sm:bg-surface sm:backdrop-blur-md"
         role="banner"
       >
         <div className="mx-auto flex w-full max-w-[1600px] flex-nowrap items-center justify-between gap-1.5 px-2 py-2 sm:gap-4 sm:px-5 sm:py-[0.65rem] max-[380px]:gap-[0.3rem]">
@@ -424,7 +424,7 @@ export function App() {
           <div className="flex shrink-0 items-center gap-1.5 max-[380px]:gap-1 sm:gap-2">
             <button
               type="button"
-              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border border-glass-hairline bg-surface-muted text-xs font-medium text-ink shadow-glass-sm backdrop-blur-md select-none transition-[background-color,border-color,box-shadow,color,opacity] duration-200 ease-out hover:border-accent-border hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:w-auto sm:min-w-[12rem] sm:justify-start sm:px-3 lg:min-w-[18rem]"
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface-muted text-xs font-medium text-ink shadow-sm backdrop-blur-md select-none transition-[background-color,border-color,box-shadow,color,opacity] duration-200 ease-out hover:border-accent-border hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:w-auto sm:min-w-[12rem] sm:justify-start sm:px-3 lg:min-w-[18rem]"
               onClick={() => setIsSearchOpen(true)}
               aria-label="Search docs"
               data-testid="navbar-search-btn"
@@ -584,7 +584,7 @@ export function App() {
 
       {/* Site Footer */}
       <footer
-        className="border-t border-glass-hairline bg-glass-card px-6 py-10 text-center shadow-glass-sm backdrop-blur-md"
+        className="border-t border-border bg-surface px-6 py-10 text-center shadow-sm backdrop-blur-md"
         role="contentinfo"
       >
         <div className="mx-auto flex max-w-[1280px] flex-col items-center gap-3 text-sm text-ink-muted">

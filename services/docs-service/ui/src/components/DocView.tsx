@@ -235,7 +235,7 @@ export function DocView({
     <div className="flex min-w-0 flex-1 flex-col">
       <header
         aria-label="Page navigation"
-        className="sticky top-0 z-20 border-b border-border bg-glass-card px-4 py-3 backdrop-blur-sm sm:px-6 lg:px-10"
+        className="sticky top-0 z-20 border-b border-border bg-surface px-4 py-3 backdrop-blur-sm sm:px-6 lg:px-10"
       >
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -332,7 +332,7 @@ export function DocView({
         ) : (
           <article
             onClick={handleArticleClick}
-            className="rounded-2xl border border-glass-hairline bg-glass-card p-6 shadow-glass-sm sm:p-8 lg:p-10"
+            className="rounded-2xl border border-border bg-surface p-6 shadow-sm sm:p-8 lg:p-10"
           >
             {state.notFound ? (
               <div className="mb-4 flex items-center gap-2">
