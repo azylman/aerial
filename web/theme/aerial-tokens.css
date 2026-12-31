@@ -30,7 +30,10 @@
     --ae-z-tooltip: 140;
     /* Palette-invariant media frame/overlay tokens */
     --ae-media-stage: #000000;
+    --ae-media-scrim: var(--ae-dark-canvas);
+    --ae-media-scrim-rgb: var(--ae-dark-canvas-rgb);
     --ae-media-ink: #ffffff;
+    --ae-media-ink-rgb: 255 255 255;
     /* Catppuccin Mocha (Mauve) (dark) */
     --ae-dark-canvas: #181825;
     --ae-dark-surface: #1e1e2e;
