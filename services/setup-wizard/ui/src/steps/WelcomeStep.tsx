@@ -66,11 +66,11 @@ export default function WelcomeStep() {
 
         <h1
           id="step-welcome-heading"
-          className="m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]"
+          className="m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl"
         >
           Hello. Let&apos;s set up your assistant.
         </h1>
-        <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
+        <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
           Give your assistant a name to personalize its identity across Discord and your apps.
         </p>
 
@@ -90,7 +90,7 @@ export default function WelcomeStep() {
                 autoComplete="off"
               />
             </Field.Root>
-            <p className="mt-2 mb-0 text-[0.82rem] text-ink-muted">
+            <p className="mt-2 mb-0 text-sm text-ink-muted">
               You can rename it anytime later.
             </p>
           </div>
@@ -154,7 +154,7 @@ export default function WelcomeStep() {
             ) : (
               <button
                 type="button"
-                className="inline-flex cursor-pointer appearance-none items-center gap-2 rounded-full border-[0.5px] border-glass-hairline bg-glass-inset px-3 py-1.5 text-[0.8rem] text-ink transition-[border-color,background-color] duration-150 ease-out hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
+                className="inline-flex cursor-pointer appearance-none items-center gap-2 rounded-full border border-glass-hairline bg-glass-inset px-3 py-1.5 text-sm text-ink transition-[border-color,background-color] duration-150 ease-out hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
                 onClick={() => setEditingTimezone(true)}
               >
                 <span className="font-medium text-ink-muted">Timezone</span>

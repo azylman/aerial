@@ -18,6 +18,7 @@ describe('Card', () => {
     render(<Card data-testid="card">Plain content</Card>);
     const card = screen.getByTestId('card');
     expect(card.getAttribute('data-variant')).toBe('default');
+    expect(card.getAttribute('data-elevation')).toBe('sm');
     expect(card.getAttribute('data-size')).toBe('md');
     expect(card.getAttribute('data-tone')).toBe('default');
     expect(card.getAttribute('data-interactive')).toBeNull();
@@ -59,9 +60,29 @@ describe('Card', () => {
   it.each([
     ['default', 'bg-[var(--ae-glass-card)]'],
     ['recessed', 'bg-canvas'],
+    ['inset', 'bg-[var(--ae-glass-inset)]'],
   ] as const)('applies canonical surface class for variant=%s', (variant, bgClass) => {
     render(<Card data-testid="card" variant={variant} />);
     expect(screen.getByTestId('card').className).toContain(bgClass);
+  });
+
+  it('applies inset glass styling with shadow-none for variant="inset"', () => {
+    render(<Card data-testid="card" variant="inset" elevation="md" />);
+    const card = screen.getByTestId('card');
+    expect(card.getAttribute('data-variant')).toBe('inset');
+    expect(card.getAttribute('data-elevation')).toBe('md');
+    expect(card.className).toContain('rounded-lg');
+    expect(card.className).toContain('border-[var(--ae-glass-hairline)]');
+    expect(card.className).toContain('bg-[var(--ae-glass-inset)]');
+    expect(card.className).toContain('shadow-none');
+    expect(card.className).not.toContain('var(--ae-glass-shadow)');
+  });
+
+  it('applies md glass shadow when elevation="md" on default variant', () => {
+    render(<Card data-testid="card" variant="default" elevation="md" />);
+    const card = screen.getByTestId('card');
+    expect(card.getAttribute('data-elevation')).toBe('md');
+    expect(card.className).toContain('shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)]');
   });
 
   it.each<[CardPadding, string]>([
