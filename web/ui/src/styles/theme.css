@@ -105,6 +105,24 @@
   .safe-pt {
     padding-top: env(safe-area-inset-top, 0px);
   }
+
+  .safe-px-4 {
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  }
+
+  .safe-py-6 {
+    padding-top: max(1.5rem, env(safe-area-inset-top, 0px));
+    padding-bottom: max(1.5rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  .safe-top-4 {
+    top: max(1rem, env(safe-area-inset-top, 0px));
+  }
+
+  .safe-right-4 {
+    right: max(1rem, env(safe-area-inset-right, 0px));
+  }
 }
 
 @layer base {

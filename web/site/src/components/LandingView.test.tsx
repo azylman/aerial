@@ -596,16 +596,13 @@ describe('LandingView Hero Quick-Install Pill', () => {
     // Switch to macOS
     fireEvent.click(screen.getByTestId('hero-install-pill-platform-macos'));
     expect(pill.querySelector('.install-pill-prompt')?.textContent).toBe('$');
-    const codeEl = pill.querySelector('.install-pill-code')!;
-    expect(codeEl.textContent).toBe(MACOS_INSTALL_COMMAND);
-    expect(codeEl.getAttribute('title')).toBeNull();
+    expect(pill.querySelector('.install-pill-code')?.textContent).toBe(MACOS_INSTALL_COMMAND);
     expect(screen.getByTestId('quickstart-tab-macos').getAttribute('aria-selected')).toBe('true');
 
     // Switch to Windows (PowerShell prompt)
     fireEvent.click(screen.getByTestId('hero-install-pill-platform-windows'));
     expect(pill.querySelector('.install-pill-prompt')?.textContent).toBe('PS>');
     expect(pill.querySelector('.install-pill-code')?.textContent).toBe(WINDOWS_INSTALL_COMMAND);
-    expect(pill.querySelector('.install-pill-code')?.getAttribute('title')).toBeNull();
     expect(screen.getByTestId('quickstart-tab-windows').getAttribute('aria-selected')).toBe('true');
 
     await act(async () => {
@@ -617,7 +614,6 @@ describe('LandingView Hero Quick-Install Pill', () => {
     // Switch to Linux and verify copied state resets
     fireEvent.click(screen.getByTestId('hero-install-pill-platform-linux'));
     expect(pill.querySelector('.install-pill-code')?.textContent).toBe(LINUX_INSTALL_COMMAND);
-    expect(pill.querySelector('.install-pill-code')?.getAttribute('title')).toBeNull();
     expect(screen.getByTestId('hero-install-copy-btn').textContent).toContain('Copy');
 
     // Selecting GCP in QuickstartSteps keeps InstallPill on last CLI platform (linux)

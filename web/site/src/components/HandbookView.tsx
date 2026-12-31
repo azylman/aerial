@@ -285,22 +285,25 @@ export function HandbookView({
                     renderCallout(sec.id, sec.callout)}
 
                   {sec.steps && sec.steps.length > 0 && (
-                    <ol className="section-steps m-0 my-5 mb-7 flex list-none flex-col gap-4 p-0 leading-relaxed text-ink">
-                      {sec.steps.map((step, idx) => (
-                        <li key={idx} className="relative flex items-start gap-3">
-                          <div className="flex shrink-0 flex-col items-center self-stretch">
-                            <IconBadge tone="accent" size="sm" aria-hidden="true">
-                              <span className="font-mono text-xs font-bold">{idx + 1}</span>
-                            </IconBadge>
-                            {idx < sec.steps!.length - 1 ? (
-                              <span aria-hidden="true" className="mt-1.5 w-px flex-1 bg-border" />
-                            ) : null}
-                          </div>
-                          <div className="min-w-0 flex-1 pt-1">
-                            <RichInlineText text={step} />
-                          </div>
-                        </li>
-                      ))}
+                    <ol className="section-steps m-0 my-5 mb-7 flex list-none flex-col p-0 leading-relaxed text-ink">
+                      {sec.steps.map((step, idx) => {
+                        const isLast = idx === sec.steps!.length - 1;
+                        return (
+                          <li key={idx} className={cn('relative flex items-start gap-3', !isLast && 'pb-4')}>
+                            <div className="flex shrink-0 flex-col items-center self-stretch">
+                              <IconBadge tone="accent" size="sm" aria-hidden="true">
+                                <span className="font-mono text-xs font-bold">{idx + 1}</span>
+                              </IconBadge>
+                              {!isLast ? (
+                                <span aria-hidden="true" className="mt-1 w-px flex-1 bg-border" />
+                              ) : null}
+                            </div>
+                            <div className="min-w-0 flex-1 pt-1">
+                              <RichInlineText text={step} />
+                            </div>
+                          </li>
+                        );
+                      })}
                     </ol>
                   )}
 

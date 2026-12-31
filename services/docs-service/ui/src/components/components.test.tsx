@@ -728,4 +728,52 @@ describe('DocView', () => {
     expect(cells[2]?.className).toContain('text-right');
     expect(cells[3]?.textContent).toBe('d');
   });
+
+  it('waits for portaled callout embeds before scrolling to deep-linked heading and observing h2s', async () => {
+    const scrollIntoViewMock = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoViewMock,
+    });
+
+    const doc = parseMarkdownDocument(
+      [
+        '> [!NOTE]',
+        '> ## Inside Callout',
+        '> Details inside callout.',
+      ].join('\n'),
+      'guide/deep-link.md',
+    );
+
+    const { rerender } = render(
+      <DocView
+        state={{ status: 'loading', filePath: 'guide/deep-link.md' }}
+        anchorId="inside-callout"
+        theme="dark"
+        onOpenMobileMenu={vi.fn()}
+        onOpenSearch={vi.fn()}
+        onNavigate={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    rerender(
+      <DocView
+        state={{ status: 'ready', filePath: 'guide/deep-link.md', doc, notFound: false }}
+        anchorId="inside-callout"
+        theme="dark"
+        onOpenMobileMenu={vi.fn()}
+        onOpenSearch={vi.fn()}
+        onNavigate={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      const heading = document.getElementById('inside-callout');
+      expect(heading).toBeTruthy();
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(observeMock).toHaveBeenCalledWith(heading);
+    });
+  });
 });
