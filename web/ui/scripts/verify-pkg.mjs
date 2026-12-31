@@ -291,14 +291,19 @@ assert.ok(
 assert.ok(
   themeCss.includes('[data-glass="off"]') &&
     themeCss.includes('backdrop-filter: none') &&
-    themeCss.includes('--ae-glass-card'),
-  'theme.css must include unlayered [data-glass="off"] backdrop-filter and token rules',
+    themeCss.includes('--ae-glass-card') &&
+    themeCss.includes('--ae-glass-toolbar-bg: linear-gradient(var(--ae-surface-elevated), var(--ae-surface-elevated))') &&
+    themeCss.includes('--ae-glass-dialog-bg: linear-gradient(var(--ae-surface-elevated), var(--ae-surface-elevated))'),
+  'theme.css must include unlayered [data-glass="off"] backdrop-filter and valid solid token rules',
 );
 assert.ok(
   /\[data-glass=["']?off["']?\]/.test(stylesCss) &&
     /backdrop-filter:\s*none/.test(stylesCss) &&
-    stylesCss.includes('--ae-glass-card'),
-  'styles.css must include [data-glass="off"] backdrop-filter and token rules',
+    stylesCss.includes('--ae-glass-card') &&
+    /linear-gradient\(\s*var\(--ae-surface-elevated\)\s*,\s*var\(--ae-surface-elevated\)\s*\)/.test(
+      stylesCss,
+    ),
+  'styles.css must include [data-glass="off"] backdrop-filter and valid solid token rules',
 );
 
 const proseCss = readNonEmptyFile(join(DIST_DIR, 'prose.css'), 'dist/prose.css');
