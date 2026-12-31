@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Card, Icon, IconBadge } from '@aerial/ui';
+import { Card, Heading, Icon, IconBadge, Text } from '@aerial/ui';
 
 export interface SecurityPillar {
   id: string;
@@ -67,16 +67,16 @@ export function SecuritySection() {
   return (
     <div className="flex flex-col gap-7" data-testid="security-section">
       <div>
-        <div className="mb-2 text-sm font-bold uppercase tracking-widest text-accent">
+        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
           Defense-in-Depth Guardrails
-        </div>
+        </Text>
         <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           Security Enforced at the Boundary
         </h2>
-        <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
+        <Text size="base" tone="muted" className="mb-8 max-w-[760px]">
           Giving an autonomous agent shell, GitHub, and browser access requires deterministic controls outside the
           prompt. Every layer below runs out-of-band from the model.
-        </p>
+        </Text>
       </div>
 
       <div className="grid grid-cols-1 gap-5 min-[769px]:grid-cols-2">
@@ -93,12 +93,12 @@ export function SecuritySection() {
                 {SECURITY_ICONS[pillar.id]}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-mono text-xs font-bold text-accent">{pillar.badge}</span>
-                <h3 className="text-base font-extrabold leading-tight text-ink">{pillar.title}</h3>
+                <Text as="span" size="xs" tone="accent" weight="bold" mono>{pillar.badge}</Text>
+                <Heading level={3} size="md">{pillar.title}</Heading>
               </div>
             </div>
 
-            <p className="text-sm font-semibold leading-normal text-ink">{pillar.summary}</p>
+            <Text size="sm" weight="semibold">{pillar.summary}</Text>
 
             <ul className="flex list-none flex-col gap-2 text-sm leading-normal text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {pillar.bullets.map((bullet) => (
