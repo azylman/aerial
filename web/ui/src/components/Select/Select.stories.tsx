@@ -53,7 +53,7 @@ export const Default: Story = {
         </Select.Portal>
       </Select.Root>
 
-      <Select.Root defaultValue="dark" items={THEME_ITEMS} size="touch">
+      <Select.Root defaultValue="dark" items={THEME_ITEMS} size="md" touchTarget>
         <Select.Trigger aria-label="Touch theme" className="w-56">
           <Select.Value />
         </Select.Trigger>

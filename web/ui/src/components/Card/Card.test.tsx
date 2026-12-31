@@ -7,19 +7,17 @@ import {
   CardFooter,
   CardHeader,
   type CardPadding,
-  type CardSize,
   type CardTone,
 } from './Card';
 
 afterEach(cleanup);
 
 describe('Card', () => {
-  it('renders defaults with default variant, md size, and default tone', () => {
+  it('renders defaults with default variant, default padding, and default tone', () => {
     render(<Card data-testid="card">Plain content</Card>);
     const card = screen.getByTestId('card');
     expect(card.getAttribute('data-variant')).toBe('default');
-    expect(card.getAttribute('data-elevation')).toBe('sm');
-    expect(card.getAttribute('data-size')).toBe('md');
+    expect(card.getAttribute('data-padding')).toBe('default');
     expect(card.getAttribute('data-tone')).toBe('default');
     expect(card.getAttribute('data-interactive')).toBeNull();
     expect(card.getAttribute('data-selected')).toBeNull();
@@ -72,37 +70,14 @@ describe('Card', () => {
   it.each([
     ['default', 'bg-[var(--ae-glass-card)]'],
     ['recessed', 'bg-canvas'],
-    ['inset', 'bg-[var(--ae-glass-inset)]'],
   ] as const)('applies canonical surface class for variant=%s', (variant, bgClass) => {
     render(<Card data-testid="card" variant={variant} />);
     expect(screen.getByTestId('card').className).toContain(bgClass);
   });
 
-  it('applies inset glass styling with shadow-none for variant="inset"', () => {
-    render(<Card data-testid="card" variant="inset" elevation="md" />);
-    const card = screen.getByTestId('card');
-    expect(card.getAttribute('data-variant')).toBe('inset');
-    expect(card.getAttribute('data-elevation')).toBe('md');
-    expect(card.className).toContain('rounded-lg');
-    expect(card.className).toContain('border-[var(--ae-glass-hairline)]');
-    expect(card.className).toContain('bg-[var(--ae-glass-inset)]');
-    expect(card.className).toContain('shadow-none');
-    expect(card.className).not.toContain('var(--ae-glass-shadow)');
-  });
-
-  it('applies md glass shadow when elevation="md" on default variant', () => {
-    render(<Card data-testid="card" variant="default" elevation="md" />);
-    const card = screen.getByTestId('card');
-    expect(card.getAttribute('data-elevation')).toBe('md');
-    expect(card.className).toContain('shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)]');
-  });
-
   it.each<[CardPadding, string]>([
     ['none', 'gap-0 p-0'],
-    ['xs', 'gap-2 p-2.5'],
-    ['sm', 'gap-3 p-3.5'],
-    ['md', 'gap-4 p-5'],
-    ['lg', 'gap-5 p-6 sm:p-8'],
+    ['default', 'gap-4 p-5'],
   ])('applies padding classes and data-padding for padding=%s', (padding, paddingClasses) => {
     render(<Card data-testid="card" padding={padding} />);
     const card = screen.getByTestId('card');
@@ -110,70 +85,30 @@ describe('Card', () => {
     expect(card.className).toContain(paddingClasses);
   });
 
-  it.each<CardSize>(['sm', 'md'])('propagates size=%s to sub-parts', (size) => {
-    render(
-      <Card data-testid="card" size={size}>
-        <CardHeader data-testid="header">Title</CardHeader>
-        <CardBody data-testid="body">Body</CardBody>
-        <CardFooter data-testid="footer">Footer</CardFooter>
-      </Card>,
-    );
-    expect(screen.getByTestId('card').getAttribute('data-size')).toBe(size);
-    expect(screen.getByTestId('header').getAttribute('data-size')).toBe(size);
-    expect(screen.getByTestId('body').getAttribute('data-size')).toBe(size);
-    expect(screen.getByTestId('footer').getAttribute('data-size')).toBe(size);
-  });
-
-  it('allows per-part size override, className pass-through, and ref forwarding', () => {
+  it('forwards className and refs to Card and sub-parts', () => {
     const cardRef = createRef<HTMLDivElement>();
     const headerRef = createRef<HTMLDivElement>();
     const bodyRef = createRef<HTMLDivElement>();
     const footerRef = createRef<HTMLDivElement>();
 
     render(
-      <Card ref={cardRef} variant="default" size="md" className="c-root">
-        <CardHeader ref={headerRef} size="sm" className="c-head">
+      <Card ref={cardRef} variant="default" className="c-root">
+        <CardHeader ref={headerRef} className="c-head">
           Header
         </CardHeader>
-        <CardBody ref={bodyRef} size="sm" className="c-body">
+        <CardBody ref={bodyRef} className="c-body">
           Body
         </CardBody>
-        <CardFooter ref={footerRef} size="sm" className="c-foot">
+        <CardFooter ref={footerRef} className="c-foot">
           Footer
         </CardFooter>
       </Card>,
     );
 
     expect(cardRef.current?.className).toContain('c-root');
-    expect(headerRef.current?.getAttribute('data-size')).toBe('sm');
     expect(headerRef.current?.className).toContain('c-head');
-    expect(bodyRef.current?.getAttribute('data-size')).toBe('sm');
     expect(bodyRef.current?.className).toContain('c-body');
-    expect(footerRef.current?.getAttribute('data-size')).toBe('sm');
     expect(footerRef.current?.className).toContain('c-foot');
-  });
-
-  it('supports surface="soft" tinted backgrounds when a tone is set', () => {
-    render(
-      <>
-        <Card data-testid="soft-default" surface="soft">
-          Neutral
-        </Card>
-        <Card data-testid="soft-danger" surface="soft" tone="danger">
-          Alert
-        </Card>
-      </>,
-    );
-
-    const neutral = screen.getByTestId('soft-default');
-    expect(neutral.getAttribute('data-surface')).toBe('soft');
-    expect(neutral.className).toContain('bg-[var(--ae-glass-card)]');
-
-    const danger = screen.getByTestId('soft-danger');
-    expect(danger.getAttribute('data-surface')).toBe('soft');
-    expect(danger.className).toContain('bg-danger-soft');
-    expect(danger.className).toContain('border-danger-border');
-    expect(danger.className).not.toContain('bg-[var(--ae-glass-card)]');
   });
 
   it('supports polymorphic render prop for native buttons, links, and generic elements', () => {
@@ -183,7 +118,7 @@ describe('Card', () => {
       <>
         <Card
           interactive
-          padding="xs"
+          padding="none"
           render={<button ref={buttonRef} type="button" onClick={onClick} className="btn-inner" />}
           className="btn-outer"
         >

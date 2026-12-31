@@ -96,10 +96,10 @@ describe('StartpageApp', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders detached frosted header with default Aerial title, search bar, ThemeToggle, and zero Console chrome', () => {
+  it('renders sticky bar header with default Aerial title, search bar, ThemeToggle, and zero Console chrome', () => {
     render(<StartpageApp />);
     const header = screen.getByRole('banner');
-    expect(header.className).toContain('rounded-xl');
+    expect(header.getAttribute('data-slot')).toBe('app-header');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aerial');
     expect(document.title).toBe('Aerial');
     expect(document.querySelector('svg[data-variant="gradient"][data-size="sm"]')).not.toBeNull();
@@ -108,7 +108,7 @@ describe('StartpageApp', () => {
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.queryByLabelText('Agent Selector')).toBeNull();
     expect(screen.queryByText('Ready')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Dark, switch to light theme' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Switch to light theme' })).toBeTruthy();
   });
 
   it('syncs document.title, renders weather, up-count, and Refresh once in the top bar, and refreshes data', async () => {

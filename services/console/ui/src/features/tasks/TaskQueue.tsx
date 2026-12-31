@@ -32,7 +32,6 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
   const isPending = m.cardClass.includes('pending');
   return (
     <Card
-      size="sm"
       interactive
       tone={isProcessing ? 'accent' : isPending ? 'warn' : 'default'}
       className={cn(
@@ -76,7 +75,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
           </Badge>
         </div>
       </div>
-      <Card variant="inset" padding="sm" className="task-prompt-box my-3">
+      <Card variant="recessed" className="task-prompt-box my-3">
         <div className="line-clamp-3 font-mono text-sm leading-normal text-ink [overflow-wrap:anywhere] break-words">
           &gt; {m.summary}
         </div>
@@ -90,7 +89,7 @@ function TaskIdleCard() {
     <div className="task-idle-card flex min-w-0 flex-row items-center justify-between gap-3.5 rounded-xl border border-dashed border-border px-4 py-3.5 text-left text-sm max-md:flex-col max-md:items-start max-md:gap-2">
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <span aria-hidden="true" className="inline-flex shrink-0 items-center text-ink-muted">
-          <StatusDot tone="ok" size="sm" />
+          <StatusDot tone="ok" />
         </span>
         <div className="min-w-0 flex-1 text-sm font-normal text-ok">
           ALL WORKERS IDLE // NO PENDING TURNS

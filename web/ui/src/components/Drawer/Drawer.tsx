@@ -1,7 +1,6 @@
 import type { ComponentPropsWithRef } from 'react';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { cn, mergeClassName } from '../../lib/cn';
-import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
 import {
   MODAL_BACKDROP_ANIMATED_CLASSES,
@@ -19,18 +18,13 @@ import {
 export type DrawerSide = 'right' | 'left' | 'bottom';
 export type DrawerSize = 'sm' | 'md';
 
-export interface DrawerRootProps extends BaseDialog.Root.Props {
-  animated?: boolean;
-}
+export type DrawerRootProps = BaseDialog.Root.Props;
 export type DrawerTriggerProps = BaseDialog.Trigger.Props;
 export type DrawerPortalProps = BaseDialog.Portal.Props;
-export interface DrawerBackdropProps extends BaseDialog.Backdrop.Props {
-  animated?: boolean;
-}
+export type DrawerBackdropProps = BaseDialog.Backdrop.Props;
 export interface DrawerPopupProps extends BaseDialog.Popup.Props {
   side?: DrawerSide;
   size?: DrawerSize;
-  animated?: boolean;
   showHandle?: boolean;
 }
 export type DrawerHeaderProps = ComponentPropsWithRef<'div'>;
@@ -38,27 +32,25 @@ export type DrawerTitleProps = BaseDialog.Title.Props;
 export type DrawerBodyProps = ComponentPropsWithRef<'div'>;
 export type DrawerCloseProps = BaseDialog.Close.Props;
 
-const BACKDROP_CLASSES = cn(MODAL_BACKDROP_BASE_CLASSES, MODAL_BACKDROP_DRAWER_CLASSES);
+const BACKDROP_CLASSES = cn(
+  MODAL_BACKDROP_BASE_CLASSES,
+  MODAL_BACKDROP_DRAWER_CLASSES,
+  MODAL_BACKDROP_ANIMATED_CLASSES,
+);
 
 const POPUP_BASE_CLASSES = cn(
   MODAL_POPUP_BASE_CLASSES,
   MODAL_GLASS_CARD_SURFACE_CLASSES,
-  'z-[var(--ae-z-drawer)] data-[open]:visible data-[open]:translate-x-0 data-[open]:translate-y-0 data-[closed]:invisible',
+  'z-[var(--ae-z-drawer)] backdrop-blur-md transition-[translate,opacity,visibility] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[open]:visible data-[open]:translate-x-0 data-[open]:translate-y-0 data-[closed]:invisible motion-reduce:transition-none',
 );
 
-const POPUP_BASE_ANIMATED_CLASSES =
-  'backdrop-blur-md transition-[translate,opacity,visibility] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
-
 const POPUP_SIDE_CLASSES: Record<DrawerSide, string> = {
-  right: 'inset-y-0 right-0 left-auto h-full rounded-l-xl border-r-0 data-[closed]:translate-x-full',
-  left: 'inset-y-0 left-0 right-auto h-full rounded-r-xl border-l-0 data-[closed]:-translate-x-full',
-  bottom: 'inset-x-0 bottom-0 top-auto w-full rounded-t-2xl border-b-0 data-[closed]:translate-y-full',
-};
-
-const POPUP_SIDE_ANIMATED_CLASSES: Record<DrawerSide, string> = {
-  right: 'data-[starting-style]:translate-x-full data-[ending-style]:translate-x-full',
-  left: 'data-[starting-style]:-translate-x-full data-[ending-style]:-translate-x-full',
-  bottom: 'data-[starting-style]:translate-y-full data-[ending-style]:translate-y-full',
+  right:
+    'inset-y-0 right-0 left-auto h-full rounded-l-xl border-r-0 data-[closed]:translate-x-full data-[starting-style]:translate-x-full data-[ending-style]:translate-x-full',
+  left:
+    'inset-y-0 left-0 right-auto h-full rounded-r-xl border-l-0 data-[closed]:-translate-x-full data-[starting-style]:-translate-x-full data-[ending-style]:-translate-x-full',
+  bottom:
+    'inset-x-0 bottom-0 top-auto w-full rounded-t-2xl border-b-0 data-[closed]:translate-y-full data-[starting-style]:translate-y-full data-[ending-style]:translate-y-full',
 };
 
 const POPUP_SIZE_CLASSES: Record<DrawerSide, Record<DrawerSize, string>> = {
@@ -103,12 +95,8 @@ function CloseIcon() {
   );
 }
 
-function DrawerRoot({ animated = true, ...props }: DrawerRootProps) {
-  return (
-    <OverlayAnimatedProvider animated={animated}>
-      <BaseDialog.Root {...props} />
-    </OverlayAnimatedProvider>
-  );
+function DrawerRoot(props: DrawerRootProps) {
+  return <BaseDialog.Root {...props} />;
 }
 
 function DrawerTrigger(props: DrawerTriggerProps) {
@@ -125,42 +113,25 @@ function DrawerPortal({ container, ...props }: DrawerPortalProps) {
   );
 }
 
-function DrawerBackdrop({ animated, className, ...props }: DrawerBackdropProps) {
-  const isAnimated = useOverlayAnimated(animated);
-  const baseClasses = cn(BACKDROP_CLASSES, isAnimated ? MODAL_BACKDROP_ANIMATED_CLASSES : 'transition-none');
-  return (
-    <BaseDialog.Backdrop
-      data-animated={isAnimated ? undefined : 'false'}
-      className={mergeClassName(baseClasses, className)}
-      {...props}
-    />
-  );
+function DrawerBackdrop({ className, ...props }: DrawerBackdropProps) {
+  return <BaseDialog.Backdrop className={mergeClassName(BACKDROP_CLASSES, className)} {...props} />;
 }
 
 function DrawerPopup({
   side = 'right',
   size = 'md',
-  animated,
   showHandle = false,
   className,
   children,
   ...props
 }: DrawerPopupProps) {
-  const isAnimated = useOverlayAnimated(animated);
   const renderHandle = showHandle && side === 'bottom';
-  const baseClasses = cn(
-    POPUP_BASE_CLASSES,
-    isAnimated ? POPUP_BASE_ANIMATED_CLASSES : 'transition-none',
-    POPUP_SIDE_CLASSES[side],
-    isAnimated && POPUP_SIDE_ANIMATED_CLASSES[side],
-    POPUP_SIZE_CLASSES[side][size],
-  );
+  const baseClasses = cn(POPUP_BASE_CLASSES, POPUP_SIDE_CLASSES[side], POPUP_SIZE_CLASSES[side][size]);
   return (
     <BaseDialog.Popup
       data-side={side}
       data-size={size}
       data-prevent-screen-swipe="true"
-      data-animated={isAnimated ? undefined : 'false'}
       data-show-handle={renderHandle ? 'true' : undefined}
       className={mergeClassName(baseClasses, className)}
       {...props}

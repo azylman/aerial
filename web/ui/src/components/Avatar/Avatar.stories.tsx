@@ -7,16 +7,11 @@ const meta: Meta<typeof Avatar> = {
   args: {
     alt: 'Aerial Unit',
     size: 'md',
-    shape: 'circle',
   },
   argTypes: {
     size: {
       control: 'select',
-      options: ['xs', 'sm', 'md', 'lg'],
-    },
-    shape: {
-      control: 'select',
-      options: ['circle', 'rounded'],
+      options: ['sm', 'md'],
     },
   },
 };
@@ -29,11 +24,11 @@ export const Default: Story = {};
 export const SizesAndShapes: Story = {
   render: () => (
     <div className="flex items-center gap-3">
-      <Avatar alt="Unit One" size="xs" />
+      <Avatar alt="Unit One" size="sm" />
       <Avatar alt="Unit Two" size="sm" />
       <Avatar alt="Unit Three" size="md" />
-      <Avatar alt="Unit Four" size="lg" />
-      <Avatar alt="Rounded Unit" size="md" shape="rounded" />
+      <Avatar alt="Unit Four" size="md" />
+      <Avatar alt="Rounded Unit" size="md" />
     </div>
   ),
 };

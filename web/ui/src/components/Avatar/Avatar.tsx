@@ -1,27 +1,18 @@
 import { useState, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 
-export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg';
-export type AvatarShape = 'circle' | 'rounded';
+export type AvatarSize = 'sm' | 'md';
 
 export interface AvatarProps extends Omit<ComponentPropsWithRef<'span'>, 'children'> {
   src?: string;
   alt: string;
   fallback?: ReactNode;
   size?: AvatarSize;
-  shape?: AvatarShape;
 }
 
 const SIZE_CLASSES: Record<AvatarSize, string> = {
-  xs: 'size-6 text-[10px]',
   sm: 'size-8 text-xs',
   md: 'size-10 text-sm',
-  lg: 'size-12 text-base',
-};
-
-const SHAPE_CLASSES: Record<AvatarShape, string> = {
-  circle: 'rounded-full',
-  rounded: 'rounded-lg',
 };
 
 function getInitials(alt: string): string {
@@ -36,7 +27,6 @@ export function Avatar({
   alt,
   fallback,
   size = 'md',
-  shape = 'circle',
   role,
   'aria-label': ariaLabel,
   className,
@@ -52,12 +42,10 @@ export function Avatar({
       aria-label={ariaLabel ?? (imageSrc ? undefined : alt)}
       data-slot="avatar"
       data-size={size}
-      data-shape={shape}
       data-state={imageSrc ? 'image' : 'fallback'}
       className={cn(
-        'relative inline-flex shrink-0 items-center justify-center overflow-hidden border border-border bg-surface-elevated font-semibold text-ink-muted select-none',
+        'relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-surface-elevated font-semibold text-ink-muted select-none',
         SIZE_CLASSES[size],
-        SHAPE_CLASSES[shape],
         className,
       )}
       {...props}

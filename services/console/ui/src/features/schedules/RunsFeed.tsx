@@ -32,7 +32,6 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
   const thread = linkableThread(run.thread_id);
   return (
     <Card
-      size="sm"
       interactive
       tone={RUN_TONE[status.key] ?? 'default'}
       className={cn(
@@ -71,7 +70,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           <RunAge at={run.started_at} />
         </div>
       </div>
-      <Card variant="inset" padding="xs" className="run-prompt-preview">
+      <Card variant="recessed" className="run-prompt-preview">
         <div className="run-prompt-text max-h-[80px] overflow-y-auto text-xs leading-normal whitespace-pre-wrap break-words text-ink">
           <QueryHighlight text={run.prompt || ''} />
         </div>

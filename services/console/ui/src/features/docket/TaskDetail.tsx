@@ -26,7 +26,7 @@ function CommentAge({ at }: { readonly at: string }) {
 function Comment({ comment }: { readonly comment: DocketTaskCommentDTO }) {
   return (
     <li className="min-w-0">
-      <Card variant="inset" padding="sm" className="docket-comment min-w-0 gap-0">
+      <Card variant="recessed" className="docket-comment min-w-0 gap-0">
         <div className="docket-comment-head mb-[0.35rem] flex justify-between gap-2 font-mono text-xs">
           <span className="docket-comment-author min-w-0 font-bold text-info [overflow-wrap:anywhere]">
             {comment.author || 'unknown'}
@@ -125,7 +125,7 @@ function TaskDetail({ id }: { readonly id: number }) {
   }
   return (
     <div className="docket-state flex flex-col items-center gap-[0.4rem] px-4 py-8 text-center font-mono text-ink-muted">
-      <StatusDot tone="ok" size="sm" /> <span>LOADING TASK #{id}...</span>
+      <StatusDot tone="ok" /> <span>LOADING TASK #{id}...</span>
     </div>
   );
 }

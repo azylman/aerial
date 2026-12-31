@@ -328,7 +328,6 @@ describe('Deployments', () => {
       screen.getByRole('button', { name }),
     );
     expect(chips.map((el) => el.getAttribute('data-tone'))).toEqual(['ok', 'warn', 'default', 'danger']);
-    expect(chips.map((el) => el.getAttribute('data-surface'))).toEqual(['soft', 'soft', 'default', 'soft']);
     expect(chips[3]?.className).toContain('overflow-visible');
     expect(chips[3]?.className).toContain('after:-inset-y-[10px]');
   });

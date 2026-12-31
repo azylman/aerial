@@ -15,7 +15,7 @@ import {
   BAR_VALUE_BASE_CLASSES,
 } from '../../lib/styles/barStyles';
 
-export type ProgressSize = 'xs' | 'sm' | 'md';
+export type ProgressSize = 'sm' | 'md';
 export type ProgressTone = 'accent' | 'ok' | 'info' | 'warn' | 'danger';
 
 interface ProgressContextValue {

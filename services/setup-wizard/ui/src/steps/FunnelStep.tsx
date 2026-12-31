@@ -373,7 +373,7 @@ export default function FunnelStep() {
 
   return (
     <section aria-labelledby="step-funnel-heading">
-      <Card padding="lg" className={CARD_SHELL_CLASS}>
+      <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           {!isConfigured ? (
             <span className="text-xs font-semibold text-info">
@@ -381,7 +381,7 @@ export default function FunnelStep() {
             </span>
           ) : null}
           <IconBadge
-            size="xl"
+            size="md"
             tone={isConfigured ? 'ok' : 'info'}
             className={isConfigured ? 'mx-auto mb-[18px] flex' : 'mx-auto mt-3 mb-[18px] flex'}
             aria-hidden="true"
@@ -402,7 +402,7 @@ export default function FunnelStep() {
 
         {!isCollapsedSaved ? (
           <ToggleGroup
-            variant="segmented-pill"
+            variant="segmented"
             value={[provider]}
             onValueChange={(next) => {
               const picked = next[0];
@@ -424,7 +424,7 @@ export default function FunnelStep() {
 
         {!isConfigured && provider === 'tailscale' ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Card variant="inset" padding="sm" className="gap-2">
+            <Card variant="recessed" className="gap-2">
               <h2 className="m-0 text-sm font-semibold tracking-tight text-ink">
                 Works without Funnel
               </h2>
@@ -435,7 +435,7 @@ export default function FunnelStep() {
                 <li>Private web dashboards on your local network</li>
               </ul>
             </Card>
-            <Card variant="inset" padding="sm" tone="info" className="gap-2">
+            <Card variant="recessed" tone="info" className="gap-2">
               <h2 className="m-0 text-sm font-semibold tracking-tight text-ink">
                 Unlocks with Funnel
               </h2>
@@ -468,7 +468,6 @@ export default function FunnelStep() {
             <>
               <Banner
                 tone="ok"
-                size="sm"
                 role="status"
                 icon={CHECK_ICON}
                 action={
@@ -513,7 +512,7 @@ export default function FunnelStep() {
 
               {submitState.kind === 'success' ? (
                 submitState.response.pr_skipped ? (
-                  <Banner tone="warn" size="sm" role="status" aria-live="polite" className="mt-2">
+                  <Banner tone="warn" role="status" aria-live="polite" className="mt-2">
                     <p className="m-0 min-w-0">
                       {provider === 'cloudflared'
                         ? 'Tunnel token saved, though automatic repository setup was skipped. Finish applying the Cloudflare Tunnel settings in your repository to bring the public address online.'
@@ -543,7 +542,7 @@ export default function FunnelStep() {
                   onRetry={() => webhookSync.triggerSync()}
                 />
               ) : provider === 'cloudflared' && !prSkipped ? (
-                <Banner tone="info" size="sm" role="status" aria-live="polite" className="mt-2">
+                <Banner tone="info" role="status" aria-live="polite" className="mt-2">
                   <p className="m-0 min-w-0">
                     Cloudflare Tunnel does not auto-update GitHub webhooks. Set your GitHub App
                     webhook URL to{' '}
@@ -615,7 +614,7 @@ export default function FunnelStep() {
                   aria-invalid={cloudflaredHostnameValidation.kind === 'invalid'}
                 />
                 {cloudflaredHostnameValidation.kind === 'invalid' ? (
-                  <Banner tone="danger" size="sm" role="alert" className="mt-1">
+                  <Banner tone="danger" role="alert" className="mt-1">
                     {cloudflaredHostnameValidation.message}
                   </Banner>
                 ) : null}
@@ -683,7 +682,7 @@ export default function FunnelStep() {
                   </PasswordField.Group>
                 </PasswordField.Root>
                 {keyValidation.kind === 'invalid' ? (
-                  <Banner tone="danger" size="sm" role="alert" className="mt-1">
+                  <Banner tone="danger" role="alert" className="mt-1">
                     {keyValidation.message}
                   </Banner>
                 ) : keyValidation.kind === 'valid' ? (

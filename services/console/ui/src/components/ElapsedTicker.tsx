@@ -30,7 +30,6 @@ export const TimerBadge = memo(function TimerBadge({ startedAt }: { readonly sta
     <Badge
       tone="neutral"
       size="sm"
-      shape="square"
       dot="pulse"
       className="deploy-timer-badge"
     >

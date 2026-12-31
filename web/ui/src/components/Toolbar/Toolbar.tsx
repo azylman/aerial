@@ -8,26 +8,17 @@ import {
   CONTROL_TOOLBAR_FOCUS_RING_CLASSES,
 } from '../../lib/styles/buttonStyles';
 
-export type ToolbarVariant = 'glass' | 'plain';
-export interface ToolbarRootProps extends BaseToolbar.Root.Props {
-  variant?: ToolbarVariant;
-}
+export type ToolbarRootProps = BaseToolbar.Root.Props;
 export type ToolbarGroupProps = BaseToolbar.Group.Props;
 export type ToolbarButtonProps = BaseToolbar.Button.Props;
 export type ToolbarLinkProps = BaseToolbar.Link.Props;
 export type ToolbarInputProps = BaseToolbar.Input.Props;
 export type ToolbarSeparatorProps = BaseToolbar.Separator.Props;
 
-const ROOT_BASE_CLASSES =
-  'flex min-w-0 items-center gap-1 text-ink data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[disabled]:pointer-events-none';
-
-const ROOT_VARIANT_CLASSES: Record<ToolbarVariant, string> = {
-  glass: cn(
-    CONTROL_SPECULAR_CLASS,
-    'rounded-full border border-[var(--ae-glass-toolbar-border)] bg-[image:var(--ae-glass-toolbar-bg)] px-2 py-1.5 shadow-[var(--ae-glass-toolbar-shadow)] backdrop-blur-[24px] backdrop-saturate-[185%] backdrop-brightness-105 data-[orientation=vertical]:rounded-2xl',
-  ),
-  plain: '',
-};
+const ROOT_CLASSES = cn(
+  CONTROL_SPECULAR_CLASS,
+  'flex min-w-0 items-center gap-1 rounded-full border border-[var(--ae-glass-toolbar-border)] bg-[image:var(--ae-glass-toolbar-bg)] px-2 py-1.5 text-ink shadow-[var(--ae-glass-toolbar-shadow)] backdrop-blur-[24px] backdrop-saturate-[185%] backdrop-brightness-105 data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:rounded-2xl data-[disabled]:pointer-events-none',
+);
 
 const GROUP_CLASSES =
   'flex min-w-0 items-center gap-1 data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch';
@@ -51,18 +42,16 @@ const INPUT_CLASSES =
 const SEPARATOR_CLASSES =
   'shrink-0 bg-border data-[orientation=vertical]:mx-1 data-[orientation=vertical]:h-5 data-[orientation=vertical]:w-px data-[orientation=horizontal]:my-1 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full';
 
-function ToolbarRoot({ variant = 'glass', className, onPointerMove, ...props }: ToolbarRootProps) {
-  const baseClasses = cn(ROOT_BASE_CLASSES, ROOT_VARIANT_CLASSES[variant]);
+function ToolbarRoot({ className, onPointerMove, ...props }: ToolbarRootProps) {
   return (
     <BaseToolbar.Root
-      data-variant={variant}
       onPointerMove={(event) => {
-        if (variant === 'glass' && !props.disabled) {
+        if (!props.disabled) {
           handleSpecularPointerMove(event);
         }
         onPointerMove?.(event);
       }}
-      className={mergeClassName(baseClasses, className)}
+      className={mergeClassName(ROOT_CLASSES, className)}
       {...props}
     />
   );

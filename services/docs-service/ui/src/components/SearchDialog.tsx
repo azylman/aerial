@@ -216,7 +216,6 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                       <Card
                         interactive
                         selected={isActive}
-                        padding="xs"
                         className="w-full gap-0.5"
                         render={
                           <button

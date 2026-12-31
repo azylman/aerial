@@ -199,8 +199,6 @@ export function SkillEvalSection() {
 
       {/* Featured Engineering Skills Catalog */}
       <Card
-        size="md"
-        padding="lg"
         data-testid="skill-eval-catalog"
       >
         <Tabs.Root
@@ -268,8 +266,6 @@ export function SkillEvalSection() {
                   <Card
                     key={skill.id}
                     variant="recessed"
-                    size="sm"
-                    padding="md"
                     interactive
                     role="article"
                     className="gap-[0.65rem]"
@@ -281,7 +277,7 @@ export function SkillEvalSection() {
                           {skill.categoryLabel}
                         </span>
                         <h3 className="text-base font-extrabold leading-tight text-ink">{skill.name}</h3>
-                        <InlineCode variant="plain" className="break-words">{skill.id}</InlineCode>
+                        <InlineCode className="break-words">{skill.id}</InlineCode>
                       </div>
                       <Badge tone="accent" size="sm" className="shrink-0">
                         {skill.suites}
@@ -338,15 +334,13 @@ export function SkillEvalSection() {
           {SKILL_EVAL_STAGES.map((stage) => (
             <Card
               key={stage.id}
-              size="md"
-              padding="lg"
               interactive
               role="article"
               className="gap-[0.9rem]"
               data-testid={`skill-eval-stage-${stage.id}`}
             >
               <div className="flex items-center gap-[0.85rem]">
-                <IconBadge tone="accent" size="lg" aria-hidden="true">
+                <IconBadge tone="accent" size="md" aria-hidden="true">
                   {SKILL_EVAL_ICONS[stage.id]}
                 </IconBadge>
                 <div className="flex min-w-0 flex-col gap-[0.15rem]">

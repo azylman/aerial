@@ -12,7 +12,6 @@ describe('Avatar', () => {
     const el = ref.current;
     expect(el?.getAttribute('data-slot')).toBe('avatar');
     expect(el?.getAttribute('data-size')).toBe('md');
-    expect(el?.getAttribute('data-shape')).toBe('circle');
     expect(el?.getAttribute('data-state')).toBe('image');
     expect(el?.getAttribute('role')).toBeNull();
     expect(el?.className).toContain('size-10');
@@ -43,16 +42,16 @@ describe('Avatar', () => {
   it('renders single-word, empty-alt, and custom fallback content', () => {
     render(
       <>
-        <Avatar alt="Aerial" size="xs" shape="rounded" data-testid="single" />
+        <Avatar alt="Aerial" size="sm" data-testid="single" />
         <Avatar alt="   " size="sm" data-testid="empty" />
-        <Avatar alt="Bot" fallback={<span>B*</span>} size="lg" data-testid="custom" />
+        <Avatar alt="Bot" fallback={<span>B*</span>} size="md" data-testid="custom" />
         <Avatar alt="Blank" fallback={null} data-testid="null-fb" />
       </>,
     );
     const single = screen.getByTestId('single');
     expect(single.textContent).toBe('A');
-    expect(single.className).toContain('size-6');
-    expect(single.className).toContain('rounded-lg');
+    expect(single.className).toContain('size-8');
+    expect(single.className).toContain('rounded-full');
 
     const empty = screen.getByTestId('empty');
     expect(empty.textContent).toBe('');
@@ -60,7 +59,7 @@ describe('Avatar', () => {
 
     const custom = screen.getByTestId('custom');
     expect(custom.textContent).toBe('B*');
-    expect(custom.className).toContain('size-12');
+    expect(custom.className).toContain('size-10');
 
     const nullFb = screen.getByTestId('null-fb');
     expect(nullFb.textContent).toBe('');

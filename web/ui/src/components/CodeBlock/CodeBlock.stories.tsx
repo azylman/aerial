@@ -43,11 +43,11 @@ export const Inline: Story = {
         Run <InlineCode>bazel test //web/ui/...</InlineCode> before submitting.
       </p>
       <p>
-        Accent pill: <InlineCode tone="accent">--vanadis-chunk</InlineCode>
+        Accent pill: <InlineCode>--vanadis-chunk</InlineCode>
       </p>
       <p>
-        Plain: <InlineCode variant="plain">src/index.ts</InlineCode> and{' '}
-        <InlineCode variant="plain" tone="accent">
+        Plain: <InlineCode>src/index.ts</InlineCode> and{' '}
+        <InlineCode>
           LinkProps
         </InlineCode>
       </p>

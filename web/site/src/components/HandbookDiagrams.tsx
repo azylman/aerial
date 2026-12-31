@@ -133,7 +133,6 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
   return (
     <Card
       variant="recessed"
-      padding="sm"
       role="figure"
       aria-labelledby={diagram.caption ? captionId : undefined}
       aria-label={diagram.caption ? undefined : spec.ariaLabel}
@@ -149,7 +148,7 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
           <span>Rendering diagram...</span>
         </div>
       ) : state.status === 'error' ? (
-        <Banner tone="danger" size="sm" title="Diagram render failure">
+        <Banner tone="danger" title="Diagram render failure">
           {state.message}
         </Banner>
       ) : (

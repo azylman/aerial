@@ -39,10 +39,10 @@ export const WithVisibleLabel: Story = {
 export const AllSizes: Story = {
   render: () => (
     <div className="flex items-center gap-6 text-accent">
-      <Spinner size="xs" label="Extra small" />
+      <Spinner size="sm" label="Extra small" />
       <Spinner size="sm" label="Small" />
       <Spinner size="md" label="Medium" />
-      <Spinner size="lg" label="Large" />
+      <Spinner size="md" label="Large" />
     </div>
   ),
 };

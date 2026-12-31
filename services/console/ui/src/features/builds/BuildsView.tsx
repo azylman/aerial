@@ -53,7 +53,7 @@ const ReconnectBanner = memo(function ReconnectBanner() {
   const show = useConsoleStore(selectReconnect);
   if (!show) return null;
   return (
-    <Banner tone="warn" size="sm" className="mb-6 items-center gap-3">
+    <Banner tone="warn" className="mb-6 items-center gap-3">
       <span className="reconnect-text">Reconnecting — showing cached data</span>
     </Banner>
   );
@@ -68,7 +68,6 @@ function MetricCard({ label, value, sub, id, tone = 'default' }: {
 }) {
   return (
     <Card
-      size="sm"
       interactive
       className="gap-0 transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     >
@@ -131,7 +130,6 @@ interface ToolbarProps {
 const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
     <Card
-      size="sm"
       className="builds-toolbar-card mb-3 flex-row flex-wrap items-center justify-between gap-3"
     >
       <SearchInput
@@ -191,7 +189,7 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
   const groupValue = useMemo(() => [filter], [filter]);
   return (
     <ToggleGroup
-      variant="pill"
+      variant="segmented"
       size="sm"
       value={groupValue}
       onValueChange={(next) => {
@@ -205,7 +203,7 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
         <Toggle
           key={pill}
           value={pill}
-          variant="pill"
+          variant="segmented"
           size="sm"
           className="gap-[0.4rem]"
         >
@@ -230,7 +228,6 @@ function BuildsSkeleton() {
     <Card
       key={i}
       variant="recessed"
-      padding="md"
       aria-busy="true"
       data-slot="build-skeleton"
     >
@@ -246,13 +243,12 @@ function BuildsSkeleton() {
 function BuildsUnavailable({ error }: { readonly error: string }) {
   return (
     <Card
-      size="sm"
       tone="danger"
       className="task-idle-card builds-error-card flex-row items-center justify-between max-md:flex-col max-md:items-start max-md:gap-2"
       role="alert"
     >
       <div className="flex items-center gap-2.5 text-danger">
-        <StatusDot tone="danger" size="sm" pulse /> <span>Unable to reach Vanadis</span>
+        <StatusDot tone="danger" pulse /> <span>Unable to reach Vanadis</span>
       </div>
       <div>Error: {error}</div>
     </Card>
@@ -264,7 +260,7 @@ function NoBuilds() {
     <div className="task-idle-card builds-empty-card col-span-full flex min-w-0 flex-row items-center justify-between gap-3.5 rounded-xl border border-dashed border-border px-4 py-3.5 text-left text-sm max-md:flex-col max-md:items-start max-md:gap-2">
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <span aria-hidden="true" className="inline-flex shrink-0 items-center text-ink-muted">
-          <StatusDot tone="ok" size="sm" />
+          <StatusDot tone="ok" />
         </span>
         <div className="min-w-0 flex-1 text-sm font-normal text-ok">No builds match your filters</div>
       </div>

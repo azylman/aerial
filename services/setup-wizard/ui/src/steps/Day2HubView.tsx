@@ -197,7 +197,7 @@ export function Day2HubView() {
 
   return (
     <section>
-      <Card padding="lg" className={CARD_SHELL_CLASS}>
+      <Card className={CARD_SHELL_CLASS}>
         <div className="flex flex-col gap-1.5">
           <h1 className="m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl">
             Settings &amp; Connections
@@ -212,8 +212,7 @@ export function Day2HubView() {
             <Card
               key={card.id}
               interactive
-              variant="inset"
-              padding="sm"
+              variant="recessed"
               className="group w-full flex-row items-center gap-3.5"
               data-configured={card.configured ? 'true' : 'false'}
               render={
@@ -241,7 +240,6 @@ export function Day2HubView() {
                 <span className={card.configured ? 'inline-flex' : 'inline-flex opacity-35'}>
                   <StatusDot
                     tone={card.configured ? 'ok' : 'neutral'}
-                    size="sm"
                     data-configured={card.configured ? 'true' : 'false'}
                   />
                 </span>

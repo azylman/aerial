@@ -395,7 +395,6 @@ export function UseCaseGallery() {
             >
               <StatusDot
                 tone={scenario.kind === 'errand' ? 'ok' : 'accent'}
-                size="sm"
               />
               <span className="whitespace-nowrap">{scenario.pill}</span>
             </Tabs.Tab>
@@ -411,7 +410,6 @@ export function UseCaseGallery() {
             data-testid="usecase-active-panel"
           >
             <Card
-              size="md"
               padding="none"
             >
               {/* (a) Thread header */}
@@ -433,7 +431,6 @@ export function UseCaseGallery() {
                       <IconBadge
                         tone="accent"
                         size="sm"
-                        shape="circle"
                         className="mt-[0.1rem]"
                         aria-hidden="true"
                       >
@@ -453,7 +450,6 @@ export function UseCaseGallery() {
                         <Card
                           variant="recessed"
                           tone="accent"
-                          padding="sm"
                           data-testid="usecase-prompt"
                         >
                           <p className="m-0 text-base leading-normal text-ink">{scenario.prompt}</p>
@@ -490,7 +486,6 @@ export function UseCaseGallery() {
                       <IconBadge
                         tone="neutral"
                         size="sm"
-                        shape="circle"
                         className="mt-[0.1rem]"
                         aria-hidden="true"
                       >
@@ -503,7 +498,6 @@ export function UseCaseGallery() {
                         </div>
                         <Card
                           variant="recessed"
-                          padding="sm"
                           data-testid="usecase-user-choice"
                         >
                           <p className="m-0 text-base leading-normal text-ink">
@@ -518,7 +512,6 @@ export function UseCaseGallery() {
                     <IconBadge
                       tone="neutral"
                       size="sm"
-                      shape="circle"
                       className="mt-[0.1rem]"
                       aria-hidden="true"
                     >
@@ -531,7 +524,6 @@ export function UseCaseGallery() {
                       </div>
                       <Card
                         variant="recessed"
-                        padding="sm"
                         data-testid="usecase-prompt"
                       >
                         <p className="m-0 text-base leading-normal text-ink">
@@ -547,7 +539,6 @@ export function UseCaseGallery() {
                   <IconBadge
                     tone="accent"
                     size="sm"
-                    shape="circle"
                     className="mt-[0.1rem]"
                     aria-hidden="true"
                   >
@@ -563,7 +554,6 @@ export function UseCaseGallery() {
                     <Card
                       variant="recessed"
                       tone="ok"
-                      padding="sm"
                       className="w-full gap-[0.9rem]"
                     >
                       <div className="flex flex-col gap-1 border-b border-border pb-[0.65rem]">
@@ -636,7 +626,6 @@ export function UseCaseGallery() {
                   <IconBadge
                     tone="accent"
                     size="sm"
-                    shape="circle"
                     className="mt-[0.1rem]"
                     aria-hidden="true"
                   >
@@ -651,7 +640,6 @@ export function UseCaseGallery() {
                     </div>
                     <Banner
                       tone="ok"
-                      size="md"
                       icon={null}
                       role="status"
                       data-testid="usecase-outcome"

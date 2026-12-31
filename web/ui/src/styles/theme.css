@@ -206,9 +206,22 @@
         animation: none;
         will-change: auto;
     }
+    &[data-motion="reduced"],
+    [data-motion="reduced"] & {
+        animation: none;
+        will-change: auto;
+    }
 }
 
 @layer components {
+    [data-motion="reduced"],
+    [data-motion="reduced"] *,
+    [data-motion="reduced"] *::before,
+    [data-motion="reduced"] *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+    }
     .ae-progress-active-pulse {
         animation: ae-progress-pulse 2.2s ease-in-out infinite;
         will-change: opacity;
@@ -271,6 +284,21 @@
             opacity: 1;
         }
     }
+    [data-motion="reduced"] .ae-progress-active-pulse,
+    [data-motion="reduced"] .ae-progress-pulse-halo,
+    [data-motion="reduced"] .ae-progress-pulse-sheen,
+    [data-motion="reduced"] .ae-progress-shimmer-beam {
+        animation: none;
+        will-change: auto;
+    }
+    [data-motion="reduced"] .ae-progress-pulse-halo,
+    [data-motion="reduced"] .ae-progress-pulse-sheen,
+    [data-motion="reduced"] .ae-progress-shimmer-beam {
+        opacity: 0;
+    }
+    [data-motion="reduced"] .ae-progress-active-pulse {
+        opacity: 1;
+    }
     .ae-glass-specular {
         position: relative;
         overflow: hidden;
@@ -298,5 +326,8 @@
         .ae-glass-specular::after {
             display: none;
         }
+    }
+    [data-motion="reduced"] .ae-glass-specular::after {
+        display: none;
     }
 }

@@ -29,7 +29,7 @@ export const Variants: Story = {
   render: () => (
     <div className="flex items-center gap-4 text-ink">
       <BrandMark variant="gradient" size="lg" aria-label="Aerial gradient mark" />
-      <BrandMark variant="flat" size="lg" aria-label="Aerial flat mark" />
+      <BrandMark variant="monochrome" size="lg" aria-label="Aerial flat mark" />
       <BrandMark variant="monochrome" size="lg" aria-label="Aerial monochrome mark" />
     </div>
   ),
@@ -38,7 +38,7 @@ export const Variants: Story = {
 export const Sizes: Story = {
   render: () => (
     <div className="flex items-center gap-4">
-      <BrandMark size="xs" />
+      <BrandMark size="sm" />
       <BrandMark size="sm" />
       <BrandMark size="md" />
       <BrandMark size="lg" />

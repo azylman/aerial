@@ -111,8 +111,6 @@ export default function LogDrawer({
                 render={
                   <CopyButton
                     value={logText}
-                    variant="ghost"
-                    size="sm"
                     label="Copy Logs"
                     copiedLabel="Copied"
                     failedLabel="Copy Logs"
@@ -150,7 +148,7 @@ export default function LogDrawer({
             {logsState.kind === 'loading' ? (
               <Spinner size="sm" label="Loading logs..." srOnly={false} />
             ) : logsState.kind === 'error' ? (
-              <Banner tone="danger" size="sm" role="alert">
+              <Banner tone="danger" role="alert">
                 <span className="break-words">{logsState.message}</span>
               </Banner>
             ) : logsState.kind === 'ready' && logsState.lines.length > 0 ? (

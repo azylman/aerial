@@ -64,7 +64,7 @@ describe('MemoryView lifecycle', () => {
     expect(text('[role="alert"] p')).toBe(wantAlert);
     expect(text('#memory-store-status')).toBe(wantStatus);
     expect(text('#memory-total-count')).toBe(wantTotal);
-    expect(document.querySelectorAll('button[data-variant="pill"]')).toHaveLength(wantPills);
+    expect(document.querySelectorAll('[aria-label="Category Filters"] button[data-variant="segmented"]')).toHaveLength(wantPills);
   });
 
   it('shows metrics, the sync time and cards in importance order', () => {

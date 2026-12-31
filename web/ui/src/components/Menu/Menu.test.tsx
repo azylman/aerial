@@ -116,15 +116,15 @@ describe('Menu', () => {
     expect(document.querySelector('.ci-on')?.className).toContain('text-accent');
   });
 
-  it('honors explicit and context portal containers and animated overrides', () => {
+  it('honors explicit and context portal containers', () => {
     const ctxHost = document.createElement('div');
     document.body.appendChild(ctxHost);
     const { unmount } = render(
       <PortalContainerProvider container={ctxHost}>
-        <Menu.Root open animated={false}>
+        <Menu.Root open>
           <Menu.Portal>
             <Menu.Positioner>
-              <Menu.Popup data-testid="menu-instant">
+              <Menu.Popup data-testid="menu-ctx">
                 <Menu.Item>Item</Menu.Item>
               </Menu.Popup>
             </Menu.Positioner>
@@ -133,18 +133,16 @@ describe('Menu', () => {
       </PortalContainerProvider>,
     );
     expect(ctxHost.textContent).toContain('Item');
-    const instant = screen.getByTestId('menu-instant');
-    expect(instant.getAttribute('data-animated')).toBe('false');
-    expect(instant.classList.contains('transition-none')).toBe(true);
+    expect(screen.getByTestId('menu-ctx').className).toContain('transition-[opacity,scale]');
     unmount();
 
     const explicitHost = document.createElement('div');
     document.body.appendChild(explicitHost);
     render(
-      <Menu.Root open animated={false}>
+      <Menu.Root open>
         <Menu.Portal container={explicitHost}>
           <Menu.Positioner>
-            <Menu.Popup animated data-testid="menu-animated">
+            <Menu.Popup data-testid="menu-explicit">
               <Menu.Item>Explicit</Menu.Item>
             </Menu.Popup>
           </Menu.Positioner>
@@ -152,8 +150,6 @@ describe('Menu', () => {
       </Menu.Root>,
     );
     expect(explicitHost.textContent).toContain('Explicit');
-    const animated = screen.getByTestId('menu-animated');
-    expect(animated.getAttribute('data-animated')).toBeNull();
-    expect(animated.className).toContain('transition-[opacity,scale]');
+    expect(screen.getByTestId('menu-explicit').className).toContain('transition-[opacity,scale]');
   });
 });

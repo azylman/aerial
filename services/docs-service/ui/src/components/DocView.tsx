@@ -224,9 +224,8 @@ export function DocView({
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <AppHeader
-        variant="bar"
         sticky
-        maxWidth="md"
+        maxWidth="default"
         aria-label="Page navigation"
       >
         <div className="flex w-full flex-col gap-2.5 py-2.5">
@@ -273,7 +272,7 @@ export function DocView({
               >
                 <Icon name="search" size={16} strokeWidth={1.75} />
               </Button>
-              <ThemeToggle size="sm" className="shrink-0" />
+              <ThemeToggle className="shrink-0" />
             </div>
           </div>
 
@@ -288,7 +287,7 @@ export function DocView({
                   <Button
                     key={heading.id}
                     variant={isActive ? 'secondary' : 'ghost'}
-                    size="xs"
+                    size="sm"
                     aria-current={isActive ? 'true' : undefined}
                     onClick={() => {
                       setActiveSectionId(heading.id);
@@ -306,7 +305,7 @@ export function DocView({
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
         {state.status === 'loading' ? (
-          <Card padding="lg">
+          <Card>
             <Skeleton variant="line" count={6} label="Loading documentation" />
           </Card>
         ) : state.status === 'error' ? (
@@ -323,7 +322,6 @@ export function DocView({
           </Banner>
         ) : (
           <Card
-            padding="lg"
             render={<article />}
             onClick={handleArticleClick}
             className="block"

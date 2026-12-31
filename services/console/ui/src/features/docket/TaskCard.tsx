@@ -37,7 +37,6 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: CardTa
   return (
     <Card
       interactive
-      padding="sm"
       render={
         <button
           type="button"

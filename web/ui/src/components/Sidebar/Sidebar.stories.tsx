@@ -37,13 +37,13 @@ export const Default: Story = {
     <div className="flex min-h-72">
       <Sidebar {...args}>
         <nav aria-label="Primary" className="flex flex-col gap-1 p-3">
-          <Link href="#overview" variant="nav" active>
+          <Link href="#overview" variant="subtle" active>
             {args.collapsed ? 'O' : 'Overview'}
           </Link>
-          <Link href="#services" variant="nav">
+          <Link href="#services" variant="subtle">
             {args.collapsed ? 'S' : 'Services'}
           </Link>
-          <Link href="#logs" variant="nav">
+          <Link href="#logs" variant="subtle">
             {args.collapsed ? 'L' : 'Logs'}
           </Link>
         </nav>

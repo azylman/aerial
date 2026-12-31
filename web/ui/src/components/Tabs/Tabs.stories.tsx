@@ -57,7 +57,7 @@ export const Vertical: Story = {
 
 export const Touch: Story = {
   render: () => (
-    <Tabs.Root defaultValue="rooms" size="touch" className="max-w-lg">
+    <Tabs.Root defaultValue="rooms" size="md" className="max-w-lg">
       <Tabs.List aria-label="Kiosk views">
         <Tabs.Tab value="rooms">Rooms</Tabs.Tab>
         <Tabs.Tab value="scenes">Scenes</Tabs.Tab>
@@ -80,7 +80,7 @@ export const Touch: Story = {
 export const Rail: Story = {
   render: () => (
     <Tabs.Root defaultValue="overview" orientation="vertical" size="sm" className="max-w-lg">
-      <Tabs.List variant="rail" aria-label="Navigation rail" className="w-44">
+      <Tabs.List aria-label="Navigation rail" className="w-44">
         <Tabs.Tab value="overview">Overview</Tabs.Tab>
         <Tabs.Tab value="builds">Builds</Tabs.Tab>
         <Tabs.Tab value="settings">Settings</Tabs.Tab>
@@ -108,7 +108,7 @@ export const BottomBar: Story = {
       <Tabs.Panel value="alerts" className="rounded-lg border border-border bg-surface p-4 text-sm text-ink-muted">
         Alerts panel.
       </Tabs.Panel>
-      <Tabs.List variant="bottom-bar" aria-label="Mobile tabs">
+      <Tabs.List aria-label="Mobile tabs">
         <Tabs.Tab value="feed">Feed</Tabs.Tab>
         <Tabs.Tab value="alerts">Alerts</Tabs.Tab>
         <Tabs.Indicator />

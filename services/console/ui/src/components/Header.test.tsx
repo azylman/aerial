@@ -36,7 +36,7 @@ const BUILDS = { running_count: 2, queued_count: 3, builds: [] } as unknown as B
 
 function badges(): Record<string, string | null> {
   const out: Record<string, string | null> = {};
-  for (const tab of screen.getAllByRole('tab')) {
+  for (const tab of screen.getAllByRole('button').filter((el) => el.classList.contains('view-tab-btn'))) {
     const label = tab.querySelector('span:nth-child(2)')?.textContent ?? '';
     out[label] = tab.querySelector('.tab-badge')?.textContent ?? null;
   }
@@ -65,9 +65,8 @@ describe('Header', () => {
     expect(screen.getByText('Aerial Console')).toBeTruthy();
     expect(screen.getByText('Ready')).toBeTruthy();
     expect(badges()).toEqual({ Overview: null, Tasks: '0', Schedules: '0', Memory: '0', Builds: '0', Docket: null });
-    const telemetry = screen.getByRole('tab', { name: /Overview/ });
-    expect(telemetry.getAttribute('aria-selected')).toBe('true');
-    expect(telemetry.getAttribute('aria-controls')).toBe('telemetry-view');
+    const telemetry = screen.getByRole('button', { name: /Overview/ });
+    expect(telemetry.getAttribute('aria-current')).toBe('page');
     const rail = document.getElementById('command-rail');
     expect(rail?.getAttribute('data-collapsed')).toBe('false');
     expect(document.querySelectorAll('#permet-score-val')).toHaveLength(1);
@@ -182,24 +181,24 @@ describe('Header', () => {
   it('clicking a tab navigates through the store', () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     render(<Header />);
-    act(() => screen.getByRole('tab', { name: /Builds/ }).click());
+    act(() => screen.getByRole('button', { name: /Builds/ }).click());
     expect(useConsoleStore.getState().ui.activeTab).toBe('builds');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Builds');
-    expect(screen.getByRole('tab', { name: /Builds/ }).classList.contains('view-tab-btn')).toBe(true);
-    expect(screen.getByRole('tab', { name: /Builds/ }).classList.contains('active')).toBe(true);
-    expect(screen.getByRole('tab', { name: /Overview/ }).getAttribute('aria-selected')).toBe('false');
+    expect(screen.getByRole('button', { name: /Builds/ }).classList.contains('view-tab-btn')).toBe(true);
+    expect(screen.getByRole('button', { name: /Builds/ }).classList.contains('active')).toBe(true);
+    expect(screen.getByRole('button', { name: /Overview/ }).getAttribute('aria-current')).toBeNull();
     expect(scrollTo).not.toHaveBeenCalled();
 
     Object.defineProperty(window, 'scrollY', { value: 240, configurable: true });
-    act(() => screen.getByRole('tab', { name: /Builds/ }).click());
+    act(() => screen.getByRole('button', { name: /Builds/ }).click());
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' });
     Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
   });
 
-  it('mounts the ThemeToggle pill in the header and toggles the root theme', () => {
+  it('mounts the ThemeToggle in the header and toggles the root theme', () => {
     render(<Header />);
-    const toggle = screen.getByRole('button', { name: 'Dark, switch to light theme' });
-    expect(toggle.getAttribute('data-variant')).toBe('pill');
+    const toggle = screen.getByRole('button', { name: 'Switch to light theme' });
+    expect(toggle.getAttribute('data-icon-only')).toBe('true');
     act(() => toggle.click());
     expect(document.documentElement.dataset.theme).toBe('light');
   });
@@ -259,8 +258,7 @@ const isolationRows: IsolationRow[] = [
     name: 'ui slice: only the two affected tab buttons re-render, never the header shell',
     update: () => useConsoleStore.getState().setActiveTab('memory'),
     wantIcons: ['bolt:14', 'brain:14'],
-    // Base UI Tabs.Indicator re-measures the active tab in a second commit after the state update.
-    wantCommits: 2,
+    wantCommits: 1,
   },
   {
     name: 'drawer slice: nothing in the header renders',

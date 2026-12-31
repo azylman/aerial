@@ -248,7 +248,7 @@ describe('SchedulesView content', () => {
       'UPCOMING RUN',
       '50 RUNS LOGGED (24H)',
     ]);
-    expect(texts(container, 'button[data-variant="pill"]')).toEqual(['ALL 5', 'CRON ROUTINES 3', 'ONE-SHOT 2', 'RUN AUDIT LOG 120']);
+    expect(texts(container, 'button[data-variant="segmented"]')).toEqual(['ALL 5', 'CRON ROUTINES 3', 'ONE-SHOT 2', 'RUN AUDIT LOG 120']);
     expect(texts(container, '[data-slot="count-badge"]')).toEqual(['5 ACTIVE', '3 RUNS']);
 
     const card = (el: Element) => ({
@@ -366,7 +366,7 @@ describe('SchedulesView content', () => {
     expect(texts(container, '#runs-feed-container [data-empty-state="true"]')).toEqual([
       'No recent execution runsSchedule execution history and outcome logs will appear here.',
     ]);
-    expect(texts(container, 'button[data-variant="pill"]')[3]).toBe('RUN AUDIT LOG 0');
+    expect(texts(container, 'button[data-variant="segmented"]')[3]).toBe('RUN AUDIT LOG 0');
   });
 
   it.each([
@@ -510,14 +510,14 @@ describe('SchedulesView filters', () => {
       grid: container.querySelector('#schedules-grid') !== null,
       feed: container.querySelector('#runs-feed-container') !== null,
       results: screen.getByText(/^SHOWING/).textContent,
-      active: texts(container, 'button[data-variant="pill"][aria-pressed="true"]'),
+      active: texts(container, 'button[data-variant="segmented"][aria-pressed="true"]'),
     }).toEqual({
       ids: wantIds,
       runs: wantRuns,
       grid: wantGrid,
       feed: wantFeed,
       results: wantResults,
-      active: [texts(container, 'button[data-variant="pill"]').find((t) => t.startsWith(pill ?? 'ALL'))],
+      active: [texts(container, 'button[data-variant="segmented"]').find((t) => t.startsWith(pill ?? 'ALL'))],
     });
   });
 

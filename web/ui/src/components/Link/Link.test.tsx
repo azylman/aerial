@@ -26,51 +26,29 @@ describe('Link', () => {
     expect(el.className).toContain('custom-link');
   });
 
-  it('supports subtle and skip variants', () => {
+  it('supports subtle variant and preserves active/aria-current', () => {
     render(
       <>
         <Link href="/about" variant="subtle">
           About
         </Link>
-        <Link href="#main" variant="skip">
-          Skip to content
+        <Link href="/settings" variant="subtle" active>
+          Settings
+        </Link>
+        <Link href="/wizard" variant="subtle" active aria-current="step">
+          Wizard
         </Link>
       </>,
     );
     const subtle = screen.getByRole('link', { name: 'About' });
     expect(subtle.getAttribute('data-variant')).toBe('subtle');
+    expect(subtle.getAttribute('data-active')).toBeNull();
+    expect(subtle.getAttribute('aria-current')).toBeNull();
     expect(subtle.className).toContain('text-ink-muted');
-
-    const skip = screen.getByRole('link', { name: 'Skip to content' });
-    expect(skip.getAttribute('data-variant')).toBe('skip');
-    expect(skip.className).toContain('sr-only');
-    expect(skip.className).toContain('focus:not-sr-only');
-  });
-
-  it('supports nav variant with active and inactive states and preserves explicit aria-current', () => {
-    render(
-      <>
-        <Link href="/home" variant="nav">
-          Home
-        </Link>
-        <Link href="/settings" variant="nav" active>
-          Settings
-        </Link>
-        <Link href="/wizard" variant="nav" active aria-current="step">
-          Wizard
-        </Link>
-      </>,
-    );
-    const home = screen.getByRole('link', { name: 'Home' });
-    expect(home.getAttribute('data-active')).toBeNull();
-    expect(home.getAttribute('aria-current')).toBeNull();
-    expect(home.className).toContain('text-ink-muted');
 
     const settings = screen.getByRole('link', { name: 'Settings' });
     expect(settings.getAttribute('data-active')).toBe('true');
     expect(settings.getAttribute('aria-current')).toBe('page');
-    expect(settings.className).toContain('bg-accent-soft');
-    expect(settings.className).toContain('text-accent');
 
     const wizard = screen.getByRole('link', { name: 'Wizard' });
     expect(wizard.getAttribute('aria-current')).toBe('step');

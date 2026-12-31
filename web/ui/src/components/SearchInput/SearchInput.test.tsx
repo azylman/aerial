@@ -28,7 +28,6 @@ describe('SearchInput', () => {
     );
 
     const wrapper = container.querySelector('[data-slot="search-input"]');
-    expect(wrapper?.getAttribute('data-shape')).toBe('default');
     expect(wrapper?.getAttribute('data-size')).toBe('md');
     expect(wrapper?.getAttribute('data-has-value')).toBeNull();
     expect(wrapper?.className).toContain('max-w-md');
@@ -94,7 +93,7 @@ describe('SearchInput', () => {
     expect(cleanupFn).toHaveBeenCalledTimes(1);
   });
 
-  it('supports controlled value, callback ref, pill shape, touch/sm sizes, and Kbd shortcut passthrough', () => {
+  it('supports controlled value, callback ref, sm size, and Kbd shortcut passthrough', () => {
     const onValueChange = vi.fn();
     const callbackRef = vi.fn();
 
@@ -102,8 +101,7 @@ describe('SearchInput', () => {
       <SearchInput
         ref={callbackRef}
         value="query"
-        shape="pill"
-        size="touch"
+        size="md"
         clearLabel="Reset query"
         onValueChange={onValueChange}
         aria-label="Filter items"
@@ -114,8 +112,7 @@ describe('SearchInput', () => {
     expect(callbackRef).toHaveBeenCalledWith(input);
 
     const wrapper = container.querySelector('[data-slot="search-input"]');
-    expect(wrapper?.getAttribute('data-shape')).toBe('pill');
-    expect(wrapper?.getAttribute('data-size')).toBe('touch');
+    expect(wrapper?.getAttribute('data-size')).toBe('md');
 
     fireEvent.change(input, { target: { value: 'next' } });
     expect((input as HTMLInputElement).value).toBe('query');
@@ -129,7 +126,7 @@ describe('SearchInput', () => {
       <SearchInput
         value=""
         size="sm"
-        shortcut={<Kbd size="sm">/</Kbd>}
+        shortcut={<Kbd>/</Kbd>}
         aria-label="Filter items"
       />,
     );
@@ -141,8 +138,8 @@ describe('SearchInput', () => {
     expect(container.querySelector('[data-slot="shortcut"]')).toBeNull();
 
     rerender(<SearchInput value="" size="sm" shortcut="K" aria-label="Filter items" />);
-    const smallKbd = screen.getByText('K');
-    expect(smallKbd.getAttribute('data-size')).toBe('sm');
+    const renderedKbd = screen.getByText('K');
+    expect(renderedKbd.tagName).toBe('KBD');
   });
 
   it('hides clear button when disabled or readOnly', () => {

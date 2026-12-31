@@ -94,7 +94,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
   const metrics = memoryMetrics(data, index);
   return (
     <section className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
-      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
+      <Card interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>TOTAL MEMORY NODES</span>{' '}
         <span className={SUMMARY_VALUE_CLASS} id="memory-total-count">
@@ -102,7 +102,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
         </span>{' '}
         <span className={SUMMARY_SUB_CLASS}>{metrics.reinforced}</span>
       </Card>
-      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
+      <Card interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>PERMET SYNAPSE STORE</span>{' '}
         <span id="memory-store-status" className={cn(SUMMARY_VALUE_CLASS, failed ? 'text-danger' : 'text-ok')}>
@@ -112,7 +112,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
           {data === null ? 'SYNCED' : `SYNCED ${new Date(syncedAt).toLocaleTimeString()}`}
         </span>
       </Card>
-      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
+      <Card interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>AVG REINFORCEMENTS</span>{' '}
         <span className={SUMMARY_VALUE_CLASS} id="memory-avg-importance">
@@ -120,7 +120,7 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
         </span>{' '}
         <span className={SUMMARY_SUB_CLASS}>EMPIRICAL ACTIVATION</span>
       </Card>
-      <Card size="sm" interactive className={SUMMARY_CARD_CLASS}>
+      <Card interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>VECTOR EMBEDDING MODEL</span>{' '}
         <span className={SUMMARY_VALUE_CLASS}>SENSES</span>{' '}
@@ -141,7 +141,6 @@ interface ToolbarProps {
 const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
     <Card
-      size="sm"
       className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3"
     >
       <SearchInput
@@ -186,7 +185,7 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
   const groupValue = useMemo(() => [category], [category]);
   return (
     <ToggleGroup
-      variant="pill"
+      variant="segmented"
       size="sm"
       value={groupValue}
       onValueChange={(next) => {
@@ -200,7 +199,7 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
         <Toggle
           key={cat}
           value={cat}
-          variant="pill"
+          variant="segmented"
           size="sm"
           className="gap-[0.4rem]"
         >
@@ -227,7 +226,6 @@ function FactsSkeleton() {
         <Card
           key={i}
           variant="recessed"
-          padding="md"
           aria-busy="true"
           data-slot="fact-skeleton"
         >
@@ -361,7 +359,7 @@ export default function MemoryView() {
   return (
     <>
       <ToggleGroup
-        variant="segmented-pill"
+        variant="segmented"
         size="sm"
         value={subViewValue}
         onValueChange={(next) => {
@@ -373,7 +371,7 @@ export default function MemoryView() {
       >
         <Toggle
           value="facts"
-          variant="segmented-pill"
+          variant="segmented"
           size="sm"
           className={cn('memory-subview-btn', subView === 'facts' && 'active')}
         >
@@ -381,7 +379,7 @@ export default function MemoryView() {
         </Toggle>
         <Toggle
           value="graph"
-          variant="segmented-pill"
+          variant="segmented"
           size="sm"
           className={cn('memory-subview-btn', subView === 'graph' && 'active')}
         >

@@ -74,8 +74,6 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
         <div className="flex items-center gap-1.5">
           <CopyButton
             value={code}
-            size="sm"
-            variant="ghost"
             aria-label="Copy Mermaid source"
           />
           {state.status === 'ready' ? (
@@ -100,7 +98,7 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
           </div>
         ) : state.status === 'error' ? (
           <div className="space-y-3">
-            <Banner tone="danger" size="sm" title="Diagram render failure">
+            <Banner tone="danger" title="Diagram render failure">
               {state.message}
             </Banner>
             <Accordion.Root>

@@ -156,9 +156,9 @@ describe('Markdown', () => {
       source: SAMPLE,
       want:
         '<h3>Build Spec</h3>' +
-        '<p>Use <strong>strict</strong> and <em>clean</em> <code data-slot="inline-code" data-variant="inline" data-tone="accent">go test</code> with ' +
+        '<p>Use <strong>strict</strong> and <em>clean</em> <code data-slot="inline-code">go test</code> with ' +
         '<a data-slot="link" data-variant="default" data-external="true" target="_blank" rel="noopener noreferrer" href="https://github.com/azylman/aerial">Docs</a> and Evil).</p>' +
-        '<ul><li>First bullet</li><li>Second <code data-slot="inline-code" data-variant="inline" data-tone="accent">code</code> bullet</li></ul>' +
+        '<ul><li>First bullet</li><li>Second <code data-slot="inline-code">code</code> bullet</li></ul>' +
         '<ol><li>Step one</li><li>Step two</li></ol>' +
         '<blockquote>Quoted invariant</blockquote>' +
         '<div data-orientation="horizontal" role="separator" aria-orientation="horizontal"></div>' +
@@ -178,7 +178,7 @@ describe('InlineMarkdown', () => {
     {
       name: 'acceptance criterion',
       source: 'Verify `node --test` passes **cleanly**',
-      want: 'Verify <code data-slot="inline-code" data-variant="inline" data-tone="accent">node --test</code> passes <strong>cleanly</strong>',
+      want: 'Verify <code data-slot="inline-code">node --test</code> passes <strong>cleanly</strong>',
     },
     { name: 'html is escaped', source: '<script>x</script>', want: '&lt;script&gt;x&lt;/script&gt;' },
   ])('$name', ({ source, want }) => {

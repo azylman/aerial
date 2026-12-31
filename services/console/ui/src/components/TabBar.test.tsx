@@ -107,6 +107,9 @@ describe('TabBar', () => {
     const overviewTab = document.getElementById(tabButtonId('telemetry'))!;
     overviewTab.focus();
 
+    await pressKey(overviewTab, 'Enter');
+    expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
+
     await pressKey(overviewTab, 'ArrowDown');
     expect(useConsoleStore.getState().ui.activeTab).toBe('tasks');
     expect(document.activeElement?.id).toBe(tabButtonId('tasks'));
@@ -129,5 +132,41 @@ describe('TabBar', () => {
     await pressKey(document.activeElement!, 'ArrowLeft');
     expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
     expect(document.activeElement?.id).toBe(tabButtonId('telemetry', true));
+  });
+
+  it('derives arrow navigation from the focused button and maintains roving tabindex', async () => {
+    const pressKey = async (el: Element, key: string) => {
+      await act(async () => {
+        fireEvent.keyDown(el, { key });
+        await Promise.resolve();
+      });
+    };
+
+    render(<TabBar />);
+    const overviewBtn = document.getElementById(tabButtonId('telemetry'))!;
+    const buildsBtn = document.getElementById(tabButtonId('builds'))!;
+    expect(overviewBtn.tabIndex).toBe(0);
+    expect(buildsBtn.tabIndex).toBe(-1);
+
+    // Focus a non-active button; ArrowDown must advance from Builds -> Docket, not Overview -> Tasks.
+    buildsBtn.focus();
+    await pressKey(buildsBtn, 'ArrowDown');
+    expect(useConsoleStore.getState().ui.activeTab).toBe('docket');
+    expect(document.activeElement?.id).toBe(tabButtonId('docket'));
+    expect(overviewBtn.tabIndex).toBe(-1);
+    expect(document.getElementById(tabButtonId('docket'))?.tabIndex).toBe(0);
+
+    // Focus a non-active button again; ArrowUp must step from Builds -> Memory.
+    buildsBtn.focus();
+    await pressKey(buildsBtn, 'ArrowUp');
+    expect(useConsoleStore.getState().ui.activeTab).toBe('memory');
+    expect(document.activeElement?.id).toBe(tabButtonId('memory'));
+    expect(document.getElementById(tabButtonId('memory'))?.tabIndex).toBe(0);
+
+    // Events originating from the nav container itself fall back to activeTab (Memory -> Builds).
+    const nav = document.getElementById('command-rail-nav')!;
+    await pressKey(nav, 'ArrowDown');
+    expect(useConsoleStore.getState().ui.activeTab).toBe('builds');
+    expect(document.activeElement?.id).toBe(tabButtonId('builds'));
   });
 });

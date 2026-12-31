@@ -47,7 +47,7 @@ function SidebarNavList({ nodes, activeFilePath, depth, onLinkClick }: NavListPr
         return (
           <li key={`link-${depth}-${index}-${node.href}`}>
             <Link
-              variant="nav"
+              variant="subtle"
               active={isActive}
               external={node.external}
               href={node.href}
@@ -58,7 +58,7 @@ function SidebarNavList({ nodes, activeFilePath, depth, onLinkClick }: NavListPr
                 event.preventDefault();
                 onLinkClick(node.href);
               }}
-              className="w-full justify-between"
+              className="flex w-full items-center justify-between gap-2"
             >
               <span className="min-w-0 truncate">{node.title}</span>
               {node.external ? (
@@ -101,13 +101,13 @@ function SidebarContent({
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 px-3 pt-4 pb-3">
         <Link
-          variant="nav"
+          variant="subtle"
           href="#/"
           onClick={(event) => {
             event.preventDefault();
             onLinkClick('#/');
           }}
-          className="mb-3 w-full"
+          className="mb-3 flex w-full items-center gap-2"
         >
           <BrandMark size="sm" />
           <span className="truncate font-semibold text-ink">Aerial Docs</span>
@@ -124,7 +124,7 @@ function SidebarContent({
             <Icon name="search" size={16} strokeWidth={1.75} />
             <span>Search docs...</span>
           </span>
-          <Kbd size="sm">{shortcut}</Kbd>
+          <Kbd>{shortcut}</Kbd>
         </Button>
       </div>
 

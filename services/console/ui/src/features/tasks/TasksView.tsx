@@ -26,14 +26,14 @@ const QueueKpis = memo(function QueueKpis() {
   const kpis = queueKpis(useQueueCounts());
   return (
     <>
-      <Card size="sm" interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+      <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
         <span className={SUMMARY_LABEL_CLASS}>Queue Concurrency</span>
         {' '}
         <span className={cn(SUMMARY_VALUE_CLASS, kpis.workersClass)}>{kpis.workers}</span>
         {' '}
         <span className={SUMMARY_SUB_CLASS}>{kpis.workersSub}</span>
       </Card>
-      <Card size="sm" interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+      <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
         <span className={SUMMARY_LABEL_CLASS}>Queued Backlog</span>
         {' '}
         <span className={cn(SUMMARY_VALUE_CLASS, 'text-warn')}>{kpis.queued}</span>
@@ -56,7 +56,7 @@ const ClusterHealthKpi = memo(function ClusterHealthKpi() {
         : cn(SUMMARY_VALUE_CLASS, 'text-ok');
   const subLabel = services === null ? 'Awaiting cluster status' : `${score.percent}% services healthy`;
   return (
-    <Card size="sm" interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+    <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
       <span className={SUMMARY_LABEL_CLASS}>Cluster Health</span>
       {' '}
       <span className={valueClass}>{score.label}</span>
@@ -75,7 +75,7 @@ const RetryingTurnsKpi = memo(function RetryingTurnsKpi() {
     [allTasks, selectedAgent],
   );
   return (
-    <Card size="sm" interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+    <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
       <span className={SUMMARY_LABEL_CLASS}>Retrying Turns</span>
       {' '}
       <span className={cn(SUMMARY_VALUE_CLASS, retrying > 0 ? 'text-warn' : 'text-ok')}>

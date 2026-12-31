@@ -65,7 +65,7 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
       ) : isPending ? (
         <div className="overview-build-loading flex items-center gap-2 py-2 font-mono text-xs text-ink-muted">
-          <StatusDot tone="ok" size="sm" /> LOADING BUILD CHUNKS...
+          <StatusDot tone="ok" /> LOADING BUILD CHUNKS...
         </div>
       ) : hasFailed ? (
         <div className="overview-build-error py-2 font-mono text-xs text-danger">
@@ -166,7 +166,6 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
 
   return (
     <Card
-      size="md"
       interactive
       selected={expanded}
       className={cn(

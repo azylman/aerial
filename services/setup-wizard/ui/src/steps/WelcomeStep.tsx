@@ -56,8 +56,8 @@ export default function WelcomeStep() {
 
   return (
     <section aria-labelledby="step-welcome-heading">
-      <Card padding="lg" className="w-full text-center">
-        <IconBadge size="xl" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
+      <Card className="w-full text-center">
+        <IconBadge size="md" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
           <BrandMark variant="monochrome" size="lg" />
         </IconBadge>
 
@@ -177,7 +177,7 @@ export default function WelcomeStep() {
             <Button
               type="submit"
               variant="primary"
-              size="touch"
+              size="md" touchTarget
               disabled={saving}
             >
               {saving ? 'Saving…' : 'Get Started →'}

@@ -356,9 +356,9 @@ export default function ReadyStep() {
 
   return (
     <section aria-labelledby="step-ready-heading">
-      <Card padding="lg" className={CARD_SHELL_CLASS}>
+      <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
-          <IconBadge size="xl" tone="ok" className="mx-auto mb-[18px] flex" aria-hidden="true">
+          <IconBadge size="md" tone="ok" className="mx-auto mb-[18px] flex" aria-hidden="true">
             {READY_HERO_ICON}
           </IconBadge>
           <h1 id="step-ready-heading" className={HERO_TITLE_CLASS}>
@@ -378,7 +378,7 @@ export default function ReadyStep() {
               <Button
                 key={prompt}
                 variant="secondary"
-                size="xs"
+                size="sm"
                 data-copied={copiedPrompt === prompt ? 'true' : undefined}
                 onClick={() => void handleCopyPrompt(prompt)}
               >
@@ -450,7 +450,7 @@ export default function ReadyStep() {
           </div>
         ) : null}
 
-        <Card variant="inset" padding="md" className="w-full gap-3.5 text-left">
+        <Card variant="recessed" className="w-full gap-3.5 text-left">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <span className="text-sm font-semibold tracking-tight text-ink">
               What&apos;s Active
@@ -577,13 +577,13 @@ export default function ReadyStep() {
           </ul>
         </Card>
 
-        <Banner tone="accent" size="sm" role="note" icon={TIP_INFO_ICON} className="text-left">
+        <Banner tone="accent" role="note" icon={TIP_INFO_ICON} className="text-left">
           You can customize {assistantName}&apos;s personality and routines anytime—just ask directly in Discord.
         </Banner>
 
         <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 text-sm text-ink-muted">
           <Button
-            variant="link"
+            variant="ghost"
             size="sm"
             onClick={() => void handleResendIntro()}
             disabled={!targetChannel || introState.kind === 'pending'}
@@ -593,13 +593,13 @@ export default function ReadyStep() {
           <span className="opacity-50" aria-hidden="true">
             ·
           </span>
-          <Button variant="link" size="sm" onClick={() => setStep(6)}>
+          <Button variant="ghost" size="sm" onClick={() => setStep(6)}>
             Connect more apps
           </Button>
           <span className="opacity-50" aria-hidden="true">
             ·
           </span>
-          <Button variant="link" size="sm" onClick={() => setStep(1)}>
+          <Button variant="ghost" size="sm" onClick={() => setStep(1)}>
             Re-run setup
           </Button>
         </div>

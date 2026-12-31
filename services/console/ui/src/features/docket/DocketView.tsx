@@ -43,13 +43,12 @@ interface ToolbarProps {
 const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
     <Card
-      size="sm"
       className="docket-toolbar mb-3 flex-row flex-wrap items-center justify-between gap-3"
     >
       <SearchInput
         ref={inputRef}
         id="docket-search-input"
-        size="touch"
+        size="md"
         shortcut="/"
         placeholder="Search tasks (press '/' to focus)..."
         aria-label="Search tasks"
@@ -90,7 +89,7 @@ const StatusPills = memo(function StatusPills({
   const groupValue = useMemo(() => [filter], [filter]);
   return (
     <ToggleGroup
-      variant="pill"
+      variant="segmented"
       size="sm"
       value={groupValue}
       onValueChange={(next) => {
@@ -104,8 +103,8 @@ const StatusPills = memo(function StatusPills({
         <Toggle
           key={pill.filter}
           value={pill.filter}
-          variant="pill"
-          size="touch"
+          variant="segmented"
+          size="md" touchTarget
           className="gap-[0.4rem]"
         >
           {pill.label}
@@ -134,7 +133,6 @@ function TaskCards({
     body = (
       <Banner
         tone="danger"
-        size="sm"
         role="alert"
         className="docket-empty docket-error"
       >

@@ -6,11 +6,10 @@ import { Banner, type BannerTone } from './Banner';
 afterEach(cleanup);
 
 describe('Banner', () => {
-  it('renders info defaults with status role and md size', () => {
+  it('renders info defaults with status role', () => {
     render(<Banner>Update available</Banner>);
     const banner = screen.getByRole('status');
     expect(banner.getAttribute('data-tone')).toBe('info');
-    expect(banner.getAttribute('data-size')).toBe('md');
     expect(banner.textContent).toContain('Update available');
     expect(screen.queryByRole('button')).toBeNull();
   });

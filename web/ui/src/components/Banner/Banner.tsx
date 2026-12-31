@@ -3,11 +3,9 @@ import { cn } from '../../lib/cn';
 import { Button } from '../Button/Button';
 
 export type BannerTone = 'accent' | 'info' | 'ok' | 'warn' | 'danger';
-export type BannerSize = 'sm' | 'md';
 
 export interface BannerProps extends Omit<ComponentPropsWithRef<'div'>, 'title'> {
   tone?: BannerTone;
-  size?: BannerSize;
   title?: ReactNode;
   icon?: ReactNode;
   action?: ReactNode;
@@ -15,7 +13,7 @@ export interface BannerProps extends Omit<ComponentPropsWithRef<'div'>, 'title'>
   dismissLabel?: string;
 }
 
-const BASE_CLASSES = 'flex w-full items-start rounded-xl border text-ink';
+const BASE_CLASSES = 'flex w-full items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-5 text-ink';
 
 const TONE_CLASSES: Record<BannerTone, string> = {
   accent: 'border-accent-border bg-accent-soft',
@@ -31,11 +29,6 @@ const ICON_TONE_CLASSES: Record<BannerTone, string> = {
   ok: 'text-ok',
   warn: 'text-warn',
   danger: 'text-danger',
-};
-
-const SIZE_CLASSES: Record<BannerSize, string> = {
-  sm: 'gap-2.5 px-3 py-2 text-xs leading-5',
-  md: 'gap-3 px-4 py-3 text-sm leading-5',
 };
 
 function ToneIconPaths({ tone }: { tone: BannerTone }) {
@@ -118,7 +111,6 @@ function CloseIcon() {
 
 export function Banner({
   tone = 'info',
-  size = 'md',
   title,
   icon,
   action,
@@ -135,8 +127,7 @@ export function Banner({
     <div
       role={computedRole}
       data-tone={tone}
-      data-size={size}
-      className={cn(BASE_CLASSES, TONE_CLASSES[tone], SIZE_CLASSES[size], className)}
+      className={cn(BASE_CLASSES, TONE_CLASSES[tone], className)}
       {...props}
     >
       {icon === null ? null : icon !== undefined ? (

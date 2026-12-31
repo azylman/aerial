@@ -30,7 +30,6 @@ describe('BrandMark', () => {
 
   it.each<[BrandMarkVariant, boolean]>([
     ['gradient', true],
-    ['flat', false],
     ['monochrome', false],
   ])('renders variant=%s with expected fill structure', (variant, hasDefs) => {
     render(<BrandMark data-testid="mark" variant={variant} />);
@@ -38,9 +37,6 @@ describe('BrandMark', () => {
     expect(svg.getAttribute('data-variant')).toBe(variant);
     expect(Boolean(svg.querySelector('defs'))).toBe(hasDefs);
     expect(svg.querySelectorAll('polygon')).toHaveLength(4);
-    if (variant === 'flat') {
-      expect(svg.querySelector('rect')?.getAttribute('fill')).toBe('var(--ae-surface-elevated)');
-    }
     if (variant === 'monochrome') {
       expect(svg.querySelector('rect')).toBeNull();
       expect(svg.querySelector('g')?.getAttribute('fill')).toBe('currentColor');
@@ -53,7 +49,7 @@ describe('BrandMark', () => {
       <BrandMark
         ref={ref}
         aria-label="Aerial"
-        variant="flat"
+        variant="monochrome"
         size="lg"
         className="custom-mark"
       />,

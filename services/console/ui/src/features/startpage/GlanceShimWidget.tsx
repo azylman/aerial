@@ -25,7 +25,7 @@ export const GlanceShimWidget = memo(function GlanceShimWidget({ widget, loading
   }
   if (widget.status !== 'ok') {
     return (
-      <Banner tone="danger" size="sm" role="alert">
+      <Banner tone="danger" role="alert">
         {widget.error ?? 'Widget unavailable'}
       </Banner>
     );

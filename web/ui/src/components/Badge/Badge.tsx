@@ -2,25 +2,18 @@ import type { ComponentPropsWithRef } from 'react';
 import { cn } from '../../lib/cn';
 
 export type BadgeTone = 'neutral' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
-export type BadgeSize = 'xs' | 'sm' | 'md';
-export type BadgeShape = 'pill' | 'square';
-export type BadgeSurface = 'default' | 'media' | 'media-strong';
+export type BadgeSize = 'sm' | 'md';
+export type BadgeSurface = 'default' | 'media';
 
 export interface BadgeProps extends ComponentPropsWithRef<'span'> {
   tone?: BadgeTone;
   size?: BadgeSize;
-  shape?: BadgeShape;
   surface?: BadgeSurface;
   dot?: boolean | 'pulse';
 }
 
 const BASE_CLASSES =
-  'inline-flex items-center gap-1.5 border font-mono font-medium whitespace-nowrap tabular-nums';
-
-const SHAPE_CLASSES: Record<BadgeShape, string> = {
-  pill: 'rounded-full',
-  square: 'rounded-md',
-};
+  'inline-flex items-center gap-1.5 rounded-full border font-mono font-medium whitespace-nowrap tabular-nums';
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
   neutral: 'border-border bg-surface-elevated text-ink-muted',
@@ -33,13 +26,10 @@ const TONE_CLASSES: Record<BadgeTone, string> = {
 
 const SURFACE_CLASSES: Record<Exclude<BadgeSurface, 'default'>, string> = {
   media:
-    'border-[rgb(var(--ae-media-ink-rgb)/0.20)] bg-[rgb(var(--ae-media-scrim-rgb)/0.68)] text-[rgb(var(--ae-media-ink-rgb)/0.94)] backdrop-blur-sm',
-  'media-strong':
-    'border-[rgb(var(--ae-media-ink-rgb)/0.28)] bg-[rgb(var(--ae-media-scrim-rgb)/0.86)] text-[var(--ae-media-ink)] backdrop-blur-sm',
+    'border-[rgb(var(--ae-media-ink-rgb)/0.24)] bg-[rgb(var(--ae-media-scrim-rgb)/0.80)] text-[rgb(var(--ae-media-ink-rgb)/0.96)] backdrop-blur-sm',
 };
 
 const SIZE_CLASSES: Record<BadgeSize, string> = {
-  xs: 'px-1.5 py-0 text-[10px] leading-4',
   sm: 'px-2 py-0.5 text-[11px] leading-4',
   md: 'px-2.5 py-0.5 text-xs leading-5',
 };
@@ -47,7 +37,6 @@ const SIZE_CLASSES: Record<BadgeSize, string> = {
 export function Badge({
   tone = 'neutral',
   size = 'md',
-  shape = 'pill',
   surface = 'default',
   dot,
   className,
@@ -58,11 +47,9 @@ export function Badge({
     <span
       data-tone={tone}
       data-size={size}
-      data-shape={shape}
       data-surface={surface}
       className={cn(
         BASE_CLASSES,
-        SHAPE_CLASSES[shape],
         surface === 'default' ? TONE_CLASSES[tone] : SURFACE_CLASSES[surface],
         SIZE_CLASSES[size],
         className,

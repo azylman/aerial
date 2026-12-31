@@ -40,7 +40,6 @@ export function TopChrome() {
 
   return (
     <AppHeader
-      variant="transparent"
       sticky={false}
       maxWidth="full"
       className="top-chrome mx-auto mb-[18px] w-full max-w-[680px] sm:mb-6"
@@ -48,7 +47,7 @@ export function TopChrome() {
       <div className="grid w-full grid-cols-[1fr_auto] items-center gap-x-2 gap-y-2.5 py-1 sm:gap-3 sm:py-1.5">
         <div className="chrome-brand flex min-w-0 items-center gap-2.5">
           {avatarUrl ? (
-            <Avatar src={avatarUrl} alt={`${assistantName} avatar`} size="sm" shape="rounded" />
+            <Avatar src={avatarUrl} alt={`${assistantName} avatar`} size="sm" />
           ) : (
             <div className="grid size-[30px] shrink-0 place-items-center overflow-hidden rounded-lg bg-transparent text-accent">
               <BrandMark variant="monochrome" size="sm" />
@@ -74,11 +73,11 @@ export function TopChrome() {
               data-state="connected"
               aria-live="polite"
             >
-              <StatusDot tone="ok" size="xs" />
+              <StatusDot tone="ok" />
               <span>Connected</span>
             </Badge>
           ) : null}
-          <ThemeToggle variant="icon" size="sm" />
+          <ThemeToggle />
         </div>
 
         {activeView === 'step' ? (
@@ -97,7 +96,7 @@ export function TopChrome() {
                       <Button
                         type="button"
                         variant={active ? 'primary' : done ? 'secondary' : 'ghost'}
-                        size="xs"
+                        size="sm"
                         disabled={!reachable}
                         aria-current={active ? 'step' : undefined}
                         onClick={() => setStep(step.targetStep)}

@@ -1,6 +1,5 @@
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { cn, mergeClassName } from '../../lib/cn';
-import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
 import {
   MODAL_CLOSE_ICON_BASE_CLASSES,
@@ -14,15 +13,11 @@ import {
   POPUP_SURFACE_CLASSES,
 } from '../../lib/styles/popupStyles';
 
-export interface PopoverRootProps extends BasePopover.Root.Props {
-  animated?: boolean;
-}
+export type PopoverRootProps = BasePopover.Root.Props;
 export type PopoverTriggerProps = BasePopover.Trigger.Props;
 export type PopoverPortalProps = BasePopover.Portal.Props;
 export type PopoverPositionerProps = BasePopover.Positioner.Props;
-export interface PopoverPopupProps extends BasePopover.Popup.Props {
-  animated?: boolean;
-}
+export type PopoverPopupProps = BasePopover.Popup.Props;
 export type PopoverTitleProps = BasePopover.Title.Props;
 export type PopoverDescriptionProps = BasePopover.Description.Props;
 export type PopoverCloseProps = BasePopover.Close.Props;
@@ -31,7 +26,11 @@ export type PopoverArrowProps = BasePopover.Arrow.Props;
 // The popup itself scrolls (height limit includes padding/border, caller layout classes apply
 // to the content parent). Scrolling clips the arrow, so pass `max-h-none overflow-visible`
 // via className when using Popover.Arrow with short content.
-const POPUP_CLASSES = cn(POPUP_SURFACE_CLASSES, 'overflow-y-auto overscroll-contain');
+const POPUP_CLASSES = cn(
+  POPUP_SURFACE_CLASSES,
+  POPUP_ANIMATED_CLASSES,
+  'overflow-y-auto overscroll-contain',
+);
 
 const ARROW_CLASSES =
   'flex size-4 items-center justify-center text-surface data-[side=top]:-bottom-[11px] data-[side=bottom]:-top-[11px] data-[side=bottom]:rotate-180 data-[side=left]:-right-[11px] data-[side=left]:-rotate-90 data-[side=right]:-left-[11px] data-[side=right]:rotate-90';
@@ -63,12 +62,8 @@ function CloseIcon() {
   );
 }
 
-function PopoverRoot({ animated = true, ...props }: PopoverRootProps) {
-  return (
-    <OverlayAnimatedProvider animated={animated}>
-      <BasePopover.Root {...props} />
-    </OverlayAnimatedProvider>
-  );
+function PopoverRoot(props: PopoverRootProps) {
+  return <BasePopover.Root {...props} />;
 }
 
 function PopoverTrigger(props: PopoverTriggerProps) {
@@ -95,14 +90,11 @@ function PopoverPositioner({ className, sideOffset = 8, ...props }: PopoverPosit
   );
 }
 
-function PopoverPopup({ animated, className, ...props }: PopoverPopupProps) {
-  const isAnimated = useOverlayAnimated(animated);
-  const baseClasses = cn(POPUP_CLASSES, isAnimated ? POPUP_ANIMATED_CLASSES : 'transition-none');
+function PopoverPopup({ className, ...props }: PopoverPopupProps) {
   return (
     <BasePopover.Popup
       data-prevent-screen-swipe="true"
-      data-animated={isAnimated ? undefined : 'false'}
-      className={mergeClassName(baseClasses, className)}
+      className={mergeClassName(POPUP_CLASSES, className)}
       {...props}
     />
   );

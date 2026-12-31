@@ -116,8 +116,8 @@ describe('Popover', () => {
     expect(ctxHost.textContent).toContain('Ctx');
   });
 
-  it('preserves transitions by default and disables them via animated={false} on Root or Popup', () => {
-    const { unmount } = render(
+  it('applies transitions by default on popup', () => {
+    render(
       <Popover.Root open>
         <Popover.Portal>
           <Popover.Positioner disableAnchorTracking>
@@ -129,7 +129,6 @@ describe('Popover', () => {
       </Popover.Root>,
     );
     const defaultPopup = screen.getByTestId('popover-popup');
-    expect(defaultPopup.getAttribute('data-animated')).toBeNull();
     expect(defaultPopup.className).toContain('backdrop-blur-md');
     expect(defaultPopup.className).toContain('transition-[opacity,scale]');
     expect(defaultPopup.className).toContain('duration-150');
@@ -137,62 +136,5 @@ describe('Popover', () => {
     expect(defaultPopup.className).toContain('data-[starting-style]:');
     expect(defaultPopup.className).toContain('data-[ending-style]:');
     expect(defaultPopup.classList.contains('transition-none')).toBe(false);
-    unmount();
-
-    const { unmount: unmountRoot } = render(
-      <Popover.Root open animated={false}>
-        <Popover.Portal>
-          <Popover.Positioner>
-            <Popover.Popup data-testid="popover-instant">
-              <Popover.Title>Instant</Popover.Title>
-            </Popover.Popup>
-          </Popover.Positioner>
-        </Popover.Portal>
-      </Popover.Root>,
-    );
-    const instantPopup = screen.getByTestId('popover-instant');
-    expect(instantPopup.getAttribute('data-animated')).toBe('false');
-    expect(instantPopup.getAttribute('data-prevent-screen-swipe')).toBe('true');
-    expect(instantPopup.classList.contains('transition-none')).toBe(true);
-    expect(instantPopup.className).not.toContain('transition-[');
-    expect(instantPopup.className).not.toContain('duration-');
-    expect(instantPopup.className).not.toContain('ease-');
-    expect(instantPopup.className).not.toContain('data-[starting-style]:');
-    expect(instantPopup.className).not.toContain('data-[ending-style]:');
-    unmountRoot();
-
-    render(
-      <Popover.Root open>
-        <Popover.Portal>
-          <Popover.Positioner>
-            <Popover.Popup animated={false} data-testid="popover-override">
-              <Popover.Title>Override</Popover.Title>
-            </Popover.Popup>
-          </Popover.Positioner>
-        </Popover.Portal>
-      </Popover.Root>,
-    );
-    const overridePopup = screen.getByTestId('popover-override');
-    expect(overridePopup.getAttribute('data-animated')).toBe('false');
-    expect(overridePopup.classList.contains('transition-none')).toBe(true);
-    expect(overridePopup.className).not.toContain('transition-[');
-  });
-
-  it('allows overriding animated={true} on Popup when Root sets animated={false}', () => {
-    render(
-      <Popover.Root open animated={false}>
-        <Popover.Portal>
-          <Popover.Positioner>
-            <Popover.Popup animated data-testid="popover-reanimated">
-              <Popover.Title>Reanimated</Popover.Title>
-            </Popover.Popup>
-          </Popover.Positioner>
-        </Popover.Portal>
-      </Popover.Root>,
-    );
-    const popup = screen.getByTestId('popover-reanimated');
-    expect(popup.getAttribute('data-animated')).toBeNull();
-    expect(popup.className).toContain('transition-[opacity,scale]');
-    expect(popup.classList.contains('transition-none')).toBe(false);
   });
 });

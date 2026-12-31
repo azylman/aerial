@@ -29,7 +29,6 @@ export {
 export {
   Avatar,
   type AvatarProps,
-  type AvatarShape,
   type AvatarSize,
 } from './components/Avatar/Avatar';
 export {
@@ -42,7 +41,6 @@ export {
 export {
   Banner,
   type BannerProps,
-  type BannerSize,
   type BannerTone,
 } from './components/Banner/Banner';
 export {
@@ -51,19 +49,16 @@ export {
   CardFooter,
   CardHeader,
   type CardBodyProps,
-  type CardElevation,
   type CardFooterProps,
   type CardHeaderProps,
   type CardPadding,
   type CardProps,
-  type CardSize,
+  type CardTone,
   type CardVariant,
 } from './components/Card/Card';
 export {
   CopyButton,
   type CopyButtonProps,
-  type CopyButtonSize,
-  type CopyButtonVariant,
 } from './components/CopyButton/CopyButton';
 export {
   Dialog,
@@ -182,7 +177,6 @@ export {
   type AccordionPanelProps,
   type AccordionRootProps,
   type AccordionTriggerProps,
-  type AccordionVariant,
 } from './components/Accordion/Accordion';
 export {
   Meter,
@@ -235,7 +229,6 @@ export {
   type SliderThumbProps,
   type SliderTone,
   type SliderTrackProps,
-  type SliderTrackVariant,
   type SliderValueProps,
 } from './components/Slider/Slider';
 export {
@@ -244,7 +237,6 @@ export {
   type RadioGroupProps,
   type RadioIndicatorProps,
   type RadioRootProps,
-  type RadioVariant,
 } from './components/RadioGroup/RadioGroup';
 export {
   AlertDialog,
@@ -264,7 +256,6 @@ export {
   AppHeader,
   type AppHeaderMaxWidth,
   type AppHeaderProps,
-  type AppHeaderVariant,
 } from './components/AppHeader/AppHeader';
 export {
   PasswordField,
@@ -342,8 +333,6 @@ export {
   InlineCode,
   type CodeBlockProps,
   type InlineCodeProps,
-  type InlineCodeTone,
-  type InlineCodeVariant,
 } from './components/CodeBlock/CodeBlock';
 export {
   Icon,
@@ -356,14 +345,12 @@ export {
 export {
   IconBadge,
   type IconBadgeProps,
-  type IconBadgeShape,
   type IconBadgeSize,
   type IconBadgeTone,
 } from './components/IconBadge/IconBadge';
 export {
   Kbd,
   type KbdProps,
-  type KbdSize,
 } from './components/Kbd/Kbd';
 export {
   Link,
@@ -373,20 +360,16 @@ export {
 export {
   SearchInput,
   type SearchInputProps,
-  type SearchInputShape,
   type SearchInputSize,
 } from './components/SearchInput/SearchInput';
 export {
   StatusDot,
   type StatusDotProps,
-  type StatusDotSize,
   type StatusDotTone,
 } from './components/StatusDot/StatusDot';
 export {
   ThemeToggle,
   type ThemeToggleProps,
-  type ThemeToggleSize,
-  type ThemeToggleVariant,
 } from './components/ThemeToggle/ThemeToggle';
 export {
   Toast,

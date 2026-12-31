@@ -35,7 +35,7 @@ export const Inline: Story = {
 
 export const Cards: Story = {
   render: () => (
-    <RadioGroup aria-label="Deployment strategy" variant="card" defaultValue="canary" className="max-w-md">
+    <RadioGroup aria-label="Deployment strategy" defaultValue="canary" className="max-w-md">
       <Radio.Root value="canary">
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium text-ink">Canary rollout</div>

@@ -7,14 +7,13 @@ import {
   CONTROL_INTERACTIVE_BASE_CLASSES,
   CONTROL_SEGMENT_PRESSED_CLASSES,
   CONTROL_SPRING_TRANSITION_CLASSES,
-  CONTROL_TOUCH_MANIPULATION_CLASSES,
   CONTROL_TOUCH_TARGET_BASE_CLASSES,
   CONTROL_TOUCH_TARGET_CENTERED_CLASSES,
   CONTROL_TRACK_SURFACE_CLASSES,
 } from '../../lib/styles/buttonStyles';
 
-export type ToggleVariant = 'pill' | 'segmented' | 'segmented-pill' | 'boxed' | 'ghost' | 'media';
-export type ToggleSize = 'xs' | 'sm' | 'md' | 'touch';
+export type ToggleVariant = 'segmented' | 'ghost' | 'media';
+export type ToggleSize = 'sm' | 'md';
 
 interface ToggleGroupContextValue {
   variant: ToggleVariant;
@@ -41,10 +40,7 @@ const GROUP_BASE_CLASSES =
   'inline-flex min-w-0 items-center data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[disabled]:pointer-events-none';
 
 const GROUP_VARIANT_CLASSES: Record<ToggleVariant, string> = {
-  pill: 'flex-wrap gap-1.5',
   segmented: cn(CONTROL_TRACK_SURFACE_CLASSES, 'rounded-full'),
-  'segmented-pill': cn(CONTROL_TRACK_SURFACE_CLASSES, 'rounded-full'),
-  boxed: cn(CONTROL_TRACK_SURFACE_CLASSES, 'rounded-xl'),
   ghost: 'flex-wrap gap-1',
   media:
     'gap-0.5 rounded-full border border-[rgb(var(--ae-media-ink-rgb)/0.20)] bg-[rgb(var(--ae-media-scrim-rgb)/0.72)] p-[3px] backdrop-blur-md',
@@ -58,17 +54,8 @@ const TOGGLE_BASE_CLASSES = cn(
 );
 
 const TOGGLE_VARIANT_CLASSES: Record<ToggleVariant, string> = {
-  pill: 'rounded-full border border-border bg-surface text-ink-muted hover:border-accent-border hover:text-ink data-[pressed]:border-transparent data-[pressed]:bg-accent data-[pressed]:text-canvas',
   segmented: cn(
     'rounded-full border border-transparent bg-transparent text-ink-muted hover:text-ink',
-    CONTROL_SEGMENT_PRESSED_CLASSES,
-  ),
-  'segmented-pill': cn(
-    'rounded-full border border-transparent bg-transparent text-ink-muted hover:text-ink',
-    CONTROL_SEGMENT_PRESSED_CLASSES,
-  ),
-  boxed: cn(
-    'rounded-lg border border-transparent bg-transparent text-ink-muted hover:text-ink',
     CONTROL_SEGMENT_PRESSED_CLASSES,
   ),
   ghost:
@@ -78,10 +65,8 @@ const TOGGLE_VARIANT_CLASSES: Record<ToggleVariant, string> = {
 };
 
 const TOGGLE_SIZE_CLASSES: Record<ToggleSize, string> = {
-  xs: 'h-6 px-2 text-xs',
   sm: 'h-7 px-2.5 text-xs',
   md: 'h-8 px-3 text-sm',
-  touch: cn('h-12 px-4 text-base', CONTROL_TOUCH_MANIPULATION_CLASSES),
 };
 
 const TOUCH_TARGET_HORIZONTAL_GROUP_CLASSES = cn(
@@ -125,7 +110,7 @@ export function Toggle({
   ...props
 }: ToggleProps) {
   const group = useContext(ToggleGroupContext);
-  const resolvedVariant = variant ?? group?.variant ?? 'pill';
+  const resolvedVariant = variant ?? group?.variant ?? 'segmented';
   const resolvedSize = size ?? group?.size ?? 'md';
   const resolvedTouchTarget = touchTarget ?? group?.touchTarget ?? false;
   const touchTargetClasses = !resolvedTouchTarget

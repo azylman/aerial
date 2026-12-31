@@ -52,12 +52,13 @@ describe('Checkbox', () => {
     expect(indSvg?.getAttribute('d')).toBe('M6 12h12');
   });
 
-  it('supports CheckboxGroup size inheritance, per-item override, and callback classNames', () => {
+  it('supports CheckboxGroup size inheritance, touchTarget, per-item override, and callback classNames', () => {
     const onValueChange = vi.fn();
     render(
       <CheckboxGroup
         aria-label="Channels"
-        size="touch"
+        size="md"
+        touchTarget
         defaultValue={['email']}
         onValueChange={onValueChange}
         className={(s) => (s.disabled ? 'g-disabled' : 'g-enabled')}
@@ -83,18 +84,20 @@ describe('Checkbox', () => {
     );
 
     const group = screen.getByRole('group', { name: 'Channels' });
-    expect(group.getAttribute('data-size')).toBe('touch');
+    expect(group.getAttribute('data-size')).toBe('md');
+    expect(group.getAttribute('data-touch-target')).toBe('true');
     expect(group.className).toContain('g-enabled');
     expect(group.className).toContain('flex-col');
 
     const email = screen.getByRole('checkbox', { name: 'Email' });
     const sms = screen.getByRole('checkbox', { name: 'SMS' });
-    expect(email.getAttribute('data-size')).toBe('touch');
+    expect(email.getAttribute('data-size')).toBe('md');
+    expect(email.getAttribute('data-touch-target')).toBe('true');
     expect(email.className).toContain('c-checked');
     expect(email.className).toContain('data-[checked]:bg-accent-solid');
     const emailIndicator = email.querySelector('.i-checked');
     expect(emailIndicator?.className).toContain('inline-flex');
-    expect(emailIndicator?.querySelector('svg')?.getAttribute('class')).toContain('size-4');
+    expect(emailIndicator?.querySelector('svg')?.getAttribute('class')).toContain('size-3.5');
     expect(sms.getAttribute('data-size')).toBe('sm');
 
     fireEvent.click(sms);

@@ -35,8 +35,8 @@ export const Default: Story = {
 
 export const Sizes: Story = {
   render: () => (
-    <CheckboxGroup aria-label="Sizes" defaultValue={['sm', 'md', 'touch']}>
-      {(['sm', 'md', 'touch'] as const).map((size) => (
+    <CheckboxGroup aria-label="Sizes" defaultValue={['sm', 'md']}>
+      {(['sm', 'md'] as const).map((size) => (
         <label key={size} className="flex items-center gap-2 text-sm text-ink">
           <Checkbox.Root value={size} size={size}>
             <Checkbox.Indicator />
@@ -44,6 +44,12 @@ export const Sizes: Story = {
           <span>{size}</span>
         </label>
       ))}
+      <label className="flex items-center gap-2 text-sm text-ink">
+        <Checkbox.Root value="touch" size="md" touchTarget>
+          <Checkbox.Indicator />
+        </Checkbox.Root>
+        <span>touchTarget</span>
+      </label>
     </CheckboxGroup>
   ),
 };

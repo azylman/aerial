@@ -88,7 +88,7 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
       aria-label="Schedule metrics"
       className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2"
     >
-      <Card size="sm" interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+      <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>ACTIVE CRONS</span>{' '}
         <span className={SUMMARY_VALUE_CLASS} data-slot="metric-value" id="schedules-crons-count">
@@ -100,7 +100,7 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
         </span>{' '}
         <span className={SUMMARY_SUB_CLASS} data-slot="metric-sub">RECURRING ROUTINES</span>
       </Card>
-      <Card size="sm" interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+      <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>PENDING ONCE</span>{' '}
         <span className={SUMMARY_VALUE_CLASS} data-slot="metric-value" id="schedules-oneshot-count">
@@ -112,13 +112,13 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
         </span>{' '}
         <span className={SUMMARY_SUB_CLASS} data-slot="metric-sub">ONE-SHOT REMINDERS</span>
       </Card>
-      <Card size="sm" interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+      <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>NEXT TRIGGER</span>{' '}
         <span data-slot="metric-value"><NextTriggerValue target={next} /></span>{' '}
         <span className={SUMMARY_SUB_CLASS} data-slot="metric-sub">UPCOMING RUN</span>
       </Card>
-      <Card size="sm" interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+      <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
         <span className={SUMMARY_LABEL_CLASS}>24H SUCCESS RATE</span>{' '}
         <span
@@ -163,7 +163,7 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
 
   return (
     <ToggleGroup
-      variant="pill"
+      variant="segmented"
       size="sm"
       value={groupValue}
       onValueChange={(next) => {
@@ -177,7 +177,7 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
         <Toggle
           key={pill.id}
           value={pill.id}
-          variant="pill"
+          variant="segmented"
           size="sm"
           className="gap-[0.4rem]"
         >
@@ -225,7 +225,6 @@ function SchedulesSkeleton() {
     <Card
       key={i}
       variant="recessed"
-      padding="md"
       aria-busy="true"
       className="fact-card-skeleton relative"
     >
@@ -361,7 +360,6 @@ interface ToolbarProps {
 const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
     <Card
-      size="sm"
       className="schedules-toolbar-card mb-3 flex-row flex-wrap items-center gap-3"
     >
       <SearchInput
@@ -454,7 +452,7 @@ export default function SchedulesView() {
   return (
     <HighlightQuery value={query}>
       {phase === 'stale' ? (
-        <Banner tone="warn" size="sm" className="mb-6 items-center gap-3">
+        <Banner tone="warn" className="mb-6 items-center gap-3">
           <span>Reconnecting — showing cached data</span>
         </Banner>
       ) : null}

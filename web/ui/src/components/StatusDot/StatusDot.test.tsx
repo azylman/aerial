@@ -6,11 +6,10 @@ import { StatusDot } from './StatusDot';
 afterEach(cleanup);
 
 describe('StatusDot', () => {
-  it('renders neutral sm decorative defaults', () => {
+  it('renders neutral decorative defaults', () => {
     render(<StatusDot data-testid="dot" />);
     const el = screen.getByTestId('dot');
     expect(el.getAttribute('data-tone')).toBe('neutral');
-    expect(el.getAttribute('data-size')).toBe('sm');
     expect(el.getAttribute('data-pulse')).toBeNull();
     expect(el.getAttribute('data-ring')).toBeNull();
     expect(el.getAttribute('aria-hidden')).toBe('true');
@@ -24,7 +23,6 @@ describe('StatusDot', () => {
       <StatusDot
         ref={ref}
         tone="ok"
-        size="md"
         pulse
         ring
         color="rgb(255, 100, 150)"

@@ -30,13 +30,11 @@ describe('RadioGroup', () => {
     );
 
     const group = screen.getByRole('radiogroup', { name: 'Rollout mode' });
-    expect(group.getAttribute('data-variant')).toBe('inline');
     expect(group.className).toContain('custom-group');
 
     const canary = screen.getByRole('radio', { name: 'Canary' });
     const rolling = screen.getByRole('radio', { name: 'Rolling' });
     expect(canary.getAttribute('aria-checked')).toBe('true');
-    expect(canary.getAttribute('data-variant')).toBe('inline');
     expect(canary.className).toContain('custom-radio');
     expect(canary.querySelector('.custom-indicator')).not.toBeNull();
     expect(rolling.getAttribute('aria-checked')).toBe('false');
@@ -47,17 +45,16 @@ describe('RadioGroup', () => {
     expect(canary.getAttribute('aria-checked')).toBe('false');
   });
 
-  it('supports card variant, custom indicator content, overrides, and callback classNames', () => {
+  it('supports custom indicator content and callback classNames', () => {
     render(
       <RadioGroup
         aria-label="Plan"
-        variant="card"
         defaultValue="pro"
         className={(state) => (state.disabled ? 'group-disabled' : 'group-enabled')}
       >
         <Radio.Root
           value="starter"
-          className={(state) => (state.checked ? 'card-checked' : 'card-unchecked')}
+          className={(state) => (state.checked ? 'radio-checked' : 'radio-unchecked')}
         >
           <span>Starter</span>
           <Radio.Indicator
@@ -72,26 +69,44 @@ describe('RadioGroup', () => {
             <span>Active</span>
           </Radio.Indicator>
         </Radio.Root>
-        <Radio.Root value="custom" variant="inline">
+      </RadioGroup>,
+    );
+
+    const group = screen.getByRole('radiogroup', { name: 'Plan' });
+    expect(group.className).toContain('group-enabled');
+
+    const starter = screen.getByRole('radio', { name: /Starter/ });
+    const pro = screen.getByRole('radio', { name: /Pro/ });
+    expect(starter.className).toContain('radio-unchecked');
+    expect(pro.querySelector('.custom-badge')?.textContent).toBe('Active');
+
+    fireEvent.click(starter);
+    expect(starter.className).toContain('radio-checked');
+    expect(starter.querySelector('.ind-checked')?.textContent).toBe('Selected');
+  });
+
+  it('omits default circular dot classes when given a custom render element', () => {
+    render(
+      <RadioGroup aria-label="Layout" defaultValue="grid">
+        <Radio.Root value="grid" className="custom-card" render={<div />}>
+          <span>Grid view</span>
+          <Radio.Indicator />
+        </Radio.Root>
+        <Radio.Root value="list" className="custom-card" render={<div />}>
+          <span>List view</span>
           <Radio.Indicator />
         </Radio.Root>
       </RadioGroup>,
     );
 
-    const group = screen.getByRole('radiogroup', { name: 'Plan' });
-    expect(group.getAttribute('data-variant')).toBe('card');
-    expect(group.className).toContain('group-enabled');
+    const grid = screen.getByRole('radio', { name: 'Grid view' });
+    const list = screen.getByRole('radio', { name: 'List view' });
+    expect(grid.className).toContain('custom-card');
+    expect(grid.className).not.toContain('size-4.5');
+    expect(grid.className).not.toContain('rounded-full');
 
-    const starter = screen.getByRole('radio', { name: /Starter/ });
-    const pro = screen.getByRole('radio', { name: /Pro/ });
-    const inlineOverride = screen.getAllByRole('radio')[2];
-    expect(starter.className).toContain('card-unchecked');
-    expect(pro.getAttribute('data-variant')).toBe('card');
-    expect(pro.querySelector('.custom-badge')?.textContent).toBe('Active');
-    expect(inlineOverride?.getAttribute('data-variant')).toBe('inline');
-
-    fireEvent.click(starter);
-    expect(starter.className).toContain('card-checked');
-    expect(starter.querySelector('.ind-checked')?.textContent).toBe('Selected');
+    fireEvent.click(screen.getByText('List view'));
+    expect(list.getAttribute('aria-checked')).toBe('true');
+    expect(grid.getAttribute('aria-checked')).toBe('false');
   });
 });

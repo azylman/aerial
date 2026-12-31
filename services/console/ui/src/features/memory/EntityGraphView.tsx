@@ -121,7 +121,6 @@ export default function EntityGraphView() {
   return (
     <div className="entity-graph-view flex min-w-0 max-w-full flex-col gap-2">
       <Card
-        size="sm"
         className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3"
       >
         <SearchInput
@@ -147,7 +146,7 @@ export default function EntityGraphView() {
       </Card>
 
       <ToggleGroup
-        variant="pill"
+        variant="segmented"
         size="sm"
         value={kindGroupValue}
         onValueChange={(next) => {
@@ -161,7 +160,7 @@ export default function EntityGraphView() {
           <Toggle
             key={kind}
             value={kind}
-            variant="pill"
+            variant="segmented"
             size="sm"
             className="gap-[0.4rem]"
           >
@@ -189,7 +188,6 @@ export default function EntityGraphView() {
       {error !== null && data !== null ? (
         <Banner
           tone="danger"
-          size="sm"
           className="entity-graph-inline-alert items-center"
           action={
             <Button variant="secondary" size="sm" onClick={refresh}>

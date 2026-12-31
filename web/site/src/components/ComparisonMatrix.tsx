@@ -84,7 +84,6 @@ export function ComparisonMatrix() {
         {CATEGORY_BOUNDARIES.map((cat) => (
           <Card
             key={cat.id}
-            size="md"
             padding="none"
             role="article"
             data-testid={`comparison-category-${cat.id}`}
@@ -137,7 +136,6 @@ export function ComparisonMatrix() {
       </div>
 
       <Card
-        size="md"
         padding="none"
         tone="accent"
         data-testid="comparison-aerial-loop"
@@ -159,7 +157,6 @@ export function ComparisonMatrix() {
             <li key={stage.step} className="flex min-w-0 items-center gap-2" data-testid={`comparison-loop-stage-${stage.step}`}>
               <Card
                 variant="recessed"
-                padding="sm"
                 className="h-full min-w-0 flex-1 flex-row items-start gap-3"
               >
                 <span
@@ -185,7 +182,6 @@ export function ComparisonMatrix() {
         <div className="px-[1.125rem] pb-[1.125rem] min-[601px]:px-6">
           <Banner
             tone="ok"
-            size="sm"
             icon={null}
             role="note"
             className="text-center"

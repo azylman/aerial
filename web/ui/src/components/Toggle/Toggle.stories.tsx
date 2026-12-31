@@ -6,7 +6,7 @@ const meta: Meta<typeof Toggle> = {
   component: Toggle,
   args: {
     children: 'Live tail',
-    variant: 'pill',
+    variant: 'segmented',
     size: 'md',
     disabled: false,
     defaultPressed: false,
@@ -14,11 +14,11 @@ const meta: Meta<typeof Toggle> = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['pill', 'segmented', 'boxed', 'ghost', 'media'],
+      options: ['segmented', 'ghost', 'media'],
     },
     size: {
       control: 'select',
-      options: ['xs', 'sm', 'md', 'touch'],
+      options: ['sm', 'md'],
     },
     touchTarget: {
       control: 'boolean',
@@ -46,7 +46,7 @@ export const Groups: Story = {
         <p className="text-xs font-medium text-ink-muted">Pill (multiple, small)</p>
         <ToggleGroup
           aria-label="Log severity"
-          variant="pill"
+          variant="segmented"
           size="sm"
           multiple
           defaultValue={['error', 'warn']}
@@ -61,7 +61,7 @@ export const Groups: Story = {
       </div>
       <div className="space-y-2">
         <p className="text-xs font-medium text-ink-muted">Segmented (touch)</p>
-        <ToggleGroup aria-label="Touch mode" variant="segmented" size="touch" defaultValue={['auto']}>
+        <ToggleGroup aria-label="Touch mode" variant="segmented" size="md" touchTarget defaultValue={['auto']}>
           <Toggle value="auto">Auto</Toggle>
           <Toggle value="manual">Manual</Toggle>
           <Toggle value="sleep">Sleep</Toggle>
@@ -69,7 +69,7 @@ export const Groups: Story = {
       </div>
       <div className="space-y-2">
         <p className="text-xs font-medium text-ink-muted">Boxed (xs, touch target)</p>
-        <ToggleGroup aria-label="Timeframe" variant="boxed" size="xs" touchTarget defaultValue={['day']}>
+        <ToggleGroup aria-label="Timeframe" variant="segmented" size="sm" touchTarget defaultValue={['day']}>
           <Toggle value="day">1D</Toggle>
           <Toggle value="week">1W</Toggle>
           <Toggle value="month">1M</Toggle>
@@ -77,7 +77,7 @@ export const Groups: Story = {
       </div>
       <div className="space-y-2">
         <p className="text-xs font-medium text-ink-muted">Ghost legend filters</p>
-        <ToggleGroup aria-label="Series filters" variant="ghost" size="xs" multiple defaultValue={['cpu']}>
+        <ToggleGroup aria-label="Series filters" variant="ghost" size="sm" multiple defaultValue={['cpu']}>
           <Toggle value="cpu">CPU</Toggle>
           <Toggle value="mem">Memory</Toggle>
           <Toggle value="disk">Disk</Toggle>
@@ -92,7 +92,7 @@ export const Groups: Story = {
           <Toggle variant="media" size="sm" defaultPressed>
             Live
           </Toggle>
-          <ToggleGroup aria-label="Stream quality" variant="media" size="xs" defaultValue={['hd']}>
+          <ToggleGroup aria-label="Stream quality" variant="media" size="sm" defaultValue={['hd']}>
             <Toggle value="hd">HD</Toggle>
             <Toggle value="sd">SD</Toggle>
           </ToggleGroup>
