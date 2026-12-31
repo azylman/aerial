@@ -91,7 +91,7 @@ function ElapsedTimer({ startedAt, visible }: ElapsedTimerProps) {
   }, [startedAt, visible]);
 
   const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
-  return <span className="text-[11px] text-ink-muted tabular-nums">{formatDuration(elapsedSeconds)}</span>;
+  return <span className="text-xs text-ink-muted tabular-nums">{formatDuration(elapsedSeconds)}</span>;
 }
 
 export interface ProgressBannerProps {
@@ -199,9 +199,9 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
         </Progress.Track>
       </Progress.Root>
 
-      {metaText ? <div className="min-w-0 truncate text-[11px] text-ink-muted tabular-nums">{metaText}</div> : null}
+      {metaText ? <div className="min-w-0 truncate text-xs text-ink-muted tabular-nums">{metaText}</div> : null}
       {detailText ? (
-        <div className="min-w-0 truncate text-[11px] text-ink-muted" title={detailText}>
+        <div className="min-w-0 truncate text-xs text-ink-muted" title={detailText}>
           {detailText}
         </div>
       ) : null}

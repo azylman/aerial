@@ -298,8 +298,8 @@ export function ResourceSettingsSection({
                   {PERFORMANCE_ICON}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-[13px] font-medium text-ink">Resource Profile</span>
-                  <span className="text-[11px] leading-[1.4] text-ink-muted tabular-nums">
+                  <span className="text-sm font-medium text-ink">Resource Profile</span>
+                  <span className="text-xs leading-snug text-ink-muted tabular-nums">
                     {limits.host_cpus > 0 && limits.host_memory_gib > 0
                       ? `Host: ${limits.host_cpus} cores · ${limits.host_memory_gib} GB`
                       : 'Choose how much CPU and memory Aerial uses on this machine.'}
@@ -392,7 +392,7 @@ export function ResourceSettingsSection({
                   {cpuTicks.map((tick) => (
                     <span
                       key={tick.value}
-                      className="absolute top-0 -translate-x-1/2 text-[10px] font-medium leading-[1.2] whitespace-nowrap text-ink-muted data-[active=true]:font-semibold data-[active=true]:text-ink data-[edge=end]:translate-x-0 data-[edge=start]:translate-x-0"
+                      className="absolute top-0 -translate-x-1/2 text-xs font-medium leading-tight whitespace-nowrap text-ink-muted data-[active=true]:font-semibold data-[active=true]:text-ink data-[edge=end]:translate-x-0 data-[edge=start]:translate-x-0"
                       data-edge={tick.pct === 0 ? 'start' : tick.pct === 100 ? 'end' : undefined}
                       data-active={tick.value === activeCpus ? 'true' : undefined}
                       style={
@@ -456,7 +456,7 @@ export function ResourceSettingsSection({
                   {memTicks.map((tick) => (
                     <span
                       key={tick.value}
-                      className="absolute top-0 -translate-x-1/2 text-[10px] font-medium leading-[1.2] whitespace-nowrap text-ink-muted data-[active=true]:font-semibold data-[active=true]:text-ink data-[edge=end]:translate-x-0 data-[edge=start]:translate-x-0"
+                      className="absolute top-0 -translate-x-1/2 text-xs font-medium leading-tight whitespace-nowrap text-ink-muted data-[active=true]:font-semibold data-[active=true]:text-ink data-[edge=end]:translate-x-0 data-[edge=start]:translate-x-0"
                       data-edge={tick.pct === 0 ? 'start' : tick.pct === 100 ? 'end' : undefined}
                       data-active={tick.value === activeMemoryGib ? 'true' : undefined}
                       style={
@@ -474,12 +474,12 @@ export function ResourceSettingsSection({
               </Slider.Root>
             </div>
 
-            <p className="m-0 text-[11px] leading-[1.35] text-ink-muted">
+            <p className="m-0 text-xs leading-snug text-ink-muted">
               Click a tier to snap both, or drag either bar.
             </p>
 
             {showRestartHint ? (
-              <p className="m-0 text-[11px] leading-[1.4] text-warn" role="note">
+              <p className="m-0 text-xs leading-snug text-warn" role="note">
                 Restart Aerial to apply the new resource allocation.
               </p>
             ) : null}
@@ -550,7 +550,7 @@ export function ResourceSettingsSection({
             </Slider.Root>
 
             {concurrencyState.kind === 'ready' && concurrencyState.saving ? (
-              <p className="m-0 inline-flex items-center gap-1.5 text-[11px] text-ink-muted" role="status">
+              <p className="m-0 inline-flex items-center gap-1.5 text-xs text-ink-muted" role="status">
                 <Spinner size="xs" />
                 <span>Saving build concurrency...</span>
               </p>

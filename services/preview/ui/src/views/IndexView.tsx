@@ -133,7 +133,7 @@ export function IndexView() {
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-[-0.02em] text-ink">Previews</h1>
+            <h1 className="text-2xl font-semibold tracking-tight text-ink">Previews</h1>
             {state.status === 'ready' ? (
               <Badge tone="neutral" size="sm">
                 {state.data.items.length} active

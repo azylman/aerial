@@ -47,7 +47,7 @@ function SidebarNavList({ nodes, activeFilePath, depth, onLinkClick }: NavListPr
         if (node.kind === 'section') {
           return (
             <li key={`section-${depth}-${index}-${node.title}`} className={cn(depth === 0 ? 'pt-3 first:pt-0' : 'pt-1.5')}>
-              <div className="px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-ink-muted uppercase">
+              <div className="px-2.5 pb-1 text-xs font-semibold tracking-wider text-ink-muted uppercase">
                 {node.title}
               </div>
               {node.children.length > 0 ? (
