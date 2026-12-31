@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, cn, Link, Skeleton, Spinner } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, Heading, Link, Skeleton, Spinner, Text } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import {
   isExternalHref,
@@ -88,19 +88,19 @@ export const WeatherStrip = memo(function WeatherStrip() {
       aria-label="Current weather"
       className="flex-row flex-wrap items-center gap-2.5"
     >
-      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent">
+      <Text as="span" size="xs" tone="accent" weight="semibold" className="inline-flex items-center gap-1.5">
         <StartpageIcon name="sun" size={14} />
-        <span className="font-mono tabular-nums">
+        <Text as="span" size="xs" tone="accent" weight="semibold" mono tabular>
           {formatTemp(weather.temperature, weather.units)}
-        </span>
-      </span>
-      <span className="text-xs text-ink-muted">{weather.condition}</span>
-      <span className="font-mono text-xs text-ink-muted tabular-nums">
+        </Text>
+      </Text>
+      <Text as="span" size="xs" tone="muted">{weather.condition}</Text>
+      <Text as="span" size="xs" tone="muted" mono tabular>
         H {formatTemp(weather.temp_high, weather.units)} · L {formatTemp(weather.temp_low, weather.units)}
-      </span>
-      <span className="font-mono text-xs text-ink-muted tabular-nums max-sm:hidden">
+      </Text>
+      <Text as="span" size="xs" tone="muted" mono tabular className="max-sm:hidden">
         Wind {formatWind(weather.wind_speed, weather.units)}
-      </span>
+      </Text>
     </Card>
   );
 });
@@ -178,12 +178,14 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
     <Card padding="none">
       <section aria-label="External links" className="px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <h3 className="m-0 shrink-0 font-sans text-xs font-semibold tracking-wide text-ink-muted uppercase">
-            External links
+          <h3 className="m-0 shrink-0">
+            <Text as="span" size="xs" tone="muted" weight="semibold" uppercase>
+              External links
+            </Text>
           </h3>
           {bookmarks.map((group) => (
             <div key={group.name} className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-medium text-ink-muted">{group.name}</span>
+              <Text as="span" size="xs" tone="muted" weight="medium">{group.name}</Text>
               <ul className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
                 {group.items.map((item) => {
                   const external = isExternalHref(item.href);
@@ -198,9 +200,9 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
                         {item.icon !== undefined ? (
                           <StartpageIcon name={item.icon} size={13} className="shrink-0 text-accent" />
                         ) : item.abbr !== undefined ? (
-                          <span className="font-mono text-xs font-bold text-accent uppercase">
+                          <Text as="span" size="xs" tone="accent" weight="bold" mono uppercase>
                             {item.abbr}
-                          </span>
+                          </Text>
                         ) : (
                           <StartpageIcon name="link" size={13} className="shrink-0 text-accent" />
                         )}
@@ -329,9 +331,9 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
     <div className="flex flex-col gap-5">
       {showHeader ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="m-0 font-sans text-lg font-bold tracking-tight text-ink">
+          <Heading level={2} size="lg" className="m-0">
             {config.title}
-          </h2>
+          </Heading>
           <div className="flex flex-wrap items-center gap-2.5">
             {config.weather_enabled ? <WeatherStrip /> : null}
             <Button variant="secondary" size="sm" loading={refreshing} onClick={handleRetry}>
@@ -358,10 +360,10 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
       {isEmpty ? (
         <div className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-ink">
           <div className="max-w-md min-w-0 space-y-1">
-            <div className="text-sm font-semibold text-ink">No startpage services configured</div>
-            <p className="text-sm leading-5 text-ink-muted">
+            <Text as="div" size="sm" weight="semibold">No startpage services configured</Text>
+            <Text size="sm" tone="muted">
               Add service groups or bookmarks in your startpage configuration to display them here.
-            </p>
+            </Text>
           </div>
           <div className="mt-1 flex shrink-0 items-center gap-2">
             <Button variant="secondary" size="sm" loading={refreshing} onClick={handleRetry}>
@@ -372,10 +374,10 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
       ) : noMatches ? (
         <div className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-ink">
           <div className="max-w-md min-w-0 space-y-1">
-            <div className="text-sm font-semibold text-ink">{`No matches for "${trimmedQuery}"`}</div>
-            <p className="text-sm leading-5 text-ink-muted">
+            <Text as="div" size="sm" weight="semibold">{`No matches for "${trimmedQuery}"`}</Text>
+            <Text size="sm" tone="muted">
               Try a different service name, group, or bookmark keyword.
-            </p>
+            </Text>
           </div>
         </div>
       ) : (

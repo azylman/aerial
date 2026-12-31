@@ -86,7 +86,7 @@ describe('ServiceCard states', () => {
     seed(cluster());
     const card = screen.getByRole('button', { name: `${name} diagnostics` });
     expect(card.querySelector('.title')?.textContent).toBe(name);
-    expect(card.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe(wantDot);
+    expect(card.querySelector('[aria-hidden="true"][data-tone]')?.getAttribute('data-tone')).toBe(wantDot);
     const badge = card.querySelector('.badge');
     const badgeMarker = badge
       ? [...badge.classList].filter((cls) => cls === 'badge' || cls === 'degraded' || cls === 'down').join(' ')
@@ -362,7 +362,7 @@ describe('Deployments', () => {
     render(<ServicesGrid />);
     seed(cluster({ services: [svc('aerial-mystery', 'starting', 10)] }));
     const card = screen.getByRole('button', { name: 'aerial-mystery diagnostics' });
-    expect(card.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('neutral');
+    expect(card.querySelector('[aria-hidden="true"][data-tone]')?.getAttribute('data-tone')).toBe('neutral');
     expect(card.querySelector('.badge')?.getAttribute('data-tone')).toBe('neutral');
     expect(card.querySelector('.badge')?.textContent).toBe('STARTING');
   });

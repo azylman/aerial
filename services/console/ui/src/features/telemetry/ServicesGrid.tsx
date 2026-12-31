@@ -1,4 +1,4 @@
-import { Badge, Card, StatusDot, type StatusDotTone } from '@aerial/ui';
+import { Badge, Card, StatusDot, type StatusDotTone, Text } from '@aerial/ui';
 import { memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { formatUptime } from '../../lib/formatters';
@@ -38,13 +38,13 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
       }
       className="service-card w-full flex-row items-center justify-between gap-2"
     >
-      <span className="title min-w-0 truncate font-sans text-sm font-bold tracking-wide text-ink">
+      <Text as="span" size="sm" weight="bold" truncate className="title min-w-0">
         {svc.name}
-      </span>
+      </Text>
       <div className="flex shrink-0 items-center gap-1.5">
-        <span className="service-uptime whitespace-nowrap font-mono text-xs text-ink-muted tabular-nums">
+        <Text as="span" size="xs" tone="muted" mono tabular className="service-uptime whitespace-nowrap">
           {formatUptime(svc.uptime_seconds)}
-        </span>
+        </Text>
         <StatusDot
           tone={statusTone}
           pulse={svc.status === 'unhealthy' || svc.status === 'down'}

@@ -1,4 +1,4 @@
-import { Badge, Card, cn, CopyButton } from '@aerial/ui';
+import { Badge, Card, cn, CopyButton, Text } from '@aerial/ui';
 import { memo } from 'react';
 import type { FactItem } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -39,19 +39,19 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
           </Badge>
           <AgentBadge agent={fact.agent} />
         </div>
-        <div className="fact-importance-gauge flex items-center gap-1.5 text-xs font-bold text-ink-muted tabular-nums">
+        <Text as="div" size="xs" tone="muted" weight="bold" tabular className="fact-importance-gauge flex items-center gap-1.5">
           <span>
             <Glyph name="bolt" /> {count}x
           </span>
-        </div>
+        </Text>
       </div>
       <div className="fact-body max-h-[180px] overflow-y-auto break-words whitespace-pre-wrap text-sm leading-normal text-ink [overflow-wrap:break-word]">
         <Highlight text={fact.fact_text} query={query} />
       </div>
-      <div className="fact-footer flex items-center justify-between border-t border-border pt-3 text-xs text-ink-muted tabular-nums">
-        <span>
+      <div className="fact-footer flex items-center justify-between border-t border-border pt-3">
+        <Text as="span" size="xs" tone="muted" tabular>
           <Glyph name="timer" /> {formatTimeAgo(factAgeTimestamp(fact), now)}
-        </span>
+        </Text>
         <CopyButton
           value={fact.fact_text}
           label="COPY"

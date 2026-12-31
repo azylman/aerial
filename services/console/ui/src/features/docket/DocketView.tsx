@@ -1,4 +1,4 @@
-import { Banner, Button, Card, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Banner, Button, Card, Icon, SearchInput, Skeleton, Text, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DocketScoredTaskDTO, DocketStatusFilter } from '../../api/types';
 import { useSearchShortcutTarget } from '../../hooks/useKeyboardShortcuts';
@@ -142,9 +142,9 @@ function TaskCards({
   } else if (tasks.length === 0) {
     body = (
       <div className="docket-empty flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs">
-        <p className="text-xs leading-5 text-ink-muted">
+        <Text size="xs" tone="muted">
           {searching ? 'No matching tasks' : 'No tasks'}
-        </p>
+        </Text>
       </div>
     );
   } else {
@@ -152,10 +152,12 @@ function TaskCards({
   }
   return (
     <>
-      <div className="mb-3 flex items-center justify-between px-1 font-mono text-xs text-ink-muted">
-        <span id="docket-results-count">{resultsLabel(tasks.length, searching)}</span>
+      <div className="mb-3 flex items-center justify-between px-1">
+        <Text as="span" size="xs" tone="muted" mono id="docket-results-count">
+          {resultsLabel(tasks.length, searching)}
+        </Text>
         {loaded && error !== null ? (
-          <span className="docket-error text-danger [overflow-wrap:anywhere]">Showing cached data — {error}</span>
+          <Text as="span" size="xs" tone="danger" mono className="docket-error wrap-anywhere">Showing cached data — {error}</Text>
         ) : null}
       </div>
       <div className="docket-list flex flex-col gap-2.5" aria-live="polite">

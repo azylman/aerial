@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, cn, Icon, SearchInput, Skeleton, StatusDot, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, Icon, SearchInput, Skeleton, StatusDot, Text, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildsAPIResponse, VanadisBuildDTO } from '../../api/types';
 import { useFirstPassLimit } from '../../hooks/useFirstPassLimit';
@@ -69,7 +69,7 @@ function MetricCard({ label, value, sub, id, tone = 'default' }: {
   return (
     <Card interactive className="gap-0">
       <div className="card-glow" />
-      <span className="mb-2 block text-xs font-bold tracking-wider text-ink-muted">{label}</span>{' '}
+      <Text as="span" size="xs" tone="muted" weight="bold" uppercase className="mb-2 block">{label}</Text>{' '}
       <span
         className={cn(
           'font-sans text-2xl font-extrabold tracking-wide tabular-nums',
@@ -79,7 +79,7 @@ function MetricCard({ label, value, sub, id, tone = 'default' }: {
       >
         {value}
       </span>{' '}
-      <span className="mt-1.5 block text-xs text-ink-muted">{sub}</span>
+      <Text as="span" size="xs" tone="muted" className="mt-1.5 block">{sub}</Text>
     </Card>
   );
 }
@@ -259,9 +259,9 @@ function NoBuilds() {
         <span aria-hidden="true" className="inline-flex shrink-0 items-center text-ink-muted">
           <StatusDot tone="ok" />
         </span>
-        <div className="min-w-0 flex-1 text-sm font-normal text-ok">No builds match your filters</div>
+        <Text as="div" size="sm" tone="ok" className="min-w-0 flex-1">No builds match your filters</Text>
       </div>
-      <div className="shrink-0 text-ink-muted">No active or queued builds</div>
+      <Text as="div" size="sm" tone="muted" className="shrink-0">No active or queued builds</Text>
     </div>
   );
 }
@@ -330,9 +330,13 @@ export default function BuildsView() {
 
       <BuildsPills index={index} filter={filter} onSelect={setFilter} />
 
-      <div className="mb-3 flex items-center justify-between px-1 font-mono text-xs text-ink-muted">
-        <span id="builds-results-count">{resultsLabel(visible.length, index.length)}</span>
-        <span className="opacity-70">Press Esc to clear search</span>
+      <div className="mb-3 flex items-center justify-between px-1">
+        <Text as="span" size="xs" tone="muted" mono id="builds-results-count">
+          {resultsLabel(visible.length, index.length)}
+        </Text>
+        <span className="opacity-70">
+          <Text as="span" size="xs" tone="muted" mono>Press Esc to clear search</Text>
+        </span>
       </div>
 
       <section className="builds-grid-section mb-10">
