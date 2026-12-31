@@ -41,6 +41,9 @@ export interface CodeBlockProps extends Omit<ComponentPropsWithRef<'div'>, 'chil
   copyText?: string;
   copyLabel?: string;
   copiedLabel?: string;
+  copyFailedLabel?: string;
+  copyAriaLabel?: string;
+  copyTestId?: string;
   onCopy?: (success: boolean) => void;
   wrap?: boolean;
   maxHeight?: number | string;
@@ -95,6 +98,9 @@ export function CodeBlock({
   copyText,
   copyLabel,
   copiedLabel,
+  copyFailedLabel,
+  copyAriaLabel: copyAriaLabelProp,
+  copyTestId,
   onCopy,
   wrap = false,
   maxHeight,
@@ -109,7 +115,8 @@ export function CodeBlock({
   const hasLabel = label !== undefined && label !== null && label !== '';
   const hasLanguage = language !== undefined && language.length > 0;
   const showHeader = hasLabel || hasLanguage || showCopyButton;
-  const copyAriaLabel = hasLanguage ? `Copy ${language} code` : 'Copy code';
+  const copyAriaLabel =
+    copyAriaLabelProp ?? (hasLanguage ? `Copy ${language} code` : 'Copy code');
   const preStyle =
     maxHeight !== undefined
       ? { maxHeight: typeof maxHeight === 'number' ? `${maxHeight}px` : maxHeight }
@@ -151,8 +158,15 @@ export function CodeBlock({
               variant="ghost"
               size="sm"
               className="-my-1 -mr-1.5"
-              {...(copyLabel === undefined ? { 'aria-label': copyAriaLabel } : { label: copyLabel })}
+              {...(copyLabel === undefined
+                ? { 'aria-label': copyAriaLabel }
+                : {
+                    label: copyLabel,
+                    ...(copyAriaLabelProp !== undefined ? { 'aria-label': copyAriaLabelProp } : {}),
+                  })}
               {...(copiedLabel !== undefined ? { copiedLabel } : {})}
+              {...(copyFailedLabel !== undefined ? { failedLabel: copyFailedLabel } : {})}
+              {...(copyTestId !== undefined ? { 'data-testid': copyTestId } : {})}
               {...(onCopy !== undefined ? { onCopy } : {})}
             />
           ) : null}

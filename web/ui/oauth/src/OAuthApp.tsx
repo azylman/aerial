@@ -4,6 +4,9 @@ import { Banner } from '../../src/components/Banner/Banner';
 import { BrandMark } from '../../src/components/BrandMark/BrandMark';
 import { Button } from '../../src/components/Button/Button';
 import { Card } from '../../src/components/Card/Card';
+import { InlineCode } from '../../src/components/CodeBlock/CodeBlock';
+import { Collapsible } from '../../src/components/Collapsible/Collapsible';
+import { Icon, type IconName } from '../../src/components/Icon/Icon';
 import { IconBadge } from '../../src/components/IconBadge/IconBadge';
 import { ThemeToggle } from '../../src/components/ThemeToggle/ThemeToggle';
 
@@ -269,138 +272,23 @@ function ProviderMark({ providerKey, label }: { providerKey: string; label: stri
   }
 }
 
+const SCOPE_ICON_NAMES: Readonly<Record<string, IconName>> = {
+  refresh: 'refresh',
+  mail: 'mail',
+  message: 'chat',
+  calendar: 'calendar',
+  folder: 'folder',
+  user: 'user',
+  check: 'check',
+};
+
 function ScopeIcon({ iconKey }: { iconKey: string }): ReactNode {
-  const cls = 'size-4 shrink-0 text-accent';
-  switch (iconKey) {
-    case 'refresh':
-      return (
-        <svg
-          className={cls}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-          <path d="M3 3v5h5" />
-          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-          <path d="M16 16h5v5" />
-        </svg>
-      );
-    case 'mail':
-      return (
-        <svg
-          className={cls}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <rect width="20" height="16" x="2" y="4" rx="2" />
-          <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-        </svg>
-      );
-    case 'message':
-      return (
-        <svg
-          className={cls}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-        </svg>
-      );
-    case 'calendar':
-      return (
-        <svg
-          className={cls}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <rect width="18" height="18" x="3" y="4" rx="2" />
-          <line x1="16" x2="16" y1="2" y2="6" />
-          <line x1="8" x2="8" y1="2" y2="6" />
-          <line x1="3" x2="21" y1="10" y2="10" />
-        </svg>
-      );
-    case 'folder':
-      return (
-        <svg
-          className={cls}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-        </svg>
-      );
-    case 'user':
-      return (
-        <svg
-          className={cls}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-          <circle cx="12" cy="7" r="4" />
-        </svg>
-      );
-    case 'check':
-      return (
-        <svg
-          className={cls}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M20 6 9 17l-5-5" />
-        </svg>
-      );
-    default:
-      return (
-        <svg
-          className={cls}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
-        </svg>
-      );
-  }
+  const name = SCOPE_ICON_NAMES[iconKey] ?? 'shield';
+  return (
+    <span className="inline-flex shrink-0 text-accent">
+      <Icon name={name} size={16} strokeWidth={1.75} />
+    </span>
+  );
 }
 
 export interface OAuthAppProps {
@@ -476,19 +364,9 @@ export function OAuthApp({ state }: OAuthAppProps) {
                 <IconBadge tone="neutral" size="lg">
                   <BrandMark variant="flat" size="sm" />
                 </IconBadge>
-                <svg
-                  className="size-4 text-ink-muted opacity-75"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="m8 7-5 5 5 5" />
-                  <path d="m16 7 5 5-5 5" />
-                  <path d="M3 12h18" />
-                </svg>
+                <span className="inline-flex text-ink-muted opacity-75">
+                  <Icon name="arrow-left-right" size={16} strokeWidth={1.75} />
+                </span>
                 <IconBadge tone="neutral" size="lg">
                   <span className="inline-flex text-ink">
                     <ProviderMark providerKey={state.providerKey} label={state.providerLabel} />
@@ -497,35 +375,11 @@ export function OAuthApp({ state }: OAuthAppProps) {
               </div>
             ) : state.variant === 'success' ? (
               <IconBadge tone="ok" size="lg" className="mb-1">
-                <svg
-                  className="size-6"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M20 6 9 17l-5-5" />
-                </svg>
+                <Icon name="check" size={24} strokeWidth={1.75} />
               </IconBadge>
             ) : (
               <IconBadge tone="danger" size="lg" className="mb-1">
-                <svg
-                  className="size-6"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="12" r="10" />
-                  <line x1="12" x2="12" y1="8" y2="12" />
-                  <line x1="12" x2="12.01" y1="16" y2="16" />
-                </svg>
+                <Icon name="alert" size={24} strokeWidth={1.75} />
               </IconBadge>
             )}
 
@@ -576,21 +430,25 @@ export function OAuthApp({ state }: OAuthAppProps) {
                 ))}
               </ul>
               {state.rawScopes.length > 0 ? (
-                <details className="group pt-1">
-                  <summary className="cursor-pointer list-none rounded px-1 py-0.5 text-xs font-medium text-ink-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none">
-                    Technical details
-                  </summary>
-                  <ul className="mt-2 flex flex-wrap gap-1.5 border-t border-border pt-2">
-                    {state.rawScopes.map((scope) => (
-                      <li
-                        key={scope}
-                        className="font-mono text-xs text-ink-muted [overflow-wrap:anywhere]"
-                      >
-                        {scope}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
+                <div className="pt-1">
+                  <Collapsible.Root>
+                    <Collapsible.Trigger className="group">
+                      <span>Technical details</span>
+                      <span className="inline-flex text-ink-muted transition-transform duration-150 group-data-[panel-open]:rotate-180 motion-reduce:transition-none">
+                        <Icon name="chevron-down" size={14} />
+                      </span>
+                    </Collapsible.Trigger>
+                    <Collapsible.Panel keepMounted>
+                      <ul className="mt-2 flex flex-wrap gap-1.5 border-t border-border pt-2">
+                        {state.rawScopes.map((scope) => (
+                          <li key={scope} className="[overflow-wrap:anywhere]">
+                            <InlineCode variant="plain">{scope}</InlineCode>
+                          </li>
+                        ))}
+                      </ul>
+                    </Collapsible.Panel>
+                  </Collapsible.Root>
+                </div>
               ) : null}
             </Card>
           ) : null}

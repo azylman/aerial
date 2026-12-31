@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, Card, IconBadge, Stepper, type StepperItem } from '@aerial/ui';
+import { Badge, Button, Card, Icon, IconBadge, Stepper, type StepperItem } from '@aerial/ui';
 
 export interface FactoryStage {
   id: number;
@@ -89,49 +89,14 @@ export const FACTORY_STAGES: readonly FactoryStage[] = [
 ];
 
 const STAGE_ICONS: Readonly<Record<number, ReactNode>> = {
-  1: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <line x1="8" y1="9" x2="16" y2="9" />
-      <line x1="8" y1="13" x2="16" y2="13" />
-      <line x1="8" y1="17" x2="12" y2="17" />
-    </svg>
-  ),
-  2: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="6" cy="6" r="3" />
-      <circle cx="18" cy="18" r="3" />
-      <path d="M6 9v6a3 3 0 0 0 3 3h6" />
-      <path d="M18 15V9a3 3 0 0 0-3-3h-3" />
-    </svg>
-  ),
-  3: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-    </svg>
-  ),
-  4: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-      <polyline points="9 12 11 14 15 10" />
-    </svg>
-  ),
-  5: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="23 4 23 10 17 10" />
-      <polyline points="1 20 1 14 7 14" />
-      <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-    </svg>
-  ),
+  1: <Icon name="checklist" size={20} />,
+  2: <Icon name="git-branch" size={20} />,
+  3: <Icon name="bolt" size={20} />,
+  4: <Icon name="shield" size={20} />,
+  5: <Icon name="sync" size={20} />,
 };
 
-const LOOP_ICON: ReactNode = (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <polyline points="23 4 23 10 17 10" />
-    <polyline points="1 20 1 14 7 14" />
-    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-  </svg>
-);
+const LOOP_ICON: ReactNode = <Icon name="sync" size={16} />;
 
 export function FactoryStepper() {
   const [activeStageId, setActiveStageId] = useState<number>(1);
@@ -203,13 +168,15 @@ export function FactoryStepper() {
             {LOOP_ICON}
             <span>{remediationMode ? 'Hide Self-Healing Loop' : 'Show Self-Healing Loop'}</span>
           </Button>
-          <a
-            href="#skill-refinement"
-            className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-6 py-3 font-bold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline"
-            data-testid="factory-skills-link"
+          <Button
+            nativeButton={false}
+            role="link"
+            variant="secondary"
+            size="md"
+            render={<a href="#skill-refinement" data-testid="factory-skills-link" />}
           >
             <span>Explore 8 Engineering Skills ↓</span>
-          </a>
+          </Button>
         </div>
       </div>
 

@@ -1,10 +1,13 @@
 import {
+  AppHeader,
   Badge,
   Banner,
   Button,
   Card,
   CodeBlock as UiCodeBlock,
+  Icon,
   IconButton,
+  Link,
   Skeleton,
   ThemeToggle,
   cn,
@@ -35,19 +38,6 @@ export interface DocViewProps {
   readonly onNavigate: (href: string) => void;
   readonly onRetry: () => void;
 }
-
-const MENU_ICON = (
-  <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none">
-    <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-  </svg>
-);
-
-const SEARCH_ICON = (
-  <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none">
-    <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.75" />
-    <path d="m20 20-3.5-3.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-  </svg>
-);
 
 function CodeBlock({
   code,
@@ -234,79 +224,84 @@ export function DocView({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <header
+      <AppHeader
+        variant="bar"
+        sticky
+        maxWidth="md"
         aria-label="Page navigation"
-        className="sticky top-0 z-20 border-b border-border bg-surface px-4 py-3 backdrop-blur-sm sm:px-6 lg:px-10"
       >
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <IconButton
-              variant="secondary"
-              size="sm"
-              aria-label="Open navigation menu"
-              onClick={onOpenMobileMenu}
-              className="lg:hidden"
-            >
-              {MENU_ICON}
-            </IconButton>
-
-            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
-              <a
-                href="#/"
-                onClick={(event) => {
-                  event.preventDefault();
-                  onNavigate('#/');
-                }}
-                className="shrink-0 font-medium text-ink-muted transition-colors duration-150 ease-out hover:text-ink motion-reduce:transition-none"
+        <div className="flex w-full flex-col gap-2.5 py-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <IconButton
+                variant="secondary"
+                size="sm"
+                aria-label="Open navigation menu"
+                onClick={onOpenMobileMenu}
+                className="lg:hidden"
               >
-                Aerial Docs
-              </a>
-              <span aria-hidden="true" className="text-ink-subtle">
-                /
-              </span>
-              <span className="min-w-0 truncate font-semibold text-ink">{pageTitle}</span>
-            </nav>
-          </div>
+                <Icon name="menu" size={16} strokeWidth={1.75} />
+              </IconButton>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <IconButton
-              variant="secondary"
-              size="sm"
-              aria-label="Search docs"
-              onClick={onOpenSearch}
-              className="lg:hidden"
-            >
-              {SEARCH_ICON}
-            </IconButton>
-            <ThemeToggle size="sm" className="shrink-0" />
-          </div>
-        </div>
-
-        {h2Headings.length > 0 ? (
-          <nav
-            aria-label="On this page"
-            className="mx-auto mt-2.5 flex max-w-4xl items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            {h2Headings.map((heading) => {
-              const isActive = heading.id === activeSectionId;
-              return (
-                <Button
-                  key={heading.id}
-                  variant={isActive ? 'secondary' : 'ghost'}
-                  size="xs"
-                  aria-current={isActive ? 'true' : undefined}
-                  onClick={() => {
-                    setActiveSectionId(heading.id);
-                    scrollToHeading(heading.id);
+              <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
+                <Link
+                  variant="subtle"
+                  href="#/"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    onNavigate('#/');
                   }}
+                  className="shrink-0"
                 >
-                  {heading.text}
-                </Button>
-              );
-            })}
-          </nav>
-        ) : null}
-      </header>
+                  Aerial Docs
+                </Link>
+                <span aria-hidden="true" className="text-ink-subtle">
+                  /
+                </span>
+                <span className="min-w-0 truncate font-semibold text-ink">{pageTitle}</span>
+              </nav>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <IconButton
+                variant="secondary"
+                size="sm"
+                aria-label="Search docs"
+                onClick={onOpenSearch}
+                className="lg:hidden"
+              >
+                <Icon name="search" size={16} strokeWidth={1.75} />
+              </IconButton>
+              <ThemeToggle size="sm" className="shrink-0" />
+            </div>
+          </div>
+
+          {h2Headings.length > 0 ? (
+            <nav
+              aria-label="On this page"
+              className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {h2Headings.map((heading) => {
+                const isActive = heading.id === activeSectionId;
+                return (
+                  <Button
+                    key={heading.id}
+                    variant={isActive ? 'secondary' : 'ghost'}
+                    size="xs"
+                    aria-current={isActive ? 'true' : undefined}
+                    onClick={() => {
+                      setActiveSectionId(heading.id);
+                      scrollToHeading(heading.id);
+                    }}
+                  >
+                    {heading.text}
+                  </Button>
+                );
+              })}
+            </nav>
+          ) : null}
+        </div>
+      </AppHeader>
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
         {state.status === 'loading' ? (

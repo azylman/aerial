@@ -1,4 +1,4 @@
-import { Badge, Banner, Card } from '@aerial/ui';
+import { Badge, Banner, Card, Icon } from '@aerial/ui';
 
 export interface CategoryBoundary {
   id: string;
@@ -89,43 +89,25 @@ export function ComparisonMatrix() {
             role="article"
             data-testid={`comparison-category-${cat.id}`}
           >
-            <header className="border-b border-border bg-surface-elevated px-5 pt-5 pb-4 text-center">
+            <div className="border-b border-border bg-surface-elevated px-5 pt-5 pb-4 text-center">
               <h3 className="m-0 text-base font-bold leading-tight text-ink">{cat.name}</h3>
               <p className="mt-[0.35rem] mb-0 font-mono text-xs leading-snug text-ink-muted">{cat.examples}</p>
-            </header>
+            </div>
 
             <div className="flex flex-1 flex-col">
               <div className="flex min-w-0 items-start gap-2.5 border-b border-border px-[1.125rem] py-[0.875rem]">
-                <svg
-                  className="mt-0.5 size-[1.125rem] shrink-0 text-ok"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.75" />
-                  <path
-                    d="M6.75 10.25L9 12.5L13.5 7.75"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+                <span className="mt-0.5 inline-flex shrink-0 text-ok">
+                  <Icon name="check-circle" size={18} strokeWidth={1.75} />
+                </span>
                 <p className="m-0 min-w-0 text-sm leading-normal text-ink">
                   <strong className="font-semibold text-ink">Great at:</strong> {cat.greatAt}
                 </p>
               </div>
 
               <div className="flex min-w-0 items-start gap-2.5 border-b border-border px-[1.125rem] py-[0.875rem]">
-                <svg
-                  className="mt-0.5 size-[1.125rem] shrink-0 text-warn"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.75" />
-                  <path d="M5.5 14.5L14.5 5.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-                </svg>
+                <span className="mt-0.5 inline-flex shrink-0 text-warn">
+                  <Icon name="ban" size={18} strokeWidth={1.75} />
+                </span>
                 <p className="m-0 min-w-0 text-sm leading-normal text-ink">
                   <strong className="font-semibold text-ink">Stops at:</strong> {cat.stopsAt}
                 </p>
@@ -193,15 +175,9 @@ export function ComparisonMatrix() {
                 </div>
               </Card>
               {idx < AERIAL_LOOP_STAGES.length - 1 && (
-                <svg className="hidden size-[1.125rem] shrink-0 text-ink-muted min-[961px]:block" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                  <path
-                    d="M4 10H15M15 10L10.5 5.5M15 10L10.5 14.5"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+                <span className="hidden shrink-0 text-ink-muted min-[961px]:inline-flex">
+                  <Icon name="arrow-right" size={18} strokeWidth={1.75} />
+                </span>
               )}
             </li>
           ))}

@@ -1,5 +1,5 @@
-import { useId, useState } from 'react';
-import { Badge, Banner, Card, IconBadge, StatusDot, Tabs, cn } from '@aerial/ui';
+import { useState } from 'react';
+import { Badge, Banner, Card, Icon, IconBadge, StatusDot, Tabs, cn } from '@aerial/ui';
 
 export interface UseCaseStep {
   text: string;
@@ -346,33 +346,10 @@ function CircleCheckIcon({
   className?: string;
   tone?: 'ok' | 'warn';
 }) {
-  const gradId = useId();
-
   return (
-    <svg
-      className={cn(tone === 'warn' ? 'text-warn' : 'text-ok', className)}
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="currentColor" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0.78" />
-        </linearGradient>
-      </defs>
-      <circle cx="8" cy="8" r="7" fill={`url(#${gradId})`} />
-      <circle cx="8" cy="8" r="6.5" className="stroke-accent-fg" strokeOpacity="0.22" strokeWidth="0.75" />
-      <path
-        d="M5 8.2L7 10.2L11.2 6"
-        className="stroke-accent-fg"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <span className={cn('inline-flex shrink-0', tone === 'warn' ? 'text-warn' : 'text-ok', className)}>
+      <Icon name="check-circle" size={16} strokeWidth={2} />
+    </span>
   );
 }
 

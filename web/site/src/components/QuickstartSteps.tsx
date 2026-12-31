@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Banner, Card, CopyButton, Tabs } from '@aerial/ui';
+import { Badge, Banner, Button, Card, CodeBlock, CopyButton, Icon, InlineCode, Tabs } from '@aerial/ui';
 
 export type QuickstartPlatformId = 'macos' | 'windows' | 'linux' | 'gcp';
 export type CliQuickstartPlatformId = Exclude<QuickstartPlatformId, 'gcp'>;
@@ -51,34 +51,13 @@ export const GCP_LAUNCH_COMMAND = './deploy/gcp/cloudshell/launch.sh';
 export const CLOUD_SHELL_URL =
   'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt';
 
-export const COPY_ICON = (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-  </svg>
-);
+export const COPY_ICON = <Icon name="copy" size={14} />;
 
-export const CHECK_ICON = (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <polyline points="20 6 9 17 4 12" />
-  </svg>
-);
+export const CHECK_ICON = <Icon name="check" size={14} strokeWidth={2.5} />;
 
-export const ALERT_ICON = (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
-    <line x1="12" y1="9" x2="12" y2="13" />
-    <line x1="12" y1="17" x2="12.01" y2="17" />
-  </svg>
-);
+export const ALERT_ICON = <Icon name="alert" size={14} />;
 
-const LIGHTBULB_ICON = (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" />
-    <path d="M9 18h6" />
-    <path d="M10 22h4" />
-  </svg>
-);
+const LIGHTBULB_ICON = <Icon name="lightbulb" size={20} />;
 
 export const CLI_QUICKSTART_PLATFORMS: readonly CliQuickstartPlatform[] = [
   {
@@ -142,12 +121,12 @@ export const CLI_QUICKSTART_PLATFORMS: readonly CliQuickstartPlatform[] = [
     automates: [
       <>
         Checks host prerequisites (and prints actionable errors if anything is missing), then downloads and installs
-        the <code>aerial</code> CLI.
+        the <InlineCode>aerial</InlineCode> CLI.
       </>,
     ],
     nextSteps: [
       <>
-        Run <code>aerial up</code> and open the printed Setup Wizard URL (run <code>aerial service install</code> to
+        Run <InlineCode>aerial up</InlineCode> and open the printed Setup Wizard URL (run <InlineCode>aerial service install</InlineCode> to
         auto-start on boot).
       </>,
     ],
@@ -331,34 +310,39 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                       </div>
 
                       <p className="m-0 text-sm leading-normal text-ink-muted">{platform.summary}</p>
-                      <p className="m-0 rounded-lg border border-border bg-surface px-[0.85rem] py-[0.6rem] text-sm leading-normal text-ink">
+                      <Banner tone="info" size="sm" icon={null} role="note">
                         <strong>Requirements:</strong> {platform.requirements}
-                      </p>
+                      </Banner>
 
                       {platform.ctaUrl && platform.ctaLabel && (
                         <div className="mt-auto pt-1">
-                          <a
-                            href={platform.ctaUrl}
-                            className="inline-flex items-center gap-[0.4rem] rounded-lg bg-accent px-6 py-3 font-bold text-canvas no-underline shadow-sm transition-[transform,opacity] duration-150 ease-out hover:-translate-y-px hover:text-canvas hover:no-underline hover:opacity-90"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            data-testid="quickstart-gcp-cta"
+                          <Button
+                            nativeButton={false}
+                            role="link"
+                            variant="primary"
+                            size="md"
+                            render={
+                              <a
+                                href={platform.ctaUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                data-testid="quickstart-gcp-cta"
+                              />
+                            }
                           >
                             {platform.ctaLabel}
-                          </a>
+                          </Button>
                         </div>
                       )}
 
                       {platform.id !== 'gcp' && (
-                        <div className="terminal-code-block overflow-hidden rounded-lg border border-border bg-canvas">
-                          <div className="terminal-shell-bar flex items-center justify-between border-b border-border bg-surface-muted px-[0.85rem] py-[0.4rem] font-mono text-xs text-ink-muted">
-                            <span>{platform.shell}</span>
-                            <span>terminal</span>
-                          </div>
-                          <pre className="overflow-x-auto p-5 font-mono text-sm leading-relaxed text-ink">
-                            <code>{platform.command}</code>
-                          </pre>
-                        </div>
+                        <CodeBlock
+                          code={platform.command}
+                          language={platform.shell}
+                          label="terminal"
+                          copyable={false}
+                          className="terminal-code-block"
+                        />
                       )}
 
                       <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">

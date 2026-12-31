@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import changelogRaw from '@changelog?raw';
-import { Badge, Card, cn, EmptyState, InlineCode, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Card, cn, EmptyState, InlineCode, Link, Toggle, ToggleGroup } from '@aerial/ui';
 import { type ChangelogEntry, parseChangelog } from '../data/changelogParser';
 
 export type ChangelogFilter = 'all' | 'day' | 'week';
@@ -39,15 +39,14 @@ export function renderInlineMarkdown(text: string): ReactNode[] {
       const linkMatch = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(token);
       if (linkMatch) {
         nodes.push(
-          <a
+          <Link
             key={key}
             href={linkMatch[2]}
-            className="whitespace-nowrap font-semibold text-accent"
-            target="_blank"
-            rel="noopener noreferrer"
+            external
+            className="whitespace-nowrap"
           >
-            {linkMatch[1]}
-          </a>
+            <span className="font-semibold">{linkMatch[1]}</span>
+          </Link>
         );
       }
     }
@@ -97,7 +96,7 @@ export function ChangelogView({
 
   return (
     <div className="mx-auto flex max-w-[880px] flex-col gap-8" data-testid="changelog-view">
-      <header className="flex flex-wrap items-start justify-between gap-5 border-b border-border pb-6 sm:items-end">
+      <div className="flex flex-wrap items-start justify-between gap-5 border-b border-border pb-6 sm:items-end">
         <div className="max-w-[600px]">
           <span className="mb-[0.4rem] inline-block font-mono text-xs font-bold tracking-wider text-accent">
             RELEASE FEED
@@ -131,7 +130,7 @@ export function ChangelogView({
             </Toggle>
           ))}
         </ToggleGroup>
-      </header>
+      </div>
 
       {filteredEntries.length === 0 ? (
         <EmptyState
@@ -165,12 +164,11 @@ export function ChangelogView({
               >
                 <div className="mb-4 flex flex-col items-start justify-between gap-3 border-b border-border pb-3 sm:flex-row sm:items-center">
                   <h2 className="text-xl font-bold text-ink">
-                    <a
-                      href={`#/changelog/${entry.id}`}
-                      className="text-inherit no-underline hover:text-accent hover:no-underline"
-                    >
-                      {entry.title}
-                    </a>
+                    <Link variant="subtle" href={`#/changelog/${entry.id}`}>
+                      <span className="text-ink transition-colors hover:text-accent">
+                        {entry.title}
+                      </span>
+                    </Link>
                   </h2>
                   <Badge
                     tone={entry.kind === 'day' ? 'accent' : 'neutral'}
