@@ -20,12 +20,31 @@ afterEach(() => {
 });
 
 describe('parseCliArgs', () => {
-  it('parses root, config, repeatable dist, skip-go, and help', () => {
-    expect(parseCliArgs(['--root', '/a', '--config', 'c.json', '--dist', 'd1', '--dist', 'd2', '--skip-go'])).toEqual({
+  it('parses root, config, repeatable dist/include, strict-primitives, skip-go, and help', () => {
+    expect(
+      parseCliArgs([
+        '--root',
+        '/a',
+        '--config',
+        'c.json',
+        '--dist',
+        'd1',
+        '--dist',
+        'd2',
+        '--include',
+        'app-a',
+        '--include',
+        'app-b',
+        '--strict-primitives',
+        '--skip-go',
+      ]),
+    ).toEqual({
       root: '/a',
       configPath: 'c.json',
       distPaths: ['d1', 'd2'],
+      includePaths: ['app-a', 'app-b'],
       skipGo: true,
+      strictPrimitives: true,
       help: false,
     });
     expect(parseCliArgs(['--help']).help).toBe(true);
@@ -35,6 +54,7 @@ describe('parseCliArgs', () => {
     expect(() => parseCliArgs(['--root'])).toThrow('--root requires');
     expect(() => parseCliArgs(['--config'])).toThrow('--config requires');
     expect(() => parseCliArgs(['--dist'])).toThrow('--dist requires');
+    expect(() => parseCliArgs(['--include'])).toThrow('--include requires');
     expect(() => parseCliArgs(['--bogus'])).toThrow('Unknown flag');
   });
 });
@@ -254,5 +274,94 @@ describe('runLint', () => {
       expect(uiRules.has('tsx-css-var')).toBe(false);
       expect(uiRules.has('tsx-color-opacity-modifier')).toBe(true);
     }
+  });
+
+  it('supports --strict-primitives, --include, config strictPrimitives, and exact-match allowedCssSelectors', async () => {
+    const root = makeRepo();
+    mkdirSync(join(root, 'app-a/src'), { recursive: true });
+    mkdirSync(join(root, 'app-b/src'), { recursive: true });
+    writeFileSync(join(root, 'go.mod'), 'module example.com/demo\n\ngo 1.24\n');
+    writeFileSync(
+      join(root, '.aerial-ui-lint.json'),
+      JSON.stringify({
+        strictPrimitives: true,
+        allowedCssSelectors: ['.allowed-exact', '.prefix-*'],
+      }),
+    );
+
+    // Clean app-a under strictPrimitives + exact CSS allowlist
+    writeFileSync(
+      join(root, 'app-a/index.html'),
+      '<!doctype html><html><head><meta name="theme-color" content="#181825"></head><body></body></html>\n',
+    );
+    writeFileSync(
+      join(root, 'app-a/src/index.css'),
+      '@import "tailwindcss";\n.allowed-exact { display: flex; }\n',
+    );
+    writeFileSync(
+      join(root, 'app-a/src/App.tsx'),
+      'import { Button } from "@aerial/ui";\nexport const A = () => <Button>OK</Button>;\n',
+    );
+
+    // Dirty app-b under strictPrimitives
+    writeFileSync(
+      join(root, 'app-b/index.html'),
+      '<!doctype html><html><head><meta name="theme-color" content="#181825"></head><body></body></html>\n',
+    );
+    writeFileSync(
+      join(root, 'app-b/src/index.css'),
+      '@import "tailwindcss";\n.prefix-item { display: flex; }\n',
+    );
+    writeFileSync(
+      join(root, 'app-b/src/App.tsx'),
+      'export const B = () => <button type="button">Raw</button>;\n',
+    );
+
+    // Scoped to app-a passes and skips Go guard
+    const resA = await runLint(['--root', root, '--include', './app-a/'], { stderr: () => {} });
+    expect(resA.exitCode).toBe(0);
+    expect(resA.violations).toEqual([]);
+
+    // Scoped to app-b catches strict CSS and TSX violations (and .prefix-* does NOT match .prefix-item)
+    const resB = await runLint(['--root', root, '--include', 'app-b'], { stderr: () => {} });
+    expect(resB.exitCode).toBe(1);
+    const rulesB = new Set(resB.violations.map((v) => v.rule));
+    expect(rulesB.has('css-app-component-class')).toBe(true);
+    expect(rulesB.has('tsx-raw-html-control')).toBe(true);
+
+    // --strict-primitives CLI flag works even when config does not enable it
+    writeFileSync(join(root, '.aerial-ui-lint.json'), JSON.stringify({}));
+    const resFlag = await runLint(['--root', root, '--include', 'app-b', '--strict-primitives'], {
+      stderr: () => {},
+    });
+    expect(resFlag.exitCode).toBe(1);
+    expect(resFlag.violations.some((v) => v.rule === 'tsx-raw-html-control')).toBe(true);
+    expect(resFlag.violations.some((v) => v.rule === 'css-app-component-class')).toBe(true);
+    expect(resFlag.violations.every((v) => v.file.startsWith('app-b/'))).toBe(true);
+
+    // Without strictPrimitives, app-b passes
+    const resOff = await runLint(['--root', root, '--include', 'app-b'], { stderr: () => {} });
+    expect(resOff.exitCode).toBe(0);
+
+    // --include . scans entire repo
+    const resDot = await runLint(['--root', root, '--include', '.', '--strict-primitives', '--skip-go'], {
+      stderr: () => {},
+    });
+    expect(resDot.exitCode).toBe(1);
+    expect(resDot.violations.some((v) => v.file === 'app-a/src/index.css')).toBe(true);
+    expect(resDot.violations.some((v) => v.file === 'app-b/src/index.css')).toBe(true);
+  });
+
+  it('catches relative component imports from web/ui/oauth in @aerial/ui repos', async () => {
+    const repo = makeRepo();
+    mkdirSync(join(repo, 'web/ui/oauth/src'), { recursive: true });
+    writeFileSync(join(repo, 'web/ui/package.json'), JSON.stringify({ name: '@aerial/ui' }));
+    writeFileSync(
+      join(repo, 'web/ui/oauth/src/OAuthApp.tsx'),
+      `import { IconBadge } from '../../src/components/IconBadge/IconBadge';\nexport const O = () => <IconBadge className="mb-1 size-14 rounded-2xl" />;\n`,
+    );
+    const res = await runLint(['--root', repo, '--skip-go'], { stderr: () => {} });
+    expect(res.exitCode).toBe(1);
+    expect(res.violations.some((v) => v.rule === 'tsx-ui-component-override')).toBe(true);
   });
 });

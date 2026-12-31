@@ -37,6 +37,31 @@ interface BlockContext {
   readonly isPropertyRule: boolean;
   readonly isKeyframes: boolean;
   readonly isHiddenPreflight: boolean;
+  readonly layerName: string | undefined;
+}
+
+export interface SourceCssLintOptions {
+  readonly strictPrimitives?: boolean;
+  readonly allowedCssSelectors?: ReadonlySet<string> | readonly string[];
+}
+
+const LAYER_BLOCK_RE = /^@layer\s+([a-zA-Z0-9_-]+)\s*$/i;
+const CLASS_SELECTOR_RE = /\.[a-zA-Z_-][a-zA-Z0-9_-]*/;
+
+function stripBrackets(selector: string): string {
+  let out = '';
+  let depth = 0;
+  for (let i = 0; i < selector.length; i += 1) {
+    const ch = selector[i]!;
+    if (ch === '[') depth += 1;
+    else if (ch === ']' && depth > 0) depth -= 1;
+    else if (depth === 0) out += ch;
+  }
+  return out;
+}
+
+function hasClassSelector(selector: string): boolean {
+  return CLASS_SELECTOR_RE.test(stripBrackets(selector));
 }
 
 function countNewlines(text: string): number {
@@ -48,11 +73,12 @@ function countNewlines(text: string): number {
 }
 
 /**
- * Strips CSS comments and quoted string interiors while preserving exact
- * newline positions so reported line numbers match the original file.
+ * Strips CSS comments while keeping quoted string interiors in `raw` and
+ * stripping them in `clean`, preserving exact newline positions.
  */
-function stripCommentsAndStrings(raw: string): string {
-  const out: string[] = [];
+function scanCommentsAndStrings(raw: string): { clean: string; commentsStripped: string } {
+  const cleanOut: string[] = [];
+  const rawOut: string[] = [];
   let i = 0;
   while (i < raw.length) {
     const ch = raw[i]!;
@@ -61,40 +87,50 @@ function stripCommentsAndStrings(raw: string): string {
       i += 2;
       while (i < raw.length) {
         if (raw[i] === '*' && raw[i + 1] === '/') {
-          out.push(' ');
+          cleanOut.push(' ');
+          rawOut.push(' ');
           i += 2;
           break;
         }
-        if (raw[i] === '\n') out.push('\n');
+        if (raw[i] === '\n') {
+          cleanOut.push('\n');
+          rawOut.push('\n');
+        }
         i += 1;
       }
       continue;
     }
     if (ch === '"' || ch === "'") {
       const quote = ch;
-      out.push(quote);
+      cleanOut.push(quote);
+      rawOut.push(quote);
       i += 1;
       while (i < raw.length) {
         const sc = raw[i]!;
         if (sc === '\\' && i + 1 < raw.length) {
-          if (raw[i + 1] === '\n') out.push('\n');
+          const esc = raw[i + 1]!;
+          rawOut.push(sc, esc);
+          if (esc === '\n') cleanOut.push('\n');
           i += 2;
           continue;
         }
         if (sc === quote) {
-          out.push(quote);
+          cleanOut.push(quote);
+          rawOut.push(quote);
           i += 1;
           break;
         }
-        if (sc === '\n') out.push('\n');
+        rawOut.push(sc);
+        if (sc === '\n') cleanOut.push('\n');
         i += 1;
       }
       continue;
     }
-    out.push(ch);
+    cleanOut.push(ch);
+    rawOut.push(ch);
     i += 1;
   }
-  return out.join('');
+  return { clean: cleanOut.join(''), commentsStripped: rawOut.join('') };
 }
 
 function splitTopLevel(input: string, isDelimiter: (ch: string) => boolean): string[] {
@@ -343,14 +379,21 @@ function checkImportant(file: string, text: string, baseLine: number, rule: stri
 
 function walkCssBlocks(
   raw: string,
-  onPrelude: (prelude: string, line: number, stack: readonly BlockContext[]) => BlockContext,
+  onPrelude: (
+    prelude: string,
+    line: number,
+    stack: readonly BlockContext[],
+    rawPrelude: string,
+  ) => BlockContext,
   onDeclaration: (stmt: string, line: number, stack: readonly BlockContext[]) => void,
 ): void {
-  const clean = stripCommentsAndStrings(raw);
+  const { clean, commentsStripped } = scanCommentsAndStrings(raw);
   const stack: BlockContext[] = [];
   let curLine = 1;
   let stmt = '';
+  let rawStmt = '';
   let stmtLine = 1;
+  let rawIdx = 0;
 
   const advanceLine = (ch: string) => {
     if (ch === '\n') curLine += 1;
@@ -359,27 +402,68 @@ function walkCssBlocks(
   for (let i = 0; i < clean.length; i += 1) {
     const ch = clean[i]!;
     if (ch === '{') {
-      const ctx = onPrelude(stmt, stmtLine, stack);
+      const ctx = onPrelude(stmt, stmtLine, stack, rawStmt);
       stack.push(ctx);
       stmt = '';
+      rawStmt = '';
       stmtLine = curLine;
+      rawIdx += 1;
     } else if (ch === '}') {
       onDeclaration(stmt, stmtLine, stack);
       stack.pop();
       stmt = '';
+      rawStmt = '';
       stmtLine = curLine;
+      rawIdx += 1;
     } else if (ch === ';') {
       onDeclaration(stmt, stmtLine, stack);
       stmt = '';
+      rawStmt = '';
       stmtLine = curLine;
+      rawIdx += 1;
+    } else if (ch === '"' || ch === "'") {
+      const quote = ch;
+      stmt += quote;
+      rawStmt += commentsStripped[rawIdx]!;
+      rawIdx += 1;
+      // Copy original quoted string interior into rawStmt while clean holds only newlines.
+      while (rawIdx < commentsStripped.length) {
+        const rc = commentsStripped[rawIdx]!;
+        if (rc === '\\' && rawIdx + 1 < commentsStripped.length) {
+          const esc = commentsStripped[rawIdx + 1]!;
+          rawStmt += rc + esc;
+          rawIdx += 2;
+          if (esc === '\n') {
+            i += 1;
+            stmt += '\n';
+            curLine += 1;
+          }
+          continue;
+        }
+        rawStmt += rc;
+        rawIdx += 1;
+        if (rc === quote) {
+          i += 1;
+          stmt += quote;
+          break;
+        }
+        if (rc === '\n') {
+          i += 1;
+          stmt += '\n';
+          curLine += 1;
+        }
+      }
     } else {
       if (stmt.length === 0 && (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n')) {
         advanceLine(ch);
         stmtLine = curLine;
+        rawIdx += 1;
         continue;
       }
       stmt += ch;
+      rawStmt += ch;
       advanceLine(ch);
+      rawIdx += 1;
     }
   }
   if (stmt.trim() !== '') {
@@ -391,6 +475,8 @@ function nextContext(prelude: string, stack: readonly BlockContext[]): BlockCont
   const trimmed = prelude.trim();
   const parent = stack[stack.length - 1];
   const isAtRule = trimmed.startsWith('@');
+  const layerMatch = LAYER_BLOCK_RE.exec(trimmed);
+  const layerName = layerMatch ? layerMatch[1]!.toLowerCase() : parent?.layerName;
   const isReducedMotion =
     Boolean(parent?.isReducedMotion) || isReducedMotionPrelude(trimmed);
   const isTokenOwner =
@@ -419,6 +505,7 @@ function nextContext(prelude: string, stack: readonly BlockContext[]): BlockCont
     isPropertyRule,
     isKeyframes,
     isHiddenPreflight,
+    layerName,
   };
 }
 
@@ -480,7 +567,15 @@ function checkApply(
   }
 }
 
-export function lintSourceCss(file: string, content: string): LintViolation[] {
+export function lintSourceCss(
+  file: string,
+  content: string,
+  options: SourceCssLintOptions = {},
+): LintViolation[] {
+  const strictPrimitives = options.strictPrimitives === true;
+  const allowedCssSelectors = new Set(
+    Array.from(options.allowedCssSelectors ?? [], (s) => s.trim()).filter(Boolean),
+  );
   const out: LintViolation[] = [];
   if (!TAILWIND_IMPORT_RE.test(content)) {
     out.push({
@@ -493,8 +588,9 @@ export function lintSourceCss(file: string, content: string): LintViolation[] {
 
   walkCssBlocks(
     content,
-    (prelude, line, stack) => {
+    (prelude, line, stack, rawPrelude) => {
       const trimmed = prelude.trim();
+      const parent = stack[stack.length - 1];
       if (trimmed && !trimmed.startsWith('@')) {
         AE_SELECTOR_RE.lastIndex = 0;
         let match: RegExpExecArray | null;
@@ -508,6 +604,30 @@ export function lintSourceCss(file: string, content: string): LintViolation[] {
         }
         checkUiSlotSelectors(file, prelude, line, out);
         checkLegacyClasses(file, prelude, line, out);
+
+        if (strictPrimitives && !parent?.isKeyframes && parent?.layerName !== 'theme') {
+          const cleanParts = splitTopLevel(prelude, (ch) => ch === ',');
+          const rawParts = splitTopLevel(rawPrelude, (ch) => ch === ',');
+          let offset = 0;
+          for (let i = 0; i < cleanParts.length; i += 1) {
+            const cleanPart = cleanParts[i]!;
+            const rawPart = rawParts[i]!.trim();
+            if (hasClassSelector(cleanPart) && !allowedCssSelectors.has(rawPart)) {
+              const partLine =
+                line +
+                countNewlines(
+                  prelude.slice(0, offset + (cleanPart.length - cleanPart.trimStart().length)),
+                );
+              out.push({
+                file,
+                line: partLine,
+                rule: 'css-app-component-class',
+                message: `custom component class selector "${rawPart}" is forbidden in strictPrimitives mode (use @aerial/ui primitives and Tailwind utilities, or add an exact match to allowedCssSelectors)`,
+              });
+            }
+            offset += cleanPart.length + 1;
+          }
+        }
       }
       checkLegacyAliases(file, prelude, line, out);
       checkImportant(file, prelude, line, 'css-important', out);

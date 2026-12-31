@@ -313,6 +313,71 @@ describe('lintSourceCss', () => {
       '11:css-body-typography-override',
     ]);
   });
+
+  it('enforces strictPrimitives css-app-component-class without exemptions or prefix wildcards', () => {
+    const allowedCss = [
+      '@import "tailwindcss";',
+      '@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));',
+      '@theme inline { --color-surface: var(--ae-surface); }',
+      '@keyframes pulse-ring { from { opacity: 0.4; } to { opacity: 1; } }',
+      '@layer base {',
+      '  html, body { height: 100%; }',
+      '  * { box-sizing: border-box; }',
+      '  a[href="https://example.com"] { text-decoration: none; }',
+      '  [data-theme="dark"] { color-scheme: dark; }',
+      '}',
+      '@layer theme { .theme-token { color: var(--ae-ink); } }',
+      '.exact-ok { display: flex; }',
+      '.exact-attr[data-state="open"] { display: grid; }',
+    ].join('\n');
+
+    expect(
+      lintSourceCss('app/src/index.css', allowedCss, {
+        strictPrimitives: true,
+        allowedCssSelectors: ['.exact-ok', '.exact-attr[data-state="open"]'],
+      }).filter((v) => v.rule === 'css-app-component-class'),
+    ).toEqual([]);
+
+    // Non-strict mode leaves custom app classes alone
+    const badCss = [
+      '@import "tailwindcss";',
+      '@layer components { .custom-card { display: flex; } }',
+      '.unlayered { display: block; }',
+      '.with-before::before { content: ""; }',
+      '.with-after::after { content: ""; }',
+      '.scroll::-webkit-scrollbar { width: 6px; }',
+      '.scroll::-webkit-scrollbar-thumb { background: var(--ae-border); }',
+      '@container panel (min-width: 300px) { .tile { display: grid; } }',
+      '.data-rule[data-active="true"] { color: var(--ae-ink); }',
+      '.uses-var { color: var(--ae-ink); background: color-mix(in srgb, var(--ae-accent) 10%, transparent); }',
+      '@layer base { .base-class { margin: 0; } }',
+      '.exact-ok, .blocked-sibling { display: flex; }',
+      '.prefix-item { display: flex; }',
+    ].join('\n');
+
+    expect(lintSourceCss('app/src/index.css', badCss)).toEqual([]);
+
+    const hits = lintSourceCss('app/src/index.css', badCss, {
+      strictPrimitives: true,
+      allowedCssSelectors: ['.exact-ok', '.prefix-*'],
+    });
+    expect(
+      hits.map((v) => `${v.line}:${v.rule}:${v.message.match(/selector "(.+)" is forbidden/)?.[1]}`),
+    ).toEqual([
+      '2:css-app-component-class:.custom-card',
+      '3:css-app-component-class:.unlayered',
+      '4:css-app-component-class:.with-before::before',
+      '5:css-app-component-class:.with-after::after',
+      '6:css-app-component-class:.scroll::-webkit-scrollbar',
+      '7:css-app-component-class:.scroll::-webkit-scrollbar-thumb',
+      '8:css-app-component-class:.tile',
+      '9:css-app-component-class:.data-rule[data-active="true"]',
+      '10:css-app-component-class:.uses-var',
+      '11:css-app-component-class:.base-class',
+      '12:css-app-component-class:.blocked-sibling',
+      '13:css-app-component-class:.prefix-item',
+    ]);
+  });
 });
 
 describe('lintCompiledCss', () => {

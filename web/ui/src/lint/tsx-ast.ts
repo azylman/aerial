@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { posix, resolve } from 'node:path';
 import type { LintViolation } from './css-ast';
 
 /**
@@ -34,6 +34,7 @@ interface AstNode {
   readonly propertyName?: AstNode;
   readonly tagName?: AstNode;
   readonly attributes?: AstNode;
+  readonly openingElement?: AstNode;
   readonly parameters?: readonly AstNode[];
   readonly getStart?: (sourceFile?: AstSourceFile) => number;
   readonly forEachChild?: (visitor: (node: AstNode) => void) => void;
@@ -198,6 +199,72 @@ const PROSE_REF_RE =
 const DEFAULT_CANONICAL_HEX_FILES = new Set(['web/ui/src/lib/useAerialTheme.ts']);
 const CANONICAL_THEME_HEXES = new Set(['#181825', '#eff1f5']);
 const AERIAL_UI_IMPORT_RE = /^@(?:aerial\/ui|azylman\/aerial-ui)(?:\/|$)/;
+const RAW_HTML_CONTROLS: Readonly<Record<string, string>> = {
+  button: 'use <Button>, <IconButton>, <Toggle>, or <Card render={<button />}> from @aerial/ui',
+  select: 'use <Select> or <Combobox> from @aerial/ui',
+  textarea: 'use <Field> textarea control from @aerial/ui',
+  dialog: 'use <Dialog>, <AlertDialog>, or <Drawer> from @aerial/ui',
+  hr: 'use <Separator> from @aerial/ui',
+};
+const RAW_ARIA_ROLES: Readonly<Record<string, string>> = {
+  tablist: 'use <Tabs> from @aerial/ui',
+  dialog: 'use <Dialog>, <AlertDialog>, or <Drawer> from @aerial/ui',
+  alert: 'use <Banner role="alert"> or <Toast> from @aerial/ui',
+  progressbar: 'use <Progress> from @aerial/ui',
+  switch: 'use <Switch> from @aerial/ui',
+  checkbox: 'use <Checkbox> from @aerial/ui',
+};
+const SURFACE_BG_CLASSES = new Set([
+  'bg-surface',
+  'bg-surface-elevated',
+  'bg-surface-muted',
+  'bg-canvas',
+]);
+const NON_COLOR_BG_RE =
+  /^bg-(?:transparent|none|inherit|current|fixed|local|scroll|auto|cover|contain|center|top|bottom|left|right|repeat|no-repeat|clip-|origin-|size-|position-|blend-|linear-|radial-|conic-|gradient-)/;
+const SOFT_BG_RE = /^bg-[a-z-]+-soft$/;
+const TONED_BORDER_RE = /^border-[a-z-]+-border$/;
+const BORDER_WIDTH_RE = /^border(?:-(?:x|y|t|r|b|l|s|e))?(?:-(?:2|4|8))?$/;
+const PADDING_UTILITY_RE = /^p[xytrblse]?-(?!0$)/;
+const SHADOW_UTILITY_RE = /^shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|inner|\[))?$/;
+
+function isRelativeUiComponentImport(file: string, spec: string): boolean {
+  if (!spec.startsWith('.')) return false;
+  const normFile = file.replace(/\\/g, '/');
+  const normSpec = spec.replace(/\\/g, '/');
+  const resolved = posix.normalize(posix.join(posix.dirname(normFile), normSpec));
+  return resolved.startsWith('web/ui/src/components/') || resolved === 'web/ui/src/components';
+}
+
+function isInteractiveStateOrPseudoVariant(variants: readonly string[]): boolean {
+  return variants.some(
+    (v) =>
+      v === 'hover' ||
+      v === 'focus' ||
+      v === 'focus-visible' ||
+      v === 'focus-within' ||
+      v === 'active' ||
+      v === 'disabled' ||
+      v === 'visited' ||
+      v === 'checked' ||
+      v === 'selected' ||
+      v.startsWith('group-') ||
+      v.startsWith('peer-') ||
+      v.startsWith('aria-') ||
+      v.startsWith('data-') ||
+      v.startsWith('before') ||
+      v.startsWith('after') ||
+      v.startsWith('placeholder'),
+  );
+}
+
+function isSmallDotLength(value: string): boolean {
+  if (/^(?:1|1\.5|2|2\.5|3|3\.5|4)$/.test(value)) return true;
+  const pxMatch = /^\[(\d+(?:\.\d+)?)px\]$/.exec(value);
+  if (!pxMatch) return false;
+  const px = Number(pxMatch[1]);
+  return px > 0 && px <= 16;
+}
 const CLASS_HELPER_CALLS = new Set(['cn', 'clsx', 'classNames', 'twMerge', 'cx']);
 const ALLOWED_TEXT_ALIGN_CLASSES = new Set([
   'text-left',
@@ -787,6 +854,8 @@ function collectReturnExprs(
 export interface TsxLintOptions {
   readonly canonicalThemeHexFiles?: ReadonlySet<string>;
   readonly isUiLibraryFile?: boolean;
+  readonly isAerialUiPackageRepo?: boolean;
+  readonly strictPrimitives?: boolean;
 }
 
 export function lintTsxSource(
@@ -798,6 +867,8 @@ export function lintTsxSource(
   const canonicalFiles = options.canonicalThemeHexFiles ?? DEFAULT_CANONICAL_HEX_FILES;
   const isCanonicalThemeFile = canonicalFiles.has(file);
   const isUiLibraryInternal = options.isUiLibraryFile === true;
+  const isAerialUiRepo = options.isAerialUiPackageRepo === true;
+  const strictPrimitives = options.strictPrimitives === true;
   const k = session.syntaxKind;
   const out: LintViolation[] = [];
   const { sourceFile, release } = session.parse(file, content);
@@ -822,6 +893,7 @@ export function lintTsxSource(
     const uiNamespaces = new Set<string>();
     const checkedStyleNodes = new WeakSet<AstNode>();
     const fragmentNodes = new WeakSet<AstNode>();
+    const uiRenderRootNodes = new WeakSet<AstNode>();
 
     const recordBinding = (
       scope: LexicalScope,
@@ -872,7 +944,8 @@ export function lintTsxSource(
         node.kind === k.ImportDeclaration &&
         node.moduleSpecifier?.kind === k.StringLiteral &&
         node.moduleSpecifier.text &&
-        AERIAL_UI_IMPORT_RE.test(node.moduleSpecifier.text) &&
+        (AERIAL_UI_IMPORT_RE.test(node.moduleSpecifier.text) ||
+          (isAerialUiRepo && isRelativeUiComponentImport(file, node.moduleSpecifier.text))) &&
         node.importClause &&
         !node.importClause.isTypeOnly
       ) {
@@ -1383,9 +1456,204 @@ export function lintTsxSource(
       }
     };
 
+    const getJsxAttr = (node: AstNode, attrName: string): AstNode | undefined => {
+      const props = node.attributes?.properties;
+      if (!props) return undefined;
+      for (const attr of props) {
+        if (
+          attr.kind === k.JsxAttribute &&
+          attr.name?.kind === k.Identifier &&
+          attr.name.text === attrName
+        ) {
+          return attr;
+        }
+      }
+      return undefined;
+    };
+
+    const getStaticStringAttr = (attr: AstNode | undefined): string | undefined => {
+      if (!attr?.initializer) return undefined;
+      const valNode =
+        attr.initializer.kind === k.JsxExpression
+          ? unwrapExpr(attr.initializer.expression, k)
+          : attr.initializer;
+      if (
+        valNode &&
+        (valNode.kind === k.StringLiteral || valNode.kind === k.NoSubstitutionTemplateLiteral) &&
+        typeof valNode.text === 'string'
+      ) {
+        return valNode.text;
+      }
+      return undefined;
+    };
+
+    const checkStrictPrimitives = (node: AstNode) => {
+      if (!strictPrimitives || isUiLibraryInternal) return;
+      if (node.tagName?.kind !== k.Identifier || !node.tagName.text) return;
+      const htmlTag = node.tagName.text;
+      if (!/^[a-z]/.test(htmlTag)) return;
+
+      const line = nodeLine(sourceFile, node);
+
+      // 1. tsx-raw-html-control
+      if (htmlTag === 'input') {
+        const inputType = getStaticStringAttr(getJsxAttr(node, 'type'))?.trim().toLowerCase();
+        if (inputType !== 'hidden') {
+          out.push({
+            file,
+            line,
+            rule: 'tsx-raw-html-control',
+            message: `raw <input${inputType ? ` type="${inputType}"` : ''}> is forbidden in strictPrimitives mode (use @aerial/ui form primitives; only type="hidden" is exempt)`,
+          });
+        }
+      } else if (Object.hasOwn(RAW_HTML_CONTROLS, htmlTag)) {
+        if (!(htmlTag === 'button' && uiRenderRootNodes.has(node))) {
+          out.push({
+            file,
+            line,
+            rule: 'tsx-raw-html-control',
+            message: `raw <${htmlTag}> is forbidden in strictPrimitives mode (${RAW_HTML_CONTROLS[htmlTag]})`,
+          });
+        }
+      }
+
+      const roleVal = getStaticStringAttr(getJsxAttr(node, 'role'))?.trim().toLowerCase();
+
+      // 2. tsx-interactive-non-button (targets <div> and <span> only; native <svg>/<g>/<canvas>/<video> untouched)
+      if (htmlTag === 'div' || htmlTag === 'span') {
+        const hasOnClick = Boolean(getJsxAttr(node, 'onClick'));
+        if (hasOnClick || roleVal === 'button') {
+          const trigger =
+            hasOnClick && roleVal === 'button'
+              ? 'onClick and role="button"'
+              : hasOnClick
+                ? 'onClick'
+                : 'role="button"';
+          out.push({
+            file,
+            line,
+            rule: 'tsx-interactive-non-button',
+            message: `<${htmlTag}> with ${trigger} is forbidden in strictPrimitives mode (use <Button>, <IconButton>, <Toggle>, or <Card interactive render={<button type="button" />}> from @aerial/ui)`,
+          });
+        }
+      }
+
+      // 3. tsx-raw-aria-primitive
+      if (roleVal && Object.hasOwn(RAW_ARIA_ROLES, roleVal)) {
+        out.push({
+          file,
+          line,
+          rule: 'tsx-raw-aria-primitive',
+          message: `hand-rolled role="${roleVal}" on <${htmlTag}> is forbidden in strictPrimitives mode (${RAW_ARIA_ROLES[roleVal]})`,
+        });
+      }
+
+      // 4. tsx-raw-surface-primitive
+      if (
+        htmlTag === 'div' ||
+        htmlTag === 'section' ||
+        htmlTag === 'article' ||
+        htmlTag === 'span'
+      ) {
+        const classAttr = getJsxAttr(node, 'className');
+        if (!classAttr?.initializer) return;
+        const init =
+          classAttr.initializer.kind === k.JsxExpression
+            ? classAttr.initializer.expression
+            : classAttr.initializer;
+        const fragments: Array<{ text: string; line: number }> = [];
+        collectClassFragments(init, nodeScopes.get(classAttr)!, new Set(), false, fragments);
+
+        let hasSurfaceBg = false;
+        let hasAnyBg = false;
+        let hasSoftBg = false;
+        let hasTonedBorder = false;
+        let hasBorder = false;
+        let hasRounded = false;
+        let hasRoundedFull = false;
+        let hasPadding = false;
+        let hasShadow = false;
+        let hasSmallSize = false;
+        let hasSmallW = false;
+        let hasSmallH = false;
+
+        for (const frag of fragments) {
+          for (const tok of frag.text.split(/\s+/)) {
+            if (!tok) continue;
+            const { variants, base } = splitTailwindVariants(tok);
+            if (isInteractiveStateOrPseudoVariant(variants)) continue;
+            if (SURFACE_BG_CLASSES.has(base)) hasSurfaceBg = true;
+            if (base.startsWith('bg-') && !NON_COLOR_BG_RE.test(base)) hasAnyBg = true;
+            if (SOFT_BG_RE.test(base)) hasSoftBg = true;
+            if (TONED_BORDER_RE.test(base)) hasTonedBorder = true;
+            if (BORDER_WIDTH_RE.test(base)) hasBorder = true;
+            if (base === 'rounded' || (base.startsWith('rounded-') && base !== 'rounded-none')) {
+              hasRounded = true;
+            }
+            if (base === 'rounded-full') hasRoundedFull = true;
+            if (PADDING_UTILITY_RE.test(base)) hasPadding = true;
+            if (SHADOW_UTILITY_RE.test(base)) hasShadow = true;
+            if (base.startsWith('size-') && isSmallDotLength(base.slice(5))) hasSmallSize = true;
+            if (base.startsWith('w-') && isSmallDotLength(base.slice(2))) hasSmallW = true;
+            if (base.startsWith('h-') && isSmallDotLength(base.slice(2))) hasSmallH = true;
+          }
+        }
+
+        if (htmlTag === 'div' && hasSoftBg && hasTonedBorder) {
+          out.push({
+            file,
+            line,
+            rule: 'tsx-raw-surface-primitive',
+            message: 'banner-like <div> (bg-*-soft + border-*-border) is forbidden in strictPrimitives mode (use <Banner> from @aerial/ui)',
+          });
+        } else if (
+          (htmlTag === 'div' || htmlTag === 'section' || htmlTag === 'article') &&
+          hasSurfaceBg &&
+          hasBorder &&
+          hasRounded &&
+          (hasPadding || hasShadow)
+        ) {
+          out.push({
+            file,
+            line,
+            rule: 'tsx-raw-surface-primitive',
+            message: `card-like <${htmlTag}> is forbidden in strictPrimitives mode (use <Card> from @aerial/ui)`,
+          });
+        } else if (htmlTag === 'span') {
+          if (hasRoundedFull && hasAnyBg && (hasSmallSize || (hasSmallW && hasSmallH))) {
+            out.push({
+              file,
+              line,
+              rule: 'tsx-raw-surface-primitive',
+              message: 'dot-like <span> is forbidden in strictPrimitives mode (use <StatusDot> from @aerial/ui)',
+            });
+          } else if (hasRoundedFull && (hasAnyBg || hasBorder) && hasPadding) {
+            out.push({
+              file,
+              line,
+              rule: 'tsx-raw-surface-primitive',
+              message: 'pill-like <span> is forbidden in strictPrimitives mode (use <Badge> from @aerial/ui)',
+            });
+          }
+        }
+      }
+    };
+
     const walk = (node: AstNode) => {
       if (node.kind === k.JsxOpeningElement || node.kind === k.JsxSelfClosingElement) {
+        if (strictPrimitives && !isUiLibraryInternal && resolveUiComponent(node.tagName)) {
+          const renderAttr = getJsxAttr(node, 'render');
+          if (renderAttr?.initializer?.kind === k.JsxExpression) {
+            const renderExpr = unwrapExpr(renderAttr.initializer.expression, k);
+            if (renderExpr?.kind === k.JsxSelfClosingElement) {
+              uiRenderRootNodes.add(renderExpr);
+            } else if (renderExpr?.openingElement?.kind === k.JsxOpeningElement) {
+              uiRenderRootNodes.add(renderExpr.openingElement);
+            }
+          }
+        }
         checkUiComponentClassName(node);
+        checkStrictPrimitives(node);
       }
 
       if (

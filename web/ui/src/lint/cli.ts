@@ -45,13 +45,17 @@ export interface LintConfig {
   readonly ignore: readonly string[];
   readonly canonicalThemeHexFiles: readonly string[];
   readonly goExemptions: readonly GoExemption[];
+  readonly strictPrimitives: boolean;
+  readonly allowedCssSelectors: readonly string[];
 }
 
 export interface CliArgs {
   readonly root: string;
   readonly configPath: string | undefined;
   readonly distPaths: readonly string[];
+  readonly includePaths: readonly string[];
   readonly skipGo: boolean;
+  readonly strictPrimitives: boolean;
   readonly help: boolean;
 }
 
@@ -60,9 +64,11 @@ const DEFAULT_CONFIG: LintConfig = {
   ignore: [],
   canonicalThemeHexFiles: ['web/ui/src/lib/useAerialTheme.ts'],
   goExemptions: [],
+  strictPrimitives: false,
+  allowedCssSelectors: [],
 };
 
-const USAGE = `Usage: aerial-ui-lint [--root <dir>] [--config <path>] [--dist <path>...] [--skip-go]
+const USAGE = `Usage: aerial-ui-lint [--root <dir>] [--config <path>] [--dist <path>...] [--include <dir>...] [--strict-primitives] [--skip-go]
 
 Auto-discovers frontend apps, CSS entrypoints, HTML shells, TS/TSX source files,
 and Go source files (when go.mod is present) under --root (default ".").
@@ -72,7 +78,9 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
   let root = '.';
   let configPath: string | undefined;
   const distPaths: string[] = [];
+  const includePaths: string[] = [];
   let skipGo = false;
+  let strictPrimitives = false;
   let help = false;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -81,6 +89,8 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
       help = true;
     } else if (arg === '--skip-go') {
       skipGo = true;
+    } else if (arg === '--strict-primitives') {
+      strictPrimitives = true;
     } else if (arg === '--root') {
       const next = argv[++i];
       if (!next) throw new Error('--root requires a directory path');
@@ -93,12 +103,16 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
       const next = argv[++i];
       if (!next) throw new Error('--dist requires a file or directory path');
       distPaths.push(next);
+    } else if (arg === '--include') {
+      const next = argv[++i];
+      if (!next) throw new Error('--include requires a directory path');
+      includePaths.push(next);
     } else {
       throw new Error(`Unknown flag: ${arg}`);
     }
   }
 
-  return { root, configPath, distPaths, skipGo, help };
+  return { root, configPath, distPaths, includePaths, skipGo, strictPrimitives, help };
 }
 
 function normalizeRel(raw: string): string {
@@ -123,6 +137,10 @@ export function loadLintConfig(root: string, explicitConfig?: string): LintConfi
       .map(normalizeRel)
       .filter(Boolean),
     goExemptions: parsed.goExemptions ?? [],
+    strictPrimitives: parsed.strictPrimitives === true,
+    allowedCssSelectors: (parsed.allowedCssSelectors ?? [])
+      .map((s) => s.trim())
+      .filter(Boolean),
   };
 }
 
@@ -261,6 +279,13 @@ export async function runLint(
   const absConfig = args.configPath ? resolve(args.configPath) : undefined;
   const config = loadLintConfig(absRoot, absConfig);
   const discovered = discoverRepo(absRoot, config);
+  const strictPrimitives = args.strictPrimitives || config.strictPrimitives;
+  const allowedCssSelectors = new Set(config.allowedCssSelectors);
+  const includePrefixes = args.includePaths
+    .map(normalizeRel)
+    .filter((p) => Boolean(p) && p !== '.');
+  const isIncluded = (rel: string): boolean =>
+    includePrefixes.length === 0 || isUnderAnyPrefix(rel, includePrefixes);
   const violations: LintViolation[] = [];
 
   // 1. Source CSS layout & AST checks per discovered app.
@@ -273,7 +298,8 @@ export async function runLint(
     const entrypoints = appSrcCss.filter(
       (f) => f === `${srcPrefix}index.css` || f === `${srcPrefix}styles.css`,
     );
-    if (entrypoints.length > 1) {
+    const scopedEntrypoints = entrypoints.filter(isIncluded);
+    if (scopedEntrypoints.length > 0 && entrypoints.length > 1) {
       violations.push({
         file: entrypoints[0]!,
         line: 1,
@@ -284,7 +310,7 @@ export async function runLint(
     const extraCss = appSrcCss.filter(
       (f) => f !== `${srcPrefix}index.css` && f !== `${srcPrefix}styles.css`,
     );
-    for (const extra of extraCss) {
+    for (const extra of extraCss.filter(isIncluded)) {
       violations.push({
         file: extra,
         line: 1,
@@ -293,7 +319,7 @@ export async function runLint(
       });
     }
     const sbCss = discovered.cssFiles.filter((f) => f.startsWith(sbPrefix));
-    for (const extra of sbCss) {
+    for (const extra of sbCss.filter(isIncluded)) {
       violations.push({
         file: extra,
         line: 1,
@@ -301,31 +327,39 @@ export async function runLint(
         message: `extra CSS file under .storybook/ is forbidden (use Tailwind + @aerial/ui): ${extra}`,
       });
     }
-    for (const entry of entrypoints) {
+    for (const entry of scopedEntrypoints) {
       const text = readFileSync(join(absRoot, entry), 'utf8');
-      violations.push(...lintSourceCss(entry, text));
+      violations.push(
+        ...lintSourceCss(entry, text, {
+          strictPrimitives,
+          allowedCssSelectors,
+        }),
+      );
     }
   }
 
   // 2. HTML AST checks.
-  for (const htmlRel of discovered.htmlFiles) {
+  for (const htmlRel of discovered.htmlFiles.filter(isIncluded)) {
     const text = readFileSync(join(absRoot, htmlRel), 'utf8');
     violations.push(...lintHtml(htmlRel, text));
   }
 
   // 3. TSX/TS AST checks.
-  if (discovered.tsxFiles.length > 0) {
+  const tsxFiles = discovered.tsxFiles.filter(isIncluded);
+  if (tsxFiles.length > 0) {
     const canonicalSet = new Set(config.canonicalThemeHexFiles);
     const isAerialUiRepo = isAerialUiPackageRepo(absRoot);
     const session = await createTsParserSession(absRoot);
     try {
-      for (const tsxRel of discovered.tsxFiles) {
+      for (const tsxRel of tsxFiles) {
         const text = readFileSync(join(absRoot, tsxRel), 'utf8');
         const isUiLibraryFile = isAerialUiRepo && tsxRel.startsWith('web/ui/src/');
         violations.push(
           ...lintTsxSource(session, tsxRel, text, {
             canonicalThemeHexFiles: canonicalSet,
             isUiLibraryFile,
+            isAerialUiPackageRepo: isAerialUiRepo,
+            strictPrimitives,
           }),
         );
       }
@@ -344,9 +378,9 @@ export async function runLint(
     }
   }
 
-  // 5. Go AST guard (when go.mod is present).
+  // 5. Go AST guard (when go.mod is present and not scoped to a frontend --include dir).
   let goFailed = false;
-  if (!args.skipGo && existsSync(join(absRoot, 'go.mod'))) {
+  if (!args.skipGo && includePrefixes.length === 0 && existsSync(join(absRoot, 'go.mod'))) {
     const goGuard = resolveGoGuardPath();
     const goArgs = ['run', goGuard, '--root', absRoot];
     if (absConfig) {

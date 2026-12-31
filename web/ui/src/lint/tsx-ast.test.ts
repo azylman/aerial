@@ -1119,4 +1119,120 @@ describe('lintTsxSource', () => {
     });
     expect(libHits).toEqual([]);
   });
+
+  it('catches tsx-ui-component-override on relative web/ui/src/components/ imports when isAerialUiPackageRepo is true', () => {
+    const src = `
+      import { IconBadge } from '../../src/components/IconBadge/IconBadge';
+      import { LocalCard } from './LocalCard';
+      export const OAuth = () => (
+        <div>
+          <IconBadge className="mb-1 size-14 rounded-2xl" />
+          <LocalCard className="bg-surface p-4 rounded-xl" />
+        </div>
+      );
+    `;
+    const repoHits = lintTsxSource(session, 'web/ui/oauth/src/OAuthApp.tsx', src, {
+      isAerialUiPackageRepo: true,
+    });
+    expect(
+      repoHits.filter((v) => v.rule === 'tsx-ui-component-override').map((v) => v.message.match(/"([^"]+)"/)?.[1]),
+    ).toEqual(['size-14', 'rounded-2xl']);
+
+    // Ignored when not an @aerial/ui package repo or when inside web/ui/src/
+    expect(lintTsxSource(session, 'web/ui/oauth/src/OAuthApp.tsx', src)).toEqual([]);
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
+        isAerialUiPackageRepo: true,
+        isUiLibraryFile: true,
+      }),
+    ).toEqual([]);
+  });
+
+  it('enforces strictPrimitives rules with zero inline ignore comments or unapproved exemptions', () => {
+    const allowed = `
+      import { Banner, Card } from '@aerial/ui';
+      export const Clean = ({ onClick }: { onClick: () => void }) => (
+        <div className="flex flex-col gap-2">
+          <input type="hidden" name="csrf" value="abc" />
+          <input type={'HIDDEN'} name="mode" value="x" />
+          <Card interactive padding="sm" render={<button type="button" onClick={onClick} />}>
+            <span>Row</span>
+          </Card>
+          <Card interactive render={<button type="button"><span>Open</span></button>} />
+          <Banner tone="danger" role="alert">Oops</Banner>
+          <svg onClick={onClick}><g onClick={onClick} /></svg>
+          <canvas onClick={onClick} />
+          <video onClick={onClick} />
+          <div className="border-t border-border bg-surface p-3 hover:bg-surface-elevated" />
+          <div className="flex items-center gap-2 rounded-lg hover:bg-surface p-3 border" />
+          <span className="rounded-full w-10 h-10 bg-surface" />
+          <span className="rounded-full size-2" />
+          <span className="px-2 py-0.5 bg-surface-muted" />
+          <span className="before:rounded-full before:bg-ok before:size-2" />
+          <div role="region" />
+        </div>
+      );
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/Clean.tsx', allowed, { strictPrimitives: true }),
+    ).toEqual([]);
+
+    const bad = `
+      import { Card } from '@aerial/ui';
+      // aerial-ui-lint-ignore
+      export const Bad = ({ onClick, kind }: { onClick: () => void; kind: string }) => (
+        <div>
+          <button type="button">Raw</button>
+          <div render={<button type="button" />} />
+          <Card render={<button type="button"><button type="button" /></button>} />
+          <input type="text" />
+          <input type="file" />
+          <input />
+          <input type={kind} />
+          <select><option>a</option></select>
+          <textarea />
+          <dialog open />
+          <hr />
+          <div onClick={onClick} aria-hidden="true" />
+          <div onClick={(e) => e.stopPropagation()} role="presentation" />
+          <span onClick={onClick}>Click</span>
+          <div role="button" tabIndex={0} />
+          <span role="button" onClick={onClick} />
+          <div role="tablist" />
+          <div role="dialog" />
+          <div role="alert" className="sr-only" />
+          <div role="progressbar" />
+          <div role="switch" />
+          <div role="checkbox" />
+          <div className="rounded-xl border border-border bg-surface p-3"><table><tbody /></table></div>
+          <section className="rounded-lg border border-border bg-surface-elevated shadow-sm"><svg /></section>
+          <article className="rounded border border-border bg-canvas sm:p-4" />
+          <div className="rounded-lg border border-danger-border bg-danger-soft p-3" />
+          <span className="inline-flex rounded-full bg-surface-muted px-2 py-0.5 text-xs">Tag</span>
+          <span className="inline-flex rounded-full border border-border px-2 py-0.5 text-xs">Outline</span>
+          <span className="inline-block size-2 rounded-full bg-ok" />
+          <span className="inline-block w-2 h-2 rounded-full bg-danger" />
+          <span className="inline-block w-[6px] h-[6px] rounded-full bg-warn" />
+        </div>
+      );
+    `;
+
+    // Inactive when strictPrimitives is false
+    expect(lintTsxSource(session, 'app/src/Bad.tsx', bad)).toEqual([]);
+
+    const hits = lintTsxSource(session, 'app/src/Bad.tsx', bad, { strictPrimitives: true });
+    const count = (rule: string) => hits.filter((v) => v.rule === rule).length;
+    expect(count('tsx-raw-html-control')).toBe(11);
+    expect(count('tsx-interactive-non-button')).toBe(5);
+    expect(count('tsx-raw-aria-primitive')).toBe(6);
+    expect(count('tsx-raw-surface-primitive')).toBe(9);
+
+    // Library internals remain exempt
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', bad, {
+        strictPrimitives: true,
+        isUiLibraryFile: true,
+      }),
+    ).toEqual([]);
+  });
 });
