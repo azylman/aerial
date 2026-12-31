@@ -946,7 +946,7 @@ export function App({
                 role="toolbar"
                 aria-label="Service controls"
                 onKeyDown={(event) => handleRovingToolbarKeyDown(event, setServiceFocusIndex)}
-                className="grid min-w-0 grid-cols-2 gap-[3px] rounded-lg border border-border bg-glass-inset p-[3px]"
+                className="grid min-w-0 grid-cols-2 gap-[3px] rounded-lg border border-border bg-surface-muted p-[3px]"
               >
                 {showStopConfirm ? (
                   <>
@@ -966,7 +966,7 @@ export function App({
                       autoFocus
                       tabIndex={serviceFocusIndex === 1 ? 0 : -1}
                       onFocus={() => setServiceFocusIndex(1)}
-                      className="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-surface-elevated hover:not-disabled:text-ink hover:not-disabled:shadow-glass-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      className="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-surface-elevated hover:not-disabled:text-ink hover:not-disabled:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       onClick={() => {
                         setConfirmingStop(false);
                         setServiceFocusIndex(0);
@@ -982,7 +982,7 @@ export function App({
                       key="restart"
                       tabIndex={serviceFocusIndex === 0 ? 0 : -1}
                       onFocus={() => setServiceFocusIndex(0)}
-                      className="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-surface-elevated hover:not-disabled:text-ink hover:not-disabled:shadow-glass-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      className="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-surface-elevated hover:not-disabled:text-ink hover:not-disabled:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => void runAction('restart', () => bridge.restart())}
                     >
@@ -1021,7 +1021,7 @@ export function App({
       ) : null}
 
       <nav
-        className="flex flex-col gap-0.5 border-t border-glass-hairline pt-2"
+        className="flex flex-col gap-0.5 border-t border-border pt-2"
         aria-label="Application menu"
       >
         <button
