@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Badge, Button, Card, Icon, Progress } from '@aerial/ui';
+import { Badge, Button, Card, Icon, Progress, Tooltip } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
 const STARTUP_STEPS = ['Download', 'Prepare', 'Start'] as const;
@@ -210,9 +210,18 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
 
       {metaText ? <div className="min-w-0 truncate text-xs text-ink-muted tabular-nums">{metaText}</div> : null}
       {detailText ? (
-        <div className="min-w-0 truncate text-xs text-ink-muted" title={detailText}>
-          {detailText}
-        </div>
+        <Tooltip.Provider>
+          <Tooltip.Root>
+            <Tooltip.Trigger render={<div className="min-w-0 truncate text-xs text-ink-muted" />}>
+              {detailText}
+            </Tooltip.Trigger>
+            <Tooltip.Portal>
+              <Tooltip.Positioner>
+                <Tooltip.Popup>{detailText}</Tooltip.Popup>
+              </Tooltip.Positioner>
+            </Tooltip.Portal>
+          </Tooltip.Root>
+        </Tooltip.Provider>
       ) : null}
     </Card>
   );
