@@ -1,7 +1,8 @@
 import { createContext, useContext, type ComponentPropsWithRef } from 'react';
 import { cn } from '../../lib/cn';
 
-export type CardVariant = 'default' | 'recessed';
+export type CardVariant = 'default' | 'recessed' | 'inset';
+export type CardElevation = 'sm' | 'md';
 export type CardSize = 'sm' | 'md';
 export type CardPadding = 'none' | 'sm' | 'md' | 'lg';
 export type CardTone = 'default' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
@@ -10,6 +11,7 @@ const CardSizeContext = createContext<CardSize>('md');
 
 export interface CardProps extends ComponentPropsWithRef<'div'> {
   variant?: CardVariant;
+  elevation?: CardElevation;
   size?: CardSize;
   padding?: CardPadding;
   tone?: CardTone;
@@ -31,8 +33,14 @@ export interface CardFooterProps extends ComponentPropsWithRef<'div'> {
 
 const VARIANT_CLASSES: Record<CardVariant, string> = {
   default:
-    'rounded-xl border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[14px]',
+    'rounded-xl border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink backdrop-blur-[14px]',
   recessed: 'rounded-xl border-border bg-canvas text-ink shadow-none',
+  inset: 'rounded-lg border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] text-ink shadow-none',
+};
+
+const ELEVATION_CLASSES: Record<CardElevation, string> = {
+  sm: 'shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)]',
+  md: 'shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)]',
 };
 
 const SIZE_TEXT_CLASSES: Record<CardSize, string> = {
@@ -68,6 +76,7 @@ const FOOTER_SIZE_CLASSES: Record<CardSize, string> = {
 
 export function Card({
   variant = 'default',
+  elevation = 'sm',
   size = 'md',
   padding,
   tone = 'default',
@@ -83,6 +92,7 @@ export function Card({
     <CardSizeContext.Provider value={size}>
       <div
         data-variant={variant}
+        data-elevation={elevation}
         data-size={size}
         data-padding={resolvedPadding}
         data-tone={tone}
@@ -91,6 +101,7 @@ export function Card({
         className={cn(
           'relative flex min-w-0 flex-col overflow-hidden border',
           VARIANT_CLASSES[variant],
+          variant === 'default' && ELEVATION_CLASSES[elevation],
           SIZE_TEXT_CLASSES[size],
           PADDING_CLASSES[resolvedPadding],
           TONE_CLASSES[tone],

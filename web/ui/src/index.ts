@@ -43,6 +43,7 @@ export {
   CardFooter,
   CardHeader,
   type CardBodyProps,
+  type CardElevation,
   type CardFooterProps,
   type CardHeaderProps,
   type CardPadding,
