@@ -156,4 +156,24 @@ describe('CodeBlock', () => {
     });
     expect(writeText).toHaveBeenCalledWith('override text');
   });
+
+  it('forwards preRef and preProps onto the scrollable pre element', () => {
+    const preRef = createRef<HTMLPreElement>();
+    const onScroll = vi.fn();
+    render(
+      <CodeBlock
+        code="line 1\nline 2"
+        copyable={false}
+        maxHeight={200}
+        preRef={preRef}
+        preProps={{ role: 'log', 'aria-label': 'Log output', onScroll }}
+      />,
+    );
+
+    const logEl = screen.getByRole('log', { name: 'Log output' });
+    expect(logEl.tagName).toBe('PRE');
+    expect(preRef.current).toBe(logEl);
+    fireEvent.scroll(logEl);
+    expect(onScroll).toHaveBeenCalledTimes(1);
+  });
 });
