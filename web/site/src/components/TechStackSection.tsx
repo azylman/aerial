@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Badge, Card, Icon, IconBadge, cn } from '@aerial/ui';
+import { Badge, Card, Heading, Icon, IconBadge, Text, cn } from '@aerial/ui';
 
 export interface TechStackLayer {
   id: string;
@@ -69,16 +69,16 @@ export function TechStackSection() {
   return (
     <div className="flex flex-col gap-7" data-testid="tech-stack-section">
       <div>
-        <div className="mb-2 text-sm font-bold uppercase tracking-widest text-accent">
+        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
           Under the Hood · Tech Stack
-        </div>
+        </Text>
         <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           Built on Proven Open-Source Infrastructure
         </h2>
-        <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
+        <Text size="base" tone="muted" className="mb-8 max-w-[760px]">
           Rather than reinventing databases, queues, or deployment scripts inside a fragile wrapper, Aerial glues
           together battle-tested self-hosted components—and exposes the same stack to the apps it builds for you.
-        </p>
+        </Text>
       </div>
 
       <div className="grid grid-cols-1 gap-4.5 min-[641px]:grid-cols-2 min-[1025px]:grid-cols-3">
@@ -94,9 +94,9 @@ export function TechStackSection() {
               <IconBadge tone="accent" size="md" aria-hidden="true">
                 {TECH_STACK_ICONS[layer.id]}
               </IconBadge>
-              <h3 className="text-base font-extrabold leading-tight text-ink">{layer.title}</h3>
+              <Heading level={3} size="md">{layer.title}</Heading>
             </div>
-            <p className="m-0 text-sm leading-normal text-ink-muted">{layer.summary}</p>
+            <Text size="sm" tone="muted" className="m-0">{layer.summary}</Text>
             <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label={`${layer.title} technologies`}>
               {layer.items.map((item) => (
                 <li key={item}>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Combobox, Dialog, Icon, Kbd, cn } from '@aerial/ui';
+import { Combobox, Dialog, Icon, Kbd, Text, cn } from '@aerial/ui';
 import {
   type HandbookSearchDocument,
   type HandbookSearchHit,
@@ -123,12 +123,14 @@ export function HandbookSearchModal({
             </div>
 
             <div
-              className="border-b border-border bg-surface-elevated px-4 py-1.5 text-xs text-ink-muted"
+              className="border-b border-border bg-surface-elevated px-4 py-1.5"
               role="status"
               aria-live="polite"
               data-testid="handbook-search-status"
             >
-              {statusText}
+              <Text as="span" size="xs" tone="muted">
+                {statusText}
+              </Text>
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
@@ -137,9 +139,9 @@ export function HandbookSearchModal({
                   data-testid="handbook-search-initial"
                   className="flex min-w-0 flex-col items-center justify-center gap-3 px-4 py-3.5 text-center text-sm text-ink-muted"
                 >
-                  <p className="max-w-md text-sm leading-5 text-ink-muted">
+                  <Text size="sm" tone="muted" className="max-w-md">
                     Search across all 30 Docs pages by topic, command, config key, or service concept. Multi-word queries match sections containing every term.
-                  </p>
+                  </Text>
                 </div>
               ) : (
                 <Combobox.Empty>
@@ -148,12 +150,12 @@ export function HandbookSearchModal({
                     className="flex min-w-0 flex-col items-center justify-center gap-3 px-4 py-3.5 text-center text-sm text-ink-muted"
                   >
                     <div className="max-w-md min-w-0 space-y-1">
-                      <div className="text-sm font-semibold text-ink">
+                      <Text as="div" size="sm" weight="semibold">
                         No matching Docs sections found.
-                      </div>
-                      <p className="text-sm leading-5 text-ink-muted">
+                      </Text>
+                      <Text size="sm" tone="muted">
                         Try fewer keywords or a broader technical term.
-                      </p>
+                      </Text>
                     </div>
                   </div>
                 </Combobox.Empty>
@@ -175,12 +177,12 @@ export function HandbookSearchModal({
                       data-testid={`handbook-search-item-${idx}`}
                     >
                       <div className="flex flex-col gap-1 whitespace-normal">
-                        <span className="text-xs font-semibold text-accent">
+                        <Text as="span" size="xs" tone="accent" weight="semibold">
                           {hit.categoryNumber}. {hit.categoryTitle} &rsaquo; {hit.pageTitle}
-                        </span>
-                        <span className="text-sm font-bold text-ink">
+                        </Text>
+                        <Text as="span" size="sm" weight="bold">
                           {hit.sectionTitle}
-                        </span>
+                        </Text>
                         <span className="break-words text-sm leading-normal text-ink-muted [&_mark]:rounded-sm [&_mark]:bg-accent-soft [&_mark]:px-1 [&_mark]:py-0.5 [&_mark]:font-bold [&_mark]:text-ink">
                           {hit.snippetSegments.map((seg, segIdx) =>
                             seg.match ? (

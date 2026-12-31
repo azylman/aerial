@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Card, Icon, IconBadge, InlineCode, Link, Tabs } from '@aerial/ui';
+import { Badge, Card, Heading, Icon, IconBadge, InlineCode, Link, Tabs, Text } from '@aerial/ui';
 
 export interface SkillEvalStage {
   id: string;
@@ -177,13 +177,13 @@ export function SkillEvalSection() {
   return (
     <div className="flex flex-col gap-7" data-testid="skill-eval-section">
       <div>
-        <div className="mb-2 text-sm font-bold uppercase tracking-widest text-accent">
+        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
           Engineering Skills &amp; RRSI
-        </div>
+        </Text>
         <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           Engineering Skills, Refined via RRSI
         </h2>
-        <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
+        <Text size="base" tone="muted" className="mb-8 max-w-[760px]">
           Aerial ships eight engineering skills for coding, system design, frontend UI, MCP servers, docs, and
           operations. Built on{' '}
           <Link
@@ -197,7 +197,7 @@ export function SkillEvalSection() {
             </span>
           </Link>
           , each skill is refined through clean-room A/B trials and bounded edits that generalize across engines.
-        </p>
+        </Text>
       </div>
 
       {/* Featured Engineering Skills Catalog */}
@@ -211,7 +211,7 @@ export function SkillEvalSection() {
         >
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="flex min-w-0 max-w-[38rem] flex-col gap-1.5">
-              <span className="font-mono text-xs font-bold uppercase tracking-wider text-accent">
+              <Text as="span" size="xs" tone="accent" weight="bold" mono uppercase>
                 Built-in Skills · 31 Active Benchmark Suites in{' '}
                 <Link
                   href="https://github.com/azylman/aerial-rrsi-domains"
@@ -223,11 +223,11 @@ export function SkillEvalSection() {
                     <Icon name="arrow-up-right" size={13} />
                   </span>
                 </Link>
-              </span>
-              <p className="text-sm leading-normal text-ink-muted">
+              </Text>
+              <Text size="sm" tone="muted">
                 Every worker loads these skills on demand via progressive disclosure — inspect any{' '}
                 <InlineCode>SKILL.md</InlineCode> or its benchmark suites directly on GitHub.
-              </p>
+              </Text>
             </div>
 
             <Tabs.List
@@ -248,7 +248,7 @@ export function SkillEvalSection() {
                     data-testid={`skill-filter-${category.id}`}
                   >
                     <span>{category.label}</span>
-                    <span className="font-mono text-xs font-bold tabular-nums text-accent">{count}</span>
+                    <Text as="span" size="xs" tone="accent" weight="bold" mono tabular>{count}</Text>
                   </Tabs.Tab>
                 );
               })}
@@ -279,10 +279,10 @@ export function SkillEvalSection() {
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 flex-col gap-0.5">
-                        <span className="font-mono text-xs font-bold uppercase tracking-wider text-accent">
+                        <Text as="span" size="xs" tone="accent" weight="bold" mono uppercase>
                           {skill.categoryLabel}
-                        </span>
-                        <h3 className="text-base font-extrabold leading-tight text-ink">{skill.name}</h3>
+                        </Text>
+                        <Heading level={3} size="md">{skill.name}</Heading>
                         <InlineCode className="break-words">{skill.id}</InlineCode>
                       </div>
                       <Badge tone="accent" size="sm" className="shrink-0">
@@ -290,7 +290,7 @@ export function SkillEvalSection() {
                       </Badge>
                     </div>
 
-                    <p className="text-sm leading-normal text-ink-muted">{skill.summary}</p>
+                    <Text size="sm" tone="muted">{skill.summary}</Text>
 
                     <div className="mt-auto flex flex-wrap items-center gap-4 border-t border-border pt-1.5 font-mono text-xs">
                       <Link
@@ -325,10 +325,10 @@ export function SkillEvalSection() {
       {/* How the RRSI Refinement Loop Works */}
       <div className="flex flex-col gap-3.5">
         <div className="flex max-w-[46rem] flex-col gap-1.5">
-          <span className="font-mono text-xs font-bold uppercase tracking-wider text-accent">
+          <Text as="span" size="xs" tone="accent" weight="bold" mono uppercase>
             How RRSI Hardens Every Skill
-          </span>
-          <p className="text-sm leading-normal text-ink-muted">
+          </Text>
+          <Text size="sm" tone="muted">
             Aerial also ships a built-in{' '}
             <Link
               href="https://github.com/azylman/aerial/tree/main/rrsi"
@@ -342,7 +342,7 @@ export function SkillEvalSection() {
             </Link>{' '}
             so you can run this same sandboxed A/B loop to evolve your own custom skills against your own benchmark
             suites.
-          </p>
+          </Text>
         </div>
 
         <div className="grid grid-cols-1 gap-5 min-[769px]:grid-cols-2">
@@ -359,12 +359,12 @@ export function SkillEvalSection() {
                   {SKILL_EVAL_ICONS[stage.id]}
                 </IconBadge>
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="font-mono text-xs font-bold text-accent">{stage.badge}</span>
-                  <h3 className="text-base font-extrabold leading-tight text-ink">{stage.title}</h3>
+                  <Text as="span" size="xs" tone="accent" weight="bold" mono>{stage.badge}</Text>
+                  <Heading level={3} size="md">{stage.title}</Heading>
                 </div>
               </div>
 
-              <p className="text-sm font-semibold leading-normal text-ink">{stage.summary}</p>
+              <Text size="sm" weight="semibold">{stage.summary}</Text>
 
               <ul className="flex list-none flex-col gap-2 text-sm leading-normal text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                 {stage.bullets.map((bullet) => (

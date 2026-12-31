@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Banner, Button, Card, CodeBlock, CopyButton, Icon, InlineCode, Tabs } from '@aerial/ui';
+import { Badge, Banner, Button, Card, CodeBlock, CopyButton, Heading, Icon, InlineCode, Tabs, Text } from '@aerial/ui';
 
 export type QuickstartPlatformId = 'macos' | 'windows' | 'linux' | 'gcp';
 export type CliQuickstartPlatformId = Exclude<QuickstartPlatformId, 'gcp'>;
@@ -223,15 +223,15 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
   return (
     <div className="flex flex-col gap-6" data-testid="quickstart-steps">
       <div>
-        <div className="mb-2 text-sm font-bold uppercase tracking-widest text-accent">
+        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
           Local & Cloud Deployment
-        </div>
+        </Text>
         <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           Setup Guide
         </h2>
-        <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
+        <Text size="base" tone="muted" className="mb-8 max-w-[760px]">
           Install Aerial on macOS, Windows, Linux, or Google Cloud to launch the browser-based Setup Wizard.
-        </p>
+        </Text>
       </div>
 
       {/* Setup Wizard Launch Guide */}
@@ -243,14 +243,14 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
           >
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3">
-                <h3 className="text-xl font-extrabold text-ink">{step.title}</h3>
+                <Heading level={3} size="xl">{step.title}</Heading>
                 <Badge tone="accent" size="sm">
                   {step.badge}
                 </Badge>
               </div>
             </div>
 
-            <p className="text-base leading-normal text-ink">{step.summary}</p>
+            <Text size="base">{step.summary}</Text>
 
             {step.hasPlatformSelector && (
               <Tabs.Root
@@ -291,7 +291,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2.5">
-                          <h4 className="m-0 text-base font-bold text-ink">{platform.title}</h4>
+                          <Heading level={4} size="md" className="m-0">{platform.title}</Heading>
                           <Badge tone="accent" size="sm">
                             {platform.badge}
                           </Badge>
@@ -309,7 +309,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                         )}
                       </div>
 
-                      <p className="m-0 text-sm leading-normal text-ink-muted">{platform.summary}</p>
+                      <Text size="sm" tone="muted" className="m-0">{platform.summary}</Text>
                       <Banner tone="info" icon={null} role="note">
                         <strong>Requirements:</strong> {platform.requirements}
                       </Banner>
@@ -347,7 +347,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                       )}
 
                       <div className="flex flex-col gap-1.5 border-t border-border pt-4">
-                        <span className="text-xs font-bold uppercase text-ink-muted">What It Automates:</span>
+                        <Text as="span" size="xs" tone="muted" weight="bold" uppercase>What It Automates:</Text>
                         <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                           {platform.automates.map((item, idx) => (
                             <li key={idx}>{item}</li>
@@ -356,7 +356,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                       </div>
 
                       <div className="flex flex-col gap-1.5 border-t border-border pt-4">
-                        <span className="text-xs font-bold uppercase text-ink-muted">Next Steps:</span>
+                        <Text as="span" size="xs" tone="muted" weight="bold" uppercase>Next Steps:</Text>
                         <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                           {platform.nextSteps.map((item, idx) => (
                             <li key={idx}>{item}</li>
@@ -370,9 +370,9 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
             )}
 
             <div className="flex flex-col gap-1.5 border-t border-border pt-4">
-              <span className="text-xs font-bold uppercase text-ink-muted">
+              <Text as="span" size="xs" tone="muted" weight="bold" uppercase>
                 {step.hasPlatformSelector ? 'After the Setup Wizard Opens:' : 'Notes:'}
-              </span>
+              </Text>
               <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                 {step.notes.map((note, idx) => (
                   <li key={idx}>{note}</li>
@@ -382,7 +382,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
 
             {step.verify && (
               <div className="flex flex-col gap-1.5 border-t border-border pt-4">
-                <span className="text-xs font-bold uppercase text-ink-muted">Verify:</span>
+                <Text as="span" size="xs" tone="muted" weight="bold" uppercase>Verify:</Text>
                 <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                   <li>{step.verify}</li>
                 </ul>
