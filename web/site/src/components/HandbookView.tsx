@@ -155,7 +155,7 @@ export function HandbookView({
           width="md"
           sticky={false}
           aria-label="Docs navigation"
-          className="w-full min-[901px]:sticky min-[901px]:top-[7.25rem] min-[901px]:max-h-[calc(100vh-8.5rem)] min-[901px]:w-64"
+          className="w-full min-[901px]:sticky min-[901px]:top-[7.25rem] min-[901px]:max-h-[calc(100vh-8.5rem)] min-[901px]:w-full"
         >
           <div className="py-1 [scrollbar-width:thin] min-[901px]:pr-3">
           <div className="mb-4 border-b border-border pb-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
@@ -353,6 +353,7 @@ export function HandbookView({
                             language={snippet.language || 'bash'}
                             copyText={snippet.code}
                             copyLabel="Copy Code"
+                            copyAriaLabel={`Copy code for ${sec.title}`}
                             copiedLabel="Copied to Clipboard!"
                             copyFailedLabel="Copy failed, select manually"
                             copyTestId={`copy-btn-${snippetKey}`}

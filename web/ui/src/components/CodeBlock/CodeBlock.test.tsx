@@ -169,12 +169,14 @@ describe('CodeBlock', () => {
       <CodeBlock
         code="echo nope"
         copyLabel="Copy"
+        copyAriaLabel="Copy snippet for setup"
         copyFailedLabel="Copy failed manually"
         copyTestId="custom-copy-btn"
       />,
     );
 
     const copyBtn = screen.getByTestId('custom-copy-btn');
+    expect(copyBtn.getAttribute('aria-label')).toBe('Copy snippet for setup');
     await act(async () => {
       fireEvent.click(copyBtn);
       await Promise.resolve();

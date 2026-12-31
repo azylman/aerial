@@ -265,6 +265,7 @@ export function LandingView() {
         <div className="flex flex-col flex-wrap items-stretch justify-center gap-3 sm:flex-row sm:items-center sm:gap-4">
           <Button
             nativeButton={false}
+            role="link"
             variant="primary"
             size="md"
             className="w-full sm:w-auto"
@@ -281,6 +282,7 @@ export function LandingView() {
           </Button>
           <Button
             nativeButton={false}
+            role="link"
             variant="secondary"
             size="md"
             className="w-full sm:w-auto"
@@ -297,6 +299,7 @@ export function LandingView() {
           </Button>
           <Button
             nativeButton={false}
+            role="link"
             variant="secondary"
             size="md"
             className="w-full sm:w-auto"
@@ -449,6 +452,7 @@ export function LandingView() {
         <div className="flex w-full flex-col flex-wrap items-center justify-center gap-4 sm:w-auto sm:flex-row">
           <Button
             nativeButton={false}
+            role="link"
             variant="primary"
             size="md"
             className="w-full sm:w-auto"
@@ -465,6 +469,7 @@ export function LandingView() {
           </Button>
           <Button
             nativeButton={false}
+            role="link"
             variant="secondary"
             size="md"
             className="w-full sm:w-auto"

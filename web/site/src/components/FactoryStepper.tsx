@@ -170,6 +170,7 @@ export function FactoryStepper() {
           </Button>
           <Button
             nativeButton={false}
+            role="link"
             variant="secondary"
             size="md"
             render={<a href="#skill-refinement" data-testid="factory-skills-link" />}

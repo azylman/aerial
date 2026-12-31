@@ -165,7 +165,9 @@ export function ChangelogView({
                 <div className="mb-4 flex flex-col items-start justify-between gap-3 border-b border-border pb-3 sm:flex-row sm:items-center">
                   <h2 className="text-xl font-bold text-ink">
                     <Link variant="subtle" href={`#/changelog/${entry.id}`}>
-                      {entry.title}
+                      <span className="text-ink transition-colors hover:text-accent">
+                        {entry.title}
+                      </span>
                     </Link>
                   </h2>
                   <Badge

@@ -6,6 +6,13 @@ export {
 } from './lib/PortalContainer';
 export { useCopyToClipboard, type CopyToClipboardResult } from './lib/useCopyToClipboard';
 export {
+  MERMAID_FONT,
+  MERMAID_SANITIZE_CONFIG,
+  renderMermaidSvg,
+  type MermaidApi,
+  type MermaidSanitizeConfig,
+} from './lib/mermaid';
+export {
   AERIAL_THEME_COLORS,
   useAerialTheme,
   type AerialThemeMode,

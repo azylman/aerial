@@ -7,6 +7,7 @@ import {
   CopyButton,
   Dialog,
   Icon,
+  renderMermaidSvg,
   Spinner,
   type ResolvedAerialTheme,
 } from '@aerial/ui';
@@ -22,18 +23,6 @@ type RenderState =
   | { readonly status: 'loading' }
   | { readonly status: 'ready'; readonly svg: string }
   | { readonly status: 'error'; readonly message: string };
-
-const MERMAID_FONT =
-  '"Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
-
-function sanitizeSvg(svg: string): string {
-  return DOMPurify.sanitize(svg, {
-    USE_PROFILES: { svg: true, svgFilters: true, html: true },
-    ADD_TAGS: ['foreignObject', 'foreignobject'],
-    HTML_INTEGRATION_POINTS: { foreignobject: true },
-    FORBID_TAGS: ['script', 'iframe', 'object', 'embed'],
-  });
-}
 
 export function MermaidBlock({ code, theme }: MermaidBlockProps) {
   const reactId = useId();
@@ -51,19 +40,17 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
 
     void (async () => {
       try {
-        const mermaidModule = await import('mermaid');
-        const mermaid = mermaidModule.default;
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: 'strict',
-          theme: theme === 'light' ? 'default' : 'dark',
-          fontFamily: MERMAID_FONT,
-        });
-        const result = await mermaid.render(svgId, code);
+        const svg = await renderMermaidSvg(
+          svgId,
+          code,
+          theme,
+          () => import('mermaid'),
+          (raw, config) => DOMPurify.sanitize(raw, config),
+        );
         if (cancelled) {
           return;
         }
-        setState({ status: 'ready', svg: sanitizeSvg(result.svg) });
+        setState({ status: 'ready', svg });
       } catch (err) {
         if (cancelled) {
           return;
@@ -120,7 +107,9 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
               <Collapsible.Root>
                 <Collapsible.Trigger>
                   <span>View Mermaid source</span>
-                  <Icon name="chevron-down" size={14} />
+                  <span className="inline-flex text-ink-muted transition-transform duration-150 group-data-[panel-open]:rotate-180 motion-reduce:transition-none">
+                    <Icon name="chevron-down" size={14} />
+                  </span>
                 </Collapsible.Trigger>
                 <Collapsible.Panel keepMounted>
                   <div className="pt-2">

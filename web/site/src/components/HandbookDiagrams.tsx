@@ -1,4 +1,4 @@
-import { Banner, Card, Spinner, useAerialTheme } from '@aerial/ui';
+import { Banner, Card, renderMermaidSvg, Spinner, useAerialTheme } from '@aerial/ui';
 import DOMPurify from 'dompurify';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { HandbookDiagram, HandbookDiagramId } from '../data/handbook/types';
@@ -8,9 +8,6 @@ interface DiagramSpec {
   readonly ariaLabel: string;
   readonly definition: string;
 }
-
-const MERMAID_FONT =
-  '"Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
 
 const DIAGRAM_SPECS: Record<HandbookDiagramId, DiagramSpec> = {
   'two-repo-gitops': {
@@ -86,15 +83,6 @@ type RenderState =
   | { readonly status: 'ready'; readonly svg: string }
   | { readonly status: 'error'; readonly message: string };
 
-function sanitizeSvg(svg: string): string {
-  return DOMPurify.sanitize(svg, {
-    USE_PROFILES: { svg: true, svgFilters: true, html: true },
-    ADD_TAGS: ['foreignObject', 'foreignobject'],
-    HTML_INTEGRATION_POINTS: { foreignobject: true },
-    FORBID_TAGS: ['script', 'iframe', 'object', 'embed'],
-  });
-}
-
 export interface HandbookDiagramViewProps {
   readonly diagram: HandbookDiagram;
 }
@@ -116,19 +104,17 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
 
     void (async () => {
       try {
-        const mermaidModule = await import('mermaid');
-        const mermaid = mermaidModule.default;
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: 'strict',
-          theme: resolvedTheme === 'light' ? 'default' : 'dark',
-          fontFamily: MERMAID_FONT,
-        });
-        const result = await mermaid.render(svgId, spec.definition);
+        const svg = await renderMermaidSvg(
+          svgId,
+          spec.definition,
+          resolvedTheme,
+          () => import('mermaid'),
+          (raw, config) => DOMPurify.sanitize(raw, config),
+        );
         if (cancelled) {
           return;
         }
-        setState({ status: 'ready', svg: sanitizeSvg(result.svg) });
+        setState({ status: 'ready', svg });
       } catch (err) {
         if (cancelled) {
           return;

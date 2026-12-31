@@ -318,6 +318,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                         <div className="mt-auto pt-1">
                           <Button
                             nativeButton={false}
+                            role="link"
                             variant="primary"
                             size="md"
                             render={

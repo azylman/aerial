@@ -528,6 +528,7 @@ describe('HandbookView component', () => {
 
     const copyBtn = screen.getByTestId('copy-btn-closed-loop-thesis-0');
     expect(copyBtn.textContent).toContain('Copy Code');
+    expect(copyBtn.getAttribute('aria-label')).toBe('Copy code for Synthetic Thesis Section');
 
     await act(async () => {
       fireEvent.click(copyBtn);

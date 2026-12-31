@@ -93,10 +93,19 @@ describe('LandingView Component', () => {
       'quickstart',
       'faq',
     ]);
-    const docsLinks = Array.from(document.querySelectorAll('a[href^="#/docs"]'));
+    const docsLinks = screen.getAllByRole('link', { name: /Read the Docs/ });
     expect(docsLinks).toHaveLength(2);
     expect(docsLinks[0]).toBe(handbookCta);
     expect(docsLinks[1]).toBe(bottomHandbook);
+    expect(screen.getByRole('link', { name: /GitHub Repository/ })).toBe(
+      screen.getByTestId('hero-cta-github'),
+    );
+    expect(screen.getByRole('link', { name: /Deploy on Google Cloud/ })).toBe(
+      screen.getByTestId('hero-cta-gcp'),
+    );
+    expect(screen.getByRole('link', { name: /View on GitHub/ })).toBe(
+      screen.getByTestId('bottom-cta-github'),
+    );
   });
 });
 
@@ -181,7 +190,7 @@ describe('FactoryStepper Component', () => {
     fireEvent.click(toggleBtn);
     expect(screen.queryByTestId('remediation-banner')).toBeNull();
 
-    const skillsLink = screen.getByTestId('factory-skills-link');
+    const skillsLink = screen.getByRole('link', { name: /Explore 8 Engineering Skills/ });
     expect(skillsLink.getAttribute('href')).toBe('#skill-refinement');
   });
 
@@ -439,7 +448,7 @@ describe('QuickstartSteps Component', () => {
 
     // Verify GCP CTA link when GCP tab is active
     const gcpPanel = screen.getByTestId('quickstart-panel-gcp');
-    const gcpLink = within(gcpPanel).getByTestId('quickstart-gcp-cta');
+    const gcpLink = within(gcpPanel).getByRole('link', { name: /Open in Cloud Shell/ });
     expect(gcpLink.getAttribute('href')).toBe(CLOUD_SHELL_URL);
     expect(gcpLink.getAttribute('target')).toBe('_blank');
     expect(gcpLink.getAttribute('rel')).toBe('noopener noreferrer');
