@@ -22,6 +22,10 @@ const meta: Meta<typeof Badge> = {
       control: 'select',
       options: ['pill', 'square'],
     },
+    surface: {
+      control: 'select',
+      options: ['default', 'media', 'media-strong'],
+    },
     dot: {
       control: 'select',
       options: [false, true, 'pulse'],
@@ -82,6 +86,14 @@ export const AllTones: Story = {
         </Badge>
         <Badge size="xs" shape="square" tone="info">
           BETA
+        </Badge>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 rounded-xl bg-media-stage p-3">
+        <Badge surface="media" size="sm" dot="pulse">
+          LIVE
+        </Badge>
+        <Badge surface="media-strong" size="sm">
+          1080p
         </Badge>
       </div>
     </div>

@@ -3,7 +3,7 @@ import { Toggle as BaseToggle } from '@base-ui/react/toggle';
 import { ToggleGroup as BaseToggleGroup } from '@base-ui/react/toggle-group';
 import { cn } from '../../lib/cn';
 
-export type ToggleVariant = 'pill' | 'segmented' | 'segmented-pill' | 'boxed' | 'ghost';
+export type ToggleVariant = 'pill' | 'segmented' | 'segmented-pill' | 'boxed' | 'ghost' | 'media';
 export type ToggleSize = 'xs' | 'sm' | 'md' | 'touch';
 
 interface ToggleGroupContextValue {
@@ -39,6 +39,8 @@ const GROUP_VARIANT_CLASSES: Record<ToggleVariant, string> = {
   boxed:
     'gap-0.5 rounded-xl border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-[3px] backdrop-blur-[18px] backdrop-saturate-[160%]',
   ghost: 'flex-wrap gap-1',
+  media:
+    'gap-0.5 rounded-full border border-[rgb(var(--ae-media-ink-rgb)/0.20)] bg-[rgb(var(--ae-media-scrim-rgb)/0.72)] p-[3px] backdrop-blur-md',
 };
 
 const TOGGLE_BASE_CLASSES =
@@ -54,6 +56,8 @@ const TOGGLE_VARIANT_CLASSES: Record<ToggleVariant, string> = {
     'rounded-lg border border-transparent bg-transparent text-ink-muted hover:text-ink data-[pressed]:border-[var(--ae-control-segment-border)] data-[pressed]:bg-[var(--ae-control-segment-bg)] data-[pressed]:text-ink data-[pressed]:shadow-[var(--ae-control-segment-shadow)]',
   ghost:
     'rounded-md border border-transparent bg-transparent text-ink-muted opacity-50 hover:bg-surface-elevated hover:text-ink hover:opacity-80 data-[pressed]:bg-surface-muted data-[pressed]:text-ink data-[pressed]:opacity-100 data-[pressed]:data-[disabled]:opacity-50',
+  media:
+    'rounded-full border border-[rgb(var(--ae-media-ink-rgb)/0.25)] bg-[rgb(var(--ae-media-scrim-rgb)/0.72)] text-[var(--ae-media-ink)] backdrop-blur-sm hover:border-[rgb(var(--ae-media-ink-rgb)/0.45)] hover:bg-[rgb(var(--ae-media-scrim-rgb)/0.88)] focus-visible:ring-offset-media-stage data-[pressed]:border-transparent data-[pressed]:bg-accent-solid data-[pressed]:text-accent-fg data-[pressed]:hover:bg-accent-solid-hover',
 };
 
 const TOGGLE_SIZE_CLASSES: Record<ToggleSize, string> = {

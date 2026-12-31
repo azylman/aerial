@@ -72,4 +72,32 @@ describe('Badge', () => {
     expect(square.className).toContain('rounded-md');
     expect(square.className).not.toContain('rounded-full');
   });
+
+  it('supports default, media, and media-strong surfaces using media overlay tokens', () => {
+    render(
+      <>
+        <Badge tone="ok">Standard</Badge>
+        <Badge surface="media" tone="danger" dot="pulse">
+          LIVE
+        </Badge>
+        <Badge surface="media-strong" size="sm">
+          4K
+        </Badge>
+      </>,
+    );
+
+    const standard = screen.getByText('Standard');
+    expect(standard.getAttribute('data-surface')).toBe('default');
+    expect(standard.className).toContain('bg-surface');
+    expect(standard.className).toContain('text-ok');
+
+    const media = screen.getByText('LIVE');
+    expect(media.getAttribute('data-surface')).toBe('media');
+    expect(media.className).not.toContain('bg-surface');
+    expect(media.className).not.toContain('dark:bg-danger-soft');
+    expect(media.querySelector('[data-dot="pulse"]')).toBeTruthy();
+
+    const strong = screen.getByText('4K');
+    expect(strong.getAttribute('data-surface')).toBe('media-strong');
+  });
 });

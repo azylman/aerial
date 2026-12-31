@@ -24,7 +24,7 @@ const meta: Meta<typeof IconBadge> = {
     },
     size: {
       control: 'select',
-      options: ['xs', 'sm', 'md', 'lg'],
+      options: ['xs', 'sm', 'md', 'lg', 'xl'],
     },
     shape: {
       control: 'select',
@@ -58,6 +58,7 @@ export const CirclesAndSizes: Story = {
       <IconBadge tone="ok" shape="circle" size="sm">{BELL_ICON}</IconBadge>
       <IconBadge tone="info" shape="circle" size="md">{BELL_ICON}</IconBadge>
       <IconBadge tone="warn" shape="circle" size="lg">{BELL_ICON}</IconBadge>
+      <IconBadge tone="accent" size="xl">{BELL_ICON}</IconBadge>
     </div>
   ),
 };

@@ -46,6 +46,7 @@
     "./stepper": "./src/components/Stepper/Stepper.tsx",
     "./styles/theme.css": "./src/styles/theme.css",
     "./switch": "./src/components/Switch/Switch.tsx",
+    "./table": "./src/components/Table/Table.tsx",
     "./tabs": "./src/components/Tabs/Tabs.tsx",
     "./theme-toggle": "./src/components/ThemeToggle/ThemeToggle.tsx",
     "./theme.css": "./src/styles/theme.css",

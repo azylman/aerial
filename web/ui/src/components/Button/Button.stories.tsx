@@ -20,6 +20,9 @@ const meta: Meta<typeof Button> = {
       control: 'select',
       options: ['xs', 'sm', 'md', 'touch'],
     },
+    touchTarget: {
+      control: 'boolean',
+    },
   },
 };
 
@@ -60,6 +63,9 @@ export const Sizes: Story = {
       </Button>
       <Button size="touch" loading>
         Touch loading
+      </Button>
+      <Button size="sm" variant="secondary" touchTarget>
+        Expanded hit target
       </Button>
     </div>
   ),

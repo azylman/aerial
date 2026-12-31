@@ -29,6 +29,7 @@ export {
   Badge,
   type BadgeProps,
   type BadgeSize,
+  type BadgeSurface,
   type BadgeTone,
 } from './components/Badge/Badge';
 export {
@@ -98,6 +99,15 @@ export {
   type DrawerTitleProps,
   type DrawerTriggerProps,
 } from './components/Drawer/Drawer';
+export {
+  Table,
+  type TableBodyProps,
+  type TableCellProps,
+  type TableHeadProps,
+  type TableHeaderProps,
+  type TableRootProps,
+  type TableRowProps,
+} from './components/Table/Table';
 export {
   Tabs,
   type TabsIndicatorProps,

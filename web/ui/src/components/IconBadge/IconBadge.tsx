@@ -2,7 +2,7 @@ import type { ComponentPropsWithRef } from 'react';
 import { cn } from '../../lib/cn';
 
 export type IconBadgeTone = 'neutral' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
-export type IconBadgeSize = 'xs' | 'sm' | 'md' | 'lg';
+export type IconBadgeSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 export type IconBadgeShape = 'rounded' | 'circle';
 
 export interface IconBadgeProps extends ComponentPropsWithRef<'span'> {
@@ -25,6 +25,7 @@ const SIZE_CLASSES: Record<IconBadgeSize, string> = {
   sm: 'size-8 [&_svg]:size-4',
   md: 'size-9 [&_svg]:size-[18px]',
   lg: 'size-11 [&_svg]:size-5',
+  xl: 'size-16 [&_svg]:size-8',
 };
 
 const SHAPE_CLASSES: Record<IconBadgeShape, string> = {
@@ -39,6 +40,7 @@ export function IconBadge({
   className,
   ...props
 }: IconBadgeProps) {
+  const shapeClass = shape === 'rounded' && size === 'xl' ? 'rounded-xl' : SHAPE_CLASSES[shape];
   return (
     <span
       data-tone={tone}
@@ -48,7 +50,7 @@ export function IconBadge({
         'inline-flex shrink-0 items-center justify-center border',
         TONE_CLASSES[tone],
         SIZE_CLASSES[size],
-        SHAPE_CLASSES[shape],
+        shapeClass,
         className,
       )}
       {...props}

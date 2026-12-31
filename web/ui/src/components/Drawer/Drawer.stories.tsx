@@ -10,7 +10,15 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-function DrawerDemo({ side = 'right', size = 'md' }: { side?: DrawerSide; size?: DrawerSize }) {
+function DrawerDemo({
+  side = 'right',
+  size = 'md',
+  showHandle = false,
+}: {
+  side?: DrawerSide;
+  size?: DrawerSize;
+  showHandle?: boolean;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -24,7 +32,7 @@ function DrawerDemo({ side = 'right', size = 'md' }: { side?: DrawerSide; size?:
       />
       <Drawer.Portal keepMounted>
         <Drawer.Backdrop />
-        <Drawer.Popup side={side} size={size}>
+        <Drawer.Popup side={side} size={size} showHandle={showHandle}>
           <Drawer.Header>
             <Drawer.Title>Diagnostics</Drawer.Title>
             <Drawer.Close />
@@ -49,7 +57,7 @@ export const SidesAndSizes: Story = {
       <DrawerDemo side="right" size="md" />
       <DrawerDemo side="right" size="sm" />
       <DrawerDemo side="left" size="sm" />
-      <DrawerDemo side="bottom" size="sm" />
+      <DrawerDemo side="bottom" size="sm" showHandle />
     </div>
   ),
 };
