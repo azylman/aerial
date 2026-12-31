@@ -191,7 +191,6 @@ export default function AddonsPickerStep() {
                     interactive
                     variant="recessed"
                     selected={selected}
-                    tone={selected ? 'accent' : 'default'}
                     className="group items-center gap-1.5 text-center"
                     render={
                       <button
@@ -222,7 +221,7 @@ export default function AddonsPickerStep() {
                     </Text>
                     <Text as="span" size="xs" tone="muted">{sub}</Text>
                     {configured ? (
-                      <Badge tone="ok" size="sm" dot>
+                      <Badge tone="ok" dot>
                         Configured
                       </Badge>
                     ) : null}
@@ -234,7 +233,6 @@ export default function AddonsPickerStep() {
               interactive
               variant="recessed"
               selected={customSelected}
-              tone={customSelected ? 'accent' : 'default'}
               className="group flex-row items-center justify-start gap-3 text-left"
               render={
                 <button

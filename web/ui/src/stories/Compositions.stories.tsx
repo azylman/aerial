@@ -71,7 +71,7 @@ function SettingsPanelPreview() {
               Manage runtime reconciliation, alert thresholds, and access credentials.
             </p>
           </div>
-          <Badge tone="ok" size="sm">
+          <Badge tone="ok">
             Synced
           </Badge>
         </div>
@@ -94,7 +94,7 @@ function SettingsPanelPreview() {
             <Card>
               <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
                 <span>Runtime Defaults</span>
-                <Badge tone="neutral" size="sm">
+                <Badge tone="neutral">
                   Core
                 </Badge>
               </div>
@@ -277,7 +277,7 @@ export const OperationsDashboard: Story = {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <h1 className="text-lg font-semibold text-ink">Cluster Operations</h1>
-            <Badge tone="ok" size="sm">
+            <Badge tone="ok">
               3 / 3 Nodes Ready
             </Badge>
           </div>
@@ -348,7 +348,7 @@ export const OperationsDashboard: Story = {
           <Card>
             <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
               <span>CPU Utilization</span>
-              <Badge tone="ok" size="sm">
+              <Badge tone="ok">
                 Nominal
               </Badge>
             </div>
@@ -365,7 +365,7 @@ export const OperationsDashboard: Story = {
           <Card>
             <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
               <span>Memory Allocation</span>
-              <Badge tone="warn" size="sm">
+              <Badge tone="warn">
                 Warm
               </Badge>
             </div>
@@ -382,7 +382,7 @@ export const OperationsDashboard: Story = {
           <Card>
             <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
               <span>Pending Rollouts</span>
-              <Badge tone="info" size="sm">
+              <Badge tone="info">
                 Active
               </Badge>
             </div>
@@ -401,7 +401,7 @@ export const OperationsDashboard: Story = {
           <Card className="lg:col-span-2">
             <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
               <span>Workload Health</span>
-              <Badge tone="neutral" size="sm">
+              <Badge tone="neutral">
                 Core Services
               </Badge>
             </div>
@@ -450,7 +450,7 @@ export const OperationsDashboard: Story = {
             <Card>
               <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
                 <span>Live Log Stream</span>
-                <Badge tone="accent" size="sm">
+                <Badge tone="accent">
                   Loading
                 </Badge>
               </div>

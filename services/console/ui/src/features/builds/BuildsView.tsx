@@ -211,7 +211,7 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
           className="gap-1.5"
         >
           {pill}{' '}
-          <Badge tone="neutral" size="sm" data-slot="pill-count">
+          <Badge tone="neutral" data-slot="pill-count">
             {counts[pill]}
           </Badge>
         </Toggle>

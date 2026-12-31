@@ -4,12 +4,10 @@ import { cn } from '../../lib/cn';
 
 export type CardVariant = 'default' | 'recessed';
 export type CardPadding = 'none' | 'default';
-export type CardTone = 'default' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
 
 export interface CardProps extends ComponentPropsWithRef<'div'> {
   variant?: CardVariant;
   padding?: CardPadding;
-  tone?: CardTone;
   interactive?: boolean;
   selected?: boolean;
   render?: ReactElement;
@@ -26,37 +24,9 @@ const PADDING_CLASSES: Record<CardPadding, string> = {
   default: 'gap-4 p-5',
 };
 
-const TONE_CLASSES: Record<CardTone, string> = {
-  default: '',
-  accent: 'border-accent-border',
-  ok: 'border-ok-border',
-  info: 'border-info-border',
-  warn: 'border-warn-border',
-  danger: 'border-danger-border',
-};
-
-const INTERACTIVE_HOVER_BORDER_CLASSES: Record<CardTone, string> = {
-  default: 'hover:border-accent-border',
-  accent: 'hover:border-accent-border',
-  ok: 'hover:border-ok-border',
-  info: 'hover:border-info-border',
-  warn: 'hover:border-warn-border',
-  danger: 'hover:border-danger-border',
-};
-
-const INTERACTIVE_BUTTON_HOVER_BORDER_CLASSES: Record<CardTone, string> = {
-  default: 'enabled:hover:border-accent-border',
-  accent: 'enabled:hover:border-accent-border',
-  ok: 'enabled:hover:border-ok-border',
-  info: 'enabled:hover:border-info-border',
-  warn: 'enabled:hover:border-warn-border',
-  danger: 'enabled:hover:border-danger-border',
-};
-
 export function Card({
   variant = 'default',
   padding = 'default',
-  tone = 'default',
   interactive = false,
   selected = false,
   render,
@@ -70,16 +40,13 @@ export function Card({
     'relative flex min-w-0 flex-col overflow-hidden border text-sm',
     VARIANT_CLASSES[variant],
     PADDING_CLASSES[padding],
-    TONE_CLASSES[tone],
     (interactive || isNativeInteractive) &&
       'cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
     isNativeButton && 'disabled:cursor-not-allowed disabled:opacity-55',
     interactive &&
       cn(
         'transition-[border-color,box-shadow] duration-150 ease-out',
-        isNativeButton
-          ? INTERACTIVE_BUTTON_HOVER_BORDER_CLASSES[tone]
-          : INTERACTIVE_HOVER_BORDER_CLASSES[tone],
+        isNativeButton ? 'enabled:hover:border-accent-border' : 'hover:border-accent-border',
       ),
     selected && 'border-accent ring-1 ring-accent',
     className,
@@ -91,7 +58,6 @@ export function Card({
     props: {
       'data-variant': variant,
       'data-padding': padding,
-      'data-tone': tone,
       'data-interactive': interactive ? 'true' : undefined,
       'data-selected': selected ? 'true' : undefined,
       className: cardClassName,

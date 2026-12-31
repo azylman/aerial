@@ -114,7 +114,7 @@ export function IndexView() {
                 Previews
               </Heading>
               {state.status === 'ready' ? (
-                <Badge tone="neutral" size="sm">
+                <Badge tone="neutral">
                   {state.data.items.length} active
                 </Badge>
               ) : null}
@@ -185,7 +185,7 @@ export function IndexView() {
         <div className="space-y-4">
           {state.data.has_storybook ? (
             <Card
-              tone="accent"
+              selected
               interactive
               render={<a href="/preview/storybook/" />}
               className="group"
@@ -194,7 +194,7 @@ export function IndexView() {
                 <Text as="span" size="base" weight="semibold" truncate className="min-w-0">
                   Component Library
                 </Text>
-                <Badge tone="accent" size="sm">
+                <Badge tone="accent">
                   Storybook
                 </Badge>
               </div>
@@ -207,7 +207,7 @@ export function IndexView() {
                 <Text as="span" size="xs" tone="muted">
                   @aerial/ui primitives &amp; stories
                 </Text>
-                <Badge tone="neutral" size="sm">
+                <Badge tone="neutral">
                   Built-in
                 </Badge>
               </footer>
@@ -237,10 +237,10 @@ export function IndexView() {
                       </Text>
                     </div>
                     <footer className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-3">
-                      <Badge tone="neutral" size="sm">
+                      <Badge tone="neutral">
                         {age || 'unknown'}
                       </Badge>
-                      <Badge tone={remaining.expired ? 'danger' : 'info'} size="sm">
+                      <Badge tone={remaining.expired ? 'danger' : 'info'}>
                         {remaining.label || 'active'}
                       </Badge>
                     </footer>

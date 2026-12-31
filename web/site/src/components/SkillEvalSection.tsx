@@ -285,7 +285,7 @@ export function SkillEvalSection() {
                         <Heading level={3} size="md">{skill.name}</Heading>
                         <InlineCode className="break-words">{skill.id}</InlineCode>
                       </div>
-                      <Badge tone="accent" size="sm" className="shrink-0">
+                      <Badge tone="accent" className="shrink-0">
                         {skill.suites}
                       </Badge>
                     </div>

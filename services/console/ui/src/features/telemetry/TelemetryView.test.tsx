@@ -329,7 +329,12 @@ describe('Deployments', () => {
     );
     const badge = document.querySelector('.step-status-badge');
     expect(badge?.getAttribute('data-tone')).toBe('danger');
-    expect(chips.map((el) => el.getAttribute('data-tone'))).toEqual(['ok', 'warn', 'default', 'danger']);
+    expect(chips.map((el) => el.querySelector('span')?.className.match(/\btext-(ok|warn|ink-muted|danger)\b/)?.[0])).toEqual([
+      'text-ok',
+      'text-warn',
+      'text-ink-muted',
+      'text-danger',
+    ]);
     expect(chips[3]?.className).toContain('overflow-visible');
     expect(chips[3]?.className).toContain('after:-inset-y-2.5');
   });

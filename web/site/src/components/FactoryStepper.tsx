@@ -173,7 +173,7 @@ export function FactoryStepper() {
       {/* Remediation Flow Callout Banner */}
       {remediationMode ? (
         <Card
-          tone="accent"
+          selected
           className="flex-row gap-4"
           data-testid="remediation-banner"
         >
@@ -187,31 +187,31 @@ export function FactoryStepper() {
               the branch, re-run checks, and roll out via Flux automatically.
             </Text>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Badge tone="danger" size="sm">
+              <Badge tone="danger">
                 CI / Review Fails
               </Badge>
               <span className="inline-flex text-ink-muted">
                 <Icon name="arrow-right" size={14} />
               </span>
-              <Badge tone="info" size="sm">
+              <Badge tone="info">
                 Webhook Wake
               </Badge>
               <span className="inline-flex text-ink-muted">
                 <Icon name="arrow-right" size={14} />
               </span>
-              <Badge tone="warn" size="sm">
+              <Badge tone="warn">
                 Isolated Fix
               </Badge>
               <span className="inline-flex text-ink-muted">
                 <Icon name="arrow-right" size={14} />
               </span>
-              <Badge tone="accent" size="sm">
+              <Badge tone="accent">
                 Auto Re-Verify
               </Badge>
               <span className="inline-flex text-ink-muted">
                 <Icon name="arrow-right" size={14} />
               </span>
-              <Badge tone="ok" size="sm">
+              <Badge tone="ok">
                 Flux Rollout
               </Badge>
             </div>
@@ -241,7 +241,6 @@ export function FactoryStepper() {
                   <Card
                     interactive
                     selected={isActive}
-                    tone={isDone ? 'ok' : isActive ? 'accent' : 'default'}
                     className="w-full gap-1.5 text-left"
                     render={
                       <button

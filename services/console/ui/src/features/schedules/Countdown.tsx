@@ -20,7 +20,6 @@ export const CountdownBadge = memo(function CountdownBadge({ target }: { readonl
   return (
     <Badge
       tone={tone}
-      size="sm"
       className={cn('schedule-countdown-badge', cd.cssClass)}
     >
       <GlyphText icon={cd.icon} text={cd.text} />

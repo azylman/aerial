@@ -1,23 +1,22 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Badge } from './Badge';
+import { Badge, type BadgeTone } from './Badge';
 
 afterEach(cleanup);
 
 describe('Badge', () => {
-  it('renders defaults with neutral tone and md size', () => {
+  it('renders defaults with neutral tone', () => {
     render(<Badge>Idle</Badge>);
     const badge = screen.getByText('Idle');
     expect(badge.tagName).toBe('SPAN');
     expect(badge.getAttribute('data-tone')).toBe('neutral');
-    expect(badge.getAttribute('data-size')).toBe('md');
   });
 
   it('forwards ref, className, and arbitrary span attributes', () => {
     const ref = createRef<HTMLSpanElement>();
     render(
-      <Badge ref={ref} tone="ok" size="sm" className="custom-badge" id="status-badge">
+      <Badge ref={ref} tone="ok" className="custom-badge" id="status-badge">
         Healthy
       </Badge>,
     );
@@ -47,48 +46,18 @@ describe('Badge', () => {
     expect(plainBadge.querySelector('[data-dot]')).toBeNull();
   });
 
-  it('supports sm and md pill badges', () => {
-    render(
-      <>
-        <Badge size="sm" tone="accent">
-          12
-        </Badge>
-        <Badge size="md" tone="info">
-          NEW
-        </Badge>
-      </>,
-    );
-
-    const counter = screen.getByText('12');
-    expect(counter.getAttribute('data-size')).toBe('sm');
-    expect(counter.className).toContain('rounded-full');
-    expect(counter.className).toContain('px-2');
-
-    const pill = screen.getByText('NEW');
-    expect(pill.getAttribute('data-size')).toBe('md');
-    expect(pill.className).toContain('rounded-full');
-  });
-
-  it('supports default and media surfaces using media overlay tokens', () => {
-    render(
-      <>
-        <Badge tone="ok">Standard</Badge>
-        <Badge surface="media" tone="danger" dot="pulse">
-          LIVE
-        </Badge>
-      </>,
-    );
-
-    const standard = screen.getByText('Standard');
-    expect(standard.getAttribute('data-surface')).toBe('default');
-    expect(standard.className).toContain('bg-surface');
-    expect(standard.className).toContain('text-ok');
-
-    const media = screen.getByText('LIVE');
-    expect(media.getAttribute('data-surface')).toBe('media');
-    expect(media.className).toContain('bg-[rgb(var(--ae-media-scrim-rgb)/0.80)]');
-    expect(media.className).not.toContain('bg-surface');
-    expect(media.className).not.toContain('dark:bg-danger-soft');
-    expect(media.querySelector('[data-dot="pulse"]')).toBeTruthy();
+  it.each<[BadgeTone, string]>([
+    ['neutral', 'bg-surface-elevated'],
+    ['accent', 'text-accent'],
+    ['ok', 'text-ok'],
+    ['info', 'text-info'],
+    ['warn', 'text-warn'],
+    ['danger', 'text-danger'],
+    ['media', 'bg-[rgb(var(--ae-media-scrim-rgb)/0.80)]'],
+  ])('supports tone=%s', (tone, expectedClass) => {
+    render(<Badge tone={tone}>{tone}</Badge>);
+    const badge = screen.getByText(tone);
+    expect(badge.getAttribute('data-tone')).toBe(tone);
+    expect(badge.className).toContain(expectedClass);
   });
 });

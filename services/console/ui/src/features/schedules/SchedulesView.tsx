@@ -181,7 +181,7 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
           className="gap-1.5"
         >
           {pill.label}{' '}
-          <Badge tone="neutral" size="sm">
+          <Badge tone="neutral">
             {counts[pill.id]}
           </Badge>
         </Toggle>
@@ -205,7 +205,6 @@ const ActiveBadge = memo(function ActiveBadge() {
   return (
     <Badge
       tone="neutral"
-      size="sm"
       data-slot="count-badge"
       className="tabular-nums"
     >
@@ -492,7 +491,6 @@ export default function SchedulesView() {
             <SectionTitle icon="clipboard" title="Execution Run Audit Log" />
             <Badge
               tone="neutral"
-              size="sm"
               data-slot="count-badge"
               className="tabular-nums"
             >

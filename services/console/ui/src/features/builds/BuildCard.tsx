@@ -89,7 +89,6 @@ export function BuildStatusBadge({ build }: { readonly build: VanadisBuildDTO })
   return (
     <Badge
       tone={BUILD_TONE[badge.tone] ?? 'neutral'}
-      size="sm"
       className={cn('build-status-badge', `status-${badge.tone}`)}
     >
       <GlyphText icon={badge.icon} text={badge.label} />
@@ -129,7 +128,7 @@ export function ChunkProgress({
 
 function DurationBadge({ text }: { readonly text: string }) {
   return (
-    <Badge tone="accent" size="sm" className="build-duration-badge tabular-nums">
+    <Badge tone="accent" className="build-duration-badge tabular-nums">
       <GlyphText icon="timer" text={text} />
     </Badge>
   );
