@@ -12,6 +12,7 @@ import {
   RadioGroup,
   Select,
   Spinner,
+  Tooltip,
 } from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -61,11 +62,6 @@ const CHECK_CIRCLE_ICON = (
 const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
-const STEP_BADGE_BASE =
-  'mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold tabular-nums';
-const STEP_BADGE_IDLE = `${STEP_BADGE_BASE} border-border bg-surface text-ink-muted`;
-const STEP_BADGE_ACTIVE = `${STEP_BADGE_BASE} border-accent-border bg-accent-soft text-accent`;
-const STEP_BADGE_DONE = `${STEP_BADGE_BASE} border-ok-border bg-ok-soft text-ok`;
 
 const TERMINAL_LOGIN_STATUSES = new Set(['completed', 'failed', 'cancelled', 'error']);
 const AGY_LOGIN_WINDOW_SECONDS = 60;
@@ -536,8 +532,8 @@ export default function EnginesStep() {
   return (
     <section aria-labelledby="step-engines-heading">
       <Card className={CARD_SHELL_CLASS}>
-        <div className="my-2 mb-[22px] text-center">
-          <IconBadge size="md" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
+        <div className="my-2 mb-5 text-center">
+          <IconBadge size="md" tone="accent" className="mx-auto mb-4 flex" aria-hidden="true">
             {BRAIN_HERO_ICON}
           </IconBadge>
           <h1 id="step-engines-heading" className={HERO_TITLE_CLASS}>
@@ -588,46 +584,40 @@ export default function EnginesStep() {
                 const isSelected = selectedEngine?.id === engine.id;
 
                 return (
-                  <Radio.Root
-                    key={engine.id}
-                    value={engine.id}
-                    className="group h-full w-full flex-row items-start justify-between gap-2.5"
-                    render={
-                      <Card
-                        interactive
-                        selected={isSelected}
-                        tone={isSelected ? 'accent' : 'default'}
-                      />
-                    }
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span
-                        className="grid size-9 shrink-0 place-items-center rounded-lg bg-transparent text-sm font-semibold text-accent"
-                        aria-hidden="true"
-                      >
-                        {ENGINE_LOGOS[engine.id] ?? engine.display_name.slice(0, 1).toUpperCase()}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 text-base font-semibold tracking-tight">
-                          <span>{engine.display_name}</span>
-                          {configured ? (
-                            <Badge tone="ok" size="sm">
-                              Configured
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <div className="text-xs text-ink-muted">
-                          {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
+                  <Field.Root key={engine.id} className="h-full gap-0">
+                    <Card
+                      interactive
+                      selected={isSelected}
+                      tone={isSelected ? 'accent' : 'default'}
+                      className="h-full w-full flex-row items-start justify-between gap-2.5"
+                      render={<Field.Label />}
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className="grid size-9 shrink-0 place-items-center rounded-lg bg-transparent text-sm font-semibold text-accent"
+                          aria-hidden="true"
+                        >
+                          {ENGINE_LOGOS[engine.id] ?? engine.display_name.slice(0, 1).toUpperCase()}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-base font-semibold tracking-tight">
+                            <span>{engine.display_name}</span>
+                            {configured ? (
+                              <Badge tone="ok" size="sm">
+                                Configured
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <div className="text-xs text-ink-muted">
+                            {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <span
-                      className="mt-0.5 grid size-4.5 shrink-0 place-items-center rounded-full border border-border bg-surface group-data-[checked]:border-accent group-data-[checked]:bg-accent-soft"
-                      aria-hidden="true"
-                    >
-                      <Radio.Indicator />
-                    </span>
-                  </Radio.Root>
+                      <Radio.Root value={engine.id} className="mt-0.5">
+                        <Radio.Indicator />
+                      </Radio.Root>
+                    </Card>
+                  </Field.Root>
                 );
               })}
             </RadioGroup>
@@ -763,12 +753,17 @@ export default function EnginesStep() {
                         <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
                           {activeLogin.auth_url ? (
                             <li className="flex min-w-0 items-start gap-2.5 sm:gap-3">
-                              <span
-                                className={openedAuthPage ? STEP_BADGE_DONE : STEP_BADGE_ACTIVE}
+                              <IconBadge
+                                size="sm"
+                                tone={openedAuthPage ? 'ok' : 'accent'}
                                 aria-hidden="true"
                               >
-                                {openedAuthPage ? '✓' : '1'}
-                              </span>
+                                {openedAuthPage ? (
+                                  <Icon name="check" size={14} strokeWidth={2} />
+                                ) : (
+                                  <span className="text-xs font-bold tabular-nums">1</span>
+                                )}
+                              </IconBadge>
                               <div className="flex min-w-0 flex-1 flex-col gap-2">
                                 <p className="m-0 text-sm leading-normal text-ink-muted">
                                   Open the sign-in page and approve access in the new tab.
@@ -788,23 +783,23 @@ export default function EnginesStep() {
                                       />
                                     }
                                   >
-                                    Open Sign-In Page ↗
+                                    Open Sign-In Page
+                                    <Icon name="arrow-up-right" size={14} />
                                   </Button>
                                 </div>
                               </div>
                             </li>
                           ) : null}
                           <li className="flex min-w-0 items-start gap-2.5 sm:gap-3">
-                            <span
-                              className={
-                                openedAuthPage || !activeLogin.auth_url
-                                  ? STEP_BADGE_ACTIVE
-                                  : STEP_BADGE_IDLE
-                              }
+                            <IconBadge
+                              size="sm"
+                              tone={openedAuthPage || !activeLogin.auth_url ? 'accent' : 'neutral'}
                               aria-hidden="true"
                             >
-                              {activeLogin.auth_url ? '2' : '1'}
-                            </span>
+                              <span className="text-xs font-bold tabular-nums">
+                                {activeLogin.auth_url ? '2' : '1'}
+                              </span>
+                            </IconBadge>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
                               <p className="m-0 text-sm leading-normal text-ink-muted">
                                 Copy the authorization code shown after signing in and paste it here:
@@ -844,12 +839,17 @@ export default function EnginesStep() {
                       ) : deviceCode ? (
                         <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
                           <li className="flex min-w-0 items-start gap-2.5 sm:gap-3">
-                            <span
-                              className={copiedDeviceStep ? STEP_BADGE_DONE : STEP_BADGE_ACTIVE}
+                            <IconBadge
+                              size="sm"
+                              tone={copiedDeviceStep ? 'ok' : 'accent'}
                               aria-hidden="true"
                             >
-                              {copiedDeviceStep ? '✓' : '1'}
-                            </span>
+                              {copiedDeviceStep ? (
+                                <Icon name="check" size={14} strokeWidth={2} />
+                              ) : (
+                                <span className="text-xs font-bold tabular-nums">1</span>
+                              )}
+                            </IconBadge>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
                               <p className="m-0 text-sm leading-normal text-ink-muted">
                                 Copy this one-time code:
@@ -874,12 +874,13 @@ export default function EnginesStep() {
                             </div>
                           </li>
                           <li className="flex min-w-0 items-start gap-2.5 sm:gap-3">
-                            <span
-                              className={copiedDeviceStep ? STEP_BADGE_ACTIVE : STEP_BADGE_IDLE}
+                            <IconBadge
+                              size="sm"
+                              tone={copiedDeviceStep ? 'accent' : 'neutral'}
                               aria-hidden="true"
                             >
-                              2
-                            </span>
+                              <span className="text-xs font-bold tabular-nums">2</span>
+                            </IconBadge>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
                               <p className="m-0 text-sm leading-normal text-ink-muted">
                                 Open the sign-in page and enter the code above.
@@ -899,7 +900,8 @@ export default function EnginesStep() {
                                       />
                                     }
                                   >
-                                    Open Sign-In Page ↗
+                                    Open Sign-In Page
+                                    <Icon name="arrow-up-right" size={14} />
                                   </Button>
                                 </div>
                               ) : null}
@@ -917,9 +919,9 @@ export default function EnginesStep() {
                       ) : (
                         <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
                           <li className="flex min-w-0 items-start gap-2.5 sm:gap-3">
-                            <span className={STEP_BADGE_ACTIVE} aria-hidden="true">
-                              1
-                            </span>
+                            <IconBadge size="sm" tone="accent" aria-hidden="true">
+                              <span className="text-xs font-bold tabular-nums">1</span>
+                            </IconBadge>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
                               <p className="m-0 text-sm leading-normal text-ink-muted">
                                 Open the sign-in page and approve access in the new tab.
@@ -939,7 +941,8 @@ export default function EnginesStep() {
                                       />
                                     }
                                   >
-                                    Open Sign-In Page ↗
+                                    Open Sign-In Page
+                                    <Icon name="arrow-up-right" size={14} />
                                   </Button>
                                 </div>
                               ) : null}
@@ -1065,21 +1068,42 @@ export default function EnginesStep() {
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
           <Button variant="ghost" onClick={() => setStep(3)}>
-            ← Back
+            <Icon name="arrow-left" size={14} />
+            Back
           </Button>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="primary"
-              disabled={savingEngineId !== null || (!hasConfiguredEngine && !hasPendingManualSecret)}
-              title={
-                !hasConfiguredEngine && !hasPendingManualSecret
-                  ? 'Configure at least one AI engine to continue'
-                  : undefined
-              }
-              onClick={() => void handleContinue()}
-            >
-              {savingEngineId !== null ? 'Saving…' : 'Continue →'}
-            </Button>
+            <Tooltip.Root disabled={hasConfiguredEngine || hasPendingManualSecret}>
+              <Tooltip.Trigger
+                render={
+                  <span
+                    className="inline-flex"
+                    tabIndex={!hasConfiguredEngine && !hasPendingManualSecret ? 0 : undefined}
+                  />
+                }
+              >
+                <Button
+                  variant="primary"
+                  disabled={savingEngineId !== null || (!hasConfiguredEngine && !hasPendingManualSecret)}
+                  onClick={() => void handleContinue()}
+                >
+                  {savingEngineId !== null ? (
+                    'Saving…'
+                  ) : (
+                    <>
+                      Continue
+                      <Icon name="arrow-right" size={14} />
+                    </>
+                  )}
+                </Button>
+              </Tooltip.Trigger>
+              {!hasConfiguredEngine && !hasPendingManualSecret ? (
+                <Tooltip.Portal>
+                  <Tooltip.Positioner>
+                    <Tooltip.Popup>Configure at least one AI engine to continue</Tooltip.Popup>
+                  </Tooltip.Positioner>
+                </Tooltip.Portal>
+              ) : null}
+            </Tooltip.Root>
           </div>
         </div>
       </Card>

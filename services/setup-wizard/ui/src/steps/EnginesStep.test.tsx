@@ -102,7 +102,7 @@ describe('EnginesStep', () => {
       target: { value: 'secret-key-123' },
     });
     expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
     await waitFor(() => {
       expect(useWizardStore.getState().currentStep).toBe(5);
@@ -113,7 +113,7 @@ describe('EnginesStep', () => {
     expect(screen.queryByText(/Browser sign-in completed/)).toBeNull();
     expect(useWizardStore.getState().completedSteps[4]).toBe(true);
 
-    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(useWizardStore.getState().currentStep).toBe(3);
   });
 
@@ -133,17 +133,19 @@ describe('EnginesStep', () => {
 
     const claudeRadio = screen.getByRole('radio', { name: /Claude Code/i });
     const agyRadio = screen.getByRole('radio', { name: /Antigravity/i });
+    const claudeCard = claudeRadio.closest('[data-tone]');
+    const agyCard = agyRadio.closest('[data-tone]');
     expect(claudeRadio.getAttribute('aria-checked')).toBe('true');
-    expect(claudeRadio.getAttribute('data-selected')).toBe('true');
+    expect(claudeCard?.getAttribute('data-selected')).toBe('true');
     expect(agyRadio.getAttribute('aria-checked')).toBe('false');
 
     // Click the engine name text inside the card body (not just the radio indicator circle).
     fireEvent.click(screen.getByText('Antigravity'));
     expect(agyRadio.getAttribute('aria-checked')).toBe('true');
-    expect(agyRadio.getAttribute('data-selected')).toBe('true');
-    expect(agyRadio.getAttribute('data-tone')).toBe('accent');
+    expect(agyCard?.getAttribute('data-selected')).toBe('true');
+    expect(agyCard?.getAttribute('data-tone')).toBe('accent');
     expect(claudeRadio.getAttribute('aria-checked')).toBe('false');
-    expect(claudeRadio.getAttribute('data-selected')).toBeNull();
+    expect(claudeCard?.getAttribute('data-selected')).toBeNull();
 
     // Keyboard arrow navigation within RadioGroup moves focus and updates selection.
     agyRadio.focus();
@@ -152,7 +154,7 @@ describe('EnginesStep', () => {
       await Promise.resolve();
     });
     expect(claudeRadio.getAttribute('aria-checked')).toBe('true');
-    expect(claudeRadio.getAttribute('data-selected')).toBe('true');
+    expect(claudeCard?.getAttribute('data-selected')).toBe('true');
     expect(document.activeElement).toBe(claudeRadio);
   });
 
@@ -175,7 +177,7 @@ describe('EnginesStep', () => {
 
     expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save Credentials' })).toBeNull();
-    const continueBtn = screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement;
+    const continueBtn = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
     expect(continueBtn.disabled).toBe(true);
     fireEvent.click(continueBtn);
     expect(useWizardStore.getState().currentStep).toBe(4);
@@ -204,7 +206,7 @@ describe('EnginesStep', () => {
       expect(screen.getByText('Claude Code')).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(useWizardStore.getState().currentStep).toBe(5);
     expect(
       fetchMock.mock.calls.some(([input]) => String(input).endsWith('/engines/auth')),
@@ -296,7 +298,7 @@ describe('EnginesStep', () => {
     });
 
     expect(screen.queryByText(/Status:/)).toBeNull();
-    expect(screen.getByRole('link', { name: 'Open Sign-In Page ↗' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Sign-In Page' })).toBeTruthy();
 
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     act(() => {
@@ -331,7 +333,7 @@ describe('EnginesStep', () => {
     expect(screen.getByText('Signed in with Antigravity')).toBeTruthy();
     expect(screen.getByText('Signed in')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Open Sign-In Page ↗' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open Sign-In Page' })).toBeNull();
     expect(screen.queryByText(/CLI sign-in completed/)).toBeNull();
     expect(useWizardStore.getState().completedSteps[4]).toBe(true);
     expect(useWizardStore.getState().status?.configured_keys?.['ANTIGRAVITY_OAUTH_TOKEN']).toBe(true);
@@ -393,7 +395,7 @@ describe('EnginesStep', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     });
-    expect(screen.getByRole('link', { name: 'Open Sign-In Page ↗' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Sign-In Page' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => {
@@ -497,7 +499,7 @@ describe('EnginesStep', () => {
     fireEvent.change(screen.getByLabelText('Claude Sign-In Token'), {
       target: { value: 'tok-1' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => {
       expect(screen.getByText('auth save failed')).toBeTruthy();
     });
@@ -648,7 +650,7 @@ describe('EnginesStep', () => {
     });
 
     fireEvent.change(screen.getByLabelText('Gemini API Key'), { target: { value: 'k' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByRole('button', { name: 'Saving…' })).toBeTruthy();
     release();
 
@@ -680,7 +682,7 @@ describe('EnginesStep', () => {
     expect(screen.getByText('Credentials are saved securely for Antigravity.')).toBeTruthy();
     expect(screen.queryByText('Signed in with Antigravity')).toBeNull();
     expect(screen.queryByText('Signed in')).toBeNull();
-    const continueBtn = screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement;
+    const continueBtn = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
     expect(continueBtn.disabled).toBe(false);
   });
 
@@ -727,7 +729,7 @@ describe('EnginesStep', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     });
-    expect(screen.getByRole('link', { name: 'Open Sign-In Page ↗' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: 'Open Sign-In Page' }).getAttribute('href')).toBe(
       'https://auth.example.com/resume',
     );
 
@@ -1057,13 +1059,13 @@ describe('EnginesStep', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
     });
 
-    expect(screen.getByRole('link', { name: 'Open Sign-In Page ↗' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Sign-In Page' })).toBeTruthy();
 
     // Never renders raw internal status enum
     expect(screen.queryByText(/Status: awaiting_code/i)).toBeNull();
     expect(screen.getByText('Expires in 1:00')).toBeTruthy();
 
-    const openLink = screen.getByRole('link', { name: 'Open Sign-In Page ↗' });
+    const openLink = screen.getByRole('link', { name: 'Open Sign-In Page' });
     const submitBtn = screen.getByRole('button', { name: 'Submit Code' }) as HTMLButtonElement;
     expect(openLink.getAttribute('data-variant')).toBe('primary');
     expect(submitBtn.getAttribute('data-variant')).toBe('secondary');
@@ -1074,7 +1076,7 @@ describe('EnginesStep', () => {
     fireEvent.click(openLink);
     expect(openLink.getAttribute('data-variant')).toBe('secondary');
     expect(submitBtn.getAttribute('data-variant')).toBe('primary');
-    expect(screen.getByText('✓')).toBeTruthy();
+    expect(openLink.closest('li')?.querySelector('[data-slot="icon"][data-name="check"]')).toBeTruthy();
 
     // Returning focus to the window focuses the authorization code input
     const codeInput = screen.getByLabelText('Authorization Code') as HTMLInputElement;
@@ -1326,7 +1328,7 @@ describe('EnginesStep', () => {
     fireEvent.pointerDown(highOpt);
     fireEvent.pointerUp(highOpt);
     fireEvent.click(highOpt);
-    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
     await waitFor(() => {
       expect(useWizardStore.getState().currentStep).toBe(5);
@@ -1363,7 +1365,7 @@ describe('EnginesStep', () => {
     fireEvent.pointerDown(highOpt2);
     fireEvent.pointerUp(highOpt2);
     fireEvent.click(highOpt2);
-    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
     await waitFor(() => {
       expect(screen.getByText('model save rejected')).toBeTruthy();

@@ -205,7 +205,7 @@ describe('AddonsPickerStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
     expect(useWizardStore.getState().currentStep).toBe(8);
 
-    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(useWizardStore.getState().currentStep).toBe(5);
   });
 
