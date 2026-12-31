@@ -171,9 +171,11 @@ const PAREN_COLOR_INNER_RE = /^\((?:color:)?--[a-zA-Z0-9_-]+\)$/i;
 const FONT_ARBITRARY_RE = /font-\[["']/g;
 const ARBITRARY_RADIUS_RE =
   /(^|[^a-zA-Z0-9_-])(rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?-\[([^\]]+)\])/g;
-const ARBITRARY_TYPOGRAPHY_RE = /^(?:text|leading|tracking)-\[[^\]]+\]$/;
+const ARBITRARY_TYPOGRAPHY_RE =
+  /^(?:text|leading|tracking)-\[[^\]]+\](?:\/(?:[a-zA-Z0-9._-]+|\[[^\]]+\]|\([^)]+\)))?$/;
 const ARBITRARY_BORDER_WIDTH_RE = /^border(?:-(?:t|r|b|l|x|y|s|e|bs|be))?-\[[^\]]+\]$/;
-const ARBITRARY_SHADOW_RE = /^(?:inset-|drop-)?shadow-\[[^\]]+\]$/;
+const ARBITRARY_SHADOW_RE =
+  /^(?:inset-|drop-)?shadow-\[[^\]]+\](?:\/(?:[a-zA-Z0-9._-]+|\[[^\]]+\]|\([^)]+\)))?$/;
 const ARBITRARY_BACKDROP_RE =
   /^backdrop-(?:blur|brightness|contrast|grayscale|hue-rotate|invert|opacity|saturate|sepia)-\[[^\]]+\]$/;
 const RAW_GLASS_UTILITY_RE =

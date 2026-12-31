@@ -825,6 +825,11 @@ describe('lintTsxSource', () => {
   it('enforces arbitrary typography, border width, shadow, backdrop, and raw glass rules outside @aerial/ui', () => {
     for (const bad of [
       'text-[13px]',
+      'text-[13px]/5',
+      'md:text-[13px]/[18px]',
+      'text-[length:var(--ae-text)]/5',
+      'text-[13px]/relaxed',
+      'text-[13px]/(--ae-leading)',
       'md:text-[0.85rem]',
       '!text-[11px]',
       'leading-[1.35]',
@@ -834,7 +839,7 @@ describe('lintTsxSource', () => {
     ]) {
       expect(isArbitraryTypography(bad), bad).toBe(true);
     }
-    for (const ok of ['text-sm', 'text-xs/5', 'text-ink', 'leading-snug', 'tracking-wide']) {
+    for (const ok of ['text-sm', 'text-xs/5', 'text-ink', 'leading-snug', 'tracking-wide', 'text-[13px]/']) {
       expect(isArbitraryTypography(ok), ok).toBe(false);
     }
 
@@ -861,14 +866,18 @@ describe('lintTsxSource', () => {
 
     for (const bad of [
       'shadow-[inset_0_-2px_0_currentColor]',
+      'shadow-[0_1px_2px_black]/50',
+      'shadow-[0_1px_2px_black]/[0.4]',
       'inset-shadow-[0_1px_2px_black]',
+      'inset-shadow-[0_1px_2px_black]/25',
       'drop-shadow-[0_4px_8px_black]',
+      'drop-shadow-[0_4px_8px_black]/60',
       'dark:shadow-[0_2px_6px_black]',
       '!shadow-[none]',
     ]) {
       expect(isArbitraryShadow(bad), bad).toBe(true);
     }
-    for (const ok of ['shadow-sm', 'shadow-md', 'shadow-none', 'drop-shadow-sm']) {
+    for (const ok of ['shadow-sm', 'shadow-md', 'shadow-none', 'drop-shadow-sm', 'shadow-[0_1px_2px_black]/']) {
       expect(isArbitraryShadow(ok), ok).toBe(false);
     }
 
