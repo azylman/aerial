@@ -196,12 +196,12 @@ export function App() {
         ) : null}
 
         {view.kind === 'loading' ? (
-          <div className="flex items-center justify-center px-4 py-12 text-[0.9375rem] text-ink-muted" role="status">
+          <div className="flex items-center justify-center px-4 py-12 text-base text-ink-muted" role="status">
             Loading setup status…
           </div>
         ) : view.kind === 'error' ? (
           <Card padding="lg" className="w-full">
-            <h1 className="m-0 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]">
+            <h1 className="m-0 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl">
               Connection Error
             </h1>
             <StatusBanner variant="error" message={view.message} />

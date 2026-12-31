@@ -86,9 +86,9 @@ const CHECK_CIRCLE_ICON = (
 
 const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+  "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 const STEP_BADGE_BASE =
-  'mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-[0.78rem] font-bold tabular-nums';
+  'mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold tabular-nums';
 const STEP_BADGE_IDLE = `${STEP_BADGE_BASE} border-border bg-surface text-ink-muted`;
 const STEP_BADGE_ACTIVE = `${STEP_BADGE_BASE} border-accent-border bg-accent-soft text-accent`;
 const STEP_BADGE_DONE = `${STEP_BADGE_BASE} border-ok-border bg-ok-soft text-ok`;
@@ -572,7 +572,7 @@ export default function EnginesStep() {
           <h1 id="step-engines-heading" className={HERO_TITLE_CLASS}>
             Choose Your AI Brain
           </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
+          <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
             Pick your default AI engine and sign in with your browser, or paste a credential manually.
             Your credentials are saved securely and never shown again.
           </p>
@@ -588,7 +588,7 @@ export default function EnginesStep() {
 
         {loading ? (
           <div
-            className="flex items-center justify-center px-4 py-12 text-[0.9375rem] text-ink-muted"
+            className="flex items-center justify-center px-4 py-12 text-base text-ink-muted"
             role="status"
           >
             Loading available engines…
@@ -624,13 +624,13 @@ export default function EnginesStep() {
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <span
-                        className="grid size-9 shrink-0 place-items-center rounded-lg bg-transparent text-[0.9rem] font-semibold text-accent"
+                        className="grid size-9 shrink-0 place-items-center rounded-lg bg-transparent text-sm font-semibold text-accent"
                         aria-hidden="true"
                       >
                         {ENGINE_LOGOS[engine.id] ?? engine.display_name.slice(0, 1).toUpperCase()}
                       </span>
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[0.94rem] font-semibold tracking-[-0.015em]">
+                        <div className="flex flex-wrap items-center gap-1.5 text-base font-semibold tracking-tight">
                           <span>{engine.display_name}</span>
                           {configured ? (
                             <Badge tone="ok" size="sm">
@@ -638,7 +638,7 @@ export default function EnginesStep() {
                             </Badge>
                           ) : null}
                         </div>
-                        <div className="text-[0.78rem] text-ink-muted">
+                        <div className="text-xs text-ink-muted">
                           {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
                         </div>
                       </div>
@@ -658,14 +658,14 @@ export default function EnginesStep() {
               <div className="flex flex-col gap-3.5">
                 {supportsBrowserLogin ? (
                   <div
-                    className={`flex flex-col gap-3 rounded-xl border-0 border-l-[3.5px] p-4 ${
+                    className={`flex flex-col gap-3 rounded-xl border-0 border-l-4 p-4 ${
                       isSelectedSignedIn
                         ? 'border-l-ok bg-ok-soft'
                         : 'border-l-accent bg-accent-soft'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
-                      <span className="flex items-center gap-2 text-[0.92rem] font-semibold tracking-[-0.015em] text-ink">
+                      <span className="flex items-center gap-2 text-sm font-semibold tracking-tight text-ink">
                         {isSelectedSignedIn ? CHECK_CIRCLE_ICON : null}
                         {isSelectedSignedIn
                           ? isSelectedBrowserSignedIn
@@ -681,7 +681,7 @@ export default function EnginesStep() {
                         <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
                           {isAgyCountdownActive && agySecondsLeft !== null ? (
                             <span
-                              className={`inline-flex items-center whitespace-nowrap text-[0.78rem] font-semibold tabular-nums ${
+                              className={`inline-flex items-center whitespace-nowrap text-xs font-semibold tabular-nums ${
                                 agySecondsLeft <= 15 ? 'text-warn' : 'text-info'
                               }`}
                             >
@@ -702,7 +702,7 @@ export default function EnginesStep() {
 
                     {isSelectedSignedIn ? (
                       <>
-                        <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
+                        <p className="m-0 text-sm leading-normal text-ink-muted">
                           {isSelectedBrowserSignedIn
                             ? `Browser sign-in completed for ${selectedEngine.display_name}. Your credentials are saved securely.`
                             : `Credentials are saved securely for ${selectedEngine.display_name}.`}
@@ -728,13 +728,13 @@ export default function EnginesStep() {
                         );
                         return (
                           <div
-                            className="flex flex-col gap-2 rounded-xl border-0 border-l-[3.5px] border-l-warn bg-warn-soft px-3.5 py-3"
+                            className="flex flex-col gap-2 rounded-xl border-0 border-l-4 border-l-warn bg-warn-soft px-3.5 py-3"
                             role="alert"
                           >
-                            <p className="m-0 text-[0.88rem] leading-[1.35] font-bold text-ink">
+                            <p className="m-0 text-sm leading-snug font-bold text-ink">
                               {expired ? 'Sign-in link expired' : 'Sign-in could not be completed'}
                             </p>
-                            <p className="m-0 text-[0.82rem] leading-[1.45] text-ink-muted">
+                            <p className="m-0 text-sm leading-normal text-ink-muted">
                               {expired
                                 ? selectedEngine.id === 'agy'
                                   ? 'Antigravity sign-in links expire after 60 seconds. Start a fresh sign-in link to continue.'
@@ -795,7 +795,7 @@ export default function EnginesStep() {
                                 {openedAuthPage ? '✓' : '1'}
                               </span>
                               <div className="flex min-w-0 flex-1 flex-col gap-2">
-                                <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
+                                <p className="m-0 text-sm leading-normal text-ink-muted">
                                   Open the sign-in page and approve access in the new tab.
                                 </p>
                                 <div className="flex flex-wrap items-center gap-2.5">
@@ -828,7 +828,7 @@ export default function EnginesStep() {
                               {activeLogin.auth_url ? '2' : '1'}
                             </span>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
-                              <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
+                              <p className="m-0 text-sm leading-normal text-ink-muted">
                                 Copy the authorization code shown after signing in and paste it here:
                               </p>
                               <form
@@ -878,11 +878,11 @@ export default function EnginesStep() {
                               {copiedDeviceStep ? '✓' : '1'}
                             </span>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
-                              <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
+                              <p className="m-0 text-sm leading-normal text-ink-muted">
                                 Copy this one-time code:
                               </p>
-                              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset px-3.5 py-3">
-                                <span className="font-mono text-[1.25rem] font-bold tracking-[0.14em] text-ink">
+                              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-glass-hairline bg-glass-inset px-3.5 py-3">
+                                <span className="font-mono text-xl font-bold tracking-widest text-ink">
                                   {deviceCode}
                                 </span>
                                 <CopyButton
@@ -910,7 +910,7 @@ export default function EnginesStep() {
                               2
                             </span>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
-                              <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
+                              <p className="m-0 text-sm leading-normal text-ink-muted">
                                 Open the sign-in page and enter the code above.
                               </p>
                               {activeLogin.auth_url ? (
@@ -944,7 +944,7 @@ export default function EnginesStep() {
                               1
                             </span>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
-                              <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
+                              <p className="m-0 text-sm leading-normal text-ink-muted">
                                 Open the sign-in page and approve access in the new tab.
                               </p>
                               {activeLogin.auth_url ? (
@@ -974,7 +974,7 @@ export default function EnginesStep() {
                       )
                     ) : (
                       <>
-                        <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">
+                        <p className="m-0 text-sm leading-normal text-ink-muted">
                           Sign in directly in your browser. Your credentials are saved securely and
                           never shown again.
                         </p>
@@ -1009,7 +1009,7 @@ export default function EnginesStep() {
                               <Field.Label htmlFor={`secret-${selectedEngine.id}-${key}`}>
                                 {label}
                               </Field.Label>
-                              <span className="text-[0.74rem] text-ink-muted">
+                              <span className="text-xs text-ink-muted">
                                 Saved securely
                               </span>
                             </div>
@@ -1038,7 +1038,7 @@ export default function EnginesStep() {
                   <div className="flex flex-col gap-1.5">
                     <label
                       htmlFor={`model-${selectedEngine.id}`}
-                      className="text-[0.85rem] font-semibold text-ink"
+                      className="text-sm font-semibold text-ink"
                     >
                       Default Model
                     </label>

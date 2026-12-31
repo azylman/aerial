@@ -59,15 +59,15 @@ const MINI_CHECK_ICON = (
 
 const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+  "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 const LINK_BTN_SM_SECONDARY =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 text-xs font-semibold text-ink no-underline transition-[border-color,background-color] duration-150 ease-out hover:border-accent-border hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const LINK_BTN_SM_OK =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok-border bg-ok-soft px-3.5 text-xs font-semibold text-ok no-underline transition-[background-color,border-color] duration-150 ease-out hover:border-ok hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const STEP_SECTION_CLASS =
-  'flex flex-col gap-2.5 border-t-[0.5px] border-glass-hairline first:border-t-0 first:pt-0';
+  'flex flex-col gap-2.5 border-t border-glass-hairline first:border-t-0 first:pt-0';
 const STEP_DONE_ROW_CLASS =
-  'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok-soft px-3.5 py-2.5';
+  'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-4 border-l-ok bg-ok-soft px-3.5 py-2.5';
 
 interface PendingManifestForm {
   actionUrl: string;
@@ -216,21 +216,21 @@ export default function RepoStep() {
             <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
               Connect GitHub
             </h1>
-            <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
+            <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
               Your private GitHub repository is already connected and syncing automatically.
             </p>
           </div>
 
-          <div className="flex items-start gap-3 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok-soft px-4 py-3.5">
+          <div className="flex items-start gap-3 rounded-xl border-0 border-l-4 border-l-ok bg-ok-soft px-4 py-3.5">
             {CONNECTED_CHECK_ICON}
             <div className="flex min-w-0 flex-col gap-1">
               <strong className="text-ink">GitHub Repository Connected</strong>
               {status?.mode_info?.config_repo_url ? (
-                <span className="break-all font-mono text-[0.82rem] text-ink">
+                <span className="break-all font-mono text-sm text-ink">
                   {status.mode_info.config_repo_url}
                 </span>
               ) : (
-                <span className="m-0 text-[0.82rem] text-ink-muted">
+                <span className="m-0 text-sm text-ink-muted">
                   Automatic sync is active.
                 </span>
               )}
@@ -368,7 +368,7 @@ export default function RepoStep() {
           <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
             Connect GitHub
           </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
+          <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
             Create a private repository from{' '}
             <a
               href="https://github.com/azylman/aerial-config-example"
@@ -397,12 +397,12 @@ export default function RepoStep() {
             <div className={STEP_DONE_ROW_CLASS}>
               <div className="flex min-w-0 items-center gap-2.5">
                 <span
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-[0.85rem] font-bold text-ok tabular-nums"
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-sm font-bold text-ok tabular-nums"
                   aria-hidden="true"
                 >
                   {MINI_CHECK_ICON}
                 </span>
-                <span className="text-[0.88rem] font-semibold text-ok">
+                <span className="text-sm font-semibold text-ok">
                   Private repository ready
                 </span>
               </div>
@@ -412,17 +412,17 @@ export default function RepoStep() {
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <span
-                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-[0.78rem] font-bold text-accent tabular-nums"
+                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-xs font-bold text-accent tabular-nums"
                     aria-hidden="true"
                   >
                     1
                   </span>
-                  <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                  <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                     Create your private repository
                   </h2>
                 </div>
               </div>
-              <p className="m-0 text-[0.82rem] leading-[1.45] text-ink-muted">
+              <p className="m-0 text-sm leading-normal text-ink-muted">
                 Your assistant&apos;s settings, persona, and schedules live here. Already have one?
                 Skip to step 2.
               </p>
@@ -443,19 +443,19 @@ export default function RepoStep() {
             <div className={STEP_DONE_ROW_CLASS}>
               <div className="flex min-w-0 items-center gap-2.5">
                 <span
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-[0.85rem] font-bold text-ok tabular-nums"
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-sm font-bold text-ok tabular-nums"
                   aria-hidden="true"
                 >
                   {MINI_CHECK_ICON}
                 </span>
-                <span className="text-[0.88rem] font-semibold text-ok">GitHub App connected</span>
+                <span className="text-sm font-semibold text-ok">GitHub App connected</span>
               </div>
               {installationsData?.install_url ? (
                 <a
                   href={installationsData.install_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="whitespace-nowrap text-[0.8rem] font-semibold text-ink-muted no-underline hover:text-ink hover:underline"
+                  className="whitespace-nowrap text-sm font-semibold text-ink-muted no-underline hover:text-ink hover:underline"
                 >
                   Manage ↗
                 </a>
@@ -470,19 +470,19 @@ export default function RepoStep() {
                   <span
                     className={
                       appConfigured
-                        ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-[0.85rem] font-bold text-ok tabular-nums'
-                        : 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-[0.78rem] font-bold text-accent tabular-nums'
+                        ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-sm font-bold text-ok tabular-nums'
+                        : 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-xs font-bold text-accent tabular-nums'
                     }
                     aria-hidden="true"
                   >
                     2
                   </span>
-                  <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                  <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                     {appConfigured ? 'Install GitHub App on your repo' : 'Connect GitHub App'}
                   </h2>
                 </div>
               </div>
-              <p className="m-0 text-[0.82rem] leading-[1.45] text-ink-muted">
+              <p className="m-0 text-sm leading-normal text-ink-muted">
                 {appConfigured
                   ? 'Choose "Only select repositories" and pick your private repository.'
                   : 'Grants scoped access only to your private repository.'}
@@ -528,14 +528,14 @@ export default function RepoStep() {
                   <span
                     className={
                       bootstrapState.kind === 'done'
-                        ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-[0.85rem] font-bold text-ok tabular-nums'
-                        : 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-[0.78rem] font-bold text-accent tabular-nums'
+                        ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-sm font-bold text-ok tabular-nums'
+                        : 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-xs font-bold text-accent tabular-nums'
                     }
                     aria-hidden="true"
                   >
                     {bootstrapState.kind === 'done' ? MINI_CHECK_ICON : '3'}
                   </span>
-                  <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                  <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                     Select your repository
                   </h2>
                   {bootstrapState.kind === 'done' ? (
@@ -557,14 +557,14 @@ export default function RepoStep() {
               </div>
 
               {loadingInstallations ? (
-                <p className="m-0 text-[0.82rem] text-ink-muted" role="status">
+                <p className="m-0 text-sm text-ink-muted" role="status">
                   Loading GitHub repositories…
                 </p>
               ) : null}
 
               {reposReady && installationsData ? (
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="repo-select" className="text-[0.85rem] font-semibold text-ink">
+                  <label htmlFor="repo-select" className="text-sm font-semibold text-ink">
                     Select Repository
                   </label>
                   <Combobox.Root
@@ -634,7 +634,7 @@ export default function RepoStep() {
                     autoComplete="off"
                   />
                   {manualUrlOpen && !appConfigured ? (
-                    <p className="m-0 text-[0.82rem] text-ink-muted">
+                    <p className="m-0 text-sm text-ink-muted">
                       Requires connecting a GitHub App in Step 2 to authenticate.
                     </p>
                   ) : null}
@@ -642,7 +642,7 @@ export default function RepoStep() {
               )}
 
               {bootstrapState.kind === 'running' ? (
-                <div className="mt-2 text-[0.84rem] text-ink-muted" role="status">
+                <div className="mt-2 text-sm text-ink-muted" role="status">
                   Connecting your repository and saving initial settings…
                 </div>
               ) : bootstrapState.kind === 'done' ? (
@@ -651,14 +651,14 @@ export default function RepoStep() {
                     {bootstrapState.actions.map((action) => (
                       <li
                         key={action}
-                        className="flex items-center gap-2 text-[0.84rem] font-semibold text-ok"
+                        className="flex items-center gap-2 text-sm font-semibold text-ok"
                       >
                         {MINI_CHECK_ICON}
                         <span>{action}</span>
                       </li>
                     ))}
                   </ul>
-                  <p className="m-0 text-[0.82rem] text-ink-muted">
+                  <p className="m-0 text-sm text-ink-muted">
                     Moving to AI Engines…
                   </p>
                 </div>
@@ -669,17 +669,17 @@ export default function RepoStep() {
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <span
-                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-[0.78rem] font-bold text-ink-muted tabular-nums"
+                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-xs font-bold text-ink-muted tabular-nums"
                     aria-hidden="true"
                   >
                     3
                   </span>
-                  <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                  <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                     Select your repository
                   </h2>
                 </div>
                 {loadingInstallations ? (
-                  <span className="m-0 text-[0.82rem] text-ink-muted" role="status">
+                  <span className="m-0 text-sm text-ink-muted" role="status">
                     Loading…
                   </span>
                 ) : (
