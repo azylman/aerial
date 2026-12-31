@@ -354,12 +354,14 @@ describe('runLint', () => {
     expect(resDot.violations.some((v) => v.file === 'app-a/src/index.css')).toBe(true);
     expect(resDot.violations.some((v) => v.file === 'app-b/src/index.css')).toBe(true);
 
-    // Absolute --include inside --root is accepted
-    const resAbs = await runLint(['--root', root, '--include', join(root, 'app-a')], {
-      stderr: () => {},
-    });
-    expect(resAbs.exitCode).toBe(0);
-    expect(resAbs.violations).toEqual([]);
+    // Absolute --include inside --root is accepted and scans matching files
+    const resAbs = await runLint(
+      ['--root', root, '--include', join(root, 'app-b'), '--strict-primitives'],
+      { stderr: () => {} },
+    );
+    expect(resAbs.exitCode).toBe(1);
+    expect(resAbs.violations.length).toBeGreaterThan(0);
+    expect(resAbs.violations.every((v) => v.file.startsWith('app-b/'))).toBe(true);
 
     // Nonexistent or out-of-root --include throws
     await expect(runLint(['--root', root, '--include', 'app-missing'])).rejects.toThrow(

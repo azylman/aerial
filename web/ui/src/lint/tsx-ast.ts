@@ -1650,6 +1650,45 @@ export function lintTsxSource(
             ? classAttr.initializer.expression
             : classAttr.initializer;
 
+        const collectObjectPropBranches = (
+          objExpr: AstNode,
+          objScope: LexicalScope,
+          propKey: string | undefined,
+          visited: Set<AstNode | BindingEntry>,
+          seenTargets: Set<AstNode> = new Set(),
+        ): string[][] => {
+          const outBranches: string[][] = [];
+          for (const target of collectStyleTargets(objExpr, objScope, new Set())) {
+            if (seenTargets.has(target.node) || !target.node.properties) continue;
+            seenTargets.add(target.node);
+            for (const prop of target.node.properties) {
+              if (prop.kind === k.SpreadAssignment && prop.expression) {
+                outBranches.push(
+                  ...collectObjectPropBranches(
+                    prop.expression,
+                    target.scope,
+                    propKey,
+                    visited,
+                    seenTargets,
+                  ),
+                );
+                continue;
+              }
+              if (propKey !== undefined && getPropertyNameText(prop.name, k) !== propKey) continue;
+              if (prop.kind === k.PropertyAssignment) {
+                outBranches.push(
+                  ...collectClassBranches(prop.initializer, target.scope, visited, false),
+                );
+              } else if (prop.kind === k.ShorthandPropertyAssignment) {
+                outBranches.push(
+                  ...collectClassBranches(prop.name, target.scope, visited, false),
+                );
+              }
+            }
+          }
+          return outBranches;
+        };
+
         const collectClassBranches = (
           rawNode: AstNode | undefined,
           scope: LexicalScope,
@@ -1714,9 +1753,21 @@ export function lintTsxSource(
               let acc: string[][] = [[]];
               for (const prop of cur.properties) {
                 if (prop.kind === k.PropertyAssignment || prop.kind === k.ShorthandPropertyAssignment) {
-                  const key = getPropertyNameText(prop.name, k);
-                  if (key) {
-                    acc = combineClassBranches(acc, [[], splitClassTokens(key)]);
+                  if (prop.name?.kind === k.ComputedPropertyName) {
+                    const keyBranches = collectClassBranches(
+                      prop.name.expression,
+                      scope,
+                      visited,
+                      false,
+                    );
+                    if (keyBranches.length > 0) {
+                      acc = combineClassBranches(acc, [[], ...keyBranches]);
+                    }
+                  } else {
+                    const key = getPropertyNameText(prop.name, k);
+                    if (key) {
+                      acc = combineClassBranches(acc, [[], splitClassTokens(key)]);
+                    }
                   }
                 } else if (prop.kind === k.SpreadAssignment) {
                   acc = combineClassBranches(
@@ -1727,6 +1778,23 @@ export function lintTsxSource(
               }
               return acc;
             }
+            if (
+              cur.kind === k.PropertyAccessExpression &&
+              cur.expression &&
+              cur.name?.kind === k.Identifier
+            ) {
+              return collectObjectPropBranches(cur.expression, scope, cur.name.text, visited);
+            }
+            if (cur.kind === k.ElementAccessExpression && cur.expression) {
+              const keyNode = unwrapExpr(cur.argumentExpression, k);
+              const staticKey =
+                keyNode &&
+                (keyNode.kind === k.StringLiteral ||
+                  keyNode.kind === k.NoSubstitutionTemplateLiteral)
+                  ? keyNode.text
+                  : undefined;
+              return collectObjectPropBranches(cur.expression, scope, staticKey, visited);
+            }
             if (cur.kind === k.CallExpression) {
               const callee = unwrapExpr(cur.expression, k);
               if (callee?.kind === k.Identifier && callee.text && CLASS_HELPER_CALLS.has(callee.text)) {
@@ -1736,11 +1804,52 @@ export function lintTsxSource(
                 }
                 return acc;
               }
+              if (
+                callee?.kind === k.PropertyAccessExpression &&
+                callee.name?.kind === k.Identifier &&
+                callee.name.text
+              ) {
+                const receiver = unwrapExpr(callee.expression, k);
+                if (
+                  receiver?.kind === k.Identifier &&
+                  receiver.text &&
+                  uiNamespaces.has(receiver.text) &&
+                  CLASS_HELPER_CALLS.has(callee.name.text)
+                ) {
+                  let acc: string[][] = [[]];
+                  for (const arg of cur.arguments ?? []) {
+                    acc = combineClassBranches(
+                      acc,
+                      collectClassBranches(arg, scope, visited, true),
+                    );
+                  }
+                  return acc;
+                }
+                if (callee.name.text === 'join' || callee.name.text === 'filter') {
+                  return collectClassBranches(callee.expression, scope, visited, false);
+                }
+              }
               const memoReturns = extractUseMemoBody(cur);
               if (memoReturns.length > 0) {
                 return memoReturns.flatMap((ret) =>
                   collectClassBranches(ret, nodeScopes.get(ret)!, visited, inClassHelper),
                 );
+              }
+              if (callee?.kind === k.Identifier && callee.text) {
+                const outBranches: string[][] = [];
+                for (const entry of lookupBindings(scope, callee.text) ?? []) {
+                  if (entry.expr && !visited.has(entry)) {
+                    visited.add(entry);
+                    try {
+                      outBranches.push(
+                        ...collectClassBranches(entry.expr, entry.scope, visited, false),
+                      );
+                    } finally {
+                      visited.delete(entry);
+                    }
+                  }
+                }
+                return outBranches;
               }
               return [];
             }
@@ -1749,9 +1858,13 @@ export function lintTsxSource(
               for (const entry of lookupBindings(scope, cur.text) ?? []) {
                 if (entry.expr && !visited.has(entry)) {
                   visited.add(entry);
-                  outBranches.push(
-                    ...collectClassBranches(entry.expr, entry.scope, visited, inClassHelper),
-                  );
+                  try {
+                    outBranches.push(
+                      ...collectClassBranches(entry.expr, entry.scope, visited, inClassHelper),
+                    );
+                  } finally {
+                    visited.delete(entry);
+                  }
                 }
               }
               return outBranches;

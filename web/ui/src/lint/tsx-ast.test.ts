@@ -1157,7 +1157,8 @@ describe('lintTsxSource', () => {
   it('enforces strictPrimitives rules with zero inline ignore comments or unapproved exemptions', () => {
     const allowed = `
       import { Banner, Card } from '@aerial/ui';
-      export const Clean = ({ onClick }: { onClick: () => void }) => (
+      const SPLIT_VARIANTS = { a: 'bg-surface p-3', b: 'border rounded-lg' };
+      export const Clean = ({ onClick, tone }: { onClick: () => void; tone: string }) => (
         <div className="flex flex-col gap-2">
           <input type="hidden" name="csrf" value="abc" />
           <input type={'HIDDEN'} name="mode" value="x" />
@@ -1176,6 +1177,7 @@ describe('lintTsxSource', () => {
           <span className="px-2 py-0.5 bg-surface-muted" />
           <span className="before:rounded-full before:bg-ok before:size-2" />
           <div className={onClick ? 'bg-surface p-3' : 'border rounded-lg'} />
+          <div className={SPLIT_VARIANTS[tone]} />
           <div role="region" />
         </div>
       );
@@ -1185,9 +1187,19 @@ describe('lintTsxSource', () => {
     ).toEqual([]);
 
     const branchSrc = `
+      import * as UI from '@aerial/ui';
       import { cn } from '@aerial/ui';
       const cardCls = 'rounded-lg border bg-surface p-3';
-      export const Branches = ({ a, b, c, d, e, f, g }: Record<string, boolean>) => {
+      const sharedBg = 'bg-surface p-3';
+      const dynCardKey = 'rounded-lg border p-3';
+      const styles = { card: 'rounded-lg border bg-surface p-3', plain: 'text-sm' };
+      const VARIANTS: Record<string, string> = {
+        plain: 'text-sm',
+        card: 'rounded-lg border bg-surface p-3',
+      };
+      const cardHelper = () => 'rounded-lg border bg-surface p-3';
+      const selfLoop: string = selfLoop ? selfLoop : 'p-1';
+      export const Branches = ({ a, b, c, d, e, f, g, tone }: Record<string, any>) => {
         const memoCls = useMemo(() => (a ? 'bg-surface p-3' : 'bg-transparent'), [a]);
         return (
           <div>
@@ -1195,11 +1207,18 @@ describe('lintTsxSource', () => {
             <div className={cn('bg-surface', { 'rounded-lg border p-3': a })} />
             <div className={\`rounded-lg border \${a ? 'bg-surface p-3' : 'bg-transparent'}\`} />
             <div className={[cardCls, a ? 'gap-2' : 'gap-1']} />
-            <div className={a ? 'rounded-lg border' : 'bg-surface p-3'} />
             <div className={a || 'rounded-lg border bg-surface p-3'} />
             <div className={\`rounded-lg border \${memoCls}\`} />
             <div className={cn(a && 'x1', b && 'x2', c && 'x3', d && 'x4', e && 'x5', f && 'x6', g && 'rounded-lg border bg-surface p-3')} />
             <div className={a ? 'rounded-lg border' + ' bg-surface p-3' : 'p-1'} />
+            <div className={styles.card} />
+            <div className={VARIANTS[tone]} />
+            <div className={cardHelper()} />
+            <div className={['rounded-lg border', 'bg-surface p-3'].filter(Boolean).join(' ')} />
+            <div className={UI.cn('rounded-lg border', a && 'bg-surface p-3')} />
+            <div className={cn('bg-surface', { [dynCardKey]: a })} />
+            <div className={a ? cn(sharedBg, 'x') : cn(sharedBg, 'rounded-lg border')} />
+            <div className={selfLoop} />
           </div>
         );
       };
@@ -1208,7 +1227,7 @@ describe('lintTsxSource', () => {
       lintTsxSource(session, 'app/src/Branches.tsx', branchSrc, { strictPrimitives: true }).filter(
         (v) => v.rule === 'tsx-raw-surface-primitive',
       ),
-    ).toHaveLength(8);
+    ).toHaveLength(15);
 
     const bad = `
       import { Card } from '@aerial/ui';
