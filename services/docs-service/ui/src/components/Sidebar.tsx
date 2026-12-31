@@ -1,4 +1,4 @@
-import { BrandMark, Button, Drawer, Icon, Kbd, Link, Sidebar as UiSidebar, cn } from '@aerial/ui';
+import { BrandMark, Button, Drawer, Icon, Kbd, Link, Sidebar as UiSidebar, Text, cn } from '@aerial/ui';
 import type { SidebarNode } from '../sidebar';
 
 export interface SidebarProps {
@@ -28,8 +28,10 @@ function SidebarNavList({ nodes, activeFilePath, depth, onLinkClick }: NavListPr
         if (node.kind === 'section') {
           return (
             <li key={`section-${depth}-${index}-${node.title}`} className={cn(depth === 0 ? 'pt-3 first:pt-0' : 'pt-1.5')}>
-              <div className="px-2.5 pb-1 text-xs font-semibold tracking-wider text-ink-muted uppercase">
-                {node.title}
+              <div className="px-2.5 pb-1">
+                <Text as="div" size="xs" weight="semibold" tone="muted" uppercase>
+                  {node.title}
+                </Text>
               </div>
               {node.children.length > 0 ? (
                 <SidebarNavList
@@ -110,7 +112,9 @@ function SidebarContent({
           className="mb-3 flex w-full items-center gap-2"
         >
           <BrandMark size="sm" />
-          <span className="truncate font-semibold text-ink">Aerial Docs</span>
+          <Text as="span" size="sm" weight="semibold" truncate>
+            Aerial Docs
+          </Text>
         </Link>
 
         <Button
@@ -140,9 +144,11 @@ function SidebarContent({
             onLinkClick={onLinkClick}
           />
         ) : (
-          <p className="px-2.5 py-2 text-xs text-ink-muted">
-            No sidebar index found.
-          </p>
+          <div className="px-2.5 py-2">
+            <Text size="xs" tone="muted">
+              No sidebar index found.
+            </Text>
+          </div>
         )}
       </nav>
     </div>

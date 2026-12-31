@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Badge, Button, Card, Icon, Progress, Tooltip } from '@aerial/ui';
+import { Badge, Button, Card, Icon, Progress, Text, Tooltip } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
 const STARTUP_STEPS = ['Download', 'Prepare', 'Start'] as const;
@@ -91,7 +91,11 @@ function ElapsedTimer({ startedAt, visible }: ElapsedTimerProps) {
   }, [startedAt, visible]);
 
   const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
-  return <span className="text-xs text-ink-muted tabular-nums">{formatDuration(elapsedSeconds)}</span>;
+  return (
+    <Text as="span" size="xs" tone="muted" tabular>
+      {formatDuration(elapsedSeconds)}
+    </Text>
+  );
 }
 
 export interface ProgressBannerProps {
@@ -208,11 +212,15 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
         </Progress.Track>
       </Progress.Root>
 
-      {metaText ? <div className="min-w-0 truncate text-xs text-ink-muted tabular-nums">{metaText}</div> : null}
+      {metaText ? (
+        <Text as="div" size="xs" tone="muted" tabular truncate className="min-w-0">
+          {metaText}
+        </Text>
+      ) : null}
       {detailText ? (
         <Tooltip.Provider>
           <Tooltip.Root>
-            <Tooltip.Trigger render={<div className="min-w-0 truncate text-xs text-ink-muted" />}>
+            <Tooltip.Trigger render={<Text as="div" size="xs" tone="muted" truncate className="min-w-0" />}>
               {detailText}
             </Tooltip.Trigger>
             <Tooltip.Portal>

@@ -1,4 +1,4 @@
-import { Card, Dialog, SearchInput, Spinner } from '@aerial/ui';
+import { Card, Dialog, SearchInput, Spinner, Text } from '@aerial/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildSearchSnippet, extractSearchText } from '../markdown';
 import { fetchMarkdownFile, formatDocTitle, toDocHash, type SidebarDocLink } from '../sidebar';
@@ -192,19 +192,23 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
 
           <Dialog.Body>
             {indexing && indexedDocs.length === 0 ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-xs text-ink-muted" role="status">
+              <div className="flex items-center justify-center gap-2 py-8" role="status">
                 <Spinner size="sm" />
-                <span>Indexing documentation...</span>
+                <Text as="span" size="xs" tone="muted">
+                  Indexing documentation...
+                </Text>
               </div>
             ) : results.length === 0 ? (
-              <div className="flex min-w-0 items-center gap-2.5 px-3 py-2.5 text-left text-xs text-ink-muted">
+              <div className="flex min-w-0 items-center gap-2.5 px-3 py-2.5 text-left">
                 <div className="min-w-0 flex-1 space-y-1">
-                  <div className="text-xs font-semibold text-ink">No matching documents</div>
-                  <p className="text-xs leading-5 text-ink-muted">
+                  <Text as="div" size="xs" weight="semibold">
+                    No matching documents
+                  </Text>
+                  <Text size="xs" tone="muted">
                     {query.trim()
                       ? `No results found for "${query.trim()}".`
                       : 'No documentation pages are available to search.'}
-                  </p>
+                  </Text>
                 </div>
               </div>
             ) : (
@@ -226,9 +230,9 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                         }
                       >
                         <div className="flex items-center gap-2">
-                          <span className="min-w-0 truncate text-sm font-medium text-ink">
+                          <Text as="span" size="sm" weight="medium" truncate className="min-w-0">
                             {hit.doc.title}
-                          </span>
+                          </Text>
                           {hit.doc.section ? (
                             <span className="shrink-0 rounded border border-border bg-surface-elevated px-1.5 py-0.5 text-xs font-medium text-ink-muted">
                               {hit.doc.section}
@@ -236,9 +240,9 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                           ) : null}
                         </div>
                         {hit.snippet ? (
-                          <p className="line-clamp-2 text-xs leading-4 text-ink-muted">
+                          <Text size="xs" tone="muted" className="line-clamp-2">
                             {hit.snippet}
-                          </p>
+                          </Text>
                         ) : null}
                       </Card>
                     </li>

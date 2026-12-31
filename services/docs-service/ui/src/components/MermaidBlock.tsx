@@ -9,6 +9,7 @@ import {
   Icon,
   renderMermaidSvg,
   Spinner,
+  Text,
   type ResolvedAerialTheme,
 } from '@aerial/ui';
 import DOMPurify from 'dompurify';
@@ -68,9 +69,9 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
   return (
     <Card padding="none" role="figure" aria-label="Mermaid diagram" className="my-5">
       <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-elevated px-3.5 py-2">
-        <span className="font-mono text-xs font-semibold tracking-wider text-ink-muted uppercase">
+        <Text as="span" size="xs" weight="semibold" tone="muted" mono uppercase>
           mermaid
-        </span>
+        </Text>
         <div className="flex items-center gap-1.5">
           <CopyButton
             value={code}
@@ -92,9 +93,11 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
 
       <div className="p-4">
         {state.status === 'loading' ? (
-          <div className="flex items-center justify-center gap-2 py-8 text-xs text-ink-muted" role="status">
+          <div className="flex items-center justify-center gap-2 py-8" role="status">
             <Spinner size="sm" />
-            <span>Rendering diagram...</span>
+            <Text as="span" size="xs" tone="muted">
+              Rendering diagram...
+            </Text>
           </div>
         ) : state.status === 'error' ? (
           <div className="space-y-3">

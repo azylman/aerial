@@ -1,4 +1,4 @@
-import { AppHeader, Badge, Banner, Button, Icon, ThemeToggle } from '@aerial/ui';
+import { AppHeader, Badge, Banner, Button, Heading, Icon, Text, ThemeToggle } from '@aerial/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
@@ -172,13 +172,17 @@ export function ShellView({ slug }: ShellViewProps) {
 
           {detail ? (
             <>
-              <h1 className="min-w-0 truncate text-sm font-semibold text-ink">{detail.title}</h1>
+              <Heading level={1} size="sm" truncate className="min-w-0">
+                {detail.title}
+              </Heading>
               <Badge tone="info" size="sm" className="hidden sm:inline-flex">
                 {detail.slug}
               </Badge>
             </>
           ) : (
-            <h1 className="min-w-0 truncate text-sm font-semibold text-ink">{slug}</h1>
+            <Heading level={1} size="sm" truncate className="min-w-0">
+              {slug}
+            </Heading>
           )}
 
           <div className="flex-1" />
@@ -207,8 +211,10 @@ export function ShellView({ slug }: ShellViewProps) {
       ) : null}
 
       {state.status === 'loading' ? (
-        <div role="status" aria-live="polite" className="flex flex-1 items-center justify-center p-6 text-sm text-ink-muted">
-          Loading preview...
+        <div role="status" aria-live="polite" className="flex flex-1 items-center justify-center p-6">
+          <Text as="span" size="sm" tone="muted">
+            Loading preview...
+          </Text>
         </div>
       ) : null}
 

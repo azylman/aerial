@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { AppHeader, Badge, Banner, Button, Card, Icon, IconBadge, Kbd, Spinner, StatusDot, cn } from '@aerial/ui';
+import { AppHeader, Badge, Banner, Button, Card, Heading, Icon, IconBadge, Kbd, Spinner, StatusDot, Text, cn } from '@aerial/ui';
 import aerialLogoTile from './assets/aerial-logo-tile.svg';
 import { defaultDesktopBridge } from './bridge';
 import { ProgressBanner } from './components/ProgressBanner';
@@ -120,10 +120,12 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
       <div className="flex w-full items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           {LOGO_ICON}
-          <h1 className="m-0 text-sm font-semibold tracking-tight">Aerial</h1>
+          <Heading level={1} size="sm" className="m-0">
+            Aerial
+          </Heading>
         </div>
         <span
-          className="inline-flex shrink-0 items-center gap-1.5 py-0.5 text-xs font-medium text-ink-muted"
+          className="inline-flex shrink-0 items-center gap-1.5 py-0.5"
           data-state={badgeState}
           role="status"
         >
@@ -138,7 +140,9 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
                     : 'neutral'
             }
           />
-          <span>{badgeLabel}</span>
+          <Text as="span" size="xs" weight="medium" tone="muted">
+            {badgeLabel}
+          </Text>
         </span>
       </div>
     </AppHeader>
@@ -652,9 +656,9 @@ export function App({
           onDismiss={() => setUpdateDismissed(true)}
         >
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs leading-snug text-ink-muted">
+            <Text as="span" size="xs" tone="muted">
               {updateBannerItems.join(' · ')}
-            </span>
+            </Text>
             <div className="flex flex-wrap items-center gap-1.5">
               {allUpdates.any_cluster ? (
                 <Button
@@ -765,9 +769,9 @@ export function App({
                   ))}
                 </ol>
               </nav>
-              <p className="m-0 text-xs leading-normal text-ink-muted">
+              <Text size="xs" tone="muted" className="m-0">
                 Downloads the local runtime once (~2–5 min)
-              </p>
+              </Text>
               <Button
                 variant="primary"
                 size="sm"
@@ -818,10 +822,12 @@ export function App({
                         </span>
                       </div>
                       <div className="flex min-w-0 flex-col gap-px">
-                        <span className="truncate text-sm font-semibold text-ink">Console</span>
-                        <span className="truncate text-xs font-normal text-ink-muted">
+                        <Text as="span" size="sm" weight="semibold" truncate>
+                          Console
+                        </Text>
+                        <Text as="span" size="xs" tone="muted" truncate>
                           Open dashboard
-                        </span>
+                        </Text>
                       </div>
                     </Card>
                     {hasDiscordLink ? (
@@ -851,12 +857,12 @@ export function App({
                           </span>
                         </div>
                         <div className="flex min-w-0 flex-col gap-px">
-                          <span className="truncate text-sm font-semibold text-ink">
+                          <Text as="span" size="sm" weight="semibold" truncate>
                             Discord
-                          </span>
-                          <span className="truncate text-xs font-normal text-ink-muted">
+                          </Text>
+                          <Text as="span" size="xs" tone="muted" truncate>
                             {discordSubtitle}
-                          </span>
+                          </Text>
                         </div>
                       </Card>
                     ) : null}
@@ -879,13 +885,13 @@ export function App({
                         <IconBadge tone="ok" size="sm" aria-hidden="true">
                           {PLUG_ICON}
                         </IconBadge>
-                        <span className="truncate text-sm font-medium text-ink">
+                        <Text as="span" size="sm" weight="medium" truncate>
                           Connections
-                        </span>
+                        </Text>
                       </span>
-                      <span className="shrink-0 text-xs font-medium text-ink-muted" aria-hidden="true">
+                      <Text as="span" size="xs" weight="medium" tone="muted" className="shrink-0" aria-hidden="true">
                         Manage ›
-                      </span>
+                      </Text>
                     </div>
                   </Card>
                 </>
@@ -910,9 +916,9 @@ export function App({
                       ))}
                     </ol>
                   </nav>
-                  <p className="m-0 text-xs leading-normal text-ink-muted">
+                  <Text size="xs" tone="muted" className="m-0">
                     Connect Discord, AI keys &amp; persona in your browser
-                  </p>
+                  </Text>
                   <Button
                     variant="primary"
                     size="sm"
