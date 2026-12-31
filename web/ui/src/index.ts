@@ -315,6 +315,24 @@ export {
   type InlineCodeProps,
 } from './components/CodeBlock/CodeBlock';
 export {
+  Heading,
+  type HeadingAlign,
+  type HeadingAs,
+  type HeadingLevel,
+  type HeadingProps,
+  type HeadingSize,
+  type HeadingTone,
+} from './components/Heading/Heading';
+export {
+  Text,
+  type TextAlign,
+  type TextAs,
+  type TextProps,
+  type TextSize,
+  type TextTone,
+  type TextWeight,
+} from './components/Text/Text';
+export {
   Icon,
   ICON_NAMES,
   MaskIcon,
