@@ -35,8 +35,8 @@
     --ae-media-ink: #ffffff;
     --ae-media-ink-rgb: 255 255 255;
     /* Catppuccin Mocha (Mauve) (dark) */
-    --ae-dark-canvas: #11111b;
-    --ae-dark-surface: #252538;
+    --ae-dark-canvas: #181825;
+    --ae-dark-surface: #262738;
     --ae-dark-surface-elevated: #313244;
     /* Translucent hairline blends over canvas/surface/elevated layers; -rgb twin is the opaque Surface1 fallback. */
     --ae-dark-border: rgba(205, 214, 244, 0.13);
@@ -52,8 +52,8 @@
     --ae-dark-yellow: #f9e2af;
     --ae-dark-red: #f38ba8;
 
-    --ae-dark-canvas-rgb: 17 17 27;
-    --ae-dark-surface-rgb: 37 37 56;
+    --ae-dark-canvas-rgb: 24 24 37;
+    --ae-dark-surface-rgb: 38 39 56;
     --ae-dark-surface-elevated-rgb: 49 50 68;
     /* Opaque Surface1 twin keeps rgb(var(--ae-border-rgb) / a) symmetric with light mode (not 255 255 255). */
     --ae-dark-border-rgb: 69 71 90;
