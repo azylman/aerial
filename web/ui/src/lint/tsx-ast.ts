@@ -196,8 +196,7 @@ const ARBITRARY_SPACING_RE =
   /^-?(?:gap(?:-[xy])?|p[xytrblse]?|m[xytrblse]?)-\[[^\]]+\]$/;
 const ARBITRARY_INSET_RE =
   /^-?(?:top|bottom|left|right|inset(?:-[xy])?|start|end)-\[([^\]]+)\]$/;
-const FIXED_INSET_LENGTH_RE =
-  /^[+-]?(?:\d+\.?\d*|\.\d+)(?:px|rem|em)(?:_[+-]?(?:\d+\.?\d*|\.\d+)(?:px|rem|em))*$/i;
+const FIXED_INSET_LENGTH_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em)$/i;
 const ARBITRARY_Z_INDEX_RE = /^-?z-\[[^\]]+\]$/;
 const ARBITRARY_MOTION_RE = /^(?:duration|animate|ease)-\[[^\]]+\]$/;
 const MOTION_UTILITY_RE = /^(?:transition(?:-[a-z0-9-]+)?|animate-[a-z0-9-]+)$/;
@@ -823,7 +822,8 @@ export function isArbitraryInset(rawToken: string): boolean {
   const { base } = splitTailwindVariants(rawToken.trim());
   const match = ARBITRARY_INSET_RE.exec(base);
   if (!match) return false;
-  return FIXED_INSET_LENGTH_RE.test(match[1]!.trim());
+  const parts = match[1]!.trim().split('_');
+  return parts.length > 0 && parts.every((part) => FIXED_INSET_LENGTH_RE.test(part));
 }
 
 export function isArbitraryZIndex(rawToken: string): boolean {
