@@ -47,9 +47,9 @@ const selectScheduleCount = (s: ConsoleState): number => selectCrons(s).length +
 
 const SUMMARY_CARD_CLASS =
   'gap-0 transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
-const SUMMARY_LABEL_CLASS = 'mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
-const SUMMARY_VALUE_CLASS = 'font-sans text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums';
-const SUMMARY_SUB_CLASS = 'mt-[0.4rem] block text-[0.7rem] text-ink-muted';
+const SUMMARY_LABEL_CLASS = 'mb-2 block text-xs font-bold tracking-wider text-ink-muted';
+const SUMMARY_VALUE_CLASS = 'font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums';
+const SUMMARY_SUB_CLASS = 'mt-[0.4rem] block text-xs text-ink-muted';
 
 /**
  * Lifecycle of the schedules list (fetchSchedules): skeleton until the first answer, the error
@@ -185,7 +185,7 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
           {pill.label}{' '}
           <span
             className={cn(
-              'rounded-lg px-1.5 py-px text-[0.65rem] tabular-nums',
+              'rounded-lg px-1.5 py-px text-xs tabular-nums',
               pill.id === filter ? 'bg-glass-inset text-inherit' : 'bg-surface-muted text-inherit',
             )}
           >
@@ -241,10 +241,10 @@ function SchedulesError({ message, onRetry }: { readonly message: string; readon
       role="alert"
       className="col-span-full rounded-xl border border-danger bg-danger-soft px-6 py-10 text-center shadow-glass-sm"
     >
-      <h3 className="mb-2 font-sans text-[1.25rem] tracking-[0.5px] text-danger">
+      <h3 className="mb-2 font-sans text-xl tracking-wide text-danger">
         <Glyph name="bolt" /> Unable to reach scheduler
       </h3>
-      <p className="mb-6 text-[0.85rem] text-ink-muted">{message}</p>
+      <p className="mb-6 text-sm text-ink-muted">{message}</p>
       <Button
         variant="secondary"
         size="sm"
@@ -285,10 +285,10 @@ const ScheduleGrid = memo(function ScheduleGrid({ phase, crons, oneShots, onRetr
       <EmptyState
         variant="dashed"
         size="md"
-        icon={<span className="mb-[0.6rem] inline-flex text-[1.6rem]"><Glyph name="timer" /></span>}
+        icon={<span className="mb-[0.6rem] inline-flex text-2xl"><Glyph name="timer" /></span>}
         title={<span className="font-bold text-ink">No scheduled routines match your filters</span>}
         description={
-          <span className="mt-1.5 block text-[0.75rem] text-ink-muted">
+          <span className="mt-1.5 block text-xs text-ink-muted">
             Try adjusting your keyword filter or switching category pills.
           </span>
         }
@@ -327,10 +327,10 @@ const RunsList = memo(function RunsList({ runs }: { readonly runs: readonly Sche
         <EmptyState
           variant="dashed"
           size="md"
-          icon={<span className="mb-[0.6rem] inline-flex text-[1.6rem]"><Glyph name="clipboard" /></span>}
+          icon={<span className="mb-[0.6rem] inline-flex text-2xl"><Glyph name="clipboard" /></span>}
           title={<span className="font-bold text-ink">No recent execution runs</span>}
           description={
-            <span className="mt-1.5 block text-[0.75rem] text-ink-muted">
+            <span className="mt-1.5 block text-xs text-ink-muted">
               Schedule execution history and outcome logs will appear here.
             </span>
           }
@@ -401,10 +401,10 @@ const SectionTitle = memo(function SectionTitle({
 }) {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="text-[1.1rem]">
+      <span className="text-lg">
         <Icon name={icon} />
       </span>
-      <h2 className="font-sans text-[1.1rem] font-bold tracking-[0.5px] text-ink">
+      <h2 className="font-sans text-lg font-bold tracking-wide text-ink">
         {title}
       </h2>
     </div>
@@ -458,7 +458,7 @@ export default function SchedulesView() {
 
       <SchedulePills filter={filter} onSelect={setFilter} />
 
-      <div className="mb-3 flex items-center justify-between px-1 font-mono text-[0.72rem] text-ink-muted">
+      <div className="mb-3 flex items-center justify-between px-1 font-mono text-xs text-ink-muted">
         <span>
           {resultsLabel(
             phase === 'ready' || phase === 'stale',
@@ -471,7 +471,7 @@ export default function SchedulesView() {
 
       {showsGrid(filter) ? (
         <section className="schedules-grid-section mb-10">
-          <div className="mb-4 flex items-center justify-between border-b-[0.5px] border-glass-hairline pb-2">
+          <div className="mb-4 flex items-center justify-between border-b border-glass-hairline pb-2">
             <SectionTitle icon="alarm" title="Active Scheduled Routines" />
             <ActiveBadge />
           </div>
@@ -481,7 +481,7 @@ export default function SchedulesView() {
 
       {showsRuns(filter) ? (
         <section className="runs-feed-section mb-10">
-          <div className="mb-4 flex items-center justify-between border-b-[0.5px] border-glass-hairline pb-2">
+          <div className="mb-4 flex items-center justify-between border-b border-glass-hairline pb-2">
             <SectionTitle icon="clipboard" title="Execution Run Audit Log" />
             <Badge
               tone="neutral"

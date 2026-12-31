@@ -74,17 +74,17 @@ function MetricCard({ label, value, sub, id, tone = 'default' }: {
       className="gap-0 transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     >
       <div className="card-glow" />
-      <span className="mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted">{label}</span>{' '}
+      <span className="mb-2 block text-xs font-bold tracking-wider text-ink-muted">{label}</span>{' '}
       <span
         className={cn(
-          'font-sans text-[1.6rem] font-extrabold tracking-[0.5px] tabular-nums',
+          'font-sans text-2xl font-extrabold tracking-wide tabular-nums',
           tone === 'ok' ? 'text-ok' : 'text-ink',
         )}
         id={id}
       >
         {value}
       </span>{' '}
-      <span className="mt-[0.4rem] block text-[0.7rem] text-ink-muted">{sub}</span>
+      <span className="mt-[0.4rem] block text-xs text-ink-muted">{sub}</span>
     </Card>
   );
 }
@@ -214,7 +214,7 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
           <span
             data-slot="pill-count"
             className={cn(
-              'rounded-lg px-1.5 py-px text-[0.65rem] tabular-nums',
+              'rounded-lg px-1.5 py-px text-xs tabular-nums',
               pill === filter ? 'bg-glass-inset text-inherit' : 'bg-surface-muted text-inherit',
             )}
           >
@@ -335,7 +335,7 @@ export default function BuildsView() {
 
       <BuildsPills index={index} filter={filter} onSelect={setFilter} />
 
-      <div className="mb-3 flex items-center justify-between px-1 font-mono text-[0.72rem] text-ink-muted">
+      <div className="mb-3 flex items-center justify-between px-1 font-mono text-xs text-ink-muted">
         <span id="builds-results-count">{resultsLabel(visible.length, index.length)}</span>
         <span className="opacity-70">Press Esc to clear search</span>
       </div>

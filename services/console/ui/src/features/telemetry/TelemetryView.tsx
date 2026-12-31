@@ -31,10 +31,10 @@ const EMPTY_ONE_SHOTS: readonly OneShotSchedule[] = Object.freeze([]);
 const BENTO_CELL_CLASS = 'mb-0 box-border gap-0 motion-reduce:transition-none';
 
 const SECTION_HEADER_CLASS =
-  'section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b-[0.5px] border-glass-hairline pb-2';
+  'section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-glass-hairline pb-2';
 
 const SECTION_TITLE_CLASS = 'flex min-w-0 items-center gap-[0.6rem]';
-const SECTION_HEADING_CLASS = 'font-sans text-[1.1rem] font-bold tracking-[0.5px] text-ink';
+const SECTION_HEADING_CLASS = 'font-sans text-lg font-bold tracking-wide text-ink';
 const SECTION_ACTIONS_CLASS = 'section-header-actions flex shrink-0 items-center gap-2';
 
 const EXPAND_BTN_CLASS = 'task-inspect-btn expand-tasks-btn gap-[0.35rem]';
@@ -48,12 +48,12 @@ const OVERVIEW_STATUS_TONE: Readonly<Record<string, BadgeTone>> = {
 };
 
 const OVERVIEW_LOADING_CLASS =
-  'overview-build-loading box-border flex items-center justify-center gap-2 rounded-md border border-dashed border-border bg-surface-elevated px-4 py-[0.85rem] text-center font-mono text-[0.8rem] text-ink-muted';
+  'overview-build-loading box-border flex items-center justify-center gap-2 rounded-md border border-dashed border-border bg-surface-elevated px-4 py-[0.85rem] text-center font-mono text-sm text-ink-muted';
 
 const OVERVIEW_EMPTY_CLASS = 'overview-build-empty';
 
 const OVERVIEW_ERROR_CLASS =
-  'overview-build-error box-border rounded-md border border-dashed border-danger-border bg-danger-soft px-4 py-[0.85rem] text-center font-mono text-[0.8rem] text-danger';
+  'overview-build-error box-border rounded-md border border-dashed border-danger-border bg-danger-soft px-4 py-[0.85rem] text-center font-mono text-sm text-danger';
 
 const OVERVIEW_IDLE_CLASS = 'overview-idle-row';
 
@@ -75,7 +75,7 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconClassName }: KpiCard
       className="overview-kpi-card gap-2.5 motion-reduce:transition-none"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="min-w-0 truncate font-mono text-[0.7rem] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+        <span className="min-w-0 truncate font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
           {label}
         </span>
         <span
@@ -87,10 +87,10 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconClassName }: KpiCard
           <Icon name={icon} size={13} />
         </span>
       </div>
-      <div className="overview-kpi-value font-mono text-[1.75rem] font-bold leading-none text-ink tabular-nums">
+      <div className="overview-kpi-value font-mono text-2xl font-bold leading-none text-ink tabular-nums">
         {value}
       </div>
-      <div className="overview-kpi-sub truncate font-mono text-[0.72rem] text-ink-muted tabular-nums">
+      <div className="overview-kpi-sub truncate font-mono text-xs text-ink-muted tabular-nums">
         {sublabel}
       </div>
     </Card>
@@ -231,7 +231,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
     >
       <div className={SECTION_HEADER_CLASS}>
         <div className={SECTION_TITLE_CLASS}>
-          <span className="text-[1.1rem]">
+          <span className="text-lg">
             <Icon name="wrench" />
           </span>
           <h2 className={SECTION_HEADING_CLASS}>Vanadis Build Pipeline</h2>
@@ -263,7 +263,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
           <EmptyState
             variant="dashed"
             size="sm"
-            description={<span className="text-[0.85rem] text-ink-muted">No active or queued builds</span>}
+            description={<span className="text-sm text-ink-muted">No active or queued builds</span>}
             className={OVERVIEW_IDLE_CLASS}
           />
         ) : (
@@ -301,7 +301,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                     <Accordion.Trigger className="overview-build-header gap-2">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                         <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
-                          <span className="overview-row-title truncate font-sans text-[0.85rem] font-bold text-ink">
+                          <span className="overview-row-title truncate font-sans text-sm font-bold text-ink">
                             {build.title || `Build #${build.id}`}
                           </span>
                         </div>
@@ -313,7 +313,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                           >
                             {badge.label}
                           </Badge>
-                          <span className="overview-chunk-progress whitespace-nowrap font-mono text-[0.72rem] text-ink-muted tabular-nums">
+                          <span className="overview-chunk-progress whitespace-nowrap font-mono text-xs text-ink-muted tabular-nums">
                             {stats.completed}/{stats.total} done{stats.running > 0 ? ` · ${stats.running} active` : ''}
                           </span>
                         </div>
@@ -334,7 +334,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                         <EmptyState
                           variant="dashed"
                           size="sm"
-                          description={<span className="text-[0.8rem] text-ink-muted">No chunks registered</span>}
+                          description={<span className="text-sm text-ink-muted">No chunks registered</span>}
                           className={OVERVIEW_EMPTY_CLASS}
                         />
                       )}
@@ -405,7 +405,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
     >
       <div className={SECTION_HEADER_CLASS}>
         <div className={SECTION_TITLE_CLASS}>
-          <span className="text-[1.1rem]">
+          <span className="text-lg">
             <Icon name="alarm" />
           </span>
           <h2 className={SECTION_HEADING_CLASS}>Upcoming Schedules</h2>
@@ -424,7 +424,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
           <EmptyState
             variant="dashed"
             size="sm"
-            description={<span className="text-[0.85rem] text-ink-muted">No upcoming schedules</span>}
+            description={<span className="text-sm text-ink-muted">No upcoming schedules</span>}
             className={OVERVIEW_IDLE_CLASS}
           />
         ) : (
@@ -449,16 +449,16 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                     <Accordion.Trigger className="overview-schedule-header gap-2">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                         <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
-                          <span className="overview-row-title truncate font-sans text-[0.85rem] font-bold text-ink">
+                          <span className="overview-row-title truncate font-sans text-sm font-bold text-ink">
                             {item.title}
                           </span>
                         </div>
                         <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-                          <span className="overview-cron-expr whitespace-nowrap rounded-sm border border-info-border bg-info-soft px-1.5 py-0.5 font-mono text-[0.75rem] text-info">
+                          <span className="overview-cron-expr whitespace-nowrap rounded-sm border border-info-border bg-info-soft px-1.5 py-0.5 font-mono text-xs text-info">
                             {item.expr}
                           </span>
                           {item.desc ? (
-                            <span className="overview-cron-desc max-w-[180px] truncate text-[0.75rem] text-ink-muted max-md:hidden">
+                            <span className="overview-cron-desc max-w-[180px] truncate text-xs text-ink-muted max-md:hidden">
                               {item.desc}
                             </span>
                           ) : null}
@@ -467,11 +467,11 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                     </Accordion.Trigger>
                   </Accordion.Header>
                   <Accordion.Panel className="overflow-visible transition-none">
-                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-md border border-glass-hairline border-l-[3px] border-l-accent bg-surface-elevated px-[0.85rem] py-[0.65rem]">
-                      <span className="overview-schedule-prompt-label font-mono text-[0.65rem] font-bold tracking-[0.5px] text-ink-muted">
+                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-md border border-glass-hairline border-l-4 border-l-accent bg-surface-elevated px-[0.85rem] py-[0.65rem]">
+                      <span className="overview-schedule-prompt-label font-mono text-xs font-bold tracking-wide text-ink-muted">
                         PROMPT DIRECTIVE
                       </span>
-                      <div className="overview-schedule-prompt-body break-words whitespace-pre-wrap font-mono text-[0.8rem] leading-[1.45] text-ink">
+                      <div className="overview-schedule-prompt-body break-words whitespace-pre-wrap font-mono text-sm leading-normal text-ink">
                         {item.prompt}
                       </div>
                     </div>
@@ -516,7 +516,7 @@ export default function TelemetryView() {
           >
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
-                <span className="text-[1.1rem]">
+                <span className="text-lg">
                   <Icon name="bolt" />
                 </span>
                 <h2 className={SECTION_HEADING_CLASS}>Cluster Service Matrix</h2>
@@ -535,7 +535,7 @@ export default function TelemetryView() {
           >
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
-                <span className="text-[1.1rem]">
+                <span className="text-lg">
                   <Icon name="rocket" />
                 </span>
                 <h2 className={SECTION_HEADING_CLASS}>Deployment Pipeline</h2>
@@ -559,7 +559,7 @@ export default function TelemetryView() {
           >
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
-                <span className="text-[1.1rem]">
+                <span className="text-lg">
                   <Icon name="bolt" />
                 </span>
                 <h2 className={SECTION_HEADING_CLASS}>Active Agent Turns</h2>

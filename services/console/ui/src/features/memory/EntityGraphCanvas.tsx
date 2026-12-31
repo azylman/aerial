@@ -417,7 +417,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
             <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
           </svg>
         </Toolbar.Button>
-        <span className="entity-graph-zoom-readout min-w-[3.1rem] px-[0.35rem] text-right text-[0.74rem] font-bold text-ink-muted tabular-nums" aria-live="polite">
+        <span className="entity-graph-zoom-readout min-w-[3.1rem] px-[0.35rem] text-right text-xs font-bold text-ink-muted tabular-nums" aria-live="polite">
           {zoomPercent}%
         </span>
       </Toolbar.Root>
@@ -491,7 +491,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                         y={edge.labelY - 6}
                         textAnchor="middle"
                         className={cn(
-                          'entity-edge-label pointer-events-none text-[11px]',
+                          'entity-edge-label pointer-events-none text-xs',
                           isHighlighted ? 'fill-ink font-bold' : 'fill-ink-muted font-semibold',
                         )}
                       >
@@ -559,14 +559,14 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                     <text
                       x={22}
                       y={27}
-                      className="entity-node-title pointer-events-none fill-ink text-[13px] font-bold"
+                      className="entity-node-title pointer-events-none fill-ink text-sm font-bold"
                     >
                       {truncateLabel(entity.canonical_name, 20)}
                     </text>
                     <text
                       x={22}
                       y={46}
-                      className="entity-node-meta pointer-events-none fill-ink-muted text-[10px] font-bold tracking-[0.04em] tabular-nums"
+                      className="entity-node-meta pointer-events-none fill-ink-muted text-xs font-bold tracking-wide tabular-nums"
                     >
                       {entity.kind.toUpperCase()} · {entity.facts.length} {entity.facts.length === 1 ? 'FACT' : 'FACTS'}
                     </text>

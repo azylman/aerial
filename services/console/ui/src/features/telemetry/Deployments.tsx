@@ -88,7 +88,7 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
   return (
     <span
       className={`${chip.className} ${cn(
-        'relative inline-flex min-h-[24px] cursor-pointer touch-manipulation select-none items-center gap-1 rounded-sm px-2 py-[3px] text-[0.62rem] font-bold uppercase tracking-[0.5px] transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:shadow-glass-sm after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\'] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+        'relative inline-flex min-h-[24px] cursor-pointer touch-manipulation select-none items-center gap-1 rounded-sm px-2 py-[3px] text-xs font-bold uppercase tracking-wide transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:shadow-glass-sm after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\'] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
         CHIP_CLASS[styleKey],
       )}`}
       role="button"
@@ -115,17 +115,17 @@ function StepPanel({ step }: { readonly step: StepModel }) {
       )}`}
     >
       <div className="step-header flex items-center justify-between">
-        <span className="step-icon text-[1.1rem]">{step.icon}</span>
+        <span className="step-icon text-lg">{step.icon}</span>
         <span
           className={cn(
-            'step-status-badge text-[0.65rem] font-extrabold tracking-[0.5px]',
+            'step-status-badge text-xs font-extrabold tracking-wide',
             STEP_STATUS_CLASS[statusKey],
           )}
         >
           <Glyph name={step.statusIcon} /> {step.statusText}
         </span>
       </div>
-      <div className="step-name text-[0.75rem] font-bold leading-[1.2] text-ink">{step.name}</div>
+      <div className="step-name text-xs font-bold leading-tight text-ink">{step.name}</div>
       {step.chips.length === 0 ? null : (
         <div className="matrix-chips-container mt-1.5 flex flex-wrap gap-1">
           {step.chips.map((chip) => (
@@ -153,14 +153,14 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
         <div className="deploy-target flex min-w-0 flex-wrap items-center gap-[0.6rem]">
           {m.repo === null ? null : (
             <span
-              className="deploy-repo-badge inline-flex max-w-[180px] items-center gap-1 overflow-hidden text-ellipsis whitespace-nowrap rounded-sm border border-info-border bg-info-soft px-2 py-0.5 font-mono text-[0.78rem] font-bold text-info max-md:max-w-[130px]"
+              className="deploy-repo-badge inline-flex max-w-[180px] items-center gap-1 overflow-hidden text-ellipsis whitespace-nowrap rounded-sm border border-info-border bg-info-soft px-2 py-0.5 font-mono text-xs font-bold text-info max-md:max-w-[130px]"
               title={`Repository: ${m.repo}`}
             >
               <Glyph name="package" /> {m.repo}
             </span>
           )}
           {m.commitUrl === null ? (
-            <span className="deploy-commit rounded-sm border border-accent-border bg-accent-soft px-2 py-0.5 text-[0.8rem] text-accent">
+            <span className="deploy-commit rounded-sm border border-accent-border bg-accent-soft px-2 py-0.5 text-sm text-accent">
               {m.commit}
             </span>
           ) : (
@@ -168,7 +168,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
               href={m.commitUrl}
               target="_blank"
               rel="noopener"
-              className="deploy-commit-link inline-flex items-center gap-1 rounded-sm border border-accent-border bg-accent-soft px-2 py-0.5 text-[0.8rem] font-bold text-accent no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-accent hover:bg-accent-soft hover:text-ink motion-reduce:transition-none"
+              className="deploy-commit-link inline-flex items-center gap-1 rounded-sm border border-accent-border bg-accent-soft px-2 py-0.5 text-sm font-bold text-accent no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-accent hover:bg-accent-soft hover:text-ink motion-reduce:transition-none"
               title="View commit on GitHub"
             >
               {m.commit} ↗
@@ -176,7 +176,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           )}
           {m.commitTime === null ? null : (
             <span
-              className="deploy-commit-time inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-glass-hairline bg-surface-elevated px-[7px] py-0.5 font-mono text-[0.75rem] text-ink-muted"
+              className="deploy-commit-time inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-glass-hairline bg-surface-elevated px-[7px] py-0.5 font-mono text-xs text-ink-muted"
               title={`Committed: ${m.commitTime.iso}`}
             >
               <Glyph name="clock" /> {m.commitTime.text}
@@ -187,7 +187,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
               href={m.runUrl}
               target="_blank"
               rel="noopener"
-              className="deploy-run-link inline-flex items-center gap-1 rounded-sm border border-warn-border bg-warn-soft px-2 py-0.5 text-[0.75rem] font-bold text-warn no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-warn hover:bg-warn-soft hover:text-ink motion-reduce:transition-none"
+              className="deploy-run-link inline-flex items-center gap-1 rounded-sm border border-warn-border bg-warn-soft px-2 py-0.5 text-xs font-bold text-warn no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-warn hover:bg-warn-soft hover:text-ink motion-reduce:transition-none"
               title="Open GitHub Actions Run"
             >
               RUN LOGS ↗
@@ -198,7 +198,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           {m.timerStart === null ? null : <TimerBadge startedAt={m.timerStart} />}
           <span
             className={`${m.badgeClass} ${cn(
-              'rounded-sm border px-[0.8rem] py-[0.3rem] text-[0.75rem] font-extrabold tracking-[0.5px]',
+              'rounded-sm border px-[0.8rem] py-[0.3rem] text-xs font-extrabold tracking-wide',
               STAGE_BADGE_CLASS[badgeKey],
             )}`}
           >
@@ -229,7 +229,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           />
         </Progress.Track>
       </Progress.Root>
-      <div className="deploy-footer flex justify-between text-[0.75rem] text-ink-muted tabular-nums">
+      <div className="deploy-footer flex justify-between text-xs text-ink-muted tabular-nums">
         <span>{m.footer}</span>
         <span>STARTED: {m.started}</span>
       </div>
@@ -244,7 +244,7 @@ export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { read
   return (
     <div
       className={`${m.className} ${cn(
-        'mb-2 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-glass-hairline bg-glass-card px-3.5 py-2 text-[0.8rem] transition-[background-color,border-color,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent-border hover:bg-surface-elevated motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+        'mb-2 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-glass-hairline bg-glass-card px-3.5 py-2 text-sm transition-[background-color,border-color,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent-border hover:bg-surface-elevated motion-reduce:transition-none motion-reduce:hover:translate-y-0',
         COMPACT_STAGE_CLASS[stageKey],
       )}`}
     >
@@ -254,13 +254,13 @@ export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { read
       <span className="compact-title min-w-0 flex-1 truncate text-ink-muted">{m.title}</span>
       <span
         className={`${m.badgeClass} ${cn(
-          'rounded-sm px-2 py-0.5 text-[0.7rem] font-bold uppercase tracking-[0.5px]',
+          'rounded-sm px-2 py-0.5 text-xs font-bold uppercase tracking-wide',
           COMPACT_BADGE_CLASS[badgeKey],
         )}`}
       >
         <GlyphText icon={m.badgeIcon} text={m.badgeText} />
       </span>
-      <span className="compact-toggle text-[0.85rem] text-ink-muted">▾</span>
+      <span className="compact-toggle text-sm text-ink-muted">▾</span>
     </div>
   );
 });
