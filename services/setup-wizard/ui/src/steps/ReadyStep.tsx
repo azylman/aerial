@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Icon, IconBadge, Link } from '@aerial/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBanner } from '../components/StatusBanner';
 import {
@@ -57,39 +57,15 @@ type RoutinesState =
   | { kind: 'active' }
   | { kind: 'error'; message: string };
 
-const READY_HERO_ICON = (
-  <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M20 6L9 17l-5-5" />
-  </svg>
-);
+const READY_HERO_ICON = <Icon name="check" size={34} strokeWidth={1.75} />;
 
-const ITEM_CHECK_ICON = (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M20 6L9 17l-5-5" />
-  </svg>
-);
+const ITEM_CHECK_ICON = <Icon name="check" size={14} strokeWidth={1.75} />;
 
-const ITEM_OPTIONAL_ICON = (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx="12" cy="12" r="9" />
-  </svg>
-);
+const ITEM_OPTIONAL_ICON = <Icon name="circle" size={14} strokeWidth={1.75} />;
 
-const ITEM_ERROR_ICON = (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 8v4" />
-    <path d="M12 16h.01" />
-  </svg>
-);
+const ITEM_ERROR_ICON = <Icon name="x-circle" size={14} strokeWidth={1.75} />;
 
-const TIP_INFO_ICON = (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx="12" cy="12" r="10" />
-    <path d="M12 16v-4" />
-    <path d="M12 8h.01" />
-  </svg>
-);
+const TIP_INFO_ICON = <Icon name="info" size={16} strokeWidth={1.75} />;
 
 function getErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Unexpected error';
@@ -382,12 +358,9 @@ export default function ReadyStep() {
     <section aria-labelledby="step-ready-heading">
       <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
-          <div
-            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-ok-soft text-ok"
-            aria-hidden="true"
-          >
+          <IconBadge size="xl" tone="ok" className="mx-auto mb-[18px] flex" aria-hidden="true">
             {READY_HERO_ICON}
-          </div>
+          </IconBadge>
           <h1 id="step-ready-heading" className={HERO_TITLE_CLASS}>
             {assistantName} is live!
           </h1>
@@ -455,14 +428,11 @@ export default function ReadyStep() {
             </Button>
           </div>
           {discordAppHref ? (
-            <a
-              href={discordWebHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-sm font-medium text-ink-muted underline underline-offset-2 transition-[opacity] duration-150 ease-out hover:text-ink hover:opacity-90 motion-reduce:transition-none"
-            >
-              Open in browser
-            </a>
+            <span className="text-sm font-medium">
+              <Link href={discordWebHref} variant="subtle" external>
+                Open in browser
+              </Link>
+            </span>
           ) : null}
         </div>
 
