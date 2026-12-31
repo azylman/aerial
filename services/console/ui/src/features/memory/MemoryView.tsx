@@ -1,4 +1,4 @@
-import { Banner, Button, Card, cn, EmptyState, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Banner, Button, Card, cn, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { lazy, memo, type RefObject, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { FactItem, FactsAPIResponse } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -272,18 +272,20 @@ function MemoryError({ message, onRetry }: { readonly message: string; readonly 
 function NoMatches() {
   return (
     <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
-      <EmptyState
-        variant="dashed"
-        size="md"
-        icon={<span className="mb-[0.6rem] inline-flex text-2xl"><Glyph name="sparkle" /></span>}
-        title={<span className="font-bold text-ink">No memory facts match your filters</span>}
-        description={
-          <span className="mt-1.5 block text-xs text-ink-muted">
+      <div
+        data-empty-state="true"
+        className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm"
+      >
+        <span aria-hidden="true" className="mb-[0.6rem] inline-flex shrink-0 text-2xl text-ink-muted">
+          <Glyph name="sparkle" />
+        </span>
+        <div className="max-w-md min-w-0 space-y-1">
+          <div className="text-sm font-bold text-ink">No memory facts match your filters</div>
+          <p className="mt-1.5 text-xs leading-5 text-ink-muted">
             Try adjusting your keyword filter or switching category pills.
-          </span>
-        }
-        className="col-span-full"
-      />
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

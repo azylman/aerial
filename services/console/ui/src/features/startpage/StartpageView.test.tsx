@@ -609,7 +609,7 @@ describe('StartpageView', () => {
     expect(screen.getByText('Homelab Hub')).toBeTruthy();
   });
 
-  it('renders domain EmptyState when groups and bookmarks are both empty', () => {
+  it('renders domain empty state when groups and bookmarks are both empty', () => {
     useConsoleStore.getState().setStartpageConfig({
       title: 'Empty Home',
       weather_enabled: false,

@@ -1,4 +1,4 @@
-import { Banner, EmptyState, Skeleton } from '@aerial/ui';
+import { Banner, Skeleton } from '@aerial/ui';
 import { memo } from 'react';
 import type { StartpageWidgetResult } from '../../api/startpage';
 
@@ -17,7 +17,11 @@ export const GlanceShimWidget = memo(function GlanceShimWidget({ widget, loading
     return <Skeleton variant="line" count={2} label="Loading custom widget" />;
   }
   if (widget === null) {
-    return <EmptyState variant="inline" size="sm" title="No widget data" />;
+    return (
+      <div className="flex min-w-0 items-center px-3 py-2.5 text-xs font-semibold text-ink-muted">
+        No widget data
+      </div>
+    );
   }
   if (widget.status !== 'ok') {
     return (
@@ -28,7 +32,11 @@ export const GlanceShimWidget = memo(function GlanceShimWidget({ widget, loading
   }
   const html = widget.html ?? '';
   if (html.trim() === '') {
-    return <EmptyState variant="inline" size="sm" title="No widget output" />;
+    return (
+      <div className="flex min-w-0 items-center px-3 py-2.5 text-xs font-semibold text-ink-muted">
+        No widget output
+      </div>
+    );
   }
   return (
     <div

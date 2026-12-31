@@ -5,7 +5,7 @@ import { BrandMark } from '../../src/components/BrandMark/BrandMark';
 import { Button } from '../../src/components/Button/Button';
 import { Card } from '../../src/components/Card/Card';
 import { InlineCode } from '../../src/components/CodeBlock/CodeBlock';
-import { Collapsible } from '../../src/components/Collapsible/Collapsible';
+import { Accordion } from '../../src/components/Accordion/Accordion';
 import { Icon, type IconName, MaskIcon } from '../../src/components/Icon/Icon';
 import { IconBadge } from '../../src/components/IconBadge/IconBadge';
 import { ThemeToggle } from '../../src/components/ThemeToggle/ThemeToggle';
@@ -391,23 +391,22 @@ export function OAuthApp({ state }: OAuthAppProps) {
               </ul>
               {state.rawScopes.length > 0 ? (
                 <div className="pt-1">
-                  <Collapsible.Root>
-                    <Collapsible.Trigger className="group">
-                      <span>Technical details</span>
-                      <span className="inline-flex text-ink-muted transition-transform duration-150 group-data-[panel-open]:rotate-180 motion-reduce:transition-none">
-                        <Icon name="chevron-down" size={14} />
-                      </span>
-                    </Collapsible.Trigger>
-                    <Collapsible.Panel keepMounted>
-                      <ul className="mt-2 flex flex-wrap gap-1.5 border-t border-border pt-2">
-                        {state.rawScopes.map((scope) => (
-                          <li key={scope} className="[overflow-wrap:anywhere]">
-                            <InlineCode variant="plain">{scope}</InlineCode>
-                          </li>
-                        ))}
-                      </ul>
-                    </Collapsible.Panel>
-                  </Collapsible.Root>
+                  <Accordion.Root>
+                    <Accordion.Item value="technical-details">
+                      <Accordion.Header>
+                        <Accordion.Trigger>Technical details</Accordion.Trigger>
+                      </Accordion.Header>
+                      <Accordion.Panel keepMounted>
+                        <ul className="flex flex-wrap gap-1.5 border-t border-border pt-2">
+                          {state.rawScopes.map((scope) => (
+                            <li key={scope} className="[overflow-wrap:anywhere]">
+                              <InlineCode variant="plain">{scope}</InlineCode>
+                            </li>
+                          ))}
+                        </ul>
+                      </Accordion.Panel>
+                    </Accordion.Item>
+                  </Accordion.Root>
                 </div>
               ) : null}
             </Card>

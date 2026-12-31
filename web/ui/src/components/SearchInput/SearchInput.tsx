@@ -14,7 +14,7 @@ import {
   INPUT_SURFACE_CLASSES,
   INPUT_TOUCH_SIZE_CLASSES,
 } from '../../lib/styles/inputStyles';
-import { IconButton } from '../IconButton/IconButton';
+import { Button } from '../Button/Button';
 import { Kbd } from '../Kbd/Kbd';
 
 export type SearchInputShape = 'default' | 'pill';
@@ -191,7 +191,8 @@ export function SearchInput({
         className={cn(INPUT_CLASSES, inputClassName)}
       />
       {showClear ? (
-        <IconButton
+        <Button
+          iconOnly
           variant="ghost"
           size="sm"
           aria-label={clearLabel}
@@ -199,7 +200,7 @@ export function SearchInput({
           className={CLEAR_BUTTON_CLASSES[size]}
         >
           <ClearIcon size={size} />
-        </IconButton>
+        </Button>
       ) : showShortcut ? (
         <span className="pointer-events-none shrink-0" data-slot="shortcut">
           {isValidElement(shortcut) && shortcut.type === Kbd ? (

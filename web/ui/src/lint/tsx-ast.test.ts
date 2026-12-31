@@ -1300,6 +1300,12 @@ describe('lintTsxSource', () => {
     expect(count('tsx-interactive-non-button')).toBe(5);
     expect(count('tsx-raw-aria-primitive')).toBe(6);
     expect(count('tsx-raw-surface-primitive')).toBe(14);
+    const messages = hits.map((v) => v.message);
+    expect(messages.some((m) => m.includes('<Button iconOnly>'))).toBe(true);
+    expect(messages.some((m) => m.includes('<Field.Control render={<textarea />} />'))).toBe(true);
+    expect(messages.some((m) => m.includes('<Accordion.Root>'))).toBe(true);
+    expect(messages.some((m) => m.includes('<Accordion.Trigger>'))).toBe(true);
+    expect(messages.some((m) => /IconButton|Textarea|Collapsible/.test(m))).toBe(false);
 
     // Library internals remain exempt
     expect(

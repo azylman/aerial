@@ -2,7 +2,6 @@ import type { HTMLAttributes, Ref } from 'react';
 import { cn } from '../../lib/cn';
 import { useAerialTheme, type AerialThemeMode } from '../../lib/useAerialTheme';
 import { Button } from '../Button/Button';
-import { IconButton } from '../IconButton/IconButton';
 
 export type ThemeToggleVariant = 'icon' | 'pill' | 'segmented';
 export type ThemeToggleSize = 'sm' | 'md' | 'touch';
@@ -196,7 +195,8 @@ export function ThemeToggle({
   }
 
   return (
-    <IconButton
+    <Button
+      iconOnly
       ref={ref as Ref<HTMLButtonElement>}
       variant="secondary"
       size={size}
@@ -214,6 +214,6 @@ export function ThemeToggle({
       }}
     >
       <ModeIcon mode={displayMode} size={size} />
-    </IconButton>
+    </Button>
   );
 }

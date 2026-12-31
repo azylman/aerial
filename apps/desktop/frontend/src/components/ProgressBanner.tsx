@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Card, Progress, Stepper, type StepperItem } from '@aerial/ui';
+import { Badge, Button, Card, Icon, Progress } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
 const STARTUP_STEPS = ['Download', 'Prepare', 'Start'] as const;
@@ -153,16 +153,24 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
       className="w-full text-left"
     >
       {stepIndex !== null ? (
-        <Stepper
-          aria-label="Startup steps"
-          variant="pills"
-          size="sm"
-          steps={STARTUP_STEPS.map<StepperItem>((label, idx) => ({
-            id: label.toLowerCase(),
-            label,
-            status: idx < stepIndex ? 'done' : idx === stepIndex ? 'active' : 'pending',
-          }))}
-        />
+        <nav aria-label="Startup steps" className="min-w-0">
+          <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
+            {STARTUP_STEPS.map((label, idx) => {
+              const isDone = idx < stepIndex;
+              const isActive = idx === stepIndex;
+              return (
+                <li key={label} aria-current={isActive ? 'step' : undefined}>
+                  <Badge tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'} size="sm">
+                    <span aria-hidden="true" className="inline-flex items-center font-mono tabular-nums">
+                      {isDone ? <Icon name="check" size={11} strokeWidth={2.25} /> : idx + 1}
+                    </span>
+                    <span>{label}</span>
+                  </Badge>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
       ) : null}
 
       <Progress.Root

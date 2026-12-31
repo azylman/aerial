@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { AppHeader, Banner, Button, Card, Icon, IconBadge, Kbd, Spinner, StatusDot, Stepper, cn, type StepperItem } from '@aerial/ui';
+import { AppHeader, Badge, Banner, Button, Card, Icon, IconBadge, Kbd, Spinner, StatusDot, cn } from '@aerial/ui';
 import aerialLogoTile from './assets/aerial-logo-tile.svg';
 import { defaultDesktopBridge } from './bridge';
 import { ProgressBanner } from './components/ProgressBanner';
@@ -632,13 +632,13 @@ export function App({
   const showStopConfirm = confirmingStop && isRunning && !isBusy;
   const effectiveQuickFocusIndex = hasDiscordLink ? Math.min(quickFocusIndex, 1) : 0;
 
-  const freshInstallSteps: readonly StepperItem[] = [
-    { id: 'install', label: 'Install Runtime', status: 'active' },
-    { id: 'finish', label: 'Finish Setup', status: 'pending' },
+  const freshInstallSteps = [
+    { id: 'install', label: 'Install Runtime', status: 'active' as const },
+    { id: 'finish', label: 'Finish Setup', status: 'pending' as const },
   ];
-  const finishSetupSteps: readonly StepperItem[] = [
-    { id: 'install', label: 'Install Runtime', status: 'done' },
-    { id: 'finish', label: 'Finish Setup', status: 'active' },
+  const finishSetupSteps = [
+    { id: 'install', label: 'Install Runtime', status: 'done' as const },
+    { id: 'finish', label: 'Finish Setup', status: 'active' as const },
   ];
 
   return (
@@ -755,12 +755,20 @@ export function App({
         <section className="flex flex-col gap-2" aria-label="Primary actions">
           {isFreshInstall ? (
             <Card size="sm" padding="sm" tone="accent">
-              <Stepper
-                aria-label="Setup steps"
-                variant="pills"
-                size="sm"
-                steps={freshInstallSteps}
-              />
+              <nav aria-label="Setup steps" className="min-w-0">
+                <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
+                  {freshInstallSteps.map((step, index) => (
+                    <li key={step.id} aria-current={step.status === 'active' ? 'step' : undefined}>
+                      <Badge tone={step.status === 'active' ? 'accent' : 'neutral'} size="sm">
+                        <span aria-hidden="true" className="font-mono tabular-nums">
+                          {index + 1}
+                        </span>
+                        <span>{step.label}</span>
+                      </Badge>
+                    </li>
+                  ))}
+                </ol>
+              </nav>
               <p className="m-0 text-xs leading-normal text-ink-muted">
                 Downloads the local runtime once (~2–5 min)
               </p>
@@ -894,12 +902,23 @@ export function App({
                 </>
               ) : (
                 <Card size="sm" padding="sm" tone="accent">
-                  <Stepper
-                    aria-label="Setup steps"
-                    variant="pills"
-                    size="sm"
-                    steps={finishSetupSteps}
-                  />
+                  <nav aria-label="Setup steps" className="min-w-0">
+                    <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
+                      {finishSetupSteps.map((step, index) => (
+                        <li key={step.id} aria-current={step.status === 'active' ? 'step' : undefined}>
+                          <Badge
+                            tone={step.status === 'done' ? 'ok' : step.status === 'active' ? 'accent' : 'neutral'}
+                            size="sm"
+                          >
+                            <span aria-hidden="true" className="inline-flex items-center font-mono tabular-nums">
+                              {step.status === 'done' ? <Icon name="check" size={11} strokeWidth={2.25} /> : index + 1}
+                            </span>
+                            <span>{step.label}</span>
+                          </Badge>
+                        </li>
+                      ))}
+                    </ol>
+                  </nav>
                   <p className="m-0 text-xs leading-normal text-ink-muted">
                     Connect Discord, AI keys &amp; persona in your browser
                   </p>

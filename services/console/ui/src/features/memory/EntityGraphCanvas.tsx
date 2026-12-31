@@ -1,4 +1,4 @@
-import { cn, Icon, IconButton, Toolbar } from '@aerial/ui';
+import { Button, cn, Icon, Toolbar } from '@aerial/ui';
 import {
   type KeyboardEvent,
   memo,
@@ -380,28 +380,28 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
       >
         <Toolbar.Button
           className={ZOOM_BTN_CLASS}
-          render={<IconButton variant="ghost" size="sm" aria-label="Zoom in" />}
+          render={<Button iconOnly variant="ghost" size="sm" aria-label="Zoom in" />}
           onClick={handleZoomIn}
         >
           <Icon name="plus" size={16} />
         </Toolbar.Button>
         <Toolbar.Button
           className={ZOOM_BTN_CLASS}
-          render={<IconButton variant="ghost" size="sm" aria-label="Zoom out" />}
+          render={<Button iconOnly variant="ghost" size="sm" aria-label="Zoom out" />}
           onClick={handleZoomOut}
         >
           <Icon name="minus" size={16} />
         </Toolbar.Button>
         <Toolbar.Button
           className={ZOOM_BTN_CLASS}
-          render={<IconButton variant="ghost" size="sm" aria-label="Reset fit" />}
+          render={<Button iconOnly variant="ghost" size="sm" aria-label="Reset fit" />}
           onClick={handleResetFit}
         >
           <Icon name="maximize" size={16} />
         </Toolbar.Button>
         <Toolbar.Button
           className={ZOOM_BTN_CLASS}
-          render={<IconButton variant="ghost" size="sm" aria-label="Focus selected entity" />}
+          render={<Button iconOnly variant="ghost" size="sm" aria-label="Focus selected entity" />}
           disabled={selectedId === null}
           focusableWhenDisabled={false}
           onClick={handleFocusSelected}

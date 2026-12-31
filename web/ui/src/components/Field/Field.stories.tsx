@@ -1,6 +1,5 @@
-import { useId } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Field, Textarea } from './Field';
+import { Field } from './Field';
 
 const meta: Meta = {
   title: 'Primitives/Field',
@@ -10,8 +9,6 @@ export default meta;
 type Story = StoryObj;
 
 function FieldDemo() {
-  const notesId = useId();
-
   return (
     <div className="flex max-w-md flex-col gap-5">
       <Field.Root>
@@ -26,12 +23,10 @@ function FieldDemo() {
         <Field.Error match>Must start with a leading slash and contain no spaces.</Field.Error>
       </Field.Root>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor={notesId} className="text-sm font-medium text-ink">
-          Release notes
-        </label>
-        <Textarea id={notesId} placeholder="Summarize changes in this rollout..." />
-      </div>
+      <Field.Root>
+        <Field.Label>Release notes</Field.Label>
+        <Field.Control render={<textarea />} placeholder="Summarize changes in this rollout..." />
+      </Field.Root>
     </div>
   );
 }

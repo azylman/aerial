@@ -1,4 +1,4 @@
-import { AppHeader, Badge, type BadgeTone, cn, Icon, IconButton, Sidebar, Toggle, ToggleGroup } from '@aerial/ui';
+import { AppHeader, Badge, type BadgeTone, Button, cn, Icon, Sidebar, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { getAgentPaletteIndex } from '../lib/formatters';
 import { type PermetTone, permetScore } from '../store/selectors';
@@ -184,7 +184,8 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
             Aerial Console
           </span>
         </div>
-        <IconButton
+        <Button
+          iconOnly
           id="command-rail-toggle"
           variant="ghost"
           size="sm"
@@ -202,7 +203,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
               !collapsed && 'rotate-180',
             )}
           />
-        </IconButton>
+        </Button>
       </div>
 
       <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain', collapsed ? 'px-2 py-2.5' : 'px-2.5 py-2.5')}>

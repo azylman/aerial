@@ -1,4 +1,4 @@
-import { Card, Collapsible, Icon, cn } from '@aerial/ui';
+import { Accordion, Card, cn } from '@aerial/ui';
 import type { ReactNode } from 'react';
 
 export interface DisclosureProps {
@@ -11,11 +11,7 @@ export interface DisclosureProps {
   panelClassName?: string;
 }
 
-const CHEVRON_ICON = (
-  <span className="inline-flex shrink-0 text-ink-muted transition-transform duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[panel-open]:rotate-90 motion-reduce:transition-none">
-    <Icon name="chevron-right" size={16} strokeWidth={1.75} />
-  </span>
-);
+const ITEM_VALUE = 'disclosure';
 
 export function Disclosure({
   summary,
@@ -27,22 +23,25 @@ export function Disclosure({
   panelClassName,
 }: DisclosureProps) {
   return (
-    <Card variant="inset" padding="sm" className={className}>
-      <Collapsible.Root
-        {...(defaultOpen !== undefined ? { defaultOpen } : {})}
-        {...(open !== undefined ? { open } : {})}
-        {...(onOpenChange !== undefined ? { onOpenChange } : {})}
+    <Card variant="inset" padding="none" className={className}>
+      <Accordion.Root
+        {...(defaultOpen !== undefined ? { defaultValue: defaultOpen ? [ITEM_VALUE] : [] } : {})}
+        {...(open !== undefined ? { value: open ? [ITEM_VALUE] : [] } : {})}
+        {...(onOpenChange !== undefined
+          ? { onValueChange: (next: readonly unknown[]) => onOpenChange(next.includes(ITEM_VALUE)) }
+          : {})}
       >
-        <Collapsible.Trigger className="w-full">
-          <span className="min-w-0 text-left">{summary}</span>
-          {CHEVRON_ICON}
-        </Collapsible.Trigger>
-        <Collapsible.Panel keepMounted>
-          <div className={cn('text-sm leading-normal text-ink-muted', panelClassName)}>
-            {children}
-          </div>
-        </Collapsible.Panel>
-      </Collapsible.Root>
+        <Accordion.Item value={ITEM_VALUE}>
+          <Accordion.Header>
+            <Accordion.Trigger>{summary}</Accordion.Trigger>
+          </Accordion.Header>
+          <Accordion.Panel keepMounted>
+            <div className={cn('text-sm leading-normal text-ink-muted', panelClassName)}>
+              {children}
+            </div>
+          </Accordion.Panel>
+        </Accordion.Item>
+      </Accordion.Root>
     </Card>
   );
 }

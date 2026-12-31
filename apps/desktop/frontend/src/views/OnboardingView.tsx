@@ -1,4 +1,4 @@
-import { Banner, Button, Card, Stepper, type StepperItem } from '@aerial/ui';
+import { Banner, Button, Card, Icon, IconBadge, cn } from '@aerial/ui';
 import aerialOnboardingLogo from '../assets/aerial-onboarding-logo.svg';
 import { ProgressBanner } from '../components/ProgressBanner';
 import { useDesktopStore } from '../store/desktopStore';
@@ -30,10 +30,10 @@ export default function OnboardingView({
   const isCancellable = busyAction === 'install' || busyAction === 'start';
   const step1State = isRunning ? 'done' : 'active';
   const step2State = isRunning ? 'active' : 'pending';
-  const checklistSteps: readonly StepperItem[] = [
+  const checklistSteps = [
     { id: 'runtime', label: 'Download & start local runtime', status: step1State },
     { id: 'configure', label: 'Configure Aerial in browser', status: step2State },
-  ];
+  ] as const;
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overscroll-contain px-6 pt-14 pb-6">
@@ -55,11 +55,37 @@ export default function OnboardingView({
         </p>
 
         <Card size="sm" padding="sm" className="w-full text-left">
-          <Stepper
-            aria-label="Setup checklist"
-            orientation="vertical"
-            steps={checklistSteps}
-          />
+          <nav aria-label="Setup checklist" className="min-w-0">
+            <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
+              {checklistSteps.map((step, index) => {
+                const isDone = step.status === 'done';
+                const isActive = step.status === 'active';
+                return (
+                  <li
+                    key={step.id}
+                    aria-current={isActive ? 'step' : undefined}
+                    className="flex items-center gap-2.5"
+                  >
+                    <IconBadge
+                      tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'}
+                      size="xs"
+                      shape="circle"
+                      aria-hidden="true"
+                    >
+                      {isDone ? (
+                        <Icon name="check" size={12} strokeWidth={2.25} />
+                      ) : (
+                        <span className="font-mono text-xs font-semibold tabular-nums">{index + 1}</span>
+                      )}
+                    </IconBadge>
+                    <span className={cn('text-sm leading-5', isActive ? 'font-semibold text-ink' : 'text-ink-muted')}>
+                      {step.label}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
         </Card>
 
         {errorMessage ? (

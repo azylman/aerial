@@ -27,7 +27,7 @@ export const WithLabelAndMaxHeight: Story = {
         exports: {
           './code-block': './src/components/CodeBlock/CodeBlock.tsx',
           './search-input': './src/components/SearchInput/SearchInput.tsx',
-          './stepper': './src/components/Stepper/Stepper.tsx',
+          './badge': './src/components/Badge/Badge.tsx',
         },
       },
       null,

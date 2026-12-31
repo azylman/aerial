@@ -1,4 +1,4 @@
-import { Banner, Button, Card, cn, EmptyState, Icon, SearchInput, Skeleton, StatusDot, Toggle, ToggleGroup } from '@aerial/ui';
+import { Banner, Button, Card, cn, Icon, SearchInput, Skeleton, StatusDot, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildsAPIResponse, VanadisBuildDTO } from '../../api/types';
 import { useFirstPassLimit } from '../../hooks/useFirstPassLimit';
@@ -261,15 +261,15 @@ function BuildsUnavailable({ error }: { readonly error: string }) {
 
 function NoBuilds() {
   return (
-    <EmptyState
-      variant="dashed"
-      layout="horizontal"
-      size="md"
-      icon={<StatusDot tone="ok" size="sm" />}
-      title={<span className="font-normal text-ok">No builds match your filters</span>}
-      action={<div className="text-ink-muted">No active or queued builds</div>}
-      className="task-idle-card builds-empty-card col-span-full max-md:flex-col max-md:items-start max-md:gap-2"
-    />
+    <div className="task-idle-card builds-empty-card col-span-full flex min-w-0 flex-row items-center justify-between gap-3.5 rounded-xl border border-dashed border-border px-4 py-3.5 text-left text-sm max-md:flex-col max-md:items-start max-md:gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <span aria-hidden="true" className="inline-flex shrink-0 items-center text-ink-muted">
+          <StatusDot tone="ok" size="sm" />
+        </span>
+        <div className="min-w-0 flex-1 text-sm font-normal text-ok">No builds match your filters</div>
+      </div>
+      <div className="shrink-0 text-ink-muted">No active or queued builds</div>
+    </div>
   );
 }
 

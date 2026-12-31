@@ -177,4 +177,51 @@ describe('Button', () => {
     expect(button.style.getPropertyValue('--ae-mx')).toBe('');
     expect(onPointerMove).toHaveBeenCalledTimes(1);
   });
+
+  it('supports iconOnly square sizing with data-icon-only and aria-label forwarding', () => {
+    const onClick = vi.fn();
+    render(
+      <>
+        <Button iconOnly variant="ghost" size="xs" aria-label="Mini action">
+          <span aria-hidden="true">×</span>
+        </Button>
+        <Button iconOnly variant="secondary" size="sm" aria-label="Refresh" onClick={onClick}>
+          <span aria-hidden="true">↻</span>
+        </Button>
+        <Button iconOnly variant="danger" size="md" aria-label="Delete" loading>
+          <span aria-hidden="true">!</span>
+        </Button>
+        <Button iconOnly variant="ghost" size="touch" touchTarget aria-label="Menu">
+          <span aria-hidden="true">≡</span>
+        </Button>
+      </>,
+    );
+
+    const xsBtn = screen.getByRole('button', { name: 'Mini action' });
+    expect(xsBtn.getAttribute('data-icon-only')).toBe('true');
+    expect(xsBtn.className).toContain('size-6');
+    expect(xsBtn.className).toContain('p-0');
+    expect(xsBtn.className).not.toContain('h-7');
+
+    const smBtn = screen.getByRole('button', { name: 'Refresh' });
+    expect(smBtn.getAttribute('data-icon-only')).toBe('true');
+    expect(smBtn.getAttribute('data-variant')).toBe('secondary');
+    expect(smBtn.getAttribute('data-size')).toBe('sm');
+    expect(smBtn.className).toContain('size-8');
+    expect(smBtn.className).toContain('p-0');
+    fireEvent.click(smBtn);
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    const mdBtn = screen.getByRole('button', { name: 'Delete' });
+    expect(mdBtn.getAttribute('data-icon-only')).toBe('true');
+    expect(mdBtn.getAttribute('data-loading')).toBe('true');
+    expect(mdBtn.className).toContain('size-9');
+    expect(mdBtn.className).toContain('p-0');
+
+    const touchBtn = screen.getByRole('button', { name: 'Menu' });
+    expect(touchBtn.getAttribute('data-icon-only')).toBe('true');
+    expect(touchBtn.getAttribute('data-touch-target')).toBe('true');
+    expect(touchBtn.className).toContain('size-12');
+    expect(touchBtn.className).toContain('p-0');
+  });
 });

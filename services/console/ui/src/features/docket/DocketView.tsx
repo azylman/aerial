@@ -1,4 +1,4 @@
-import { Button, Card, EmptyState, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Banner, Button, Card, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DocketScoredTaskDTO, DocketStatusFilter } from '../../api/types';
 import { useSearchShortcutTarget } from '../../hooks/useKeyboardShortcuts';
@@ -132,27 +132,22 @@ function TaskCards({
     body = <Skeleton variant="block" count={3} label="Loading tasks..." className="docket-empty" />;
   } else if (!loaded) {
     body = (
-      <EmptyState
-        variant="dashed"
+      <Banner
         tone="danger"
         size="sm"
         role="alert"
-        description={
-          <span className="text-xs text-danger [overflow-wrap:anywhere]">Unable to reach Docket: {error}</span>
-        }
         className="docket-empty docket-error"
-      />
+      >
+        <span className="[overflow-wrap:anywhere]">Unable to reach Docket: {error}</span>
+      </Banner>
     );
   } else if (tasks.length === 0) {
     body = (
-      <EmptyState
-        variant="dashed"
-        size="sm"
-        description={
-          <span className="text-xs text-ink-muted">{searching ? 'No matching tasks' : 'No tasks'}</span>
-        }
-        className="docket-empty"
-      />
+      <div className="docket-empty flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs">
+        <p className="text-xs leading-5 text-ink-muted">
+          {searching ? 'No matching tasks' : 'No tasks'}
+        </p>
+      </div>
     );
   } else {
     body = tasks.map((t) => <TaskCard key={t.id} task={t} />);

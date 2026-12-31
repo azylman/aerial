@@ -1,4 +1,4 @@
-import { Card, Dialog, EmptyState, SearchInput, Spinner } from '@aerial/ui';
+import { Card, Dialog, SearchInput, Spinner } from '@aerial/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildSearchSnippet, extractSearchText } from '../markdown';
 import { fetchMarkdownFile, formatDocTitle, toDocHash, type SidebarDocLink } from '../sidebar';
@@ -197,16 +197,16 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                 <span>Indexing documentation...</span>
               </div>
             ) : results.length === 0 ? (
-              <EmptyState
-                variant="inline"
-                size="sm"
-                title="No matching documents"
-                description={
-                  query.trim()
-                    ? `No results found for "${query.trim()}".`
-                    : 'No documentation pages are available to search.'
-                }
-              />
+              <div className="flex min-w-0 items-center gap-2.5 px-3 py-2.5 text-left text-xs text-ink-muted">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="text-xs font-semibold text-ink">No matching documents</div>
+                  <p className="text-xs leading-5 text-ink-muted">
+                    {query.trim()
+                      ? `No results found for "${query.trim()}".`
+                      : 'No documentation pages are available to search.'}
+                  </p>
+                </div>
+              </div>
             ) : (
               <ul role="listbox" aria-label="Search results" className="space-y-1">
                 {results.map((hit, idx) => {

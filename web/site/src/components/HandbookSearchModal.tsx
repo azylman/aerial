@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Combobox, Dialog, EmptyState, Icon, Kbd, cn } from '@aerial/ui';
+import { Combobox, Dialog, Icon, Kbd, cn } from '@aerial/ui';
 import {
   type HandbookSearchDocument,
   type HandbookSearchHit,
@@ -134,23 +134,29 @@ export function HandbookSearchModal({
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
               {!hasQuery ? (
-                <EmptyState
-                  variant="inline"
-                  size="md"
-                  layout="vertical"
+                <div
                   data-testid="handbook-search-initial"
-                  description="Search across all 30 Docs pages by topic, command, config key, or service concept. Multi-word queries match sections containing every term."
-                />
+                  className="flex min-w-0 flex-col items-center justify-center gap-3 px-4 py-3.5 text-center text-sm text-ink-muted"
+                >
+                  <p className="max-w-md text-sm leading-5 text-ink-muted">
+                    Search across all 30 Docs pages by topic, command, config key, or service concept. Multi-word queries match sections containing every term.
+                  </p>
+                </div>
               ) : (
                 <Combobox.Empty>
-                  <EmptyState
-                    variant="inline"
-                    size="md"
-                    layout="vertical"
+                  <div
                     data-testid="handbook-search-empty"
-                    title="No matching Docs sections found."
-                    description="Try fewer keywords or a broader technical term."
-                  />
+                    className="flex min-w-0 flex-col items-center justify-center gap-3 px-4 py-3.5 text-center text-sm text-ink-muted"
+                  >
+                    <div className="max-w-md min-w-0 space-y-1">
+                      <div className="text-sm font-semibold text-ink">
+                        No matching Docs sections found.
+                      </div>
+                      <p className="text-sm leading-5 text-ink-muted">
+                        Try fewer keywords or a broader technical term.
+                      </p>
+                    </div>
+                  </div>
                 </Combobox.Empty>
               )}
               <Combobox.List

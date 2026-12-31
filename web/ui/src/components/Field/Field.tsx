@@ -1,4 +1,4 @@
-import { createContext, useContext, type ComponentPropsWithRef } from 'react';
+import { createContext, isValidElement, useContext } from 'react';
 import { Field as BaseField } from '@base-ui/react/field';
 import { cn, mergeClassName } from '../../lib/cn';
 import {
@@ -31,10 +31,6 @@ export interface FieldControlProps extends Omit<BaseField.Control.Props, 'size'>
 }
 export type FieldDescriptionProps = BaseField.Description.Props;
 export type FieldErrorProps = BaseField.Error.Props;
-
-export interface TextareaProps extends ComponentPropsWithRef<'textarea'> {
-  size?: FieldSize;
-}
 
 const ROOT_CLASSES = 'flex min-w-0 flex-col gap-1.5';
 
@@ -90,13 +86,17 @@ function FieldLabel({ size, className, ...props }: FieldLabelProps) {
   );
 }
 
-function FieldControl({ size, className, ...props }: FieldControlProps) {
+function FieldControl({ size, className, render, ...props }: FieldControlProps) {
   const { size: inheritedSize } = useContext(FieldContext);
   const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(CONTROL_BASE_CLASSES, INPUT_SIZE_CLASSES[resolvedSize]);
+  const isTextarea = isValidElement(render) && render.type === 'textarea';
+  const baseClasses = isTextarea
+    ? cn(CONTROL_BASE_CLASSES, TEXTAREA_SIZE_CLASSES[resolvedSize], 'resize-y')
+    : cn(CONTROL_BASE_CLASSES, INPUT_SIZE_CLASSES[resolvedSize]);
   return (
     <BaseField.Control
       data-size={resolvedSize}
+      render={render}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
@@ -111,69 +111,6 @@ function FieldDescription({ className, ...props }: FieldDescriptionProps) {
 
 function FieldError({ className, ...props }: FieldErrorProps) {
   return <BaseField.Error className={mergeClassName(ERROR_CLASSES, className)} {...props} />;
-}
-
-export function Textarea({
-  size,
-  className,
-  id,
-  name,
-  disabled,
-  value,
-  defaultValue,
-  required,
-  readOnly,
-  autoFocus,
-  placeholder,
-  ref,
-  ...rest
-}: TextareaProps) {
-  const { inField, size: inheritedSize } = useContext(FieldContext);
-  const resolvedSize = size ?? inheritedSize;
-  const classes = cn(
-    CONTROL_BASE_CLASSES,
-    TEXTAREA_SIZE_CLASSES[resolvedSize],
-    'resize-y',
-    className,
-  );
-
-  if (inField) {
-    return (
-      <BaseField.Control
-        id={id}
-        name={name}
-        disabled={disabled}
-        value={value}
-        defaultValue={defaultValue}
-        required={required}
-        readOnly={readOnly}
-        autoFocus={autoFocus}
-        placeholder={placeholder}
-        data-size={resolvedSize}
-        className={classes}
-        render={<textarea {...rest} />}
-        ref={ref}
-      />
-    );
-  }
-
-  return (
-    <textarea
-      ref={ref}
-      id={id}
-      name={name}
-      disabled={disabled}
-      value={value}
-      defaultValue={defaultValue}
-      required={required}
-      readOnly={readOnly}
-      autoFocus={autoFocus}
-      placeholder={placeholder}
-      data-size={resolvedSize}
-      className={classes}
-      {...rest}
-    />
-  );
 }
 
 export const Field = {

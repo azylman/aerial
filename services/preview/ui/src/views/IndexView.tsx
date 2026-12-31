@@ -7,9 +7,8 @@ import {
   CardBody,
   CardFooter,
   CardHeader,
-  EmptyState,
   Icon,
-  IconButton,
+  IconBadge,
   Skeleton,
   ThemeToggle,
 } from '@aerial/ui';
@@ -123,7 +122,8 @@ export function IndexView() {
             <p className="text-sm text-ink-muted">Sandboxed live mockups and UI catalog</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <IconButton
+            <Button
+              iconOnly
               variant="secondary"
               size="sm"
               aria-label="Refresh previews"
@@ -131,7 +131,7 @@ export function IndexView() {
               onClick={handleRetry}
             >
               {REFRESH_ICON}
-            </IconButton>
+            </Button>
             <ThemeToggle size="sm" title="Toggle color theme" />
           </div>
         </div>
@@ -227,13 +227,17 @@ export function IndexView() {
               })}
             </section>
           ) : (
-            <EmptyState
-              variant="dashed"
-              size="md"
-              icon={PREVIEW_ICON}
-              title="No active previews"
-              description="Published mockups will appear here until they expire."
-            />
+            <div className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-ink">
+              <IconBadge tone="neutral" size="md" aria-hidden="true">
+                {PREVIEW_ICON}
+              </IconBadge>
+              <div className="max-w-md min-w-0 space-y-1">
+                <div className="text-sm font-semibold text-ink">No active previews</div>
+                <p className="text-sm leading-5 text-ink-muted">
+                  Published mockups will appear here until they expire.
+                </p>
+              </div>
+            </div>
           )}
         </div>
       ) : null}

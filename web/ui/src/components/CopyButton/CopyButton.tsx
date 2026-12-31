@@ -2,7 +2,6 @@ import type { ComponentPropsWithRef, MouseEvent } from 'react';
 import { cn } from '../../lib/cn';
 import { useCopyToClipboard } from '../../lib/useCopyToClipboard';
 import { Button } from '../Button/Button';
-import { IconButton } from '../IconButton/IconButton';
 
 export type CopyButtonVariant = 'ghost' | 'secondary';
 export type CopyButtonSize = 'sm' | 'md';
@@ -131,7 +130,8 @@ export function CopyButton({
   const computedAriaLabel = statusAriaLabel ?? ariaLabel ?? 'Copy to clipboard';
 
   return (
-    <IconButton
+    <Button
+      iconOnly
       variant={variant}
       size={size}
       onClick={handleClick}
@@ -142,6 +142,6 @@ export function CopyButton({
       {...props}
     >
       {icon}
-    </IconButton>
+    </Button>
   );
 }

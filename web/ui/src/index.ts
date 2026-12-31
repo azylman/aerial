@@ -27,12 +27,6 @@ export {
   type ButtonVariant,
 } from './components/Button/Button';
 export {
-  IconButton,
-  type IconButtonProps,
-  type IconButtonSize,
-  type IconButtonVariant,
-} from './components/IconButton/IconButton';
-export {
   Avatar,
   type AvatarProps,
   type AvatarShape,
@@ -157,14 +151,12 @@ export {
 } from './components/Tooltip/Tooltip';
 export {
   Field,
-  Textarea,
   type FieldControlProps,
   type FieldDescriptionProps,
   type FieldErrorProps,
   type FieldLabelProps,
   type FieldRootProps,
   type FieldSize,
-  type TextareaProps,
 } from './components/Field/Field';
 export {
   Toggle,
@@ -192,12 +184,6 @@ export {
   type AccordionTriggerProps,
   type AccordionVariant,
 } from './components/Accordion/Accordion';
-export {
-  Collapsible,
-  type CollapsiblePanelProps,
-  type CollapsibleRootProps,
-  type CollapsibleTriggerProps,
-} from './components/Collapsible/Collapsible';
 export {
   Meter,
   type MeterIndicatorProps,
@@ -289,14 +275,6 @@ export {
   type PasswordFieldToggleIndicatorProps,
   type PasswordFieldToggleProps,
 } from './components/PasswordField/PasswordField';
-export {
-  EmptyState,
-  type EmptyStateLayout,
-  type EmptyStateProps,
-  type EmptyStateSize,
-  type EmptyStateTone,
-  type EmptyStateVariant,
-} from './components/EmptyState/EmptyState';
 export {
   Skeleton,
   type SkeletonProps,
@@ -404,15 +382,6 @@ export {
   type StatusDotSize,
   type StatusDotTone,
 } from './components/StatusDot/StatusDot';
-export {
-  Stepper,
-  type StepStatus,
-  type StepperItem,
-  type StepperOrientation,
-  type StepperProps,
-  type StepperSize,
-  type StepperVariant,
-} from './components/Stepper/Stepper';
 export {
   ThemeToggle,
   type ThemeToggleProps,

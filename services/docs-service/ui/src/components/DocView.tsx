@@ -6,7 +6,6 @@ import {
   Card,
   CodeBlock as UiCodeBlock,
   Icon,
-  IconButton,
   Link,
   Skeleton,
   ThemeToggle,
@@ -233,7 +232,8 @@ export function DocView({
         <div className="flex w-full flex-col gap-2.5 py-2.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2.5">
-              <IconButton
+              <Button
+                iconOnly
                 variant="secondary"
                 size="sm"
                 aria-label="Open navigation menu"
@@ -241,7 +241,7 @@ export function DocView({
                 className="lg:hidden"
               >
                 <Icon name="menu" size={16} strokeWidth={1.75} />
-              </IconButton>
+              </Button>
 
               <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
                 <Link
@@ -263,7 +263,8 @@ export function DocView({
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              <IconButton
+              <Button
+                iconOnly
                 variant="secondary"
                 size="sm"
                 aria-label="Search docs"
@@ -271,7 +272,7 @@ export function DocView({
                 className="lg:hidden"
               >
                 <Icon name="search" size={16} strokeWidth={1.75} />
-              </IconButton>
+              </Button>
               <ThemeToggle size="sm" className="shrink-0" />
             </div>
           </div>
