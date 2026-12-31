@@ -52,7 +52,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
             </code>
           </p>
           {state.synapseSyncPending ? (
-            <p className="m-0 text-[0.78rem] text-ink-muted">
+            <p className="m-0 text-xs text-ink-muted">
               Deliveries will verify within ~1 minute.
             </p>
           ) : null}
@@ -76,7 +76,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
             repository event notifications enabled once.
           </p>
           {state.settingsUrl ? (
-            <p className="m-0 text-[0.78rem] text-ink-muted">
+            <p className="m-0 text-xs text-ink-muted">
               <a href={state.settingsUrl} target="_blank" rel="noreferrer">
                 Open GitHub App webhook settings ↗
               </a>
@@ -141,7 +141,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         <div className="flex min-w-0 flex-col gap-1.5">
           <p className="m-0 min-w-0 text-danger">{state.message}</p>
           {state.code === 'invalid_auth_key' ? (
-            <p className="m-0 text-[0.78rem] text-ink-muted">
+            <p className="m-0 text-xs text-ink-muted">
               <a
                 href="https://login.tailscale.com/admin/settings/keys"
                 target="_blank"
@@ -151,14 +151,14 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
               </a>
             </p>
           ) : state.code === 'funnel_not_enabled' ? (
-            <p className="m-0 text-[0.78rem] text-ink-muted">
+            <p className="m-0 text-xs text-ink-muted">
               <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer">
                 Open Tailscale DNS ↗
               </a>
             </p>
           ) : state.code === 'funnel_policy_required' ? (
             <>
-              <p className="m-0 text-[0.78rem] text-ink-muted">
+              <p className="m-0 text-xs text-ink-muted">
                 {state.enableUrl &&
                 state.enableUrl.startsWith('https://login.tailscale.com/f/funnel') ? (
                   <>
@@ -176,7 +176,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
                   Open Tailscale Access Controls ↗
                 </a>
               </p>
-              <p className="m-0 text-[0.78rem] text-ink-muted">
+              <p className="m-0 text-xs text-ink-muted">
                 Approve Funnel for this device using the link above, or enable Funnel access in your
                 Tailscale Access Controls.
               </p>

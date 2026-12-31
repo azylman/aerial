@@ -108,23 +108,23 @@ const CHECKLIST_PENDING_ICON = (
 
 const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+  "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 const STEP_SECTION_CLASS =
-  'flex flex-col gap-2.5 border-t-[0.5px] border-glass-hairline first:border-t-0 first:pt-0';
+  'flex flex-col gap-2.5 border-t border-glass-hairline first:border-t-0 first:pt-0';
 const STEP_DONE_ROW_CLASS =
-  'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok-soft px-3.5 py-2.5';
+  'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-4 border-l-ok bg-ok-soft px-3.5 py-2.5';
 const STEP_DONE_BADGE_CLASS =
-  'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-[0.85rem] font-bold text-ok tabular-nums';
+  'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-sm font-bold text-ok tabular-nums';
 const STEP_NUM_CLASS =
-  'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-[0.78rem] font-bold text-accent tabular-nums';
+  'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-xs font-bold text-accent tabular-nums';
 const STEP_INPUT_CLASS = 'flex-1 min-w-0';
 const SECRET_GROUP_CLASS = 'flex-1 min-w-0';
 const LINK_BTN_SM_OK =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok-border bg-ok-soft px-3.5 text-xs font-semibold text-ok no-underline transition-[background-color,border-color] duration-150 ease-out hover:border-ok hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const INVITE_CALLOUT_CLASS =
-  'mt-2 flex flex-col gap-2.5 rounded-xl border-[0.5px] border-warn-border bg-glass-inset px-3.5 py-3';
+  'mt-2 flex flex-col gap-2.5 rounded-xl border border-warn-border bg-glass-inset px-3.5 py-3';
 const READINESS_ITEM_CLASS =
-  'flex min-w-0 flex-wrap items-center gap-2 px-3.5 py-2.5 text-[0.84rem] leading-[1.35] text-ink';
+  'flex min-w-0 flex-wrap items-center gap-2 px-3.5 py-2.5 text-sm leading-snug text-ink';
 
 export default function DiscordStep() {
   const {
@@ -524,7 +524,7 @@ export default function DiscordStep() {
             Discord Bot Token
           </Field.Label>
           <div className="flex items-center gap-1.5">
-            <span className="text-[0.74rem] text-ink-muted">Saved securely</span>
+            <span className="text-xs text-ink-muted">Saved securely</span>
             {isConfigured ? (
               <Badge tone="ok" size="sm">
                 Configured
@@ -564,10 +564,10 @@ export default function DiscordStep() {
   const manualChannelInput = (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor="discord-channel-id" className="text-[0.85rem] font-semibold text-ink">
+        <label htmlFor="discord-channel-id" className="text-sm font-semibold text-ink">
           Default Discord Channel ID
         </label>
-        <span className="text-[0.74rem] text-ink-muted">Required</span>
+        <span className="text-xs text-ink-muted">Required</span>
       </div>
       <div className="flex items-stretch gap-2">
         <Field.Root className="flex-1 min-w-0 gap-0">
@@ -616,7 +616,7 @@ export default function DiscordStep() {
 
   const readinessChecklist = (
     <ul
-      className="m-0 flex list-none flex-col overflow-hidden rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset p-0"
+      className="m-0 flex list-none flex-col overflow-hidden rounded-xl border border-glass-hairline bg-glass-inset p-0"
       aria-label="Discord setup readiness"
     >
       <li className={READINESS_ITEM_CLASS} data-state="done">
@@ -626,7 +626,7 @@ export default function DiscordStep() {
         <span className="font-medium">Bot connected</span>
       </li>
       <li
-        className={`${READINESS_ITEM_CLASS} border-t-[0.5px] border-glass-hairline`}
+        className={`${READINESS_ITEM_CLASS} border-t border-glass-hairline`}
         data-state={isIntentDisabled ? 'warn' : 'done'}
       >
         <span
@@ -645,7 +645,7 @@ export default function DiscordStep() {
                 href={intentPortalUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="whitespace-nowrap text-[0.8rem] font-semibold text-warn underline"
+                className="whitespace-nowrap text-sm font-semibold text-warn underline"
               >
                 Enable in Developer Portal ↗
               </a>
@@ -658,14 +658,14 @@ export default function DiscordStep() {
                 {intentChecking ? 'Checking…' : 'Recheck'}
               </Button>
             </div>
-            <p className="mt-0.5 mr-0 mb-0 ml-[23px] basis-full text-[0.78rem] leading-[1.4] text-ink-muted">
+            <p className="mt-0.5 mr-0 mb-0 ml-[23px] basis-full text-xs leading-snug text-ink-muted">
               Toggle Message Content Intent on, click <strong>Save Changes</strong>, then return here.
             </p>
           </>
         ) : null}
       </li>
       <li
-        className={`${READINESS_ITEM_CLASS} border-t-[0.5px] border-glass-hairline`}
+        className={`${READINESS_ITEM_CLASS} border-t border-glass-hairline`}
         data-state={resolvedChannel !== null ? 'done' : 'pending'}
       >
         <span
@@ -690,10 +690,10 @@ export default function DiscordStep() {
       {hasChannelOptions ? (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor="discord-channel-select" className="text-[0.85rem] font-semibold text-ink">
+            <label htmlFor="discord-channel-select" className="text-sm font-semibold text-ink">
               Default Discord Channel
             </label>
-            <span className="text-[0.74rem] text-ink-muted">Required</span>
+            <span className="text-xs text-ink-muted">Required</span>
           </div>
           <div className="flex items-stretch gap-2">
             <Combobox.Root
@@ -749,7 +749,7 @@ export default function DiscordStep() {
         </>
       ) : channelsLoading && !channelsLoaded ? (
         <div
-          className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.82rem] text-ink-muted"
+          className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-ink-muted"
           role="status"
         >
           Loading Discord servers and channels…
@@ -757,10 +757,10 @@ export default function DiscordStep() {
       ) : isConfigured && channelsLoaded && !hasChannelId && activeBot?.invite_url ? (
         <div className={INVITE_CALLOUT_CLASS} role="status">
           <div className="flex min-w-0 flex-col gap-1">
-            <p className="m-0 text-[0.86rem] leading-[1.35] font-semibold text-ink">
+            <p className="m-0 text-sm leading-snug font-semibold text-ink">
               {botName} isn&apos;t in any Discord server yet.
             </p>
-            <p className="m-0 text-[0.82rem] leading-[1.4] text-ink-muted">
+            <p className="m-0 text-sm leading-snug text-ink-muted">
               Invite the bot to your server and return here—channels will appear automatically.
             </p>
           </div>
@@ -786,14 +786,14 @@ export default function DiscordStep() {
       ) : null}
       {channelLookup.kind === 'loading' ? (
         <div
-          className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.82rem] text-ink-muted"
+          className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-ink-muted"
           role="status"
         >
           Checking channel…
         </div>
       ) : channelLookup.kind === 'resolved' && isFirstBoot && !hasChannelOptions ? (
         <div
-          className="mt-2 flex items-center gap-2 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok-soft px-3.5 py-2.5 text-[0.84rem] leading-[1.4] font-semibold text-ok"
+          className="mt-2 flex items-center gap-2 rounded-xl border-0 border-l-4 border-l-ok bg-ok-soft px-3.5 py-2.5 text-sm leading-snug font-semibold text-ok"
           role="status"
         >
           {STRIP_CHECK_ICON}
@@ -805,10 +805,10 @@ export default function DiscordStep() {
       ) : channelLookup.kind === 'error' ? (
         <div className={INVITE_CALLOUT_CLASS} role="status">
           <div className="flex min-w-0 flex-col gap-1">
-            <p className="m-0 text-[0.86rem] leading-[1.35] font-semibold text-ink">
+            <p className="m-0 text-sm leading-snug font-semibold text-ink">
               {botName} isn&apos;t in that server or can&apos;t access this channel yet.
             </p>
-            <p className="m-0 text-[0.82rem] leading-[1.4] text-ink-muted">
+            <p className="m-0 text-sm leading-snug text-ink-muted">
               {activeBot?.invite_url
                 ? 'Open the invite link to add the bot to your server (and grant channel access if it is a private channel), then check again.'
                 : 'Add the bot to your server (and grant channel access if it is a private channel), then check again.'}
@@ -835,7 +835,7 @@ export default function DiscordStep() {
           </div>
         </div>
       ) : null}
-      <p className="m-0 text-[0.82rem] text-ink-muted">
+      <p className="m-0 text-sm text-ink-muted">
         Used for system alerts, test messages, starter routines, and app notifications.
       </p>
       <Disclosure summary="Enter channel ID manually">
@@ -859,7 +859,7 @@ export default function DiscordStep() {
           <h1 id="step-discord-heading" className={HERO_TITLE_CLASS}>
             {heroHeading}
           </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
+          <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
             {heroSubtitle}
           </p>
         </div>
@@ -884,10 +884,10 @@ export default function DiscordStep() {
                       </span>
                     )}
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <span className="text-[0.88rem] font-semibold text-ok">
+                      <span className="text-sm font-semibold text-ok">
                         {activeBot.global_name || activeBot.username}
                       </span>
-                      <span className="font-mono text-[0.8rem] font-medium text-ink-muted">
+                      <span className="font-mono text-sm font-medium text-ink-muted">
                         @{activeBot.username}
                       </span>
                     </div>
@@ -899,7 +899,7 @@ export default function DiscordStep() {
                     <span className={STEP_DONE_BADGE_CLASS} aria-hidden="true">
                       {STRIP_CHECK_ICON}
                     </span>
-                    <span className="text-[0.88rem] font-semibold text-ok">
+                    <span className="text-sm font-semibold text-ok">
                       Discord bot token configured
                     </span>
                   </div>
@@ -918,7 +918,7 @@ export default function DiscordStep() {
                       <span className={STEP_DONE_BADGE_CLASS} aria-hidden="true">
                         {STRIP_CHECK_ICON}
                       </span>
-                      <span className="text-[0.88rem] font-semibold text-ok">
+                      <span className="text-sm font-semibold text-ok">
                         #{resolvedChannel.name}
                         {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
                       </span>
@@ -938,7 +938,7 @@ export default function DiscordStep() {
                         <span className={STEP_NUM_CLASS} aria-hidden="true">
                           2
                         </span>
-                        <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                        <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                           Choose your default channel
                         </h2>
                       </div>
@@ -964,11 +964,11 @@ export default function DiscordStep() {
                           {STRIP_CHECK_ICON}
                         </span>
                         <div className="flex min-w-0 flex-wrap items-center gap-2">
-                          <span className="text-[0.88rem] font-semibold text-ok">
+                          <span className="text-sm font-semibold text-ok">
                             #{resolvedChannel.name}
                             {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
                           </span>
-                          <span className="font-mono text-[0.8rem] font-medium text-ink-muted">
+                          <span className="font-mono text-sm font-medium text-ink-muted">
                             {trimmedChannelId}
                           </span>
                         </div>
@@ -994,7 +994,7 @@ export default function DiscordStep() {
                           <span className={STEP_NUM_CLASS} aria-hidden="true">
                             2
                           </span>
-                          <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                          <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                             Choose your default channel
                           </h2>
                         </div>
@@ -1025,7 +1025,7 @@ export default function DiscordStep() {
                     <span className={STEP_NUM_CLASS} aria-hidden="true">
                       1
                     </span>
-                    <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                    <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                       Connect your Discord bot
                     </h2>
                   </div>
@@ -1033,7 +1033,7 @@ export default function DiscordStep() {
                 {tokenForm}
 
                 <Disclosure summary="Need help getting a Discord bot token?">
-                  <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-ink-muted">
+                  <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-ink-muted">
                     <li>
                       Open the{' '}
                       <a
@@ -1061,12 +1061,12 @@ export default function DiscordStep() {
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                     <span
-                      className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-[0.78rem] font-bold text-ink-muted tabular-nums"
+                      className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-xs font-bold text-ink-muted tabular-nums"
                       aria-hidden="true"
                     >
                       2
                     </span>
-                    <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                    <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                       Choose your default channel
                     </h2>
                   </div>
