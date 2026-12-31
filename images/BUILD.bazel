@@ -200,6 +200,20 @@ aerial_go_image(
         "4029/tcp",
         "4031/tcp",
     ],
+    extra_tars = [":oauth_ui_dist"],
+)
+
+# Shared OAuth browser UI bundle served off disk by egress-proxy and setup-wizard.
+exec_files(
+    name = "oauth_ui_dist_files",
+    srcs = ["//web/ui:oauth_dist"],
+)
+
+pkg_tar(
+    name = "oauth_ui_dist",
+    srcs = [":oauth_ui_dist_files"],
+    package_dir = "/app/oauth-assets",
+    strip_prefix = "/web/ui/oauth-dist",
 )
 
 # Root CA bundle extracted from @distroless_static so Debian-slim images (which
@@ -246,6 +260,7 @@ aerial_go_image(
     extra_tars = [
         ":ca_certificates_layer",
         ":setup_wizard_ui_dist",
+        ":oauth_ui_dist",
     ],
     workdir = "/app",
 )
@@ -356,6 +371,12 @@ pkg_tar(
     strip_prefix = "/services/docs-service/fallback",
 )
 
+pkg_tar(
+    name = "docs_theme_layer",
+    srcs = ["//web/theme:aerial-tokens.css"],
+    package_dir = "/usr/share/nginx/html",
+)
+
 aerial_oci_image(
     name = "docs",
     base = "@nginx_base",
@@ -369,6 +390,7 @@ aerial_oci_image(
         ":docs_nginx_conf_layer",
         ":docs_ui_dist",
         ":docs_fallback_layer",
+        ":docs_theme_layer",
     ],
     workdir = "/usr/share/nginx/html",
 )

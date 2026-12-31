@@ -62,6 +62,7 @@ func TestBuildDeps_EnvParsing(t *testing.T) {
 		"GITHUB_APP_INSTALLATION_ID": "77",
 		"GITHUB_APP_PRIVATE_KEY":     "PEM-VALUE",
 		"GATEWAY_PORT":               " 30080 ",
+		"OAUTH_ASSETS_DIR":           " /custom/oauth-assets ",
 	}
 	deps := buildDeps(func(k string) string { return env[k] }, nil, func() (server.K8sClient, error) { return nil, nil })
 	assert.NotNil(t, deps.Infisical)
@@ -70,6 +71,7 @@ func TestBuildDeps_EnvParsing(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, lazyClient)
 	assert.NotNil(t, deps.StaticFS)
+	assert.Equal(t, "/custom/oauth-assets", deps.OAuthAssetsDir)
 	assert.Equal(t, []string{"setup.example.lan", "other.lan"}, deps.GuardOptions.AllowedHosts)
 	assert.Equal(t, int64(42), deps.GitHubAppID)
 	assert.Equal(t, int64(77), deps.GitHubAppInstallationID)

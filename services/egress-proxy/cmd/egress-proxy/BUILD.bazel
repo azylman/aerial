@@ -14,6 +14,7 @@ go_library(
         "//pkg/githubauth",
         "//pkg/gitsyncwatch",
         "//pkg/httpkit",
+        "//pkg/oauthpage",
         "//pkg/sanitizer",
         "//pkg/tracing",
         "//services/egress-proxy/internal/oauthbroker",

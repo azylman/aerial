@@ -1,7 +1,7 @@
 {
   "strictPrimitives": true,
   "tokenDirs": ["web/theme", "web/ui/src/styles"],
-  "ignore": ["pkg/oauthpage/embed/oauth.css"],
+  "ignore": [],
   "allowedCssSelectors": [
     ".glance-shim",
     ".glance-shim a",
@@ -60,10 +60,5 @@
     ".glance-shim .text-center",
     ".glance-shim .whitespace-nowrap"
   ],
-  "goExemptions": [
-    {
-      "file": "pkg/oauthpage/page.go",
-      "line": "<style nonce=\"{{.Nonce}}\">{{.OAuthCSS}}</style>"
-    }
-  ]
+  "goExemptions": []
 }

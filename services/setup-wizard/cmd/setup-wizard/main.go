@@ -199,6 +199,7 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 		Twilio:                  twilioclient.NewClient("", nil),
 		CorePin:                 server.NewHTTPCorePinFetcher(defaultCorePinURL, nil),
 		StaticFS:                staticFS,
+		OAuthAssetsDir:          strings.TrimSpace(getenv("OAUTH_ASSETS_DIR")),
 		EriURL:                  envOrDefault(getenv, "ERI_URL", defaultEriURL),
 		EgressOAuthBaseURL:      envOrDefault(getenv, "EGRESS_OAUTH_URL", defaultEgressOAuth),
 		GoogleMCPBaseURL:        envOrDefault(getenv, "GOOGLE_MCP_URL", defaultGoogleMCPURL),

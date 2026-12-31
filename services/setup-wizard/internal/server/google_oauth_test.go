@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -42,7 +44,10 @@ func TestHandleGoogleOAuthCallback_Success(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
 	assert.Empty(t, rec.Header().Get("Content-Security-Policy-Report-Only"))
-	assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'nonce-")
+	assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'self' 'nonce-")
+	assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "style-src 'self'")
+	assert.Contains(t, rec.Body.String(), `<link rel="stylesheet" href="/oauth/assets/oauth.css">`)
+	assert.Contains(t, rec.Body.String(), `<script type="module" src="/oauth/assets/oauth.js" defer></script>`)
 	assert.Contains(t, rec.Body.String(), "Google Workspace connected")
 	assert.Contains(t, rec.Body.String(), "Aerial Setup Wizard")
 	assert.NotContains(t, rec.Body.String(), "<h1>Authorized!</h1>")
@@ -110,7 +115,7 @@ func TestHandleGoogleOAuthCallback_ErrorQueryAndUpstreamStatus(t *testing.T) {
 			assert.Equal(t, tc.upstreamStatus, rec.Code)
 			assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
 			assert.Empty(t, rec.Header().Get("Content-Security-Policy-Report-Only"))
-			assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'nonce-")
+			assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'self' 'nonce-")
 			assert.Contains(t, rec.Body.String(), "Google Workspace authorization failed")
 			assert.Contains(t, rec.Body.String(), tc.wantContains)
 			assert.NotContains(t, rec.Body.String(), tc.wantNotContain)
@@ -261,7 +266,7 @@ func TestHandleGoogleOAuthCallback_UnconfiguredAndUnreachable(t *testing.T) {
 			assert.Equal(t, tc.wantContentType, rec.Header().Get("Content-Type"))
 			if tc.wantHTML {
 				assert.Empty(t, rec.Header().Get("Content-Security-Policy-Report-Only"))
-				assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'nonce-")
+				assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'self' 'nonce-")
 				assert.Contains(t, rec.Body.String(), "Google Workspace authorization failed")
 			}
 		})
@@ -700,5 +705,22 @@ func TestHandleGoogleAuthStart_StartingUpEnrichedWithK8sStatus(t *testing.T) {
 			assert.Equal(t, tc.wantError, payload.Error)
 			assert.Equal(t, tc.wantStage, payload.Stage)
 		})
+	}
+}
+
+func TestServer_OAuthAssetsRoutes(t *testing.T) {
+	t.Parallel()
+
+	assetsDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, "oauth.css"), []byte(":root{--ae-canvas:#181825}"), 0o600))
+
+	srv := NewServer(Deps{OAuthAssetsDir: assetsDir})
+	handler := srv.Handler()
+
+	for _, prefix := range []string{"/oauth/assets", "/setup/oauth/assets"} {
+		cssRec := httptest.NewRecorder()
+		handler.ServeHTTP(cssRec, httptest.NewRequest(http.MethodGet, prefix+"/oauth.css", http.NoBody))
+		assert.Equal(t, http.StatusOK, cssRec.Code, prefix)
+		assert.Equal(t, ":root{--ae-canvas:#181825}", cssRec.Body.String())
 	}
 }

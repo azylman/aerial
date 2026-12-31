@@ -353,6 +353,19 @@ func TestNewOAuthMuxIsolation(t *testing.T) {
 	})
 }
 
+func TestNewOAuthMux_ServesAssetsWhenBrokerNil(t *testing.T) {
+	assetsDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, "oauth.css"), []byte(":root{--ae-canvas:#181825}"), 0o600))
+	t.Setenv("OAUTH_ASSETS_DIR", assetsDir)
+
+	mux := NewOAuthMux(nil, nil)
+	req := httptest.NewRequest(http.MethodGet, "/oauth/assets/oauth.css", http.NoBody)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, ":root{--ae-canvas:#181825}", rec.Body.String())
+}
+
 func TestInitOAuthBroker(t *testing.T) {
 	t.Run("unset path disables broker", func(t *testing.T) {
 		broker, holder, hasStore, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{}, func(string) string { return "" })

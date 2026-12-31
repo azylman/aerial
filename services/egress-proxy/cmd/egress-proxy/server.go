@@ -21,6 +21,7 @@ import (
 	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/gitsyncwatch"
 	"github.com/azylman/aerial/pkg/httpkit"
+	"github.com/azylman/aerial/pkg/oauthpage"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/egress-proxy/internal/oauthbroker"
 	"github.com/azylman/aerial/services/eri/pkg/bootstrap"
@@ -376,6 +377,7 @@ func NewProxyMux(appCfg *config.Config, getenv func(string) string, broker *oaut
 
 func newOAuthMuxWithState(oauthState *reloadableOAuth) *http.ServeMux {
 	mux := http.NewServeMux()
+	mux.Handle("/oauth/assets/", http.StripPrefix("/oauth/assets/", oauthpage.AssetHandler(os.Getenv("OAUTH_ASSETS_DIR"))))
 	mux.Handle("/oauth/", oauthState.OAuthHandler())
 	return mux
 }
