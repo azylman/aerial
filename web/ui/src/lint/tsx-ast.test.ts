@@ -1046,12 +1046,13 @@ describe('lintTsxSource', () => {
     for (const bad of [
       'outline-[2px]',
       'outline-offset-[3px]',
+      '-outline-offset-[3px]',
       'focus-visible:!outline-[1.5px]',
       'hover:outline-offset-[4px]!',
     ]) {
       expect(isArbitraryOutline(bad), bad).toBe(true);
     }
-    for (const ok of ['outline', 'outline-2', 'outline-offset-2', 'outline-accent', 'outline-none']) {
+    for (const ok of ['outline', 'outline-2', 'outline-offset-2', '-outline-offset-2', 'outline-accent', 'outline-none']) {
       expect(isArbitraryOutline(ok), ok).toBe(false);
     }
 
@@ -1059,9 +1060,9 @@ describe('lintTsxSource', () => {
       'blur-[32px]',
       'brightness-[0.82]',
       'contrast-[1.15]',
-      'drop-shadow-[0_2px_4px_black]',
       'grayscale-[50%]',
       'hue-rotate-[90deg]',
+      '-hue-rotate-[90deg]',
       'invert-[20%]',
       'saturate-[1.2]',
       'sepia-[30%]',
@@ -1070,13 +1071,22 @@ describe('lintTsxSource', () => {
     ]) {
       expect(isArbitraryFilter(bad), bad).toBe(true);
     }
-    for (const ok of ['blur-2xl', 'brightness-75', 'contrast-100', 'grayscale', 'saturate-125', 'backdrop-blur-md']) {
+    for (const ok of [
+      'blur-2xl',
+      'brightness-75',
+      'contrast-100',
+      'grayscale',
+      'saturate-125',
+      '-hue-rotate-90',
+      'backdrop-blur-md',
+      'drop-shadow-[0_2px_4px_black]',
+    ]) {
       expect(isArbitraryFilter(ok), ok).toBe(false);
     }
 
     const src = `
       export const Locked = () => (
-        <div className="bg-media-stage text-media-ink bg-warn text-accent-fg focus-visible:outline-accent hover:opacity-90 opacity-80 stroke-2 outline-2 outline-offset-2 blur-2xl saturate-125 brightness-75 dark:border-border dark:text-canvas bg-black text-white focus-visible:outline-white hover:opacity-[0.92] stroke-[1.85px] outline-[2px] outline-offset-[3px] blur-[32px] saturate-[1.2] brightness-[0.82] drop-shadow-[0_2px_4px_currentColor]" />
+        <div className="bg-media-stage text-media-ink bg-warn text-accent-fg focus-visible:outline-accent hover:opacity-90 opacity-80 stroke-2 outline-2 outline-offset-2 -outline-offset-2 blur-2xl saturate-125 brightness-75 -hue-rotate-90 dark:border-border dark:text-canvas bg-black text-white focus-visible:outline-white hover:opacity-[0.92] stroke-[1.85px] outline-[2px] outline-offset-[3px] -outline-offset-[3px] blur-[32px] saturate-[1.2] brightness-[0.82] -hue-rotate-[90deg] drop-shadow-[0_2px_4px_currentColor]" />
       );
     `;
     const appHits = lintTsxSource(session, 'services/console/ui/src/Locked.tsx', src);
@@ -1091,13 +1101,18 @@ describe('lintTsxSource', () => {
     ).toBe(true);
     expect(byRule('tsx-arbitrary-opacity')).toEqual(['hover:opacity-[0.92]']);
     expect(byRule('tsx-arbitrary-stroke')).toEqual(['stroke-[1.85px]']);
-    expect(byRule('tsx-arbitrary-outline')).toEqual(['outline-[2px]', 'outline-offset-[3px]']);
+    expect(byRule('tsx-arbitrary-outline')).toEqual([
+      'outline-[2px]',
+      'outline-offset-[3px]',
+      '-outline-offset-[3px]',
+    ]);
     expect(byRule('tsx-arbitrary-filter')).toEqual([
       'blur-[32px]',
       'saturate-[1.2]',
       'brightness-[0.82]',
-      'drop-shadow-[0_2px_4px_currentColor]',
+      '-hue-rotate-[90deg]',
     ]);
+    expect(byRule('tsx-arbitrary-shadow')).toEqual(['drop-shadow-[0_2px_4px_currentColor]']);
 
     const libHits = lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
       isUiLibraryFile: true,

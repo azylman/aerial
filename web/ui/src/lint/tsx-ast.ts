@@ -184,9 +184,9 @@ const ARBITRARY_BACKDROP_RE =
   /^backdrop-(?:blur|brightness|contrast|grayscale|hue-rotate|invert|opacity|saturate|sepia)-\[[^\]]+\]$/;
 const ARBITRARY_OPACITY_RE = /^opacity-\[[^\]]+\]$/;
 const ARBITRARY_STROKE_RE = /^stroke-\[[^\]]+\]$/;
-const ARBITRARY_OUTLINE_RE = /^outline(?:-offset)?-\[[^\]]+\]$/;
+const ARBITRARY_OUTLINE_RE = /^-?outline(?:-offset)?-\[[^\]]+\]$/;
 const ARBITRARY_FILTER_RE =
-  /^(?:blur|brightness|contrast|drop-shadow|grayscale|hue-rotate|invert|saturate|sepia)-\[[^\]]+\]$/;
+  /^-?(?:blur|brightness|contrast|grayscale|hue-rotate|invert|saturate|sepia)-\[[^\]]+\]$/;
 const RAW_GLASS_UTILITY_RE =
   /^(?:(?:bg|border(?:-(?:t|r|b|l|x|y|s|e|bs|be))?|ring|outline|divide)-glass-(?:card|inset|hairline)|shadow-glass(?:-sm)?|ae-glass-specular)$/;
 const HEX_COLOR_RE =
