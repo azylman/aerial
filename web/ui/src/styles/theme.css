@@ -349,3 +349,10 @@
         display: none;
     }
 }
+
+[data-cursor="none"],
+[data-cursor="none"] *,
+[data-cursor="none"] *::before,
+[data-cursor="none"] *::after {
+    cursor: none;
+}
