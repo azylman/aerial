@@ -33,7 +33,7 @@ export function findServiceByName(services: readonly ServiceStatus[] | null, nam
 const isBuildingStage = (stage: string): boolean => stage === 'building' || stage === 'queued';
 
 const SECTION_BADGE_BASE =
-  'inline-flex items-center gap-1 rounded-sm border px-[0.6rem] py-1 text-[0.75rem] font-bold tabular-nums';
+  'inline-flex items-center gap-1 rounded-sm border px-[0.6rem] py-1 text-xs font-bold tabular-nums';
 
 /** Canonical Tailwind class strings for Telemetry section status badges. */
 export const SECTION_BADGE_CLASS = {

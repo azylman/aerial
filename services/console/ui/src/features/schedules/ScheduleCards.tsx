@@ -19,7 +19,7 @@ function PromptBox({ text }: { readonly text: string }) {
   return (
     <div className="schedule-prompt-wrap rounded-lg border border-glass-hairline bg-surface-elevated p-3">
       <div className="schedule-prompt-header mb-[0.4rem] flex items-center justify-between">
-        <span className="prompt-lbl text-[0.65rem] font-bold tracking-[0.5px] text-ink-muted">
+        <span className="prompt-lbl text-xs font-bold tracking-wide text-ink-muted">
           PROMPT DIRECTIVE
         </span>
         <CopyButton
@@ -28,7 +28,7 @@ function PromptBox({ text }: { readonly text: string }) {
           className="prompt-copy-btn"
         />
       </div>
-      <div className="schedule-prompt-body max-h-[110px] overflow-y-auto text-[0.8rem] leading-[1.45] whitespace-pre-wrap break-words text-ink">
+      <div className="schedule-prompt-body max-h-[110px] overflow-y-auto text-sm leading-normal whitespace-pre-wrap break-words text-ink">
         <QueryHighlight text={text} />
       </div>
     </div>
@@ -62,14 +62,14 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
         </div>
       </div>
       <div className="schedule-title-bar my-[0.1rem]">
-        <h3 className="schedule-title font-sans text-[1.05rem] font-bold leading-[1.3] text-ink">
+        <h3 className="schedule-title font-sans text-base font-bold leading-tight text-ink">
           <QueryHighlight text={cron.title_prefix || 'RECURRING ROUTINE'} />
         </h3>
-        <div className="schedule-cron-human mt-1 text-[0.78rem] font-medium text-ok">
+        <div className="schedule-cron-human mt-1 text-xs font-medium text-ok">
           <Glyph name="calendar" /> {cron.cron_description || formatCronExpression(cron.cron_expr)}
         </div>
       </div>
-      <div className="schedule-meta-bar flex flex-wrap gap-2.5 text-[0.72rem] text-ink-muted">
+      <div className="schedule-meta-bar flex flex-wrap gap-2.5 text-xs text-ink-muted">
         <span className="schedule-meta-item">
           <strong>CRON:</strong>{' '}
           <code className="rounded-sm border border-glass-hairline bg-surface-elevated px-[5px] py-px text-ink">
@@ -78,7 +78,7 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
         </span>
       </div>
       <PromptBox text={cron.prompt || ''} />
-      <div className="schedule-card-footer flex items-center justify-between border-t border-glass-hairline pt-[0.6rem] text-[0.68rem] text-ink-muted [&>*]:min-w-0">
+      <div className="schedule-card-footer flex items-center justify-between border-t border-glass-hairline pt-[0.6rem] text-xs text-ink-muted [&>*]:min-w-0">
         <span>NEXT: {formatTimestamp(cron.next_run_at)}</span>
       </div>
     </Card>
@@ -108,20 +108,20 @@ export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly one
         </div>
       </div>
       <div className="schedule-title-bar my-[0.1rem]">
-        <h3 className="schedule-title font-sans text-[1.05rem] font-bold leading-[1.3] text-ink">
+        <h3 className="schedule-title font-sans text-base font-bold leading-tight text-ink">
           ONE-TIME REMINDER
         </h3>
-        <div className="schedule-cron-human mt-1 text-[0.78rem] font-medium text-ok">
+        <div className="schedule-cron-human mt-1 text-xs font-medium text-ok">
           <Glyph name="target" /> Single Execution Timer
         </div>
       </div>
-      <div className="schedule-meta-bar flex flex-wrap gap-2.5 text-[0.72rem] text-ink-muted">
+      <div className="schedule-meta-bar flex flex-wrap gap-2.5 text-xs text-ink-muted">
         <span className="schedule-meta-item">
           <strong>THREAD:</strong> <ThreadRef threadId={oneShot.thread_id || 'N/A'} />
         </span>
       </div>
       <PromptBox text={oneShot.prompt || ''} />
-      <div className="schedule-card-footer flex items-center justify-between border-t border-glass-hairline pt-[0.6rem] text-[0.68rem] text-ink-muted [&>*]:min-w-0">
+      <div className="schedule-card-footer flex items-center justify-between border-t border-glass-hairline pt-[0.6rem] text-xs text-ink-muted [&>*]:min-w-0">
         <span>RUN AT: {formatTimestamp(oneShot.run_at)}</span>
       </div>
     </Card>

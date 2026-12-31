@@ -170,7 +170,7 @@ export default function EntityGraphView() {
             <span
               data-slot="pill-count"
               className={cn(
-                'rounded-lg px-1.5 py-px text-[0.65rem] tabular-nums',
+                'rounded-lg px-1.5 py-px text-xs tabular-nums',
                 kind === kindFilter ? 'bg-glass-inset text-inherit' : 'bg-surface-muted text-inherit',
               )}
             >
@@ -180,7 +180,7 @@ export default function EntityGraphView() {
         ))}
       </ToggleGroup>
 
-      <div className="mb-3 flex items-center justify-between px-1 font-mono text-[0.72rem] text-ink-muted tabular-nums max-[900px]:flex-wrap max-[900px]:gap-x-3 max-[900px]:gap-y-[0.35rem]">
+      <div className="mb-3 flex items-center justify-between px-1 font-mono text-xs text-ink-muted tabular-nums max-[900px]:flex-wrap max-[900px]:gap-x-3 max-[900px]:gap-y-[0.35rem]">
         <span aria-live="polite">
           SHOWING {filtered.entities.length} / {allEntities.length} ENTITIES · {filtered.edges.length} EDGES
         </span>
@@ -214,10 +214,10 @@ export default function EntityGraphView() {
           className="col-span-full rounded-xl border border-danger bg-danger-soft px-6 py-10 text-center"
           role="alert"
         >
-          <h3 className="mb-2 font-sans text-[1.25rem] font-bold tracking-[0.5px] text-danger">
+          <h3 className="mb-2 font-sans text-xl font-bold tracking-wide text-danger">
             Unable to reach entity graph
           </h3>
-          <p className="mb-6 text-[0.85rem] text-ink-muted">{error ?? 'Unknown error'}</p>
+          <p className="mb-6 text-sm text-ink-muted">{error ?? 'Unknown error'}</p>
           <Button variant="secondary" size="sm" className="mx-auto" onClick={refresh}>
             Retry
           </Button>
@@ -234,7 +234,7 @@ export default function EntityGraphView() {
             </span>
           }
           description={
-            <span className="mt-1.5 block text-[0.75rem] text-ink-muted">
+            <span className="mt-1.5 block text-xs text-ink-muted">
               {allEntities.length === 0
                 ? 'Entities and relationships will appear here as memory extracts them.'
                 : 'Try clearing your search query or selecting ALL entity kinds.'}

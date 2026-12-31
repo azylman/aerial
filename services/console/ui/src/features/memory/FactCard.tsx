@@ -41,16 +41,16 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
           </Badge>
           <AgentBadge agent={fact.agent} />
         </div>
-        <div className="fact-importance-gauge flex items-center gap-[0.4rem] text-[0.68rem] font-bold text-ink-muted tabular-nums">
+        <div className="fact-importance-gauge flex items-center gap-[0.4rem] text-xs font-bold text-ink-muted tabular-nums">
           <span>
             <Glyph name="bolt" /> {count}x
           </span>
         </div>
       </div>
-      <div className="fact-body max-h-[180px] overflow-y-auto break-words whitespace-pre-wrap text-[0.88rem] leading-[1.55] text-ink [overflow-wrap:break-word]">
+      <div className="fact-body max-h-[180px] overflow-y-auto break-words whitespace-pre-wrap text-sm leading-normal text-ink [overflow-wrap:break-word]">
         <Highlight text={fact.fact_text} query={query} />
       </div>
-      <div className="fact-footer flex items-center justify-between border-t border-glass-hairline pt-3 text-[0.7rem] text-ink-muted tabular-nums">
+      <div className="fact-footer flex items-center justify-between border-t border-glass-hairline pt-3 text-xs text-ink-muted tabular-nums">
         <span>
           <Glyph name="timer" /> {formatTimeAgo(factAgeTimestamp(fact), now)}
         </span>

@@ -38,7 +38,7 @@ export const NextTriggerValue = memo(function NextTriggerValue({ target }: { rea
   if (target === null) {
     return (
       <span
-        className="font-sans text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums"
+        className="font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums"
         id="schedules-next-trigger"
       >
         NO UPCOMING
@@ -50,7 +50,7 @@ export const NextTriggerValue = memo(function NextTriggerValue({ target }: { rea
     <span
       className={cn(
         cd.cssClass,
-        'font-sans text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums',
+        'font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums',
       )}
       id="schedules-next-trigger"
     >

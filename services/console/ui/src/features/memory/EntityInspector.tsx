@@ -25,10 +25,10 @@ const INSPECTOR_CLASS =
   'entity-inspector flex max-h-[640px] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-4 max-[900px]:max-h-none';
 
 const SECTION_TITLE_CLASS =
-  'entity-inspector-section-title m-0 text-[0.74rem] font-extrabold uppercase tracking-[0.05em] text-ink-muted tabular-nums';
+  'entity-inspector-section-title m-0 text-xs font-extrabold uppercase tracking-wider text-ink-muted tabular-nums';
 
 const NEIGHBOR_BTN_CLASS =
-  'entity-neighbor-btn cursor-pointer appearance-none rounded-md border border-accent-border bg-accent-soft px-[0.55rem] py-[0.18rem] text-[0.78rem] font-bold text-ink transition-[opacity,transform,border-color] duration-150 ease-out hover:border-accent motion-reduce:transition-none';
+  'entity-neighbor-btn cursor-pointer appearance-none rounded-md border border-accent-border bg-accent-soft px-[0.55rem] py-[0.18rem] text-xs font-bold text-ink transition-[opacity,transform,border-color] duration-150 ease-out hover:border-accent motion-reduce:transition-none';
 
 export const EntityInspector = memo(function EntityInspector({
   entity,
@@ -42,9 +42,9 @@ export const EntityInspector = memo(function EntityInspector({
           variant="inline"
           layout="vertical"
           size="md"
-          title={<span className="entity-inspector-empty-title text-[0.95rem] font-bold text-ink">Entity Inspector</span>}
+          title={<span className="entity-inspector-empty-title text-base font-bold text-ink">Entity Inspector</span>}
           description={
-            <span className="entity-inspector-empty-hint text-[0.84rem] leading-[1.5] text-ink-muted">
+            <span className="entity-inspector-empty-hint text-sm leading-normal text-ink-muted">
               Select an entity node in the graph to inspect its aliases, relationships, and linked facts.
             </span>
           }
@@ -60,7 +60,7 @@ export const EntityInspector = memo(function EntityInspector({
     <aside className={INSPECTOR_CLASS} aria-label={`Inspector for ${entity.canonical_name}`}>
       <header className="entity-inspector-header flex flex-col gap-2 border-b border-border pb-[0.85rem]">
         <div className="entity-inspector-title-row flex min-w-0 items-center justify-between gap-2">
-          <h3 className="entity-inspector-name m-0 min-w-0 text-[1.05rem] font-bold text-ink [overflow-wrap:break-word]">
+          <h3 className="entity-inspector-name m-0 min-w-0 text-base font-bold text-ink [overflow-wrap:break-word]">
             {entity.canonical_name}
           </h3>
           <Badge
@@ -72,17 +72,17 @@ export const EntityInspector = memo(function EntityInspector({
           </Badge>
         </div>
         {entity.source_agent !== '' ? (
-          <div className="entity-inspector-meta flex gap-3 text-[0.74rem] text-ink-muted tabular-nums">
+          <div className="entity-inspector-meta flex gap-3 text-xs text-ink-muted tabular-nums">
             <span>Agent: {entity.source_agent}</span>
             <span>ID #{entity.id}</span>
           </div>
         ) : (
-          <div className="entity-inspector-meta flex gap-3 text-[0.74rem] text-ink-muted tabular-nums">
+          <div className="entity-inspector-meta flex gap-3 text-xs text-ink-muted tabular-nums">
             <span>ID #{entity.id}</span>
           </div>
         )}
         {entity.summary !== '' ? (
-          <p className="entity-inspector-summary m-0 text-[0.85rem] leading-[1.5] text-ink">{entity.summary}</p>
+          <p className="entity-inspector-summary m-0 text-sm leading-normal text-ink">{entity.summary}</p>
         ) : null}
       </header>
 
@@ -93,7 +93,7 @@ export const EntityInspector = memo(function EntityInspector({
             {entity.aliases.map((alias) => (
               <span
                 key={alias}
-                className="entity-alias-pill rounded-md border border-border bg-surface-elevated px-[0.55rem] py-[0.18rem] text-[0.75rem] text-ink"
+                className="entity-alias-pill rounded-md border border-border bg-surface-elevated px-[0.55rem] py-[0.18rem] text-xs text-ink"
               >
                 {alias}
               </span>
@@ -105,7 +105,7 @@ export const EntityInspector = memo(function EntityInspector({
       <section className="entity-inspector-section flex flex-col gap-2">
         <h4 className={SECTION_TITLE_CLASS}>Outgoing Relations ({neighborhood.outgoing.length})</h4>
         {neighborhood.outgoing.length === 0 ? (
-          <p className="entity-inspector-none m-0 text-[0.8rem] text-ink-muted">No outgoing relations.</p>
+          <p className="entity-inspector-none m-0 text-sm text-ink-muted">No outgoing relations.</p>
         ) : (
           <ul className="entity-relation-list m-0 flex list-none flex-col gap-2 p-0">
             {neighborhood.outgoing.map((edge) => (
@@ -126,7 +126,7 @@ export const EntityInspector = memo(function EntityInspector({
                   </button>
                 </div>
                 {edge.notes !== '' ? (
-                  <p className="entity-relation-notes m-0 text-[0.76rem] leading-[1.4] text-ink-muted">{edge.notes}</p>
+                  <p className="entity-relation-notes m-0 text-xs leading-snug text-ink-muted">{edge.notes}</p>
                 ) : null}
               </li>
             ))}
@@ -137,7 +137,7 @@ export const EntityInspector = memo(function EntityInspector({
       <section className="entity-inspector-section flex flex-col gap-2">
         <h4 className={SECTION_TITLE_CLASS}>Incoming Relations ({neighborhood.incoming.length})</h4>
         {neighborhood.incoming.length === 0 ? (
-          <p className="entity-inspector-none m-0 text-[0.8rem] text-ink-muted">No incoming relations.</p>
+          <p className="entity-inspector-none m-0 text-sm text-ink-muted">No incoming relations.</p>
         ) : (
           <ul className="entity-relation-list m-0 flex list-none flex-col gap-2 p-0">
             {neighborhood.incoming.map((edge) => (
@@ -158,7 +158,7 @@ export const EntityInspector = memo(function EntityInspector({
                   </Badge>
                 </div>
                 {edge.notes !== '' ? (
-                  <p className="entity-relation-notes m-0 text-[0.76rem] leading-[1.4] text-ink-muted">{edge.notes}</p>
+                  <p className="entity-relation-notes m-0 text-xs leading-snug text-ink-muted">{edge.notes}</p>
                 ) : null}
               </li>
             ))}
@@ -169,7 +169,7 @@ export const EntityInspector = memo(function EntityInspector({
       <section className="entity-inspector-section flex flex-col gap-2">
         <h4 className={SECTION_TITLE_CLASS}>Linked Facts ({entity.facts.length})</h4>
         {entity.facts.length === 0 ? (
-          <p className="entity-inspector-none m-0 text-[0.8rem] text-ink-muted">No linked facts.</p>
+          <p className="entity-inspector-none m-0 text-sm text-ink-muted">No linked facts.</p>
         ) : (
           <ul className="entity-facts-list m-0 flex list-none flex-col gap-2 p-0">
             {entity.facts.map((fact) => (
@@ -177,10 +177,10 @@ export const EntityInspector = memo(function EntityInspector({
                 key={fact.id}
                 className="entity-fact-item flex flex-col gap-[0.3rem] rounded-lg border border-border bg-surface-elevated px-[0.7rem] py-[0.55rem]"
               >
-                <span className="entity-fact-id text-[0.68rem] font-bold text-ink-muted tabular-nums">
+                <span className="entity-fact-id text-xs font-bold text-ink-muted tabular-nums">
                   #{fact.fact_id}
                 </span>
-                <span className="entity-fact-text text-[0.82rem] leading-[1.45] text-ink [overflow-wrap:break-word]">
+                <span className="entity-fact-text text-sm leading-normal text-ink [overflow-wrap:break-word]">
                   {fact.fact_text}
                 </span>
               </li>

@@ -13,7 +13,7 @@ const GROUP_AREA: Readonly<Record<GraphGroup['key'], string>> = {
 };
 
 const NODE_BASE =
-  'docket-node flex min-h-[44px] w-full flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-glass-hairline bg-surface-elevated px-3 py-2 text-left font-[inherit] text-[0.8rem] text-ink';
+  'docket-node flex min-h-[44px] w-full flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-glass-hairline bg-surface-elevated px-3 py-2 text-left font-[inherit] text-sm text-ink';
 
 function GraphNode({ node, isRelated }: { readonly node: DocketTaskSummaryDTO; readonly isRelated: boolean }) {
   return (
@@ -27,7 +27,7 @@ function GraphNode({ node, isRelated }: { readonly node: DocketTaskSummaryDTO; r
       data-task-id={node.id}
       onClick={() => openTask(node.id)}
     >
-      <span className="docket-node-id font-mono text-[0.78rem] text-accent tabular-nums">
+      <span className="docket-node-id font-mono text-xs text-accent tabular-nums">
         #{node.id}
       </span>
       <span className="docket-node-title min-w-0 flex-[1_1_8rem] [overflow-wrap:anywhere]">
@@ -57,7 +57,7 @@ export function TaskGraph({ task }: { readonly task: DocketTaskDTO }) {
           )}
           aria-current="true"
         >
-          <span className="docket-node-id font-mono text-[0.78rem] text-accent tabular-nums">
+          <span className="docket-node-id font-mono text-xs text-accent tabular-nums">
             #{task.id}
           </span>
           <span className="docket-node-title min-w-0 flex-[1_1_8rem] [overflow-wrap:anywhere]">
@@ -76,7 +76,7 @@ export function TaskGraph({ task }: { readonly task: DocketTaskDTO }) {
           )}
           aria-label={group.label}
         >
-          <span className="docket-graph-label font-mono text-[0.68rem] font-bold tracking-[0.08em] text-ink-muted">
+          <span className="docket-graph-label font-mono text-xs font-bold tracking-wider text-ink-muted">
             {group.label}
           </span>
           {group.nodes.map((node) => (
