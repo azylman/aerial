@@ -1,4 +1,4 @@
-import { Card, Icon, StatusDot } from '@aerial/ui';
+import { Card, Heading, Icon, StatusDot, Text } from '@aerial/ui';
 import type { ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { StatusResponse } from '../api/schemas';
@@ -199,12 +199,12 @@ export function Day2HubView() {
     <section>
       <Card className={CARD_SHELL_CLASS}>
         <div className="flex flex-col gap-1.5">
-          <h1 className="m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl">
+          <Heading level={1} className="mb-3">
             Settings &amp; Connections
-          </h1>
-          <p className="m-0 max-w-none text-base text-ink-muted">
+          </Heading>
+          <Text size="base" tone="muted">
             Jump directly to any area to update credentials, switch AI engines, or connect new apps.
-          </p>
+          </Text>
         </div>
 
         <div className="flex flex-col gap-2">
@@ -229,12 +229,12 @@ export function Day2HubView() {
                 {card.icon}
               </span>
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-base leading-tight font-semibold tracking-tight text-ink">
+                <Text as="span" size="base" weight="semibold">
                   {card.title}
-                </span>
-                <span className="overflow-hidden text-sm text-ellipsis whitespace-nowrap text-ink-muted">
+                </Text>
+                <Text as="span" tone="muted" truncate>
                   {card.summary}
-                </span>
+                </Text>
               </span>
               <span className="inline-flex shrink-0 items-center gap-2.5">
                 <span className={card.configured ? 'inline-flex' : 'inline-flex opacity-35'}>
