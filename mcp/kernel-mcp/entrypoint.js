@@ -54,6 +54,11 @@ const DEFAULT_CLICK_HOLD_MIN_MS = 40;
 const DEFAULT_CLICK_HOLD_MAX_MS = 100;
 const DEFAULT_CLICK_MOVE_STEPS_MIN = 6;
 const DEFAULT_CLICK_MOVE_STEPS_MAX = 14;
+const DEFAULT_CLICK_MOVE_STEP_DELAY_MIN_MS = 4;
+const DEFAULT_CLICK_MOVE_STEP_DELAY_MAX_MS = 18;
+const DEFAULT_CLICK_MOVE_JITTER_PX = 2.5;
+const DEFAULT_VIEWPORT_WIDTH = 1280;
+const DEFAULT_VIEWPORT_HEIGHT = 720;
 const DEFAULT_CLICK_PROBE_TIMEOUT_MS = 1000;
 const DEFAULT_TYPE_CHAR_DELAY_MIN_MS = 35;
 const DEFAULT_TYPE_CHAR_DELAY_MAX_MS = 125;
@@ -83,6 +88,7 @@ const TRANSIENT_CDP_MESSAGE_RE =
 const sharedSecrets = new Set();
 const wrappedContexts = new WeakSet();
 const contextSensitiveTargets = new WeakMap();
+const pageCursorPositions = new WeakMap();
 const wrappedBrowserTypes = new WeakSet();
 
 function stripInlineComment(raw) {
@@ -928,6 +934,316 @@ async function handleFileUpload(context, params, response) {
   await runUpload();
 }
 
+function resolveCursorStart(page, random) {
+  const cached = page ? pageCursorPositions.get(page) : null;
+  if (cached && Number.isFinite(cached.x) && Number.isFinite(cached.y)) {
+    return { x: cached.x, y: cached.y };
+  }
+  let width = DEFAULT_VIEWPORT_WIDTH;
+  let height = DEFAULT_VIEWPORT_HEIGHT;
+  if (page && typeof page.viewportSize === "function") {
+    try {
+      const vp = page.viewportSize();
+      if (
+        vp &&
+        Number.isFinite(vp.width) &&
+        vp.width > 0 &&
+        Number.isFinite(vp.height) &&
+        vp.height > 0
+      ) {
+        width = vp.width;
+        height = vp.height;
+      }
+    } catch {
+      // Fall back to default viewport dimensions.
+    }
+  }
+  return {
+    x: width * (0.2 + random() * 0.6),
+    y: height * (0.2 + random() * 0.6),
+  };
+}
+
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+async function moveCursorAlongCurve(tab, targetX, targetY, steps, options = {}) {
+  const page = tab && tab.page;
+  const mouse = page && page.mouse;
+  if (
+    !tab ||
+    !page ||
+    !mouse ||
+    typeof mouse.move !== "function" ||
+    hasPendingModalState(tab) ||
+    !Number.isFinite(targetX) ||
+    !Number.isFinite(targetY)
+  ) {
+    return false;
+  }
+
+  const totalSteps = Math.max(1, Math.floor(steps));
+  const probeTimeoutMs =
+    typeof options.clickProbeTimeoutMs === "number" &&
+    Number.isFinite(options.clickProbeTimeoutMs) &&
+    options.clickProbeTimeoutMs > 0
+      ? options.clickProbeTimeoutMs
+      : DEFAULT_CLICK_PROBE_TIMEOUT_MS;
+  const minStepDelay =
+    typeof options.clickMoveStepDelayMinMs === "number" &&
+    Number.isFinite(options.clickMoveStepDelayMinMs)
+      ? Math.max(0, options.clickMoveStepDelayMinMs)
+      : DEFAULT_CLICK_MOVE_STEP_DELAY_MIN_MS;
+  const maxStepDelay =
+    typeof options.clickMoveStepDelayMaxMs === "number" &&
+    Number.isFinite(options.clickMoveStepDelayMaxMs)
+      ? Math.max(minStepDelay, options.clickMoveStepDelayMaxMs)
+      : Math.max(minStepDelay, DEFAULT_CLICK_MOVE_STEP_DELAY_MAX_MS);
+  const jitterPx =
+    typeof options.clickMoveJitterPx === "number" &&
+    Number.isFinite(options.clickMoveJitterPx)
+      ? Math.max(0, options.clickMoveJitterPx)
+      : DEFAULT_CLICK_MOVE_JITTER_PX;
+  const sleep =
+    typeof options.sleep === "function" ? options.sleep : defaultSleep;
+  const random =
+    typeof options.random === "function" ? options.random : Math.random;
+
+  const start = resolveCursorStart(page, random);
+  const dx = targetX - start.x;
+  const dy = targetY - start.y;
+  const dist = Math.hypot(dx, dy);
+
+  // Offset the quadratic Bezier control point perpendicular to start -> target.
+  const nx = dist > 0.001 ? -dy / dist : 0;
+  const ny = dist > 0.001 ? dx / dist : 0;
+  const tCtrl = 0.3 + random() * 0.4;
+  const arcSign = random() < 0.5 ? -1 : 1;
+  const arcMagnitude = Math.min(dist * (0.1 + random() * 0.15), 160);
+  const ctrlX = start.x + dx * tCtrl + nx * arcSign * arcMagnitude;
+  const ctrlY = start.y + dy * tCtrl + ny * arcSign * arcMagnitude;
+
+  const points = [];
+  for (let i = 1; i <= totalSteps; i += 1) {
+    if (i === totalSteps) {
+      points.push({ x: targetX, y: targetY });
+      continue;
+    }
+    const t = easeInOutCubic(i / totalSteps);
+    const inv = 1 - t;
+    const baseX = inv * inv * start.x + 2 * inv * t * ctrlX + t * t * targetX;
+    const baseY = inv * inv * start.y + 2 * inv * t * ctrlY + t * t * targetY;
+    const stepJitterX = (random() * 2 - 1) * jitterPx;
+    const stepJitterY = (random() * 2 - 1) * jitterPx;
+    points.push({
+      x: Math.round((baseX + stepJitterX) * 100) / 100,
+      y: Math.round((baseY + stepJitterY) * 100) / 100,
+    });
+  }
+
+  let stopped = false;
+  const deadline = Date.now() + probeTimeoutMs;
+  const result = await withTimeout(
+    (async () => {
+      for (let i = 0; i < points.length; i += 1) {
+        if (stopped || hasPendingModalState(tab) || Date.now() >= deadline) {
+          return false;
+        }
+        const pt = points[i];
+        await mouse.move(pt.x, pt.y);
+        if (stopped || hasPendingModalState(tab)) {
+          return false;
+        }
+        if (i < points.length - 1) {
+          const remainingMs = deadline - Date.now();
+          if (remainingMs <= 0) {
+            return false;
+          }
+          const delayMs = Math.min(
+            Math.round(minStepDelay + random() * (maxStepDelay - minStepDelay)),
+            remainingMs
+          );
+          if (delayMs > 0) {
+            await sleep(delayMs);
+            if (stopped || hasPendingModalState(tab)) {
+              return false;
+            }
+          }
+        }
+      }
+      return true;
+    })(),
+    probeTimeoutMs
+  );
+  stopped = true;
+
+  if (result !== true || hasPendingModalState(tab)) {
+    return false;
+  }
+  pageCursorPositions.set(page, { x: targetX, y: targetY });
+  return true;
+}
+
+async function pressMouseOnce(mouse, button, clickCount, nextHoldMs, sleep) {
+  await mouse.down({ button, clickCount });
+  try {
+    const holdMs = nextHoldMs();
+    if (holdMs > 0) {
+      await sleep(holdMs);
+    }
+  } finally {
+    await mouse.up({ button, clickCount });
+  }
+}
+
+async function clearFocusedInput(
+  tab,
+  locator,
+  signal,
+  stopForModal,
+  options = {}
+) {
+  const probeTimeoutMs =
+    typeof options.clickProbeTimeoutMs === "number" &&
+    Number.isFinite(options.clickProbeTimeoutMs) &&
+    options.clickProbeTimeoutMs > 0
+      ? options.clickProbeTimeoutMs
+      : DEFAULT_CLICK_PROBE_TIMEOUT_MS;
+  const checkAborted = () => {
+    if (signal && typeof signal.throwIfAborted === "function") {
+      signal.throwIfAborted();
+    }
+  };
+
+  if (typeof locator.inputValue === "function") {
+    const current = await withTimeout(
+      locator.inputValue({ timeout: probeTimeoutMs }),
+      probeTimeoutMs
+    );
+    if (stopForModal()) {
+      return;
+    }
+    checkAborted();
+    if (current === "") {
+      return;
+    }
+  }
+
+  const keyboard = tab.page && tab.page.keyboard;
+  if (keyboard && typeof keyboard.press === "function") {
+    await keyboard.press("ControlOrMeta+a");
+    if (stopForModal()) {
+      return;
+    }
+    checkAborted();
+    await keyboard.press("Backspace");
+    if (stopForModal()) {
+      return;
+    }
+    checkAborted();
+    if (typeof locator.inputValue === "function") {
+      const after = await withTimeout(
+        locator.inputValue({ timeout: probeTimeoutMs }),
+        probeTimeoutMs
+      );
+      if (stopForModal()) {
+        return;
+      }
+      checkAborted();
+      if (after === "" || after === TIMED_OUT) {
+        return;
+      }
+    } else {
+      return;
+    }
+  }
+
+  if (typeof locator.fill === "function") {
+    await locator.fill("", tab.actionTimeoutOptions);
+  }
+}
+
+async function moveCaretToEnd(
+  tab,
+  locator,
+  signal,
+  stopForModal,
+  options = {}
+) {
+  if (!locator || typeof locator.evaluate !== "function" || stopForModal()) {
+    return;
+  }
+  const probeTimeoutMs =
+    typeof options.clickProbeTimeoutMs === "number" &&
+    Number.isFinite(options.clickProbeTimeoutMs) &&
+    options.clickProbeTimeoutMs > 0
+      ? options.clickProbeTimeoutMs
+      : DEFAULT_CLICK_PROBE_TIMEOUT_MS;
+  const result = await withTimeout(
+    locator.evaluate(
+      (el) => {
+        if (!el) {
+          return false;
+        }
+        if (
+          typeof el.setSelectionRange === "function" &&
+          typeof el.value === "string"
+        ) {
+          const end = el.value.length;
+          try {
+            el.setSelectionRange(end, end);
+            return true;
+          } catch {
+            // Non-text inputs (e.g. email, number) throw on setSelectionRange.
+            return el.tagName === "INPUT" ? "needs-end" : false;
+          }
+        }
+        if (el.isContentEditable) {
+          const doc = el.ownerDocument || document;
+          const win = doc && doc.defaultView ? doc.defaultView : window;
+          const selection =
+            win && typeof win.getSelection === "function"
+              ? win.getSelection()
+              : null;
+          if (selection && doc && typeof doc.createRange === "function") {
+            const range = doc.createRange();
+            range.selectNodeContents(el);
+            range.collapse(false);
+            selection.removeAllRanges();
+            selection.addRange(range);
+            return true;
+          }
+        }
+        return false;
+      },
+      undefined,
+      { timeout: probeTimeoutMs }
+    ),
+    probeTimeoutMs
+  );
+  if (stopForModal()) {
+    return;
+  }
+  if (signal && typeof signal.throwIfAborted === "function") {
+    signal.throwIfAborted();
+  }
+  const keyboard = tab.page && tab.page.keyboard;
+  if (
+    result === "needs-end" &&
+    keyboard &&
+    typeof keyboard.press === "function"
+  ) {
+    await keyboard.press("End");
+    if (stopForModal()) {
+      return;
+    }
+    if (signal && typeof signal.throwIfAborted === "function") {
+      signal.throwIfAborted();
+    }
+  }
+}
+
 async function humanizeClick(tab, params, options = {}) {
   try {
     if (!tab || hasPendingModalState(tab)) {
@@ -1022,11 +1338,8 @@ async function humanizeClick(tab, params, options = {}) {
     const y = box.y + box.height / 2 + jitterY;
     const steps = minSteps + Math.floor(random() * (maxSteps - minSteps + 1));
 
-    const moveResult = await withTimeout(
-      Promise.resolve().then(() => tab.page.mouse.move(x, y, { steps })),
-      probeTimeoutMs
-    );
-    if (moveResult === TIMED_OUT || hasPendingModalState(tab)) {
+    const moved = await moveCursorAlongCurve(tab, x, y, steps, options);
+    if (!moved || hasPendingModalState(tab)) {
       return null;
     }
 
@@ -1135,17 +1448,8 @@ async function performBareCursorClick(
   const isDoubleClick = Boolean(params && params.doubleClick === true);
   const clickCount = isDoubleClick ? 2 : 1;
 
-  const pressOnce = async (count) => {
-    await mouse.down({ button, clickCount: count });
-    try {
-      const holdMs = nextHoldMs();
-      if (holdMs > 0) {
-        await sleep(holdMs);
-      }
-    } finally {
-      await mouse.up({ button, clickCount: count });
-    }
-  };
+  const pressOnce = (count) =>
+    pressMouseOnce(mouse, button, count, nextHoldMs, sleep);
 
   const runClick = async () => {
     if (response && typeof response.setIncludeSnapshot === "function") {
@@ -1238,11 +1542,23 @@ async function performHumanizedType(tab, params, response, signal, options = {})
     Number.isFinite(options.typeMaxTotalDelayMs)
       ? Math.max(0, options.typeMaxTotalDelayMs)
       : DEFAULT_TYPE_MAX_TOTAL_DELAY_MS;
+  const minHold =
+    typeof options.clickHoldMinMs === "number" &&
+    Number.isFinite(options.clickHoldMinMs)
+      ? Math.max(0, options.clickHoldMinMs)
+      : DEFAULT_CLICK_HOLD_MIN_MS;
+  const maxHold =
+    typeof options.clickHoldMaxMs === "number" &&
+    Number.isFinite(options.clickHoldMaxMs)
+      ? Math.max(minHold, options.clickHoldMaxMs)
+      : Math.max(minHold, DEFAULT_CLICK_HOLD_MAX_MS);
+  const clearBeforeType = Boolean(options.clearBeforeType);
   const sleep =
     typeof options.sleep === "function" ? options.sleep : defaultSleep;
   const random =
     typeof options.random === "function" ? options.random : Math.random;
   const nextDelayMs = (min, max) => Math.round(min + random() * (max - min));
+  const nextHoldMs = () => nextDelayMs(minHold, maxHold);
   const checkAborted = () => {
     if (signal && typeof signal.throwIfAborted === "function") {
       signal.throwIfAborted();
@@ -1280,7 +1596,47 @@ async function performHumanizedType(tab, params, response, signal, options = {})
       if (stopForModal()) {
         return;
       }
-      await locator.focus(tab.actionTimeoutOptions);
+      checkAborted();
+      const mouse = tab.page && tab.page.mouse;
+      const canPointerFocus =
+        Boolean(mouse) &&
+        typeof mouse.move === "function" &&
+        typeof mouse.down === "function" &&
+        typeof mouse.up === "function";
+      let focusedByPointer = false;
+      if (canPointerFocus) {
+        const clickTarget = await humanizeClick(tab, params, options);
+        if (stopForModal()) {
+          return;
+        }
+        checkAborted();
+        if (clickTarget) {
+          await pressMouseOnce(mouse, "left", 1, nextHoldMs, sleep);
+          focusedByPointer = true;
+        }
+      }
+      if (!focusedByPointer) {
+        if (stopForModal()) {
+          return;
+        }
+        checkAborted();
+        await locator.focus(tab.actionTimeoutOptions);
+      }
+      if (stopForModal()) {
+        return;
+      }
+      checkAborted();
+      if (clearBeforeType) {
+        await clearFocusedInput(tab, locator, signal, stopForModal, options);
+      } else if (focusedByPointer) {
+        // Pointer-click focus places the caret under the jittered click point;
+        // move it to the end so explicit slowly: true appends instead of splicing.
+        await moveCaretToEnd(tab, locator, signal, stopForModal, options);
+      }
+      if (stopForModal()) {
+        return;
+      }
+      checkAborted();
       const chars = Array.from(secretValue);
       const gapCount = chars.length > 1 ? chars.length - 1 : 0;
       const delayScale =
@@ -1411,8 +1767,9 @@ function hardenTools(tools, options = {}) {
       }
       await captureDynamicSecrets(name, context, params, probeTimeoutMs);
       if (defaulted) {
-        // pressSequentially appends, so clear first; value-typed inputs
-        // (date, color, ...) keep fill semantics instead.
+        // Value-typed inputs (date, color, ...) keep fill semantics instead;
+        // text inputs are cleared inside performHumanizedType after pointer
+        // focus so empty fields receive genuine pointer events first.
         try {
           const tab =
             typeof context.currentTab === "function"
@@ -1432,8 +1789,7 @@ function hardenTools(tools, options = {}) {
                 : "";
             if (VALUE_INPUT_TYPES.has(inputType)) {
               params = { ...params, slowly: false };
-            } else {
-              await locator.fill("");
+              defaulted = false;
             }
           }
         } catch {
@@ -1466,11 +1822,32 @@ function hardenTools(tools, options = {}) {
           params,
           response,
           signal,
-          options
+          defaulted ? { ...options, clearBeforeType: true } : options
         );
       }
       let result;
       if (!handled) {
+        if (defaulted && isBrowserType && params && params.slowly === true) {
+          // Upstream pressSequentially appends, so clear before fallback.
+          try {
+            const tab =
+              typeof context.currentTab === "function"
+                ? context.currentTab()
+                : null;
+            const target =
+              tab &&
+              !hasPendingModalState(tab) &&
+              typeof tab.targetLocator === "function"
+                ? await tab.targetLocator(params)
+                : null;
+            const locator = target && target.locator;
+            if (locator && typeof locator.fill === "function") {
+              await locator.fill("");
+            }
+          } catch {
+            // Best effort: fall back to upstream behavior.
+          }
+        }
         result = await baseHandle.call(
           tool,
           context,
