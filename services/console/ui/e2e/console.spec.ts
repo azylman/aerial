@@ -51,11 +51,14 @@ async function assertExpectation(page: Page, want: Expectation): Promise<void> {
   const selected = page.locator('.view-tab-btn[aria-current="page"]:visible');
   await expect(selected).toHaveCount(1);
   await expect(selected).toContainText(want.activeTab);
+  // Wait for the lazy-loaded view panel to replace the outgoing panel before querying text inside it.
+  const activePanel = page.locator(`#${want.hash.slice(1)}-view.view-panel.active`);
+  await expect(activePanel, `active panel for ${want.hash}`).toBeVisible();
   for (const [label, count] of Object.entries(want.badges)) {
     await expect(tabByLabel(page, label).locator('.tab-badge'), `badge ${label}`).toHaveText(count);
   }
   for (const text of want.texts) {
-    const inActive = page.locator('.view-panel.active').getByText(text, { exact: true });
+    const inActive = activePanel.getByText(text, { exact: true });
     const target =
       (await inActive.count()) > 0 ? inActive.first() : page.getByText(text, { exact: true }).filter({ visible: true }).first();
     await expect(target, `text "${text}"`).toBeVisible();

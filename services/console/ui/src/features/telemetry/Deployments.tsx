@@ -1,4 +1,4 @@
-import { Card, type CardProps, cn, Link, Progress, StatusDot } from '@aerial/ui';
+import { Badge, type BadgeTone, Card, type CardProps, cn, Icon, Link, Progress, StatusDot, Tooltip } from '@aerial/ui';
 
 type CardTone = NonNullable<CardProps['tone']>;
 import { type MouseEvent, memo } from 'react';
@@ -13,7 +13,6 @@ import {
   deployCardModel,
   deploySteps,
   isCompactDeploy,
-  SECTION_BADGE_CLASS,
   type StepModel,
 } from './model';
 import { openServiceDrawer } from './openService';
@@ -41,21 +40,16 @@ const COMPACT_CARD_TONE: Readonly<Record<string, NonNullable<CardProps['tone']>>
   'stage-degraded': 'danger',
 };
 
-const COMPACT_BADGE_CLASS: Readonly<Record<string, string>> = {
-  live: 'border border-ok-border bg-ok-soft text-ok',
-  swapping: 'border border-info-border bg-info-soft text-info',
-  pulling: 'border border-accent-border bg-accent-soft text-accent',
-  failed: 'border border-danger-border bg-danger-soft text-danger',
-  active: 'border border-accent-border bg-accent-soft text-accent',
+const BADGE_TONE: Readonly<Record<string, BadgeTone>> = {
+  neutral: 'neutral',
+  live: 'ok',
+  swapping: 'info',
+  pulling: 'accent',
+  failed: 'danger',
+  active: 'accent',
 };
 
-const STAGE_BADGE_CLASS: Readonly<Record<string, string>> = {
-  live: 'border-ok bg-ok-soft text-ok',
-  swapping: 'border-info bg-info-soft text-info',
-  pulling: 'border-accent bg-accent-soft text-accent',
-  failed: 'border-danger bg-danger-soft text-danger',
-  active: 'border-accent bg-accent-soft text-accent',
-};
+const badgeTone = (key: string): BadgeTone => BADGE_TONE[key] ?? 'neutral';
 
 const STEP_PANEL_TONE: Readonly<Record<string, CardTone>> = {
   'step-completed': 'ok',
@@ -67,7 +61,7 @@ const STEP_PANEL_TONE: Readonly<Record<string, CardTone>> = {
 const STEP_STATUS_CLASS: Readonly<Record<string, string>> = {
   'step-completed': 'text-ok',
   'step-active': 'text-accent',
-  'step-failed': 'rounded border border-danger bg-danger-soft px-1 text-danger',
+  'step-failed': 'text-danger',
   'step-pending': 'text-ink-muted',
 };
 
@@ -95,36 +89,45 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
   const styleKey = suffixToken(chip.className);
   const tone = CHIP_TONE[styleKey] ?? 'default';
   return (
-    <Card
-      variant="recessed"
-      padding="none"
-      tone={tone}
-      interactive
-      render={
-        <button
-          type="button"
-          title={chip.title}
-          onClick={(e: MouseEvent) => {
-            e.stopPropagation();
-            open();
-          }}
-        />
-      }
-      className={cn(
-        chip.className,
-        'relative inline-flex flex-row items-center overflow-visible touch-manipulation select-none after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\']',
-        styleKey === 'chip-running' && 'motion-ready:animate-[pulse-border_1.2s_infinite_alternate]',
-      )}
-    >
-      <span
-        className={cn(
-          'inline-flex min-h-[24px] items-center gap-1 px-2 py-[3px] text-xs font-bold uppercase tracking-wide',
-          CHIP_TEXT_CLASS[styleKey] ?? 'text-ink-muted',
-        )}
-      >
-        {chip.label} <Glyph name={chip.icon} />
-      </span>
-    </Card>
+    <Tooltip.Root>
+      <Tooltip.Trigger
+        render={
+          <Card
+            variant="recessed"
+            padding="none"
+            tone={tone}
+            interactive
+            render={
+              <button
+                type="button"
+                onClick={(e: MouseEvent) => {
+                  e.stopPropagation();
+                  open();
+                }}
+              />
+            }
+            className={cn(
+              chip.className,
+              'relative inline-flex flex-row items-center overflow-visible touch-manipulation select-none after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\']',
+            )}
+          >
+            <span
+              className={cn(
+                'inline-flex min-h-6 items-center gap-1 px-2 py-1 text-xs font-bold uppercase tracking-wide',
+                CHIP_TEXT_CLASS[styleKey] ?? 'text-ink-muted',
+              )}
+            >
+              {chip.label} <Glyph name={chip.icon} />
+            </span>
+          </Card>
+        }
+      />
+      <Tooltip.Portal>
+        <Tooltip.Positioner>
+          <Tooltip.Popup>{chip.title}</Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
   );
 }
 
@@ -135,23 +138,25 @@ function StepPanel({ step }: { readonly step: StepModel }) {
     <Card
       variant="recessed"
       tone={tone}
-      className={cn(
-        step.className,
-        statusKey === 'step-active' && 'motion-ready:animate-[pulse-panel_1.5s_infinite_alternate]',
-        'gap-[0.4rem]',
-      )}
+      className={cn(step.className, 'gap-1.5')}
     >
-      <div className={cn('flex flex-col gap-[0.4rem]', statusKey === 'step-pending' && 'opacity-45')}>
+      <div className={cn('flex flex-col gap-1.5', statusKey === 'step-pending' && 'opacity-45')}>
         <div className="step-header flex items-center justify-between">
           <span className="step-icon text-lg">{step.icon}</span>
-          <span
-            className={cn(
-              'step-status-badge text-xs font-extrabold tracking-wide',
-              STEP_STATUS_CLASS[statusKey],
-            )}
-          >
-            <Glyph name={step.statusIcon} /> {step.statusText}
-          </span>
+          {statusKey === 'step-failed' ? (
+            <Badge tone="danger" size="sm" className="step-status-badge">
+              <Glyph name={step.statusIcon} /> {step.statusText}
+            </Badge>
+          ) : (
+            <span
+              className={cn(
+                'step-status-badge text-xs font-extrabold tracking-wide',
+                STEP_STATUS_CLASS[statusKey],
+              )}
+            >
+              <Glyph name={step.statusIcon} /> {step.statusText}
+            </span>
+          )}
         </div>
         <div className="step-name text-xs font-bold leading-tight text-ink">{step.name}</div>
         {step.chips.length === 0 ? null : (
@@ -175,69 +180,88 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
     <Card
       tone={DEPLOY_CARD_TONE[stageKey] ?? 'default'}
       interactive
-      className={cn(
-        m.className,
-        'gap-0 transition-[border-color,box-shadow] duration-[250ms] ease-out motion-reduce:transition-none',
-      )}
+      className={cn(m.className, 'gap-0')}
     >
       <div className="deploy-card-header flex flex-wrap items-center justify-between gap-2">
-        <div className="deploy-target flex min-w-0 flex-wrap items-center gap-[0.6rem]">
+        <div className="deploy-target flex min-w-0 flex-wrap items-center gap-2.5">
           {m.repo === null ? null : (
-            <span
-              className="deploy-repo-badge inline-flex max-w-[180px] items-center gap-1 overflow-hidden text-ellipsis whitespace-nowrap rounded-sm border border-info-border bg-info-soft px-2 py-0.5 font-mono text-xs font-bold text-info max-md:max-w-[130px]"
-              title={`Repository: ${m.repo}`}
-            >
-              <Glyph name="package" /> {m.repo}
-            </span>
+            <Tooltip.Root>
+              <Tooltip.Trigger
+                render={
+                  <Badge tone="info" size="sm" className="deploy-repo-badge max-w-[180px] max-md:max-w-[130px]">
+                    <Glyph name="package" /> <span className="truncate">{m.repo}</span>
+                  </Badge>
+                }
+              />
+              <Tooltip.Portal>
+                <Tooltip.Positioner>
+                  <Tooltip.Popup>{`Repository: ${m.repo}`}</Tooltip.Popup>
+                </Tooltip.Positioner>
+              </Tooltip.Portal>
+            </Tooltip.Root>
           )}
           {m.commitUrl === null ? (
-            <span className="deploy-commit rounded-sm border border-accent-border bg-accent-soft px-2 py-0.5 text-sm text-accent">
+            <Badge tone="accent" size="sm" className="deploy-commit">
               {m.commit}
-            </span>
+            </Badge>
           ) : (
-            <Link
-              href={m.commitUrl}
-              external
-              className="deploy-commit-link"
-              title="View commit on GitHub"
-            >
-              <span className="inline-flex items-center gap-1 font-mono text-sm font-bold">
-                {m.commit} ↗
-              </span>
-            </Link>
+            <Tooltip.Root>
+              <Tooltip.Trigger
+                render={
+                  <Link href={m.commitUrl} external className="deploy-commit-link">
+                    <span className="inline-flex items-center gap-1 font-mono text-sm font-bold">
+                      {m.commit} <Icon name="arrow-up-right" size={12} />
+                    </span>
+                  </Link>
+                }
+              />
+              <Tooltip.Portal>
+                <Tooltip.Positioner>
+                  <Tooltip.Popup>View commit on GitHub</Tooltip.Popup>
+                </Tooltip.Positioner>
+              </Tooltip.Portal>
+            </Tooltip.Root>
           )}
           {m.commitTime === null ? null : (
-            <span
-              className="deploy-commit-time inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-border bg-surface-elevated px-[7px] py-0.5 font-mono text-xs text-ink-muted"
-              title={`Committed: ${m.commitTime.iso}`}
-            >
-              <Glyph name="clock" /> {m.commitTime.text}
-            </span>
+            <Tooltip.Root>
+              <Tooltip.Trigger
+                render={
+                  <Badge tone="neutral" size="sm" className="deploy-commit-time">
+                    <Glyph name="clock" /> {m.commitTime.text}
+                  </Badge>
+                }
+              />
+              <Tooltip.Portal>
+                <Tooltip.Positioner>
+                  <Tooltip.Popup>{`Committed: ${m.commitTime.iso}`}</Tooltip.Popup>
+                </Tooltip.Positioner>
+              </Tooltip.Portal>
+            </Tooltip.Root>
           )}
           {m.runUrl === null ? null : (
-            <Link
-              href={m.runUrl}
-              external
-              className="deploy-run-link"
-              title="Open GitHub Actions Run"
-            >
-              <span className="inline-flex items-center gap-1 font-mono text-xs font-bold">
-                RUN LOGS ↗
-              </span>
-            </Link>
+            <Tooltip.Root>
+              <Tooltip.Trigger
+                render={
+                  <Link href={m.runUrl} external className="deploy-run-link">
+                    <span className="inline-flex items-center gap-1 font-mono text-xs font-bold">
+                      RUN LOGS <Icon name="arrow-up-right" size={12} />
+                    </span>
+                  </Link>
+                }
+              />
+              <Tooltip.Portal>
+                <Tooltip.Positioner>
+                  <Tooltip.Popup>Open GitHub Actions Run</Tooltip.Popup>
+                </Tooltip.Positioner>
+              </Tooltip.Portal>
+            </Tooltip.Root>
           )}
         </div>
         <div className="flex items-center gap-2">
           {m.timerStart === null ? null : <TimerBadge startedAt={m.timerStart} />}
-          <span
-            className={`${m.badgeClass} ${cn(
-              'rounded-sm border px-[0.8rem] py-[0.3rem] text-xs font-extrabold tracking-wide',
-              badgeKey !== 'live' && badgeKey !== 'failed' && 'motion-ready:animate-[pulse-border_1.5s_infinite_alternate]',
-              STAGE_BADGE_CLASS[badgeKey],
-            )}`}
-          >
+          <Badge tone={badgeTone(badgeKey)} size="sm" className={m.badgeClass}>
             <Glyph name="bolt" /> {m.stageText}
-          </span>
+          </Badge>
         </div>
       </div>
       <div className="deploy-steps-grid my-5 grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3 max-md:grid-cols-1">
@@ -251,7 +275,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
         tone="accent"
         active={m.inFlight}
         aria-label={`Deployment progress for ${m.repo ?? m.commit}`}
-        className="mb-[0.6rem] gap-0"
+        className="mb-2.5 gap-0"
       >
         <Progress.Track
           size="md"
@@ -280,25 +304,19 @@ export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { read
       padding="none"
       interactive
       tone={COMPACT_CARD_TONE[stageKey] ?? 'default'}
-      className={cn(
-        m.className,
-        'mb-2 cursor-pointer transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px motion-reduce:transition-none motion-reduce:hover:translate-y-0',
-      )}
+      className={cn(m.className, 'mb-2')}
     >
       <div className="flex w-full items-center justify-between gap-3 px-3.5 py-2">
         <span className="compact-commit font-mono font-bold text-accent">
           {m.commit}
         </span>
         <span className="compact-title min-w-0 flex-1 truncate text-ink-muted">{m.title}</span>
-        <span
-          className={`${m.badgeClass} ${cn(
-            'rounded-sm px-2 py-0.5 text-xs font-bold uppercase tracking-wide',
-            COMPACT_BADGE_CLASS[badgeKey],
-          )}`}
-        >
+        <Badge tone={badgeTone(badgeKey)} size="sm" className={m.badgeClass}>
           <GlyphText icon={m.badgeIcon} text={m.badgeText} />
+        </Badge>
+        <span className="compact-toggle inline-flex text-ink-muted">
+          <Icon name="chevron-down" size={14} />
         </span>
-        <span className="compact-toggle text-sm text-ink-muted">▾</span>
       </div>
     </Card>
   );
@@ -339,10 +357,10 @@ export const Deployments = memo(function Deployments() {
 /** DEPLOYMENT PIPELINE header badge; static `IN SYNC` until the first status poll lands. */
 export const DeployBadge = memo(function DeployBadge() {
   const deploys = useConsoleStore((s) => s.status.cluster.data?.deployments ?? null);
-  const badge = deploys === null ? { icon: null, text: 'IN SYNC', className: SECTION_BADGE_CLASS.neutral } : deployBadge(deploys);
+  const badge = deploys === null ? { icon: null, text: 'IN SYNC', className: 'neutral' } : deployBadge(deploys);
   return (
-    <span className={badge.className} id="deploy-count-badge">
+    <Badge tone={badgeTone(badge.className)} size="sm" id="deploy-count-badge">
       <GlyphText icon={badge.icon} text={badge.text} />
-    </span>
+    </Badge>
   );
 });

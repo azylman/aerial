@@ -1,4 +1,4 @@
-import { Banner, Button, Card, cn, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, Icon, SearchInput, Skeleton, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
 import { lazy, memo, type RefObject, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { FactItem, FactsAPIResponse } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -41,13 +41,12 @@ const OVERSCAN_ROWS = 2;
 /** Before the first payload the bar holds only the static ALL pill. */
 const IDLE_CATEGORIES: readonly FactCategory[] = ['ALL'];
 
-const SUMMARY_CARD_CLASS =
-  'gap-0 transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+const SUMMARY_CARD_CLASS = 'gap-0';
 
 const SUMMARY_LABEL_CLASS = 'mb-2 block text-xs font-bold tracking-wider text-ink-muted';
 const SUMMARY_VALUE_CLASS =
   'font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums';
-const SUMMARY_SUB_CLASS = 'mt-[0.4rem] block text-xs text-ink-muted';
+const SUMMARY_SUB_CLASS = 'mt-1.5 block text-xs text-ink-muted';
 
 const GRAPH_LOADING_FALLBACK = (
   <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" role="status" aria-busy="true">
@@ -161,12 +160,23 @@ const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh,
         className="min-w-[min(280px,100%)] flex-1"
       />
       <div className="toolbar-actions flex items-center gap-2">
-        <Button variant="secondary" size="sm" title="Sync memory archive" onClick={onRefresh}>
-          <span className="inline-flex items-center">
-            <Icon name="refresh" size={14} />
-          </span>{' '}
-          Sync
-        </Button>
+        <Tooltip.Root>
+          <Tooltip.Trigger
+            render={
+              <Button variant="secondary" size="sm" onClick={onRefresh}>
+                <span className="inline-flex items-center">
+                  <Icon name="refresh" size={14} />
+                </span>{' '}
+                Sync
+              </Button>
+            }
+          />
+          <Tooltip.Portal>
+            <Tooltip.Positioner>
+              <Tooltip.Popup>Sync memory archive</Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
       </div>
     </Card>
   );
@@ -192,7 +202,7 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
         const value = next[0] as FactCategory | undefined;
         if (value !== undefined) onSelect(value);
       }}
-      className="mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+      className="mb-2.5 flex flex-wrap gap-2"
       aria-label="Category Filters"
     >
       {(loaded ? FACT_CATEGORIES : IDLE_CATEGORIES).map((cat) => (
@@ -201,18 +211,12 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
           value={cat}
           variant="segmented"
           size="sm"
-          className="gap-[0.4rem]"
+          className="gap-1.5"
         >
           {cat}{' '}
-          <span
-            data-slot="pill-count"
-            className={cn(
-              'rounded-lg px-1.5 py-px text-xs tabular-nums',
-              cat === category ? 'bg-transparent text-inherit' : 'bg-surface-muted text-inherit',
-            )}
-          >
+          <Badge tone="neutral" size="sm" data-slot="pill-count">
             {counts[cat]}
-          </span>
+          </Badge>
         </Toggle>
       ))}
     </ToggleGroup>
@@ -274,7 +278,7 @@ function NoMatches() {
         data-empty-state="true"
         className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm"
       >
-        <span aria-hidden="true" className="mb-[0.6rem] inline-flex shrink-0 text-2xl text-ink-muted">
+        <span aria-hidden="true" className="mb-2.5 inline-flex shrink-0 text-2xl text-ink-muted">
           <Glyph name="sparkle" />
         </span>
         <div className="max-w-md min-w-0 space-y-1">

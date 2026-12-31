@@ -11,12 +11,11 @@ const EMPTY_TASKS: readonly ActiveTaskStatus[] = Object.freeze([]);
 const selectTasks = (s: ConsoleState): readonly ActiveTaskStatus[] => s.status.cluster.data?.active_tasks ?? EMPTY_TASKS;
 const selectServices = (s: ConsoleState): readonly ServiceStatus[] | null => s.status.cluster.data?.services ?? null;
 
-const SUMMARY_CARD_CLASS =
-  'gap-0 transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+const SUMMARY_CARD_CLASS = 'gap-0';
 
 const SUMMARY_LABEL_CLASS = 'mb-2 block text-xs font-bold tracking-wider text-ink-muted';
 const SUMMARY_VALUE_CLASS = 'font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums';
-const SUMMARY_SUB_CLASS = 'mt-[0.4rem] block text-xs text-ink-muted';
+const SUMMARY_SUB_CLASS = 'mt-1.5 block text-xs text-ink-muted';
 
 // Summary cards keep whitespace between their spans, so label, value and sub-label wrap and
 // space as separate words.

@@ -356,6 +356,7 @@ describe('SchedulesView content', () => {
         footer: null,
       },
     ]);
+    expect(container.querySelectorAll('#runs-feed-container [role="alert"]')).toHaveLength(0);
   });
 
   it('shows the empty run feed only once runs have loaded', () => {

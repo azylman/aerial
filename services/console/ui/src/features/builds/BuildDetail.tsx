@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Button, Card, type CardProps, cn, Icon, Link, StatusDot, type StatusDotTone } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Button, Card, type CardProps, cn, Icon, Link, StatusDot, type StatusDotTone, Tooltip } from '@aerial/ui';
 
 type CardTone = NonNullable<CardProps['tone']>;
 import { memo, useMemo } from 'react';
@@ -120,7 +120,7 @@ export function BuildDagGraph({
   return (
     <Card variant="recessed" padding="none" className="build-dag-viewport mt-2 mb-3 w-full">
       <div className="w-full overflow-auto [-webkit-overflow-scrolling:touch]">
-        <div className="relative min-w-full w-fit py-[0.35rem]">
+        <div className="relative min-w-full w-fit py-1.5">
           <svg
             className="pointer-events-none absolute inset-0 h-full w-full"
             aria-hidden="true"
@@ -133,7 +133,7 @@ export function BuildDagGraph({
             <rect width="100%" height="100%" fill={`url(#dag-grid-${buildId})`} />
           </svg>
           <div
-            className="build-dag-graph relative mx-auto w-full shrink-0"
+            className="build-dag-graph relative isolate mx-auto w-full shrink-0"
             style={{
               width: `${dag.width}px`,
               minWidth: `${dag.width}px`,
@@ -142,7 +142,7 @@ export function BuildDagGraph({
           >
             {dag.edges.length > 0 ? (
             <svg
-              className="build-dag-edges pointer-events-none absolute top-0 left-0 z-[1] h-full w-full overflow-visible"
+              className="build-dag-edges pointer-events-none absolute top-0 left-0 z-0 h-full w-full overflow-visible"
               viewBox={`0 0 ${dag.width} ${dag.height}`}
               preserveAspectRatio="none"
               aria-hidden="true"
@@ -195,7 +195,7 @@ export function BuildDagGraph({
                 return (
                   <div
                     key={node.chunk.id}
-                    className="absolute z-[2]"
+                    className="absolute z-10"
                     style={{
                       left: `${leftPct}%`,
                       top: `${node.y - Math.round(node.height / 2)}px`,
@@ -206,42 +206,52 @@ export function BuildDagGraph({
                     {node.dependsOn.length > 0 ? (
                       <StatusDot
                         tone={nodeColors.port}
-                        className="dag-node-port port-in pointer-events-none absolute -top-1 left-1/2 z-[3] -translate-x-1/2"
+                        className="dag-node-port port-in pointer-events-none absolute -top-1 left-1/2 z-20 -translate-x-1/2"
                         aria-hidden="true"
                       />
                     ) : null}
-                    <Card
-                      interactive
-                      padding="none"
-                      tone={nodeColors.tone}
-                      selected={isActive}
-                      className={cn(
-                        'build-dag-node',
-                        `node-status-${statusRaw}`,
-                        isActive && 'active',
-                        'h-full w-full items-stretch justify-center transition-[border-color,box-shadow,transform,background-color] duration-[180ms] ease-out hover:-translate-y-px motion-reduce:transition-none motion-reduce:hover:translate-y-0',
-                      )}
-                      render={
-                        <button
-                          type="button"
-                          data-chunk-id={node.chunk.id}
-                          data-chunk-index={node.number}
-                          title={titleText}
-                          aria-label={`${titleText}, chunk ${node.number}, status ${node.status.label}`}
-                          onClick={() =>
-                            useConsoleStore.getState().openDrawer({ kind: 'build', id: buildId, chunkId: node.chunk.id })
-                          }
-                        />
-                      }
-                    >
-                      <span className="chunk-title line-clamp-3 min-w-0 overflow-hidden px-2.5 py-1.5 text-xs font-semibold leading-tight whitespace-normal text-ink [overflow-wrap:break-word]">
-                        {titleText}
-                      </span>
-                    </Card>
+                    <Tooltip.Root>
+                      <Tooltip.Trigger
+                        render={
+                          <Card
+                            interactive
+                            padding="none"
+                            tone={nodeColors.tone}
+                            selected={isActive}
+                            className={cn(
+                              'build-dag-node',
+                              `node-status-${statusRaw}`,
+                              isActive && 'active',
+                              'h-full w-full items-stretch justify-center',
+                            )}
+                            render={
+                              <button
+                                type="button"
+                                data-chunk-id={node.chunk.id}
+                                data-chunk-index={node.number}
+                                aria-label={`${titleText}, chunk ${node.number}, status ${node.status.label}`}
+                                onClick={() =>
+                                  useConsoleStore.getState().openDrawer({ kind: 'build', id: buildId, chunkId: node.chunk.id })
+                                }
+                              />
+                            }
+                          >
+                            <span className="chunk-title line-clamp-3 min-w-0 overflow-hidden px-2.5 py-1.5 text-xs font-semibold leading-tight whitespace-normal text-ink [overflow-wrap:break-word]">
+                              {titleText}
+                            </span>
+                          </Card>
+                        }
+                      />
+                      <Tooltip.Portal>
+                        <Tooltip.Positioner>
+                          <Tooltip.Popup>{titleText}</Tooltip.Popup>
+                        </Tooltip.Positioner>
+                      </Tooltip.Portal>
+                    </Tooltip.Root>
                     {node.hasOutEdge ? (
                       <StatusDot
                         tone={nodeColors.port}
-                        className="dag-node-port port-out pointer-events-none absolute -bottom-1 left-1/2 z-[3] -translate-x-1/2"
+                        className="dag-node-port port-out pointer-events-none absolute -bottom-1 left-1/2 z-20 -translate-x-1/2"
                         aria-hidden="true"
                       />
                     ) : null}
@@ -348,7 +358,7 @@ export const ChunkCard = memo(function ChunkCard({
             <span className="chunk-section-label font-mono text-xs font-bold tracking-wide text-ink-muted">
               ACCEPTANCE CRITERIA
             </span>
-            <ul className="chunk-criteria-list markdown-body ml-[1.2rem] list-disc font-sans text-xs leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
+            <ul className="chunk-criteria-list markdown-body ml-5 list-disc font-sans text-xs leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
               {criteria.map((c, i) => (
                 <li key={i}>
                   <InlineMarkdown source={c} />
@@ -386,13 +396,13 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
           <Badge tone="info" size="sm" className="build-tier-badge">
             TIER {String(build.tier || 0)}
           </Badge>
-          <span className="build-id-pill rounded-sm border border-border bg-surface-elevated px-2 py-0.5 font-mono text-xs text-ink-muted">
+          <Badge tone="neutral" size="sm" className="build-id-pill">
             {build.id || ''}
-          </span>
+          </Badge>
         </div>
         <h3 className="build-drawer-title mb-4 text-lg font-bold text-ink">{build.title || build.id}</h3>
         <div className="build-drawer-section mb-4">
-          <span className="build-drawer-section-label mb-[0.35rem] block font-mono text-xs font-bold tracking-wide text-info">
+          <span className="build-drawer-section-label mb-1.5 block font-mono text-xs font-bold tracking-wide text-info">
             OBJECTIVE
           </span>
           <div className="build-objective-text markdown-body font-sans text-sm leading-relaxed text-ink [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
@@ -401,7 +411,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
         </div>
         {build.shared_context ? (
           <div className="build-drawer-section mb-4">
-            <span className="build-drawer-section-label mb-[0.35rem] block font-mono text-xs font-bold tracking-wide text-info">
+            <span className="build-drawer-section-label mb-1.5 block font-mono text-xs font-bold tracking-wide text-info">
               SHARED BUILD CONTEXT
             </span>
             <Card variant="recessed" className="build-context-box">
@@ -421,7 +431,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
         </h4>
         <div className="chunks-list flex flex-col gap-3">
           {chunks.length === 0 ? (
-            <div className="drawer-no-chunks rounded-md bg-surface-elevated p-4 text-center font-mono text-sm text-ink-muted">
+            <div className="drawer-no-chunks rounded-xl border border-dashed border-border p-4 text-center font-mono text-sm text-ink-muted">
               NO CHUNKS REGISTERED
             </div>
           ) : (
@@ -435,7 +445,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
                     className="chunk-back-btn self-start"
                     onClick={() => useConsoleStore.getState().openDrawer({ kind: 'build', id: build.id })}
                   >
-                    ← Back to Build DAG
+                    <Icon name="arrow-left" size={14} /> Back to Build DAG
                   </Button>
                   <ChunkCard chunk={selectedChunk} position={selectedIndex} defaultOpen />
                 </div>

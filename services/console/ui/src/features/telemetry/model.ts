@@ -32,36 +32,24 @@ export function findServiceByName(services: readonly ServiceStatus[] | null, nam
 
 const isBuildingStage = (stage: string): boolean => stage === 'building' || stage === 'queued';
 
-const SECTION_BADGE_BASE =
-  'inline-flex items-center gap-1 rounded-sm border px-[0.6rem] py-1 text-xs font-bold tabular-nums';
-
-/** Canonical Tailwind class strings for Telemetry section status badges. */
-export const SECTION_BADGE_CLASS = {
-  neutral: `${SECTION_BADGE_BASE} border-border bg-surface-muted text-ink`,
-  live: `${SECTION_BADGE_BASE} border-ok-border bg-ok-soft text-ok`,
-  active: `${SECTION_BADGE_BASE} border-accent-border bg-accent-soft text-accent`,
-  failed: `${SECTION_BADGE_BASE} border-danger-border bg-danger-soft text-danger`,
-  swapping: `${SECTION_BADGE_BASE} border-info-border bg-info-soft text-info`,
-} as const;
-
 /** Header badge for DEPLOYMENT PIPELINE: the first matching rule wins. */
 export function deployBadge(deploys: readonly DeploymentStatus[]): BadgeModel {
   const has = (stage: string): boolean => deploys.some((d) => d.stage === stage);
   const active = deploys.filter((d) => d.stage !== 'live' && d.stage !== 'completed').length;
-  if (has('failed')) return { icon: 'alert', text: 'CI BUILD FAILED', className: SECTION_BADGE_CLASS.failed };
-  if (has('degraded')) return { icon: 'alert', text: 'STACK DEGRADED', className: SECTION_BADGE_CLASS.failed };
-  if (active > 1) return { icon: null, text: `${active} DEPLOYS IN PROGRESS`, className: SECTION_BADGE_CLASS.active };
-  if (has('swapping')) return { icon: 'refresh', text: 'FLUX SWAPPING', className: SECTION_BADGE_CLASS.swapping };
-  if (has('pulling')) return { icon: 'download', text: 'FLUX PULLING', className: SECTION_BADGE_CLASS.active };
+  if (has('failed')) return { icon: 'alert', text: 'CI BUILD FAILED', className: 'failed' };
+  if (has('degraded')) return { icon: 'alert', text: 'STACK DEGRADED', className: 'failed' };
+  if (active > 1) return { icon: null, text: `${active} DEPLOYS IN PROGRESS`, className: 'active' };
+  if (has('swapping')) return { icon: 'refresh', text: 'FLUX SWAPPING', className: 'swapping' };
+  if (has('pulling')) return { icon: 'download', text: 'FLUX PULLING', className: 'active' };
   // Two or more building deploys already matched "N DEPLOYS IN PROGRESS" above, so a build that
   // reaches this rule is the only one.
   if (deploys.some((d) => isBuildingStage(d.stage))) {
-    return { icon: 'bolt', text: '1 CI BUILD ACTIVE', className: SECTION_BADGE_CLASS.active };
+    return { icon: 'bolt', text: '1 CI BUILD ACTIVE', className: 'active' };
   }
-  if (has('awaiting_pull')) return { icon: 'download', text: 'AWAITING FLUX SYNC', className: SECTION_BADGE_CLASS.active };
-  if (active > 0) return { icon: null, text: `${active} IN PROGRESS`, className: SECTION_BADGE_CLASS.active };
-  if (deploys.length > 0) return { icon: null, text: 'ALL SERVICES LIVE (STACK SYNCED)', className: SECTION_BADGE_CLASS.live };
-  return { icon: null, text: 'SYSTEM IN SYNC', className: SECTION_BADGE_CLASS.neutral };
+  if (has('awaiting_pull')) return { icon: 'download', text: 'AWAITING FLUX SYNC', className: 'active' };
+  if (active > 0) return { icon: null, text: `${active} IN PROGRESS`, className: 'active' };
+  if (deploys.length > 0) return { icon: null, text: 'ALL SERVICES LIVE (STACK SYNCED)', className: 'live' };
+  return { icon: null, text: 'SYSTEM IN SYNC', className: 'neutral' };
 }
 
 /** Cards past the first two, and live cards when several deploys exist, render as compact rows. */

@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Card, type CardProps, cn } from '@aerial/ui';
+import { Badge, type BadgeTone, Banner, Card, type CardProps, cn } from '@aerial/ui';
 import { memo } from 'react';
 import type { ScheduleRun } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -34,34 +34,25 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
     <Card
       interactive
       tone={RUN_TONE[status.key] ?? 'default'}
-      className={cn(
-        'run-card',
-        `run-${status.key}`,
-        status.key === 'running' && 'motion-ready:animate-[pulse-border_1.5s_infinite_alternate]',
-        'gap-[0.65rem] transition-[border-color,box-shadow] duration-[250ms] ease-out motion-reduce:transition-none',
-      )}
+      className={cn('run-card', `run-${status.key}`, 'gap-2.5')}
     >
       <div className="run-card-header flex flex-wrap items-center justify-between gap-2 max-md:flex-col max-md:items-start">
-        <div className="run-header-left flex min-w-0 flex-wrap items-center gap-[0.6rem]">
+        <div className="run-header-left flex min-w-0 flex-wrap items-center gap-2.5">
           <Badge
             tone={CHIP_TONE[status.chipClass] ?? 'neutral'}
             size="sm"
-            className={cn(
-              'run-status-chip',
-              status.chipClass,
-              status.chipClass === 'chip-running' && 'motion-ready:animate-[pulse-border_1.2s_infinite_alternate]',
-            )}
+            className={cn('run-status-chip', status.chipClass)}
           >
             <Glyph name={status.icon} /> {status.label}
           </Badge>
           <span className="run-title min-w-0 text-sm font-bold text-ink">
             <QueryHighlight text={run.title || 'Schedule Run'} />
           </span>
-          <span className="run-type-tag rounded-sm border border-border bg-surface-elevated px-[5px] py-px text-xs text-ink-muted">
+          <Badge tone="neutral" size="sm" className="run-type-tag">
             {(run.schedule_type || 'cron').toUpperCase()}
-          </span>
+          </Badge>
         </div>
-        <div className="run-header-right flex items-center gap-[0.6rem]">
+        <div className="run-header-right flex items-center gap-2.5">
           {run.duration_ms ? (
             <Badge tone="accent" size="sm" className="run-duration-badge tabular-nums">
               <Glyph name="timer" /> {formatDuration(run.duration_ms)}
@@ -75,12 +66,12 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           <QueryHighlight text={run.prompt || ''} />
         </div>
         {run.error ? (
-          <div className="run-error-box mt-[0.4rem] rounded-sm border border-danger bg-danger-soft px-[0.6rem] py-[0.4rem] text-xs text-danger">
+          <Banner tone="danger" icon={null} role="group" className="run-error-box mt-1.5">
             <span className="run-error-label mr-1 font-bold">ERROR:</span>{' '}
             <span className="run-error-text">
               <QueryHighlight text={run.error} />
             </span>
-          </div>
+          </Banner>
         ) : null}
       </Card>
       {thread === null ? null : (

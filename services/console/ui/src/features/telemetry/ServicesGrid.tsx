@@ -1,26 +1,20 @@
-import { Card, cn, StatusDot, type StatusDotTone } from '@aerial/ui';
+import { Badge, Card, StatusDot, type StatusDotTone } from '@aerial/ui';
 import { memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { formatUptime } from '../../lib/formatters';
 import { useFirstPassLimit } from '../../hooks/useFirstPassLimit';
 import { useConsoleStore } from '../../store/store';
-import { healthyCountText, SECTION_BADGE_CLASS } from './model';
+import { healthyCountText } from './model';
 import { selectService, selectServices } from './selectors';
 
 
 const openDrawerFor = (name: string): void => useConsoleStore.getState().openDrawer({ kind: 'service', name });
 
-const SERVICE_DOT_TONE: Readonly<Record<string, StatusDotTone>> = {
+const SERVICE_TONE: Readonly<Record<string, StatusDotTone>> = {
   healthy: 'ok',
   degraded: 'warn',
   down: 'danger',
   unhealthy: 'danger',
-};
-const SERVICE_BADGE_CLASS: Readonly<Record<string, string>> = {
-  healthy: 'border border-ok-border bg-ok-soft text-ok',
-  degraded: 'border border-warn-border bg-warn-soft text-warn',
-  down: 'border border-danger-border bg-danger-soft text-danger',
-  unhealthy: 'border border-danger-border bg-danger-soft text-danger',
 };
 
 /**
@@ -31,6 +25,7 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
   const svc = useConsoleStore(selectService(name));
   if (svc === undefined) return null;
   const open = (): void => openDrawerFor(svc.name);
+  const statusTone = SERVICE_TONE[svc.status] ?? 'neutral';
   return (
     <Card
       interactive
@@ -51,18 +46,17 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
           {formatUptime(svc.uptime_seconds)}
         </span>
         <StatusDot
-          tone={SERVICE_DOT_TONE[svc.status] ?? 'neutral'}
+          tone={statusTone}
           pulse={svc.status === 'unhealthy' || svc.status === 'down'}
         />
         {svc.status !== 'healthy' && (
-          <span
-            className={`badge ${svc.status} ${cn(
-              'rounded-sm px-1.5 py-0.5 text-xs font-extrabold tracking-wide',
-              SERVICE_BADGE_CLASS[svc.status],
-            )}`}
+          <Badge
+            tone={statusTone}
+            size="sm"
+            className={`badge ${svc.status}`}
           >
             {svc.status.toUpperCase()}
-          </span>
+          </Badge>
         )}
       </div>
     </Card>
@@ -88,8 +82,8 @@ export const ServicesGrid = memo(function ServicesGrid() {
 export const HealthyCount = memo(function HealthyCount() {
   const text = useConsoleStore((s) => healthyCountText(s.status.cluster.data?.services ?? null));
   return (
-    <span className={SECTION_BADGE_CLASS.neutral} id="active-count">
+    <Badge tone="neutral" size="sm" id="active-count">
       {text}
-    </span>
+    </Badge>
   );
 });
