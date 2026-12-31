@@ -74,7 +74,7 @@ describe('AddonConfigStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose Add-ons' }));
     expect(useWizardStore.getState().currentStep).toBe(6);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue to Finish →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to Finish' }));
     expect(useWizardStore.getState().currentStep).toBe(8);
   });
 
@@ -145,7 +145,7 @@ describe('AddonConfigStep', () => {
     expect(gmailSwitch.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(screen.getByRole('switch', { name: 'Enable Calendar' }));
     expect(screen.queryByLabelText('Proactively monitor email & calendar')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Continue' }));
 
     await waitFor(() => {
       expect(screen.getByText('Config saved')).toBeTruthy();
@@ -173,7 +173,7 @@ describe('AddonConfigStep', () => {
     expect(screen.getByRole('link', { name: 'https://github.com/acme/aerial-config/pull/42' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next App' }));
     expect(screen.getByRole('button', { name: 'Google (configured)' }).getAttribute('data-completed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Bluesky' }).getAttribute('aria-current')).toBe('step');
     expect(screen.getByRole('heading', { name: 'Connect Bluesky' })).toBeTruthy();
@@ -227,7 +227,7 @@ describe('AddonConfigStep', () => {
     fireEvent.click(removeButtons[1]!);
     expect(screen.queryByText('Bluesky Account 2')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish' }));
     await waitFor(() => {
       expect(useWizardStore.getState().currentStep).toBe(8);
     });
@@ -291,7 +291,7 @@ describe('AddonConfigStep', () => {
     const xRemoveButtons = screen.getAllByRole('button', { name: 'Remove' });
     fireEvent.click(xRemoveButtons[1]!);
     expect(screen.queryByText('X Account 2')).toBeNull();
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue' }).closest('form')!);
     await waitFor(() => {
       expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
     });
@@ -303,14 +303,14 @@ describe('AddonConfigStep', () => {
         },
       });
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next App' }));
     expect(screen.getByRole('heading', { name: 'Connect Home Assistant' })).toBeTruthy();
 
     // Home Assistant
     fireEvent.change(screen.getByLabelText('Home Assistant Connection URL'), {
       target: { value: 'http://homeassistant.local:8086/mcp/secret-path' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Continue' }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Connect Cloudflare' })).toBeTruthy();
     });
@@ -322,17 +322,17 @@ describe('AddonConfigStep', () => {
 
     // Cloudflare error
     fireEvent.change(screen.getByLabelText('Cloudflare API Token'), { target: { value: 'bad-tok' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish' }));
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('Invalid Cloudflare token');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(useWizardStore.getState().addonQueueIndex).toBe(1);
     expect(screen.getByRole('heading', { name: 'Connect Home Assistant' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(useWizardStore.getState().addonQueueIndex).toBe(0);
-    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(useWizardStore.getState().currentStep).toBe(6);
   });
 
@@ -352,14 +352,14 @@ describe('AddonConfigStep', () => {
     });
 
     const { unmount } = render(<AddonConfigStep />);
-    expect(screen.queryByRole('button', { name: '← Previous app' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '← Choose Apps' })).toBeNull();
-    expect(screen.getByRole('button', { name: '← Back' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Previous app' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Choose Apps' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('HTTPS Callback Base URL'), {
       target: { value: 'https://oauth.example.com' },
     });
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue' }).closest('form')!);
     await waitFor(() => {
       expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
     });
@@ -371,15 +371,15 @@ describe('AddonConfigStep', () => {
         },
       });
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next App' }));
     expect(screen.getByRole('heading', { name: 'Connect Cloudflare' })).toBeTruthy();
     expect(JSON.parse(window.localStorage.getItem('aerial-setup-saved-addons') ?? '{}')).toEqual({
       x: true,
     });
 
-    expect(screen.queryByRole('button', { name: '← Previous app' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '← Choose Apps' })).toBeNull();
-    expect(screen.getByRole('button', { name: '← Back' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Previous app' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Choose Apps' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
 
     // Jump back to X via the top substep pill.
     fireEvent.click(screen.getByRole('button', { name: 'X (configured)' }));
@@ -416,7 +416,7 @@ describe('AddonConfigStep', () => {
     });
     render(<AddonConfigStep />);
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-123' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish' }));
     expect(screen.getByRole('button', { name: 'Saving...' })).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Reconnect Google' }) as HTMLButtonElement).disabled).toBe(true);
     resolveReq({
@@ -446,7 +446,7 @@ describe('AddonConfigStep', () => {
     render(<AddonConfigStep />);
 
     // Bluesky minimal (empty handle, channel, password)
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue' }).closest('form')!);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Connect X (Twitter)' })).toBeTruthy();
     });
@@ -454,19 +454,19 @@ describe('AddonConfigStep', () => {
     // X minimal (uncheck default scopes)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Read posts & profile' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Stay signed in' }));
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue' }).closest('form')!);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Connect Home Assistant' })).toBeTruthy();
     });
 
     // HA minimal
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue' }).closest('form')!);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Connect Cloudflare' })).toBeTruthy();
     });
 
     // Cloudflare minimal (last in queue -> advances to step 8)
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish' }).closest('form')!);
     await waitFor(() => {
       expect(useWizardStore.getState().currentStep).toBe(8);
     });
@@ -483,7 +483,7 @@ describe('AddonConfigStep', () => {
 
     // Symbol-only alias
     fireEvent.change(screen.getByLabelText('Account nickname'), { target: { value: '---' } });
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish' }).closest('form')!);
     expect(screen.getByRole('alert').textContent).toContain('must include at least one letter or number');
     expect(configureAddon).not.toHaveBeenCalled();
 
@@ -492,7 +492,7 @@ describe('AddonConfigStep', () => {
     fireEvent.click(screen.getByRole('button', { name: '+ Add Bluesky Account' }));
     const aliases = screen.getAllByLabelText('Account nickname');
     fireEvent.change(aliases[1]!, { target: { value: 'my_bot' } });
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish' }).closest('form')!);
     expect(screen.getByRole('alert').textContent).toContain('normalize to the same nickname "MY_BOT"');
     expect(configureAddon).not.toHaveBeenCalled();
   });
@@ -524,7 +524,7 @@ describe('AddonConfigStep', () => {
     expect(bskyAlias.value).toBe('aerialagent');
     fireEvent.change(screen.getByLabelText('Handle'), { target: { value: 'aerial.bsky.social' } });
     fireEvent.change(screen.getByLabelText('App Password'), { target: { value: 'app-pass' } });
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue' }).closest('form')!);
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Connect X (Twitter)' })).toBeTruthy();
@@ -548,7 +548,7 @@ describe('AddonConfigStep', () => {
     expect(xAlias.value).toBe('aerialx');
     fireEvent.change(screen.getByLabelText('X OAuth Client ID'), { target: { value: 'x-cid' } });
     fireEvent.change(screen.getByLabelText('HTTPS Callback Base URL'), { target: { value: 'https://oauth.example.com' } });
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish' }).closest('form')!);
 
     await waitFor(() => {
       expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
@@ -561,7 +561,7 @@ describe('AddonConfigStep', () => {
         },
       });
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Finish Setup →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Setup' }));
     expect(useWizardStore.getState().currentStep).toBe(8);
     expect(configureAddon).toHaveBeenNthCalledWith(2, 'x', {
       client_id: 'x-cid',
@@ -625,7 +625,7 @@ describe('AddonConfigStep', () => {
     });
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('@GundamBot'));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByRole('heading', { name: 'Connect Cloudflare' })).toBeTruthy();
 
     // Also test clipboard failure fallback when custom is last in queue
@@ -644,7 +644,7 @@ describe('AddonConfigStep', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Copy failed' })).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Finish Setup →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Setup' }));
     expect(useWizardStore.getState().currentStep).toBe(8);
   });
 
@@ -687,7 +687,7 @@ describe('AddonConfigStep', () => {
     fireEvent.change(screen.getByLabelText('SMS Reply Allowlist (optional)'), {
       target: { value: '+15559876543, +15551112222' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish' }));
 
     await waitFor(() => {
       expect(useWizardStore.getState().currentStep).toBe(8);
@@ -720,7 +720,7 @@ describe('AddonConfigStep', () => {
 
     render(<AddonConfigStep />);
     expect(screen.queryByText('Configured')).toBeNull();
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish' }).closest('form')!);
     await waitFor(() => {
       expect(useWizardStore.getState().currentStep).toBe(8);
     });
@@ -745,7 +745,7 @@ describe('AddonConfigStep', () => {
     });
 
     render(<AddonConfigStep />);
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish' }).closest('form')!);
     await waitFor(() => {
       expect(useWizardStore.getState().currentStep).toBe(8);
     });
@@ -774,7 +774,7 @@ describe('AddonConfigStep', () => {
       target: { value: 'https://voice.example.com' },
     });
     fireEvent.change(screen.getByLabelText('Gemini API Key'), { target: { value: 'gem-key-123' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish' }));
     await waitFor(() => {
       expect(
         screen.getByText(
@@ -783,7 +783,7 @@ describe('AddonConfigStep', () => {
       ).toBeTruthy();
     });
     expect(screen.getByRole('button', { name: 'Retry Save' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Finish Setup →' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Finish Setup' })).toBeTruthy();
 
     configureAddon.mockResolvedValueOnce({
       addon: 'twilio',
@@ -809,7 +809,7 @@ describe('AddonConfigStep', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Need help getting a Cloudflare API Token?' }),
     );
-    const inlineLink = screen.getByRole('link', { name: 'Create pre-filled Cloudflare Token ↗' });
+    const inlineLink = screen.getByRole('link', { name: 'Create pre-filled Cloudflare Token' });
     const walkthroughLink = screen.getByRole('link', { name: 'Cloudflare API Tokens' });
     const href = inlineLink.getAttribute('href') ?? '';
     expect(href).toBe(walkthroughLink.getAttribute('href'));
@@ -830,7 +830,7 @@ describe('AddonConfigStep', () => {
     useWizardStore.setState({ assistantName: '   ' });
     await waitFor(() => {
       const fallbackHref = screen
-        .getByRole('link', { name: 'Create pre-filled Cloudflare Token ↗' })
+        .getByRole('link', { name: 'Create pre-filled Cloudflare Token' })
         .getAttribute('href')!;
       expect(new URL(fallbackHref).searchParams.get('name')).toBe('Aerial');
     });
@@ -941,7 +941,7 @@ describe('AddonConfigStep', () => {
       expect(screen.getByRole('button', { name: 'Copy failed' })).toBeTruthy();
     });
 
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue' }).closest('form')!);
     await waitFor(() => {
       expect(configureAddon).toHaveBeenCalledWith(
         'x',
@@ -955,7 +955,7 @@ describe('AddonConfigStep', () => {
     await waitFor(() => {
       expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next App' }));
     expect(screen.getByRole('heading', { name: 'Connect Twilio' })).toBeTruthy();
     expect(screen.queryByLabelText('Public Webhook Base URL')).toBeNull();
 
@@ -966,7 +966,7 @@ describe('AddonConfigStep', () => {
       require_approval_tools: [],
       twilio_webhooks_status: 'wired',
     });
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish' }).closest('form')!);
     await waitFor(() => {
       expect(configureAddon).toHaveBeenCalledWith(
         'twilio',
@@ -1009,14 +1009,14 @@ describe('AddonConfigStep', () => {
     fireEvent.change(screen.getByLabelText('Cloudflare API Token'), {
       target: { value: 'cf-token-123' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish' }));
 
     await waitFor(() => {
       expect(useWizardStore.getState().status?.configured_keys?.['CLOUDFLARE_MCP_TOKEN']).toBe(true);
     });
     expect(screen.getByRole('link', { name: 'https://github.com/acme/aerial-config/pull/55' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Finish Setup →' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Finish Setup' })).toBeTruthy();
     expect(getStatus).toHaveBeenCalledTimes(3);
   });
 
@@ -1098,7 +1098,7 @@ describe('AddonConfigStep', () => {
 
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-funnel' } });
     fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'csec-funnel' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish' }));
 
     await waitFor(() => {
       expect(configureAddon).toHaveBeenCalledWith(
@@ -1160,7 +1160,7 @@ describe('AddonConfigStep', () => {
     });
 
     await waitFor(() => {
-      const signInLink = screen.getByRole('link', { name: 'Continue to Google Sign-In ↗' });
+      const signInLink = screen.getByRole('link', { name: 'Continue to Google Sign-In' });
       expect(signInLink.getAttribute('href')).toBe('https://accounts.google.com/o/oauth2/auth?state=xyz');
       expect(signInLink.getAttribute('target')).toBe('_blank');
       expect(signInLink.getAttribute('rel')).toBe('noopener noreferrer');
@@ -1222,7 +1222,7 @@ describe('AddonConfigStep', () => {
     const aliasInputs = screen.getAllByLabelText('Account nickname');
     fireEvent.change(aliasInputs[1]!, { target: { value: 'bot' } });
 
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish' }).closest('form')!);
 
     await waitFor(() => {
       expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
@@ -1230,13 +1230,13 @@ describe('AddonConfigStep', () => {
     expect(screen.getByText('Config saved')).toBeTruthy();
     expect(screen.queryByText('X configuration saved.')).toBeNull();
 
-    const mainLink = screen.getByRole('link', { name: 'Authorize @main on X ↗' });
+    const mainLink = screen.getByRole('link', { name: 'Authorize @main on X' });
     expect(mainLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/main/start?popup=1');
     expect(mainLink.getAttribute('target')).toBe('_blank');
     expect(mainLink.getAttribute('rel')).toBe('noopener noreferrer');
     expect(mainLink.getAttribute('data-variant')).toBe('primary');
 
-    const botLink = screen.getByRole('link', { name: 'Authorize @bot on X ↗' });
+    const botLink = screen.getByRole('link', { name: 'Authorize @bot on X' });
     expect(botLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/bot/start?popup=1');
     expect(botLink.getAttribute('target')).toBe('_blank');
     expect(botLink.getAttribute('rel')).toBe('noopener noreferrer');
@@ -1283,12 +1283,12 @@ describe('AddonConfigStep', () => {
       });
 
       await act(async () => {
-        fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+        fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish' }).closest('form')!);
       });
 
       expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
       expect(screen.getByText('Config saved')).toBeTruthy();
-      expect(screen.queryByRole('link', { name: 'Authorize @aerial on X ↗' })).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Authorize @aerial on X' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Waiting for @aerial...' })).toBeNull();
       expect(screen.getByText('Syncing the X connector…')).toBeTruthy();
       expect(
@@ -1316,7 +1316,7 @@ describe('AddonConfigStep', () => {
         });
       });
 
-      const aerialLink = screen.getByRole('link', { name: 'Authorize @aerial on X ↗' });
+      const aerialLink = screen.getByRole('link', { name: 'Authorize @aerial on X' });
       expect(aerialLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/aerial/start?popup=1');
       expect(screen.queryByText('Syncing the X connector…')).toBeNull();
       expect(screen.queryByText('Waiting for the X connector to finish syncing…')).toBeNull();
@@ -1421,7 +1421,7 @@ describe('AddonConfigStep', () => {
     fireEvent.change(screen.getByLabelText('HTTPS Callback Base URL'), {
       target: { value: 'https://oauth.example.com' },
     });
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish' }).closest('form')!);
 
     await waitFor(() => {
       expect(screen.getByText(/OAuth proxy unreachable/)).toBeTruthy();
@@ -1475,7 +1475,7 @@ describe('AddonConfigStep', () => {
     expect(screen.getByText('Authorize Google Account')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
 
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue' }).closest('form')!);
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Connect Bluesky' })).toBeTruthy();
@@ -1538,7 +1538,7 @@ describe('AddonConfigStep', () => {
       // Retry succeeds: saves first, then starts Google OAuth.
       fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
       await waitFor(() => {
-        expect(screen.getByRole('link', { name: 'Continue to Google Sign-In ↗' }).getAttribute('href')).toBe(
+        expect(screen.getByRole('link', { name: 'Continue to Google Sign-In' }).getAttribute('href')).toBe(
           'https://accounts.google.com/o/oauth2/auth?state=autosaved',
         );
       });
@@ -1653,7 +1653,7 @@ describe('AddonConfigStep', () => {
       });
 
       expect(startGoogleAuth).toHaveBeenCalledTimes(2);
-      expect(screen.getByRole('link', { name: 'Continue to Google Sign-In ↗' }).getAttribute('href')).toBe(
+      expect(screen.getByRole('link', { name: 'Continue to Google Sign-In' }).getAttribute('href')).toBe(
         'https://accounts.google.com/o/oauth2/auth?state=ready',
       );
       expect(
@@ -1716,7 +1716,7 @@ describe('AddonConfigStep', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3_000);
       });
-      expect(screen.getByRole('link', { name: 'Continue to Google Sign-In ↗' }).getAttribute('href')).toBe(
+      expect(screen.getByRole('link', { name: 'Continue to Google Sign-In' }).getAttribute('href')).toBe(
         'https://accounts.google.com/o/oauth2/auth?state=dynamic',
       );
     } finally {
@@ -1896,7 +1896,7 @@ describe('AddonConfigStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: 'Continue to Google Sign-In ↗' })).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Continue to Google Sign-In' })).toBeTruthy();
     });
     expect(screen.queryByRole('button', { name: 'Sign in with Google' })).toBeNull();
     expect(
@@ -1932,7 +1932,7 @@ describe('AddonConfigStep', () => {
       expect(screen.getByRole('button', { name: 'Reconnect Google' })).toBeTruthy();
     });
 
-    expect(screen.queryByRole('link', { name: 'Continue to Google Sign-In ↗' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Continue to Google Sign-In' })).toBeNull();
     expect(
       screen.queryByText('Opens Google sign-in in a new tab. Come back here once authorized.'),
     ).toBeNull();
@@ -1944,7 +1944,7 @@ describe('AddonConfigStep', () => {
     // Clicking Reconnect Google keeps the sign-in link visible while connected.
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect Google' }));
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: 'Continue to Google Sign-In ↗' })).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Continue to Google Sign-In' })).toBeTruthy();
     });
     expect(screen.getByText('Connected')).toBeTruthy();
 
@@ -2076,7 +2076,7 @@ describe('AddonConfigStep', () => {
 
     render(<AddonConfigStep />);
 
-    const saveBtn = screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement;
+    const saveBtn = screen.getByRole('button', { name: 'Save & Continue' }) as HTMLButtonElement;
     const skipBtn = screen.getByRole('button', { name: 'Skip App' }) as HTMLButtonElement;
     expect(saveBtn.disabled).toBe(true);
     expect(skipBtn.disabled).toBe(false);
@@ -2116,41 +2116,41 @@ describe('AddonConfigStep', () => {
     render(<AddonConfigStep />);
 
     // Bluesky: disabled until handle + app password (or configured_keys) are present
-    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Save & Continue' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole('status').textContent).toContain('Bluesky');
     fireEvent.change(screen.getByLabelText('Handle'), { target: { value: 'aerial.bsky.social' } });
-    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Save & Continue' }) as HTMLButtonElement).disabled).toBe(true);
     act(() => {
       useWizardStore.setState({
         status: { mode: 'day2', configured_keys: { BSKY_MAIN_APP_PASSWORD: true } },
       });
     });
-    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Save & Continue' }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole('status')).toBeNull();
 
     // Home Assistant: disabled until HA token or configured_keys.HA_TOKEN
     fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
-    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Save & Continue' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole('status').textContent).toContain('Home Assistant');
     fireEvent.change(screen.getByLabelText('Home Assistant Connection URL'), {
       target: { value: 'http://ha.local:8086/mcp' },
     });
-    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Save & Continue' }) as HTMLButtonElement).disabled).toBe(false);
 
     // Cloudflare: disabled until CF token or configured_keys.CLOUDFLARE_MCP_TOKEN
     fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
-    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Save & Continue' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole('status').textContent).toContain('Cloudflare');
     act(() => {
       useWizardStore.setState({
         status: { mode: 'day2', configured_keys: { CLOUDFLARE_MCP_TOKEN: true } },
       });
     });
-    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Save & Continue' }) as HTMLButtonElement).disabled).toBe(false);
 
     // Twilio: disabled until all required fields (or configured_keys) are satisfied
     fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
-    expect((screen.getByRole('button', { name: 'Save & Finish →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Save & Finish' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole('status').textContent).toContain('Twilio');
     fireEvent.change(screen.getByLabelText('Twilio Account SID'), { target: { value: 'AC123' } });
     fireEvent.change(screen.getByLabelText('Twilio Auth Token'), { target: { value: 'tok-1' } });
@@ -2158,9 +2158,9 @@ describe('AddonConfigStep', () => {
     fireEvent.change(screen.getByLabelText('Public Webhook Base URL'), {
       target: { value: 'https://voice.example.com' },
     });
-    expect((screen.getByRole('button', { name: 'Save & Finish →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Save & Finish' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Gemini API Key'), { target: { value: 'gem-1' } });
-    expect((screen.getByRole('button', { name: 'Save & Finish →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Save & Finish' }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole('status')).toBeNull();
   });
 
@@ -2183,13 +2183,13 @@ describe('AddonConfigStep', () => {
 
     // Before save: Save & Continue disabled until required fields are filled
     expect((screen.getByLabelText('X OAuth Client Secret') as HTMLInputElement).required).toBe(true);
-    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Save & Continue' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('X OAuth Client ID'), { target: { value: 'x-cid' } });
     fireEvent.change(screen.getByLabelText('X OAuth Client Secret'), { target: { value: 'x-sec' } });
     fireEvent.change(screen.getByLabelText('HTTPS Callback Base URL'), {
       target: { value: 'https://oauth.example.com' },
     });
-    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Save & Continue' }) as HTMLButtonElement).disabled).toBe(false);
 
     // When only X_OAUTH_CLIENT_SECRET is configured, the secret input is not required
     act(() => {
@@ -2199,13 +2199,13 @@ describe('AddonConfigStep', () => {
     });
     expect((screen.getByLabelText('X OAuth Client Secret') as HTMLInputElement).required).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Continue' }));
     await waitFor(() => {
       expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
     });
 
     // After save: Next App is disabled while account is syncing, and Skip App is still rendered
-    const nextBtn = screen.getByRole('button', { name: 'Next App →' }) as HTMLButtonElement;
+    const nextBtn = screen.getByRole('button', { name: 'Next App' }) as HTMLButtonElement;
     expect(nextBtn.disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Skip App' })).toBeTruthy();
     expect(screen.getByText('Waiting for the X connector to finish syncing…')).toBeTruthy();

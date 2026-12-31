@@ -46,10 +46,10 @@ describe('RepoStep', () => {
     expect(screen.queryByRole('button', { name: 'Create GitHub App' })).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(useWizardStore.getState().currentStep).toBe(2);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(useWizardStore.getState().currentStep).toBe(4);
   });
 
@@ -103,8 +103,8 @@ describe('RepoStep', () => {
     });
     expect(screen.getByText('Private repository ready')).toBeTruthy();
     expect(screen.getByText('GitHub App connected')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Manage ↗' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Create Repo from Template ↗' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Manage' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Create Repo from Template' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Create GitHub App' })).toBeNull();
     expect(screen.queryByLabelText('Repository URL')).toBeNull();
 
@@ -115,7 +115,7 @@ describe('RepoStep', () => {
     expect(repoSelect.value).toBe('alice/repo-two');
 
     expect(screen.queryByRole('button', { name: /skip for now/i })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(useWizardStore.getState().currentStep).toBe(2);
   });
 
@@ -137,14 +137,14 @@ describe('RepoStep', () => {
     render(<RepoStep />);
 
     await waitFor(() => {
-      const installLink = screen.getByRole('link', { name: 'Install App on Repo ↗' });
+      const installLink = screen.getByRole('link', { name: 'Install App on Repo' });
       expect(installLink).toBeTruthy();
       expect(installLink.getAttribute('href')).toBe(
         'https://github.com/apps/aerial-config-app/installations/new',
       );
     });
     expect(screen.queryByRole('button', { name: 'Create GitHub App' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Create Repo from Template ↗' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Create Repo from Template' })).toBeTruthy();
     expect(screen.queryByLabelText('Repository URL')).toBeNull();
     expect(screen.getByRole('button', { name: 'Enter URL manually' })).toBeTruthy();
   });
@@ -205,18 +205,19 @@ describe('RepoStep', () => {
     await waitFor(() => {
       expect(screen.getByText('GitHub App connected')).toBeTruthy();
     });
-    expect(screen.getByRole('link', { name: 'Manage ↗' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Manage' })).toBeTruthy();
 
     useWizardStore.setState({ discordChannelId: '999', timezone: 'UTC' });
     expect(screen.queryByLabelText('System Channel ID (Optional)')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue' }));
 
     await waitFor(() => {
       expect(screen.getByText('Connected your private repository')).toBeTruthy();
     });
     expect(screen.getByText('Saved initial settings to your repository')).toBeTruthy();
     expect(screen.getByText('Configured Aerial identity')).toBeTruthy();
-    expect(screen.getByText('Connected')).toBeTruthy();
+    expect(screen.getByText('Connected', { selector: '[data-tone="ok"]' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Connected' })).toBeTruthy();
     expect(screen.getByText('Moving to AI Engines…')).toBeTruthy();
     expect(useWizardStore.getState().completedSteps[3]).toBe(true);
 
@@ -254,7 +255,7 @@ describe('RepoStep', () => {
       expect(screen.getByText('manifest rejected')).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue' }));
     expect(screen.getByText('Please enter or select a repository URL.')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Enter URL manually' }));
@@ -264,7 +265,7 @@ describe('RepoStep', () => {
     fireEvent.change(screen.getByLabelText('Repository URL'), {
       target: { value: 'https://github.com/alice/aerial-config.git' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue' }));
 
     expect(
       screen.getByText('Connect a GitHub App in Step 2 before linking your repository.'),
@@ -292,7 +293,7 @@ describe('RepoStep', () => {
     fireEvent.change(screen.getByLabelText('Repository URL'), {
       target: { value: 'https://github.com/alice/aerial-config.git' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue' }));
 
     await waitFor(() => {
       expect(screen.getByText('bootstrap failed')).toBeTruthy();
@@ -381,7 +382,7 @@ describe('RepoStep', () => {
     fireEvent.change(screen.getByLabelText('Repository URL'), {
       target: { value: 'https://github.com/alice/aerial-config.git' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue' }));
     expect(screen.getByRole('button', { name: 'Connecting…' })).toBeTruthy();
     expect(
       screen.getByText('Connecting your repository and saving initial settings…'),
@@ -391,7 +392,7 @@ describe('RepoStep', () => {
     await waitFor(() => {
       expect(screen.getByText('Connected your private repository')).toBeTruthy();
     });
-    expect(screen.getByRole('button', { name: 'Connected ✓' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Connected' })).toBeTruthy();
   });
 
   it('reports PR creation and overrides_patched action variants on bootstrap', async () => {
@@ -421,7 +422,7 @@ describe('RepoStep', () => {
     fireEvent.change(screen.getByLabelText('Repository URL'), {
       target: { value: 'https://github.com/alice/aerial-config.git' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue' }));
 
     await waitFor(() => {
       expect(screen.getByText('Created initial settings update')).toBeTruthy();
@@ -451,7 +452,7 @@ describe('RepoStep', () => {
     fireEvent.change(screen.getByLabelText('Repository URL'), {
       target: { value: 'https://github.com/alice/aerial-config.git' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue' }));
 
     await waitFor(() => {
       expect(screen.getByText('Updated your assistant settings')).toBeTruthy();
@@ -496,7 +497,7 @@ describe('RepoStep', () => {
     fireEvent.change(screen.getByLabelText('Repository URL'), {
       target: { value: 'https://github.com/alice/aerial-config.git' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue' }));
 
     await waitFor(() => {
       expect(useWizardStore.getState().status?.mode_info?.has_git_repository).toBe(true);

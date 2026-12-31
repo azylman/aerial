@@ -70,7 +70,7 @@ describe('DiscordStep', () => {
     // Step 2 stays collapsed until the bot token is verified.
     expect(screen.queryByLabelText('Default Discord Channel ID')).toBeNull();
     expect(screen.queryByText('Need help getting a Discord Channel ID?')).toBeNull();
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
 
     const input = screen.getByLabelText('Discord Bot Token') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'bot-secret-token' } });
@@ -90,7 +90,7 @@ describe('DiscordStep', () => {
     expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
     expect(screen.getByText('Default channel selected')).toBeTruthy();
     expect(screen.queryByText('Message Content Intent disabled')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Invite to Server' })).toBeNull();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.queryByText('Change default Discord channel')).toBeNull();
     expect(screen.queryByText('Need help getting a Discord bot token?')).toBeNull();
@@ -117,8 +117,8 @@ describe('DiscordStep', () => {
     expect(screen.queryByText('Enter channel ID manually')).toBeNull();
     expect(screen.queryByText('Change default Discord channel')).toBeNull();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole('link', { name: 'Invite to Server' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
 
     // Clicking Change re-opens Step 2, and Done collapses it again.
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
@@ -126,10 +126,10 @@ describe('DiscordStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByLabelText('Default Discord Channel ID')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(useWizardStore.getState().currentStep).toBe(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(useWizardStore.getState().currentStep).toBe(3);
   });
 
@@ -148,7 +148,7 @@ describe('DiscordStep', () => {
     expect(screen.getByText('Discord bot token configured')).toBeTruthy();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.getByText('Enter channel ID manually')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText('Need help getting a Discord bot token?')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Replace Discord bot token' }));
@@ -179,7 +179,7 @@ describe('DiscordStep', () => {
     render(<DiscordStep />);
 
     const intentLink = screen.getByRole('link', {
-      name: 'Enable in Developer Portal ↗',
+      name: 'Enable in Developer Portal',
     }) as HTMLAnchorElement;
     expect(intentLink.href).toBe('https://discord.com/developers/applications/99/bot');
     expect(intentLink.target).toBe('_blank');
@@ -201,7 +201,7 @@ describe('DiscordStep', () => {
     render(<DiscordStep />);
     expect(screen.getAllByText('Message Content Intent disabled').length).toBeGreaterThan(0);
     const fallbackPortalLink = screen.getByRole('link', {
-      name: 'Enable in Developer Portal ↗',
+      name: 'Enable in Developer Portal',
     }) as HTMLAnchorElement;
     expect(fallbackPortalLink.href).toBe('https://discord.com/developers/applications');
   });
@@ -245,10 +245,10 @@ describe('DiscordStep', () => {
 
     render(<DiscordStep />);
 
-    expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Invite to Server' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
     expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('resolves Discord channel name with guild, strips leading hash, hides invite, and enables Continue', async () => {
@@ -288,8 +288,8 @@ describe('DiscordStep', () => {
     await waitFor(() => {
       expect(screen.getAllByText('#suletta-dev in Asticassia').length).toBeGreaterThan(0);
     });
-    expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole('link', { name: 'Invite to Server' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
     expect(useWizardStore.getState().discordChannelName).toBe('suletta-dev');
   });
 
@@ -332,10 +332,10 @@ describe('DiscordStep', () => {
         screen.getByText("Aerial Bot isn't in that server or can't access this channel yet."),
       ).toBeTruthy();
     });
-    const inviteLink = screen.getByRole('link', { name: 'Invite to Server ↗' }) as HTMLAnchorElement;
+    const inviteLink = screen.getByRole('link', { name: 'Invite to Server' }) as HTMLAnchorElement;
     expect(inviteLink.href).toBe('https://discord.com/oauth2/authorize?client_id=123');
     expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
     expect(useWizardStore.getState().discordChannelName).toBe('');
 
     shouldSucceed = true;
@@ -344,8 +344,8 @@ describe('DiscordStep', () => {
     await waitFor(() => {
       expect(screen.getAllByText('#suletta-dev').length).toBeGreaterThan(0);
     });
-    expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole('link', { name: 'Invite to Server' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
     expect(useWizardStore.getState().discordChannelName).toBe('suletta-dev');
   });
 
@@ -387,7 +387,7 @@ describe('DiscordStep', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
     });
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
 
     // Flush passive useEffect so the window focus listener for the error state is attached.
     await act(async () => {});
@@ -401,8 +401,8 @@ describe('DiscordStep', () => {
       },
       { timeout: 3000 },
     );
-    expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole('link', { name: 'Invite to Server' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('renders server-hydrated channel summary strip, auto-fetches channels, and tucks editor in collapsible disclosure', () => {
@@ -446,7 +446,7 @@ describe('DiscordStep', () => {
     expect(screen.getByLabelText('Default Discord Channel ID')).toBeTruthy();
     expect(screen.getByText('Enter channel ID manually')).toBeTruthy();
 
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -614,7 +614,7 @@ describe('DiscordStep', () => {
       expect(screen.getByText('#alerts in Earth House')).toBeTruthy();
     });
     expect(screen.queryByText(/Verified —/)).toBeNull();
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('shows invite link when bot has zero channels and refreshes on window focus', async () => {
@@ -656,7 +656,7 @@ describe('DiscordStep', () => {
 
     render(<DiscordStep />);
 
-    const inviteLink = (await screen.findByRole('link', { name: 'Invite to Server ↗' })) as HTMLAnchorElement;
+    const inviteLink = (await screen.findByRole('link', { name: 'Invite to Server' })) as HTMLAnchorElement;
     expect(inviteLink.href).toBe('https://discord.com/oauth2/authorize?client_id=123');
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -1015,8 +1015,8 @@ describe('DiscordStep', () => {
 
       // Hero reflects incomplete setup while intent is disabled, and duplicate badge is absent.
       expect(screen.getByRole('heading', { name: 'Finish Discord Setup' })).toBeTruthy();
-      expect(screen.queryByRole('link', { name: 'Enable Message Content Intent ↗' })).toBeNull();
-      expect(screen.getAllByRole('link', { name: 'Enable in Developer Portal ↗' })).toHaveLength(1);
+      expect(screen.queryByRole('link', { name: 'Enable Message Content Intent' })).toBeNull();
+      expect(screen.getAllByRole('link', { name: 'Enable in Developer Portal' })).toHaveLength(1);
       expect(screen.getByText(/Save Changes/)).toBeTruthy();
 
       Object.defineProperty(document, 'hidden', { configurable: true, value: false });
