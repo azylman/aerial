@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Combobox, Field } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Combobox, Field } from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { BootstrapRequest, GitHubInstallationsResponse } from '../api/schemas';
@@ -60,14 +60,8 @@ const MINI_CHECK_ICON = (
 const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
-const LINK_BTN_SM_SECONDARY =
-  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 text-xs font-semibold text-ink no-underline transition-[border-color,background-color] duration-150 ease-out hover:border-accent-border hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
-const LINK_BTN_SM_OK =
-  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok-border bg-ok-soft px-3.5 text-xs font-semibold text-ok no-underline transition-[background-color,border-color] duration-150 ease-out hover:border-ok hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const STEP_SECTION_CLASS =
   'flex flex-col gap-2.5 border-t border-border first:border-t-0 first:pt-0';
-const STEP_DONE_ROW_CLASS =
-  'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-4 border-l-ok bg-ok-soft px-3.5 py-2.5';
 
 interface PendingManifestForm {
   actionUrl: string;
@@ -221,21 +215,22 @@ export default function RepoStep() {
             </p>
           </div>
 
-          <div className="flex items-start gap-3 rounded-xl border-0 border-l-4 border-l-ok bg-ok-soft px-4 py-3.5">
-            {CONNECTED_CHECK_ICON}
-            <div className="flex min-w-0 flex-col gap-1">
-              <strong className="text-ink">GitHub Repository Connected</strong>
-              {status?.mode_info?.config_repo_url ? (
-                <span className="break-all font-mono text-sm text-ink">
-                  {status.mode_info.config_repo_url}
-                </span>
-              ) : (
-                <span className="m-0 text-sm text-ink-muted">
-                  Automatic sync is active.
-                </span>
-              )}
-            </div>
-          </div>
+          <Banner
+            tone="ok"
+            role="status"
+            icon={CONNECTED_CHECK_ICON}
+            title="GitHub Repository Connected"
+          >
+            {status?.mode_info?.config_repo_url ? (
+              <span className="break-all font-mono text-sm text-ink">
+                {status.mode_info.config_repo_url}
+              </span>
+            ) : (
+              <span className="m-0 text-sm text-ink-muted">
+                Automatic sync is active.
+              </span>
+            )}
+          </Banner>
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
             <Button variant="ghost" onClick={() => setStep(2)}>
@@ -394,19 +389,9 @@ export default function RepoStep() {
 
         <form className="flex flex-col gap-3.5" onSubmit={(e) => void handleBootstrap(e)}>
           {reposReady ? (
-            <div className={STEP_DONE_ROW_CLASS}>
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-sm font-bold text-ok tabular-nums"
-                  aria-hidden="true"
-                >
-                  {MINI_CHECK_ICON}
-                </span>
-                <span className="text-sm font-semibold text-ok">
-                  Private repository ready
-                </span>
-              </div>
-            </div>
+            <Banner tone="ok" size="sm" role="status" icon={MINI_CHECK_ICON}>
+              <span className="font-semibold text-ok">Private repository ready</span>
+            </Banner>
           ) : (
             <div className={`${STEP_SECTION_CLASS} py-4`}>
               <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -427,40 +412,48 @@ export default function RepoStep() {
                 Skip to step 2.
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                <a
-                  href={templateUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={LINK_BTN_SM_SECONDARY}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  nativeButton={false}
+                  role="link"
+                  render={
+                    <a
+                      href={templateUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    />
+                  }
                 >
                   Create Repo from Template ↗
-                </a>
+                </Button>
               </div>
             </div>
           )}
 
           {reposReady ? (
-            <div className={STEP_DONE_ROW_CLASS}>
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-sm font-bold text-ok tabular-nums"
-                  aria-hidden="true"
-                >
-                  {MINI_CHECK_ICON}
-                </span>
-                <span className="text-sm font-semibold text-ok">GitHub App connected</span>
-              </div>
-              {installationsData?.install_url ? (
-                <a
-                  href={installationsData.install_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="whitespace-nowrap text-sm font-semibold text-ink-muted no-underline hover:text-ink hover:underline"
-                >
-                  Manage ↗
-                </a>
-              ) : null}
-            </div>
+            <Banner
+              tone="ok"
+              size="sm"
+              role="status"
+              icon={MINI_CHECK_ICON}
+              {...(installationsData?.install_url
+                ? {
+                    action: (
+                      <a
+                        href={installationsData.install_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="whitespace-nowrap text-sm font-semibold text-ink-muted no-underline hover:text-ink hover:underline"
+                      >
+                        Manage ↗
+                      </a>
+                    ),
+                  }
+                : {})}
+            >
+              <span className="font-semibold text-ok">GitHub App connected</span>
+            </Banner>
           ) : (
             <div
               className={`${STEP_SECTION_CLASS} py-4${appConfigured ? ' border-t-ok-border' : ''}`}
@@ -489,14 +482,21 @@ export default function RepoStep() {
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 {appConfigured && installationsData?.install_url ? (
-                  <a
-                    href={installationsData.install_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={LINK_BTN_SM_OK}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    nativeButton={false}
+                    role="link"
+                    render={
+                      <a
+                        href={installationsData.install_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      />
+                    }
                   >
                     Install App on Repo ↗
-                  </a>
+                  </Button>
                 ) : (
                   <Button
                     variant="secondary"

@@ -1,4 +1,4 @@
-import { Button, Card } from '@aerial/ui';
+import { Badge, Banner, Button, Card } from '@aerial/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBanner } from '../components/StatusBanner';
 import {
@@ -42,17 +42,8 @@ const CARD_SHELL_CLASS = 'w-full text-center';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 
-const PRIMARY_LINK_CLASS =
-  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-5 py-2.5 text-sm font-semibold text-canvas no-underline shadow-sm transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline hover:shadow-md active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
-
-const SECONDARY_LINK_CLASS =
-  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-5 py-2.5 text-sm font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
-
 const ITEM_ICON_BASE =
   'mt-px inline-flex size-[22px] shrink-0 items-center justify-center rounded-full';
-
-const TEXT_LINK_BTN_CLASS =
-  'cursor-pointer appearance-none border-0 bg-transparent px-2.5 py-1.5 text-sm font-semibold text-ink-muted hover:text-accent disabled:cursor-not-allowed disabled:opacity-55';
 
 type IntroState =
   | { kind: 'idle' }
@@ -346,11 +337,11 @@ export default function ReadyStep() {
   }
   const combinedError = errorParts.join(' · ');
   const hasActivationError = introState.kind === 'error' || routinesState.kind === 'error';
-  const summaryBadgeClass = isServicesStarting
-    ? 'badge-info inline-flex items-center text-xs font-semibold text-info'
+  const summaryBadgeTone = isServicesStarting
+    ? 'info'
     : hasActivationError
-      ? 'badge-warn inline-flex items-center text-xs font-semibold text-warn'
-      : "badge-ok inline-flex items-center gap-[5px] text-xs font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
+      ? 'warn'
+      : 'ok';
   const summaryBadgeLabel = isServicesStarting
     ? 'Services starting'
     : hasActivationError
@@ -411,18 +402,15 @@ export default function ReadyStep() {
           </span>
           <div className="flex w-full flex-wrap justify-center gap-2">
             {starterPrompts.map((prompt) => (
-              <button
+              <Button
                 key={prompt}
-                type="button"
-                className={`cursor-pointer appearance-none rounded-full border px-3 py-1.5 text-sm leading-tight transition-[border-color,background-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:not-disabled:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${
-                  copiedPrompt === prompt
-                    ? 'border-ok-border bg-ok-soft text-ok'
-                    : 'border-border bg-surface-muted text-ink hover:border-accent-border'
-                }`}
+                variant="secondary"
+                size="xs"
+                data-copied={copiedPrompt === prompt ? 'true' : undefined}
                 onClick={() => void handleCopyPrompt(prompt)}
               >
                 <span>{copiedPrompt === prompt ? 'Copied!' : prompt}</span>
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -430,25 +418,41 @@ export default function ReadyStep() {
         <div className="flex w-full flex-col items-center gap-2">
           <div className="flex w-full flex-col flex-wrap items-center justify-center gap-3 sm:flex-row">
             {discordAppHref ? (
-              <a href={discordAppHref} className={PRIMARY_LINK_CLASS}>
+              <Button
+                variant="primary"
+                nativeButton={false}
+                role="link"
+                className="w-full sm:w-auto"
+                render={<a href={discordAppHref} />}
+              >
                 Open in Discord
-              </a>
+              </Button>
             ) : (
-              <a
-                href={discordWebHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={PRIMARY_LINK_CLASS}
+              <Button
+                variant="primary"
+                nativeButton={false}
+                role="link"
+                className="w-full sm:w-auto"
+                render={
+                  <a
+                    href={discordWebHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  />
+                }
               >
                 Open Discord
-              </a>
+              </Button>
             )}
-            <a
-              href={resolveConsoleHref(window.location, status?.gateway_port)}
-              className={SECONDARY_LINK_CLASS}
+            <Button
+              variant="secondary"
+              nativeButton={false}
+              role="link"
+              className="w-full sm:w-auto"
+              render={<a href={resolveConsoleHref(window.location, status?.gateway_port)} />}
             >
               Open Console
-            </a>
+            </Button>
           </div>
           {discordAppHref ? (
             <a
@@ -481,9 +485,13 @@ export default function ReadyStep() {
             <span className="text-sm font-semibold tracking-tight text-ink">
               What&apos;s Active
             </span>
-            <span className={summaryBadgeClass}>
+            <Badge
+              tone={summaryBadgeTone}
+              size="sm"
+              dot={summaryBadgeTone === 'ok'}
+            >
               {summaryBadgeLabel}
-            </span>
+            </Badge>
           </div>
 
           <ul className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-3 p-0 sm:grid-cols-2">
@@ -491,9 +499,10 @@ export default function ReadyStep() {
               <span
                 className={
                   introState.kind === 'error'
-                    ? `ready-item-check-error ${ITEM_ICON_BASE} bg-danger-soft text-danger`
+                    ? `${ITEM_ICON_BASE} bg-danger-soft text-danger`
                     : `${ITEM_ICON_BASE} bg-ok-soft text-ok`
                 }
+                data-state={introState.kind === 'error' ? 'error' : 'ok'}
                 aria-hidden="true"
               >
                 {introState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
@@ -578,9 +587,10 @@ export default function ReadyStep() {
               <span
                 className={
                   routinesState.kind === 'error'
-                    ? `ready-item-check-error ${ITEM_ICON_BASE} bg-danger-soft text-danger`
+                    ? `${ITEM_ICON_BASE} bg-danger-soft text-danger`
                     : `${ITEM_ICON_BASE} bg-ok-soft text-ok`
                 }
+                data-state={routinesState.kind === 'error' ? 'error' : 'ok'}
                 aria-hidden="true"
               >
                 {routinesState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
@@ -597,36 +607,31 @@ export default function ReadyStep() {
           </ul>
         </Card>
 
-        <div className="ready-tip-bar flex w-full items-center gap-2.5 rounded-xl border-0 border-l-4 border-l-accent bg-accent-soft px-3.5 py-2.5 text-left text-sm leading-snug text-ink-muted">
-          <span className="inline-flex shrink-0 items-center justify-center text-accent" aria-hidden="true">
-            {TIP_INFO_ICON}
-          </span>
-          <span>
-            You can customize {assistantName}&apos;s personality and routines anytime—just ask directly in Discord.
-          </span>
-        </div>
+        <Banner tone="accent" size="sm" role="note" icon={TIP_INFO_ICON} className="text-left">
+          You can customize {assistantName}&apos;s personality and routines anytime—just ask directly in Discord.
+        </Banner>
 
         <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 text-sm text-ink-muted">
-          <button
-            type="button"
-            className={TEXT_LINK_BTN_CLASS}
+          <Button
+            variant="link"
+            size="sm"
             onClick={() => void handleResendIntro()}
             disabled={!targetChannel || introState.kind === 'pending'}
           >
             Resend intro
-          </button>
+          </Button>
           <span className="opacity-50" aria-hidden="true">
             ·
           </span>
-          <button type="button" className={TEXT_LINK_BTN_CLASS} onClick={() => setStep(6)}>
+          <Button variant="link" size="sm" onClick={() => setStep(6)}>
             Connect more apps
-          </button>
+          </Button>
           <span className="opacity-50" aria-hidden="true">
             ·
           </span>
-          <button type="button" className={TEXT_LINK_BTN_CLASS} onClick={() => setStep(1)}>
+          <Button variant="link" size="sm" onClick={() => setStep(1)}>
             Re-run setup
-          </button>
+          </Button>
         </div>
       </Card>
     </section>
