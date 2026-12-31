@@ -61,26 +61,27 @@ export default function OnboardingView({
                 const isDone = step.status === 'done';
                 const isActive = step.status === 'active';
                 return (
-                  <li
-                    key={step.id}
-                    aria-current={isActive ? 'step' : undefined}
-                    className="flex items-center gap-2.5"
-                  >
-                    <IconBadge
-                      tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'}
-                      size="xs"
-                      shape="circle"
-                      aria-hidden="true"
+                  <li key={step.id} data-step-id={step.id} data-status={step.status}>
+                    <div
+                      aria-current={isActive ? 'step' : undefined}
+                      className="flex items-center gap-2.5"
                     >
-                      {isDone ? (
-                        <Icon name="check" size={12} strokeWidth={2.25} />
-                      ) : (
-                        <span className="font-mono text-xs font-semibold tabular-nums">{index + 1}</span>
-                      )}
-                    </IconBadge>
-                    <span className={cn('text-sm leading-5', isActive ? 'font-semibold text-ink' : 'text-ink-muted')}>
-                      {step.label}
-                    </span>
+                      <IconBadge
+                        tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'}
+                        size="xs"
+                        shape="circle"
+                        aria-hidden="true"
+                      >
+                        {isDone ? (
+                          <Icon name="check" size={12} strokeWidth={2.25} />
+                        ) : (
+                          <span className="font-mono text-xs font-semibold tabular-nums">{index + 1}</span>
+                        )}
+                      </IconBadge>
+                      <span className={cn('text-sm leading-5', isActive ? 'font-semibold text-ink' : 'text-ink-muted')}>
+                        {step.label}
+                      </span>
+                    </div>
                   </li>
                 );
               })}

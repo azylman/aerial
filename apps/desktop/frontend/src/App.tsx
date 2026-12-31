@@ -758,13 +758,15 @@ export function App({
               <nav aria-label="Setup steps" className="min-w-0">
                 <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
                   {freshInstallSteps.map((step, index) => (
-                    <li key={step.id} aria-current={step.status === 'active' ? 'step' : undefined}>
-                      <Badge tone={step.status === 'active' ? 'accent' : 'neutral'} size="sm">
-                        <span aria-hidden="true" className="font-mono tabular-nums">
-                          {index + 1}
-                        </span>
-                        <span>{step.label}</span>
-                      </Badge>
+                    <li key={step.id} data-step-id={step.id} data-status={step.status}>
+                      <div aria-current={step.status === 'active' ? 'step' : undefined}>
+                        <Badge tone={step.status === 'active' ? 'accent' : 'neutral'} size="sm">
+                          <span aria-hidden="true" className="font-mono tabular-nums">
+                            {index + 1}
+                          </span>
+                          <span>{step.label}</span>
+                        </Badge>
+                      </div>
                     </li>
                   ))}
                 </ol>
@@ -905,16 +907,18 @@ export function App({
                   <nav aria-label="Setup steps" className="min-w-0">
                     <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
                       {finishSetupSteps.map((step, index) => (
-                        <li key={step.id} aria-current={step.status === 'active' ? 'step' : undefined}>
-                          <Badge
-                            tone={step.status === 'done' ? 'ok' : step.status === 'active' ? 'accent' : 'neutral'}
-                            size="sm"
-                          >
-                            <span aria-hidden="true" className="inline-flex items-center font-mono tabular-nums">
-                              {step.status === 'done' ? <Icon name="check" size={11} strokeWidth={2.25} /> : index + 1}
-                            </span>
-                            <span>{step.label}</span>
-                          </Badge>
+                        <li key={step.id} data-step-id={step.id} data-status={step.status}>
+                          <div aria-current={step.status === 'active' ? 'step' : undefined}>
+                            <Badge
+                              tone={step.status === 'done' ? 'ok' : step.status === 'active' ? 'accent' : 'neutral'}
+                              size="sm"
+                            >
+                              <span aria-hidden="true" className="inline-flex items-center font-mono tabular-nums">
+                                {step.status === 'done' ? <Icon name="check" size={11} strokeWidth={2.25} /> : index + 1}
+                              </span>
+                              <span>{step.label}</span>
+                            </Badge>
+                          </div>
                         </li>
                       ))}
                     </ol>

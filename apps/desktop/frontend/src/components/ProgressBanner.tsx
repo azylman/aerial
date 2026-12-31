@@ -158,14 +158,17 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
             {STARTUP_STEPS.map((label, idx) => {
               const isDone = idx < stepIndex;
               const isActive = idx === stepIndex;
+              const status = isDone ? 'done' : isActive ? 'active' : 'pending';
               return (
-                <li key={label} aria-current={isActive ? 'step' : undefined}>
-                  <Badge tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'} size="sm">
-                    <span aria-hidden="true" className="inline-flex items-center font-mono tabular-nums">
-                      {isDone ? <Icon name="check" size={11} strokeWidth={2.25} /> : idx + 1}
-                    </span>
-                    <span>{label}</span>
-                  </Badge>
+                <li key={label} data-step-id={label.toLowerCase()} data-status={status}>
+                  <div aria-current={isActive ? 'step' : undefined}>
+                    <Badge tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'} size="sm">
+                      <span aria-hidden="true" className="inline-flex items-center font-mono tabular-nums">
+                        {isDone ? <Icon name="check" size={11} strokeWidth={2.25} /> : idx + 1}
+                      </span>
+                      <span>{label}</span>
+                    </Badge>
+                  </div>
                 </li>
               );
             })}
