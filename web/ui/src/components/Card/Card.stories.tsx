@@ -11,13 +11,14 @@ const meta: Meta<typeof Card> = {
     size: 'md',
     padding: 'md',
     tone: 'default',
+    surface: 'default',
     interactive: false,
     selected: false,
   },
   argTypes: {
     variant: {
       control: 'select',
-      options: ['default', 'recessed'],
+      options: ['default', 'recessed', 'inset'],
     },
     size: {
       control: 'select',
@@ -25,11 +26,15 @@ const meta: Meta<typeof Card> = {
     },
     padding: {
       control: 'select',
-      options: ['none', 'sm', 'md'],
+      options: ['none', 'xs', 'sm', 'md', 'lg'],
     },
     tone: {
       control: 'select',
       options: ['default', 'accent', 'ok', 'info', 'warn', 'danger'],
+    },
+    surface: {
+      control: 'select',
+      options: ['default', 'soft'],
     },
     interactive: {
       control: 'boolean',
@@ -121,6 +126,14 @@ export const TonesAndStates: Story = {
         <div className="bg-surface-elevated px-4 py-6 text-center text-xs text-ink-muted">
           Edge-to-edge media slot (padding="none")
         </div>
+      </Card>
+      <Card tone="info" surface="soft" padding="xs">
+        <CardHeader>Soft info</CardHeader>
+        <CardBody className="text-ink-muted">Tinted soft surface with xs padding.</CardBody>
+      </Card>
+      <Card interactive padding="xs" render={<button type="button" />}>
+        <CardHeader>Button card</CardHeader>
+        <CardBody className="text-ink-muted">Native button via render prop.</CardBody>
       </Card>
     </div>
   ),

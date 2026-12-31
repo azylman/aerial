@@ -42,7 +42,10 @@ const meta: Meta<typeof IconButton> = {
     },
     size: {
       control: 'select',
-      options: ['sm', 'md', 'touch'],
+      options: ['xs', 'sm', 'md', 'touch'],
+    },
+    touchTarget: {
+      control: 'boolean',
     },
   },
 };
@@ -63,6 +66,9 @@ export const AllVariants: Story = {
       </IconButton>
       <IconButton aria-label="Delete (danger)" variant="danger">
         <TrashIcon />
+      </IconButton>
+      <IconButton aria-label="Add (extra small, touch target)" variant="ghost" size="xs" touchTarget>
+        <PlusIcon />
       </IconButton>
       <IconButton aria-label="Add (small)" variant="secondary" size="sm">
         <PlusIcon />

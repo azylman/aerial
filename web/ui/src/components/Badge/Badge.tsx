@@ -2,16 +2,23 @@ import type { ComponentPropsWithRef } from 'react';
 import { cn } from '../../lib/cn';
 
 export type BadgeTone = 'neutral' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
-export type BadgeSize = 'sm' | 'md';
+export type BadgeSize = 'xs' | 'sm' | 'md';
+export type BadgeShape = 'pill' | 'square';
 
 export interface BadgeProps extends ComponentPropsWithRef<'span'> {
   tone?: BadgeTone;
   size?: BadgeSize;
+  shape?: BadgeShape;
   dot?: boolean | 'pulse';
 }
 
 const BASE_CLASSES =
-  'inline-flex items-center gap-1.5 rounded-full border font-mono font-medium whitespace-nowrap tabular-nums';
+  'inline-flex items-center gap-1.5 border font-mono font-medium whitespace-nowrap tabular-nums';
+
+const SHAPE_CLASSES: Record<BadgeShape, string> = {
+  pill: 'rounded-full',
+  square: 'rounded-md',
+};
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
   neutral: 'border-border bg-surface-elevated text-ink-muted',
@@ -23,6 +30,7 @@ const TONE_CLASSES: Record<BadgeTone, string> = {
 };
 
 const SIZE_CLASSES: Record<BadgeSize, string> = {
+  xs: 'px-1.5 py-0 text-[10px] leading-4',
   sm: 'px-2 py-0.5 text-[11px] leading-4',
   md: 'px-2.5 py-0.5 text-xs leading-5',
 };
@@ -30,6 +38,7 @@ const SIZE_CLASSES: Record<BadgeSize, string> = {
 export function Badge({
   tone = 'neutral',
   size = 'md',
+  shape = 'pill',
   dot,
   className,
   children,
@@ -39,7 +48,8 @@ export function Badge({
     <span
       data-tone={tone}
       data-size={size}
-      className={cn(BASE_CLASSES, TONE_CLASSES[tone], SIZE_CLASSES[size], className)}
+      data-shape={shape}
+      className={cn(BASE_CLASSES, SHAPE_CLASSES[shape], TONE_CLASSES[tone], SIZE_CLASSES[size], className)}
       {...props}
     >
       {dot ? (

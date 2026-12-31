@@ -46,4 +46,30 @@ describe('Badge', () => {
     const plainBadge = screen.getByText('Plain');
     expect(plainBadge.querySelector('[data-dot]')).toBeNull();
   });
+
+  it('supports xs size and pill/square shapes', () => {
+    render(
+      <>
+        <Badge size="xs" tone="accent">
+          12
+        </Badge>
+        <Badge size="xs" shape="square" tone="info">
+          NEW
+        </Badge>
+      </>,
+    );
+
+    const counter = screen.getByText('12');
+    expect(counter.getAttribute('data-size')).toBe('xs');
+    expect(counter.getAttribute('data-shape')).toBe('pill');
+    expect(counter.className).toContain('rounded-full');
+    expect(counter.className).toContain('px-1.5');
+    expect(counter.className).toContain('text-[10px]');
+
+    const square = screen.getByText('NEW');
+    expect(square.getAttribute('data-size')).toBe('xs');
+    expect(square.getAttribute('data-shape')).toBe('square');
+    expect(square.className).toContain('rounded-md');
+    expect(square.className).not.toContain('rounded-full');
+  });
 });
