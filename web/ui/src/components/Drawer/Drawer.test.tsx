@@ -179,4 +179,55 @@ describe('Drawer', () => {
     expect(overridePopup.className).not.toContain('backdrop-blur-md');
     expect(overridePopup.className).not.toContain('data-[starting-style]:');
   });
+
+  it('renders a grabber handle only when showHandle is true on a bottom drawer', () => {
+    const { rerender } = render(
+      <Drawer.Root open>
+        <Drawer.Portal>
+          <Drawer.Backdrop />
+          <Drawer.Popup side="bottom" showHandle>
+            <Drawer.Title>Bottom sheet</Drawer.Title>
+          </Drawer.Popup>
+        </Drawer.Portal>
+      </Drawer.Root>,
+    );
+
+    const bottomPopup = screen.getByRole('dialog', { name: 'Bottom sheet' });
+    expect(bottomPopup.getAttribute('data-show-handle')).toBe('true');
+    const handle = bottomPopup.querySelector('[data-slot="drawer-handle"]');
+    expect(handle).not.toBeNull();
+    expect(handle?.getAttribute('aria-hidden')).toBe('true');
+    expect(handle?.className).toContain('rounded-full');
+    expect(handle?.className).toContain('bg-border');
+
+    rerender(
+      <Drawer.Root open>
+        <Drawer.Portal>
+          <Drawer.Backdrop />
+          <Drawer.Popup side="right" showHandle>
+            <Drawer.Title>Side drawer</Drawer.Title>
+          </Drawer.Popup>
+        </Drawer.Portal>
+      </Drawer.Root>,
+    );
+
+    const rightPopup = screen.getByRole('dialog', { name: 'Side drawer' });
+    expect(rightPopup.getAttribute('data-show-handle')).toBeNull();
+    expect(rightPopup.querySelector('[data-slot="drawer-handle"]')).toBeNull();
+
+    rerender(
+      <Drawer.Root open>
+        <Drawer.Portal>
+          <Drawer.Backdrop />
+          <Drawer.Popup side="bottom">
+            <Drawer.Title>Plain bottom sheet</Drawer.Title>
+          </Drawer.Popup>
+        </Drawer.Portal>
+      </Drawer.Root>,
+    );
+
+    const plainBottom = screen.getByRole('dialog', { name: 'Plain bottom sheet' });
+    expect(plainBottom.getAttribute('data-show-handle')).toBeNull();
+    expect(plainBottom.querySelector('[data-slot="drawer-handle"]')).toBeNull();
+  });
 });

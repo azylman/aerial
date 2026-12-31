@@ -14,7 +14,7 @@ const meta: Meta<typeof Toggle> = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['pill', 'segmented', 'boxed', 'ghost'],
+      options: ['pill', 'segmented', 'boxed', 'ghost', 'media'],
     },
     size: {
       control: 'select',
@@ -82,6 +82,21 @@ export const Groups: Story = {
           <Toggle value="mem">Memory</Toggle>
           <Toggle value="disk">Disk</Toggle>
         </ToggleGroup>
+      </div>
+      <div className="space-y-2 rounded-xl bg-media-stage p-4">
+        <p className="text-xs font-medium text-media-ink">Media overlay controls</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Toggle variant="media" size="sm">
+            Audio
+          </Toggle>
+          <Toggle variant="media" size="sm" defaultPressed>
+            Live
+          </Toggle>
+          <ToggleGroup aria-label="Stream quality" variant="media" size="xs" defaultValue={['hd']}>
+            <Toggle value="hd">HD</Toggle>
+            <Toggle value="sd">SD</Toggle>
+          </ToggleGroup>
+        </div>
       </div>
     </div>
   ),

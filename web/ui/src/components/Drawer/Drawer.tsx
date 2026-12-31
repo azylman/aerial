@@ -19,6 +19,7 @@ export interface DrawerPopupProps extends BaseDialog.Popup.Props {
   side?: DrawerSide;
   size?: DrawerSize;
   animated?: boolean;
+  showHandle?: boolean;
 }
 export type DrawerHeaderProps = ComponentPropsWithRef<'div'>;
 export type DrawerTitleProps = BaseDialog.Title.Props;
@@ -63,6 +64,8 @@ const POPUP_SIZE_CLASSES: Record<DrawerSide, Record<DrawerSize, string>> = {
     md: 'max-h-[82vh]',
   },
 };
+
+const HANDLE_CLASSES = 'mx-auto mt-2.5 mb-1 h-1 w-9 shrink-0 rounded-full bg-border';
 
 const HEADER_CLASSES =
   'flex shrink-0 items-center justify-between gap-4 border-b border-[var(--ae-glass-hairline)] px-5 py-4';
@@ -137,10 +140,13 @@ function DrawerPopup({
   side = 'right',
   size = 'md',
   animated,
+  showHandle = false,
   className,
+  children,
   ...props
 }: DrawerPopupProps) {
   const isAnimated = useOverlayAnimated(animated);
+  const renderHandle = showHandle && side === 'bottom';
   const baseClasses = cn(
     POPUP_BASE_CLASSES,
     isAnimated ? POPUP_BASE_ANIMATED_CLASSES : 'transition-none',
@@ -154,9 +160,15 @@ function DrawerPopup({
       data-size={size}
       data-prevent-screen-swipe="true"
       data-animated={isAnimated ? undefined : 'false'}
+      data-show-handle={renderHandle ? 'true' : undefined}
       className={mergeClassName(baseClasses, className)}
       {...props}
-    />
+    >
+      {renderHandle ? (
+        <div aria-hidden="true" data-slot="drawer-handle" className={HANDLE_CLASSES} />
+      ) : null}
+      {children}
+    </BaseDialog.Popup>
   );
 }
 

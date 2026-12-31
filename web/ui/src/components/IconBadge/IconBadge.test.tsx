@@ -28,4 +28,25 @@ describe('IconBadge', () => {
     expect(ref.current?.className).toContain('custom-icon-badge');
     expect(ref.current?.getAttribute('data-shape')).toBe('circle');
   });
+
+  it('supports xl size with size-16 and rounded-xl for rounded shape while preserving circle', () => {
+    render(
+      <>
+        <IconBadge data-testid="xl-rounded" size="xl" tone="accent" />
+        <IconBadge data-testid="xl-circle" size="xl" shape="circle" tone="info" />
+      </>,
+    );
+
+    const rounded = screen.getByTestId('xl-rounded');
+    expect(rounded.getAttribute('data-size')).toBe('xl');
+    expect(rounded.className).toContain('size-16');
+    expect(rounded.className).toContain('[&_svg]:size-8');
+    expect(rounded.className).toContain('rounded-xl');
+    expect(rounded.className).not.toContain('rounded-lg');
+
+    const circle = screen.getByTestId('xl-circle');
+    expect(circle.getAttribute('data-size')).toBe('xl');
+    expect(circle.className).toContain('size-16');
+    expect(circle.className).toContain('rounded-full');
+  });
 });

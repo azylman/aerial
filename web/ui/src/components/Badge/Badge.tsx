@@ -4,11 +4,13 @@ import { cn } from '../../lib/cn';
 export type BadgeTone = 'neutral' | 'accent' | 'ok' | 'info' | 'warn' | 'danger';
 export type BadgeSize = 'xs' | 'sm' | 'md';
 export type BadgeShape = 'pill' | 'square';
+export type BadgeSurface = 'default' | 'media' | 'media-strong';
 
 export interface BadgeProps extends ComponentPropsWithRef<'span'> {
   tone?: BadgeTone;
   size?: BadgeSize;
   shape?: BadgeShape;
+  surface?: BadgeSurface;
   dot?: boolean | 'pulse';
 }
 
@@ -29,6 +31,13 @@ const TONE_CLASSES: Record<BadgeTone, string> = {
   danger: 'border-danger-border bg-surface text-danger dark:bg-danger-soft',
 };
 
+const SURFACE_CLASSES: Record<Exclude<BadgeSurface, 'default'>, string> = {
+  media:
+    'border-[rgb(var(--ae-media-ink-rgb)/0.20)] bg-[rgb(var(--ae-media-scrim-rgb)/0.68)] text-[rgb(var(--ae-media-ink-rgb)/0.94)] backdrop-blur-sm',
+  'media-strong':
+    'border-[rgb(var(--ae-media-ink-rgb)/0.28)] bg-[rgb(var(--ae-media-scrim-rgb)/0.86)] text-[var(--ae-media-ink)] backdrop-blur-sm',
+};
+
 const SIZE_CLASSES: Record<BadgeSize, string> = {
   xs: 'px-1.5 py-0 text-[10px] leading-4',
   sm: 'px-2 py-0.5 text-[11px] leading-4',
@@ -39,6 +48,7 @@ export function Badge({
   tone = 'neutral',
   size = 'md',
   shape = 'pill',
+  surface = 'default',
   dot,
   className,
   children,
@@ -49,7 +59,14 @@ export function Badge({
       data-tone={tone}
       data-size={size}
       data-shape={shape}
-      className={cn(BASE_CLASSES, SHAPE_CLASSES[shape], TONE_CLASSES[tone], SIZE_CLASSES[size], className)}
+      data-surface={surface}
+      className={cn(
+        BASE_CLASSES,
+        SHAPE_CLASSES[shape],
+        surface === 'default' ? TONE_CLASSES[tone] : SURFACE_CLASSES[surface],
+        SIZE_CLASSES[size],
+        className,
+      )}
       {...props}
     >
       {dot ? (

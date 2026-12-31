@@ -161,4 +161,26 @@ describe('Button', () => {
     expect(primaryBtn.style.getPropertyValue('--ae-mx')).not.toBe('');
     expect(onPointerMove).toHaveBeenCalledTimes(3);
   });
+
+  it('supports touchTarget expanded 48px hit area without specular ::after collision', () => {
+    const onPointerMove = vi.fn();
+    render(
+      <Button size="sm" variant="primary" touchTarget onPointerMove={onPointerMove}>
+        Tap me
+      </Button>,
+    );
+    const button = screen.getByRole('button', { name: 'Tap me' });
+    expect(button.getAttribute('data-touch-target')).toBe('true');
+    expect(button.className).toContain('overflow-visible');
+    expect(button.className).toContain('touch-manipulation');
+    expect(button.className).toContain('[-webkit-tap-highlight-color:transparent]');
+    expect(button.className).toContain('after:size-full');
+    expect(button.className).toContain('after:min-h-12');
+    expect(button.className).toContain('after:min-w-12');
+    expect(button.className).not.toContain('ae-glass-specular');
+
+    fireEvent.pointerMove(button, { clientX: 12, clientY: 12 });
+    expect(button.style.getPropertyValue('--ae-mx')).toBe('');
+    expect(onPointerMove).toHaveBeenCalledTimes(1);
+  });
 });
