@@ -5,6 +5,7 @@ import {
   createClassicTsSession,
   createTsParserSession,
   isAllowedStyleProp,
+  isColorOpacityModifier,
   lintTsxSource,
   type TsParserSession,
 } from './tsx-ast';
@@ -96,11 +97,11 @@ describe('lintTsxSource', () => {
           <div
             id="abc"
             data-r={r.source}
-            className="font-sans bg-surface text-ink border-ok/45 rounded-xl rounded-[inherit] min-h-[44px]"
+            className="font-sans bg-surface text-ink border-ok-border rounded-xl rounded-[inherit] min-h-[44px]"
             style={{ ...okStyle, ...computed(), left: 0, gridTemplateColumns: '1fr', transform: 'scale(1)' }}
           >
             <a href="#abc">PR #412 Order #4819</a>
-            <svg><path fill="none" stroke="currentColor" /><rect fill="url(#abc)" stroke="var(--ae-accent)" /></svg>
+            <svg><path fill="none" stroke="currentColor" /><rect fill="url(#abc)" className="stroke-accent" /></svg>
           </div>
         );
       };
@@ -217,6 +218,11 @@ describe('lintTsxSource', () => {
     expect(rules.has('tsx-tailwind-palette-var')).toBe(true);
     expect(rules.has('tsx-legacy-var')).toBe(true);
     expect(rules.has('tsx-svg-named-color')).toBe(true);
+    expect(
+      hits
+        .filter((v) => v.rule === 'tsx-svg-named-color')
+        .every((v) => v.message.includes('Tailwind fill-*/stroke-* classes') && !v.message.includes('var(--ae-*)')),
+    ).toBe(true);
   });
 
   it('supports classic TypeScript createSourceFile session adapter', () => {
@@ -288,7 +294,7 @@ describe('lintTsxSource', () => {
             <div style={{ width: 1 } && undefined} />
             <div style={missingFn()} />
             <div style={missingIdent} />
-            <svg><path fill="" stroke="var(--ae-ok)" /><circle fill="url(#g1)" stopColor="rgb(1, 2, 3)" /></svg>
+            <svg><path fill="" stroke="currentColor" /><circle fill="url(#g1)" stopColor="rgb(1, 2, 3)" /></svg>
             <span className="text-ink">{''}</span>
           </div>
         );
@@ -514,9 +520,18 @@ describe('lintTsxSource', () => {
 
     const internalSrc = `
       import { Card } from '@aerial/ui';
-      export const Internal = () => <Card className="bg-surface p-4 rounded-xl border text-xs" />;
+      export const Internal = () => (
+        <Card className="bg-surface p-4 rounded-xl border text-xs bg-(--ae-status-dot-color)">
+          <svg><rect fill="var(--ae-surface)" /></svg>
+        </Card>
+      );
     `;
-    expect(lintTsxSource(session, 'web/ui/src/components/Demo.tsx', internalSrc)).toEqual([]);
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', internalSrc, { isUiLibraryFile: true }),
+    ).toEqual([]);
+    const nonLibraryAppHits = lintTsxSource(session, 'web/ui/src/App.tsx', internalSrc);
+    expect(nonLibraryAppHits.some((v) => v.rule === 'tsx-ui-component-override')).toBe(true);
+    expect(nonLibraryAppHits.some((v) => v.rule === 'tsx-css-var')).toBe(true);
 
     const typeOnlySrc = `
       import '@aerial/ui/styles.css';
@@ -687,6 +702,118 @@ describe('lintTsxSource', () => {
       'shadow-sm',
       'text-sm',
       'tracking-wide',
+    ]);
+  });
+
+  it('enforces tsx-css-var outside @aerial/ui including Tailwind v4 parenthesized shorthand', () => {
+    const src = `
+      import { cn } from '@aerial/ui';
+      const LOCAL_CLASS = 'fill-[var(--ae-surface)] font-[family-name:var(--font-mono)] bg-(--ae-accent)';
+      export const Vars = ({ pct }: { pct: number }) => (
+        <div
+          className={cn(LOCAL_CLASS, 'bg-[image:var(--ae-ambient-backdrop)] hover:border-(color:--ae-ok-border)')}
+          style={{ '--progress': pct, width: 'var(--ae-panel-w)' } as React.CSSProperties}
+        >
+          <span className={\`border-[var( --ae-glass-hairline )]\`} />
+          <svg><path stroke="var(--ae-accent)" /></svg>
+        </div>
+      );
+    `;
+    const appHits = lintTsxSource(session, 'app/src/Vars.tsx', src).filter(
+      (v) => v.rule === 'tsx-css-var',
+    );
+    expect(appHits.map((v) => v.message.match(/var\(([^)]+)\)/)?.[1])).toEqual([
+      '--ae-surface',
+      '--font-mono',
+      '--ae-accent',
+      '--ae-ambient-backdrop',
+      '--ae-ok-border',
+      '--ae-panel-w',
+      '--ae-glass-hairline',
+      '--ae-accent',
+    ]);
+  });
+
+  it('enforces tsx-color-opacity-modifier everywhere including @aerial/ui without fractional false positives', () => {
+    for (const bad of [
+      'bg-accent/12',
+      'border-ok/45',
+      'border-t-accent/30',
+      'border-x-ink/10',
+      'ring-accent/40',
+      'bg-black/60',
+      'bg-white/20',
+      'bg-canvas/80',
+      'text-ink-muted/60',
+      'text-ink/[0.65]',
+      'bg-surface/12.5',
+      'bg-[var(--ae-accent)]/50',
+      'bg-(--ae-accent)/50',
+      'hover:bg-(color:--ae-ok)/45',
+      'hover:bg-accent/12',
+      'dark:border-ok/45',
+      'sm:ring-accent/40',
+      'data-[state=open]:bg-surface/60',
+      '!bg-black/60',
+      'bg-white/20!',
+      'outline-accent/50',
+      'divide-border/50',
+      'fill-ok/30',
+      'stroke-accent/50',
+      'from-accent/20',
+      'via-info/10',
+      'to-transparent/0',
+      'decoration-ink/40',
+      'accent-accent/70',
+      'caret-accent/70',
+      'shadow-accent/25',
+      'placeholder-ink-muted/50',
+    ]) {
+      expect(isColorOpacityModifier(bad), bad).toBe(true);
+    }
+
+    for (const ok of [
+      'w-1/2',
+      'top-1/2',
+      'translate-x-1/2',
+      'aspect-16/9',
+      'leading-6',
+      'text-sm/6',
+      'text-xs/relaxed',
+      'text-base/7',
+      'text-2xl/tight',
+      'text-[13px]/5',
+      'text-[length:var(--ae-text)]/5',
+      'text-(length:--ae-size)/5',
+      'bg-(--ae-status-dot-color)',
+      'bg-linear-to-r',
+      'bg-size-[20px_20px]',
+      'bg-[url(/images/foo.png)]',
+      'bg-linear-45/oklch',
+      'border-spacing-1/2',
+      'border-spacing-x-1/2',
+      'bg-scrim',
+      'bg-surface-muted',
+      'border-ok-border',
+      'ring-accent-ring',
+      'text-ink-subtle',
+    ]) {
+      expect(isColorOpacityModifier(ok), ok).toBe(false);
+    }
+
+    const src = `
+      export const Opacity = () => (
+        <div className="w-1/2 top-1/2 translate-x-1/2 aspect-16/9 leading-6 text-sm/6 text-xs/relaxed bg-linear-to-r bg-size-[20px_20px] bg-(--ae-status-dot-color) bg-accent/12 bg-(--ae-accent)/50 dark:hover:border-ok/45 text-ink-muted/60" />
+      );
+    `;
+    const libHits = lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
+      isUiLibraryFile: true,
+    }).filter((v) => v.rule === 'tsx-color-opacity-modifier');
+    expect(libHits.map((v) => v.message.match(/"([^"]+)"/)?.[1])).toEqual([
+      'bg-accent/12',
+      'bg-(--ae-accent)/50',
+      'dark:hover:border-ok/45',
+      'text-ink-muted/60',
     ]);
   });
 });
