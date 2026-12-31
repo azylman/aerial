@@ -805,8 +805,8 @@ export default function EnginesStep() {
                                     rel="noopener noreferrer"
                                     className={
                                       openedAuthPage
-                                        ? 'btn-secondary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-glass-hairline bg-surface-elevated px-3.5 text-xs font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-150 ease-out hover:border-accent-border hover:no-underline active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
-                                        : 'btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-glass-sm transition-[opacity,box-shadow,transform] duration-150 ease-out hover:opacity-95 hover:no-underline active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
+                                        ? 'btn-secondary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 text-xs font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-150 ease-out hover:border-accent-border hover:no-underline active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
+                                        : 'btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-sm transition-[opacity,box-shadow,transform] duration-150 ease-out hover:opacity-95 hover:no-underline active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
                                     }
                                     onClick={() => setOpenedAuthPage(true)}
                                   >
@@ -881,7 +881,7 @@ export default function EnginesStep() {
                               <p className="m-0 text-sm leading-normal text-ink-muted">
                                 Copy this one-time code:
                               </p>
-                              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-glass-hairline bg-glass-inset px-3.5 py-3">
+                              <Card variant="inset" padding="sm" className="flex-row flex-wrap items-center justify-between">
                                 <span className="font-mono text-xl font-bold tracking-widest text-ink">
                                   {deviceCode}
                                 </span>
@@ -899,7 +899,7 @@ export default function EnginesStep() {
                                     }
                                   }}
                                 />
-                              </div>
+                              </Card>
                             </div>
                           </li>
                           <li className="flex min-w-0 items-start gap-2.5 sm:gap-3">
@@ -919,7 +919,7 @@ export default function EnginesStep() {
                                     href={activeLogin.auth_url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-glass-sm hover:opacity-95 hover:no-underline"
+                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-sm hover:opacity-95 hover:no-underline"
                                   >
                                     Open Sign-In Page ↗
                                   </a>
@@ -953,7 +953,7 @@ export default function EnginesStep() {
                                     href={activeLogin.auth_url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-glass-sm hover:opacity-95 hover:no-underline"
+                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-sm hover:opacity-95 hover:no-underline"
                                   >
                                     Open Sign-In Page ↗
                                   </a>
