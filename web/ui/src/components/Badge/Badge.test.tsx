@@ -59,7 +59,7 @@ describe('Badge', () => {
     const badge = screen.getByText(tone);
     expect(badge.getAttribute('data-tone')).toBe(tone);
     for (const expectedClass of expectedClasses) {
-      expect(badge.className).toContain(expectedClass);
+      expect(badge.classList.contains(expectedClass)).toBe(true);
     }
   });
 });

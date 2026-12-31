@@ -1,6 +1,6 @@
 # Data Visualization Theme Presets (Catppuccin Mocha Frosted Glass)
 
-Reference theme templates for `data-visualization`. Matches `pkg/oauthpage/page.go` and `web/theme/aerial-tokens.css` (`#181825` mantle canvas with ambient mauve/sapphire radial glow, `#1e1e2e` frosted card at `0.78` opacity, `#cdd6f4` ink, `#b4bcd0` / `#a6adc8` muted ink, `#cba6f7` / `#a6e3a1` / `#f38ba8` / `#fab387` / `#89b4fa` / `#94e2d5` accents).
+Reference theme templates for `data-visualization`. Uses a dark Catppuccin Mocha frosted-glass chart palette (`#181825` mantle canvas with ambient mauve/sapphire radial glow, `#1e1e2e` frosted card at `0.78` opacity, `#cdd6f4` ink, `#b4bcd0` / `#a6adc8` muted ink, `#cba6f7` / `#a6e3a1` / `#f38ba8` / `#fab387` / `#89b4fa` / `#94e2d5` accents), distinct from the UI's elevated `#313244` surface and neutral backdrop in `web/theme/aerial-tokens.css`.
 
 ## 1. Frosted Glass SVG Frame (Default for Discord Visuals)
 

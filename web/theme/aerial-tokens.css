@@ -37,7 +37,7 @@
     /* Catppuccin Mocha (Mauve) (dark) */
     --ae-dark-canvas: #181825;
     --ae-dark-surface: #313244;
-    --ae-dark-surface-elevated: #3b3d52;
+    --ae-dark-surface-elevated: #363749;
     /* Translucent hairline blends over canvas/surface/elevated layers; -rgb twin is the opaque Surface1 fallback. */
     --ae-dark-border: rgba(205, 214, 244, 0.13);
     --ae-dark-ink: #cdd6f4;
@@ -54,7 +54,7 @@
 
     --ae-dark-canvas-rgb: 24 24 37;
     --ae-dark-surface-rgb: 49 50 68;
-    --ae-dark-surface-elevated-rgb: 59 61 82;
+    --ae-dark-surface-elevated-rgb: 54 55 73;
     /* Opaque Surface1 twin keeps rgb(var(--ae-border-rgb) / a) symmetric with light mode (not 255 255 255). */
     --ae-dark-border-rgb: 69 71 90;
     --ae-dark-ink-rgb: 205 214 244;
@@ -157,11 +157,11 @@ html.dark,
     --ae-warn-rgb: var(--ae-dark-warn-rgb);
     --ae-danger-rgb: var(--ae-dark-danger-rgb);
 
-    --ae-accent-soft: rgb(var(--ae-accent-rgb) / 0.14);
-    --ae-ok-soft: rgb(var(--ae-ok-rgb) / 0.14);
-    --ae-info-soft: rgb(var(--ae-info-rgb) / 0.14);
-    --ae-warn-soft: rgb(var(--ae-warn-rgb) / 0.14);
-    --ae-danger-soft: rgb(var(--ae-danger-rgb) / 0.14);
+    --ae-accent-soft: rgb(var(--ae-accent-rgb) / 0.06);
+    --ae-ok-soft: rgb(var(--ae-ok-rgb) / 0.06);
+    --ae-info-soft: rgb(var(--ae-info-rgb) / 0.06);
+    --ae-warn-soft: rgb(var(--ae-warn-rgb) / 0.06);
+    --ae-danger-soft: rgb(var(--ae-danger-rgb) / 0.06);
 
     --ae-accent-border: rgb(var(--ae-accent-rgb) / 0.45);
     --ae-ok-border: rgb(var(--ae-ok-rgb) / 0.40);
