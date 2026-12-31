@@ -12,9 +12,6 @@ const GROUP_AREA: Readonly<Record<GraphGroup['key'], string>> = {
     'order-6 min-[720px]:order-none min-[720px]:col-span-3 min-[720px]:row-start-4 min-[720px]:flex-row min-[720px]:flex-wrap min-[720px]:items-center',
 };
 
-const NODE_BASE =
-  'docket-node flex min-h-[44px] w-full flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-border bg-surface-elevated px-3 py-2 text-left font-[inherit] text-sm text-ink';
-
 function GraphNode({ node, isRelated }: { readonly node: DocketTaskSummaryDTO; readonly isRelated: boolean }) {
   return (
     <Card
@@ -55,11 +52,10 @@ export function TaskGraph({ task }: { readonly task: DocketTaskDTO }) {
       aria-label="Task dependency graph"
     >
       <div className="docket-graph-center order-3 min-[720px]:order-none min-[720px]:col-start-2 min-[720px]:row-start-2">
-        <span
-          className={cn(
-            NODE_BASE,
-            'docket-node-current border-info ring-1 ring-info',
-          )}
+        <Card
+          variant="recessed"
+          selected
+          className="docket-node docket-node-current flex w-full flex-row flex-wrap items-center gap-x-2 gap-y-1.5"
           aria-current="true"
         >
           <span className="docket-node-id font-mono text-xs text-accent tabular-nums">
@@ -69,13 +65,13 @@ export function TaskGraph({ task }: { readonly task: DocketTaskDTO }) {
             {task.title || 'Untitled task'}
           </span>
           <StatusChip status={task.status} />
-        </span>
+        </Card>
       </div>
       {graphGroups(task).map((group) => (
         <section
           key={group.key}
           className={cn(
-            'docket-graph-group flex min-w-0 flex-col gap-[0.4rem]',
+            'docket-graph-group flex min-w-0 flex-col gap-1.5',
             `docket-graph-${group.key}`,
             GROUP_AREA[group.key],
           )}

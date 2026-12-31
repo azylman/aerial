@@ -89,6 +89,25 @@ describe('Dialog', () => {
     expect(popup.className).toContain('p-0');
   });
 
+  it('supports top placement on Dialog.Popup for command palettes', () => {
+    render(
+      <Dialog.Root open>
+        <Dialog.Portal>
+          <Dialog.Backdrop />
+          <Dialog.Popup size="lg" placement="top" data-testid="top-dialog">
+            <Dialog.Title>Search</Dialog.Title>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>,
+    );
+
+    const popup = screen.getByTestId('top-dialog');
+    expect(popup.getAttribute('data-placement')).toBe('top');
+    expect(popup.className).toContain('top-4');
+    expect(popup.className).toContain('sm:top-18');
+    expect(popup.className).not.toContain('-translate-y-1/2');
+  });
+
   it('preserves accessible name and sizing for custom close children and render prop buttons', () => {
     render(
       <Dialog.Root open>

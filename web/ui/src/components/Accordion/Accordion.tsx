@@ -5,7 +5,10 @@ export type AccordionRootProps = BaseAccordion.Root.Props;
 export type AccordionItemProps = BaseAccordion.Item.Props;
 export type AccordionHeaderProps = BaseAccordion.Header.Props;
 export type AccordionTriggerProps = BaseAccordion.Trigger.Props;
-export type AccordionPanelProps = BaseAccordion.Panel.Props;
+export type AccordionPanelOverflow = 'hidden' | 'visible';
+export interface AccordionPanelProps extends BaseAccordion.Panel.Props {
+  overflow?: AccordionPanelOverflow;
+}
 
 const ROOT_CLASSES =
   'flex w-full min-w-0 flex-col divide-y divide-border rounded-xl border border-border bg-surface text-ink';
@@ -19,6 +22,9 @@ const TRIGGER_CLASSES =
 
 const PANEL_CLASSES =
   'overflow-hidden text-sm leading-6 text-ink-muted h-[var(--accordion-panel-height)] transition-[height,opacity] duration-200 ease-out data-[open]:opacity-100 data-[starting-style]:h-0 data-[starting-style]:opacity-0 data-[ending-style]:h-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
+
+const PANEL_VISIBLE_CLASSES =
+  'overflow-visible text-sm leading-6 text-ink-muted data-[open]:opacity-100';
 
 function ChevronIcon() {
   return (
@@ -60,9 +66,19 @@ function AccordionTrigger({ className, children, ...props }: AccordionTriggerPro
   );
 }
 
-function AccordionPanel({ className, children, ...props }: AccordionPanelProps) {
+function AccordionPanel({
+  overflow = 'hidden',
+  className,
+  children,
+  ...props
+}: AccordionPanelProps) {
+  const baseClasses = overflow === 'visible' ? PANEL_VISIBLE_CLASSES : PANEL_CLASSES;
   return (
-    <BaseAccordion.Panel className={mergeClassName(PANEL_CLASSES, className)} {...props}>
+    <BaseAccordion.Panel
+      data-overflow={overflow}
+      className={mergeClassName(baseClasses, className)}
+      {...props}
+    >
       <div className="px-4 pb-3.5 pt-0.5">{children}</div>
     </BaseAccordion.Panel>
   );

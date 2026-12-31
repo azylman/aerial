@@ -35,6 +35,7 @@ interface AstNode {
   readonly tagName?: AstNode;
   readonly attributes?: AstNode;
   readonly openingElement?: AstNode;
+  readonly children?: readonly AstNode[];
   readonly parameters?: readonly AstNode[];
   readonly getStart?: (sourceFile?: AstSourceFile) => number;
   readonly forEachChild?: (visitor: (node: AstNode) => void) => void;
@@ -56,7 +57,9 @@ interface SyntaxKindMap {
   readonly TemplateTail: number;
   readonly JsxText: number;
   readonly JsxAttribute: number;
+  readonly JsxSpreadAttribute: number;
   readonly JsxExpression: number;
+  readonly JsxElement: number;
   readonly JsxOpeningElement: number;
   readonly JsxSelfClosingElement: number;
   readonly ImportDeclaration: number;
@@ -189,6 +192,13 @@ const ARBITRARY_STROKE_RE = /^stroke-\[[^\]]+\]$/;
 const ARBITRARY_OUTLINE_RE = /^-?outline(?:-offset)?-\[[^\]]+\]$/;
 const ARBITRARY_FILTER_RE =
   /^-?(?:blur|brightness|contrast|grayscale|hue-rotate|invert|saturate|sepia)-\[[^\]]+\]$/;
+const ARBITRARY_SPACING_RE =
+  /^-?(?:gap(?:-[xy])?|p[xytrblse]?|m[xytrblse]?)-\[[^\]]+\]$/;
+const ARBITRARY_Z_INDEX_RE = /^-?z-\[[^\]]+\]$/;
+const ARBITRARY_MOTION_RE = /^(?:duration|animate|ease)-\[[^\]]+\]$/;
+const MOTION_UTILITY_RE = /^(?:transition(?:-[a-z0-9-]+)?|animate-[a-z0-9-]+)$/;
+const UNICODE_UI_ICON_RE = /[←→↗↓✓✕⚠▾▲▼➔⏮⏸▶⏭🔉🔊]/u;
+const UNICODE_ICON_CONTAINER_COMPONENTS = new Set(['Button', 'Link', 'Banner']);
 const DISALLOWED_RADIUS_RE =
   /^rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?-(?:2xl|3xl)$/;
 const RAW_GLASS_UTILITY_RE =
@@ -408,6 +418,11 @@ function evaluateSurfaceClassSet(htmlTag: string, tokens: readonly string[]): st
   let hasBorder = false;
   let hasRounded = false;
   let hasRoundedFull = false;
+  let hasBadgeRounded = false;
+  let hasBeforeRoundedFull = false;
+  let hasBeforeBg = false;
+  let hasAfterRoundedFull = false;
+  let hasAfterBg = false;
   let hasPadding = false;
   let hasShadow = false;
   let hasSmallSize = false;
@@ -416,6 +431,14 @@ function evaluateSurfaceClassSet(htmlTag: string, tokens: readonly string[]): st
 
   for (const tok of tokens) {
     const { variants, base } = splitTailwindVariants(tok);
+    if (variants.includes('before')) {
+      if (base === 'rounded-full') hasBeforeRoundedFull = true;
+      if (base.startsWith('bg-') && !NON_COLOR_BG_RE.test(base)) hasBeforeBg = true;
+    }
+    if (variants.includes('after')) {
+      if (base === 'rounded-full') hasAfterRoundedFull = true;
+      if (base.startsWith('bg-') && !NON_COLOR_BG_RE.test(base)) hasAfterBg = true;
+    }
     if (isInteractiveStateOrPseudoVariant(variants)) continue;
     if (SURFACE_BG_CLASSES.has(base)) hasSurfaceBg = true;
     if (base.startsWith('bg-') && !NON_COLOR_BG_RE.test(base)) hasAnyBg = true;
@@ -426,6 +449,9 @@ function evaluateSurfaceClassSet(htmlTag: string, tokens: readonly string[]): st
       hasRounded = true;
     }
     if (base === 'rounded-full') hasRoundedFull = true;
+    if (base === 'rounded-sm' || base === 'rounded-md' || base === 'rounded-lg') {
+      hasBadgeRounded = true;
+    }
     if (PADDING_UTILITY_RE.test(base)) hasPadding = true;
     if (SHADOW_UTILITY_RE.test(base)) hasShadow = true;
     if (base.startsWith('size-') && isSmallDotLength(base.slice(5))) hasSmallSize = true;
@@ -433,19 +459,20 @@ function evaluateSurfaceClassSet(htmlTag: string, tokens: readonly string[]): st
     if (base.startsWith('h-') && isSmallDotLength(base.slice(2))) hasSmallH = true;
   }
 
+  if ((hasBeforeRoundedFull && hasBeforeBg) || (hasAfterRoundedFull && hasAfterBg)) {
+    return `pseudo-element status dot on <${htmlTag}> (before:/after: rounded-full + bg-*) is forbidden in strictPrimitives mode (use <StatusDot> from @azylman/aerial-ui)`;
+  }
   if (htmlTag !== 'span' && hasSoftBg && hasTonedBorder) {
     return `banner-like <${htmlTag}> (bg-*-soft + border-*-border) is forbidden in strictPrimitives mode (use <Banner> from @azylman/aerial-ui)`;
   }
   if (htmlTag !== 'span' && hasSurfaceBg && hasBorder && hasRounded && (hasPadding || hasShadow)) {
     return `card-like <${htmlTag}> is forbidden in strictPrimitives mode (use <Card> from @azylman/aerial-ui)`;
   }
-  if (htmlTag === 'span') {
-    if (hasRoundedFull && hasAnyBg && (hasSmallSize || (hasSmallW && hasSmallH))) {
-      return 'dot-like <span> is forbidden in strictPrimitives mode (use <StatusDot> from @azylman/aerial-ui)';
-    }
-    if (hasRoundedFull && (hasAnyBg || hasBorder) && hasPadding) {
-      return 'pill-like <span> is forbidden in strictPrimitives mode (use <Badge> from @azylman/aerial-ui)';
-    }
+  if (htmlTag === 'span' && hasRoundedFull && hasAnyBg && (hasSmallSize || (hasSmallW && hasSmallH))) {
+    return 'dot-like <span> is forbidden in strictPrimitives mode (use <StatusDot> from @azylman/aerial-ui)';
+  }
+  if ((htmlTag === 'span' || htmlTag === 'div') && (hasRoundedFull || hasBadgeRounded) && (hasAnyBg || hasBorder) && hasPadding) {
+    return `pill/badge-like <${htmlTag}> is forbidden in strictPrimitives mode (use <Badge> from @azylman/aerial-ui)`;
   }
   return null;
 }
@@ -529,6 +556,9 @@ function isInteractiveStateOrPseudoVariant(variants: readonly string[]): boolean
       v === 'visited' ||
       v === 'checked' ||
       v === 'selected' ||
+      v === '*' ||
+      v === '**' ||
+      v.includes('[&') ||
       v.startsWith('group-') ||
       v.startsWith('peer-') ||
       v.startsWith('aria-') ||
@@ -545,6 +575,32 @@ function isSmallDotLength(value: string): boolean {
   if (!pxMatch) return false;
   const px = Number(pxMatch[1]);
   return px > 0 && px <= 16;
+}
+
+function isSmallIconTailwindLength(value: string): boolean {
+  return /^(?:3|3\.5|4|4\.5|5|5\.5|6|6\.5|7|7\.5|8)$/.test(value);
+}
+
+function evaluateSvgClassIconSize(tokens: readonly string[]): string | null {
+  let matchedSize: string | undefined;
+  let matchedW: string | undefined;
+  let matchedH: string | undefined;
+  for (const tok of tokens) {
+    const { variants, base } = splitTailwindVariants(tok);
+    if (isInteractiveStateOrPseudoVariant(variants)) continue;
+    if (base.startsWith('size-') && isSmallIconTailwindLength(base.slice(5))) {
+      matchedSize = tok;
+    }
+    if (base.startsWith('w-') && isSmallIconTailwindLength(base.slice(2))) {
+      matchedW = tok;
+    }
+    if (base.startsWith('h-') && isSmallIconTailwindLength(base.slice(2))) {
+      matchedH = tok;
+    }
+  }
+  if (matchedSize) return `className="${matchedSize}"`;
+  if (matchedW && matchedH) return `className="${matchedW} ${matchedH}"`;
+  return null;
 }
 const CLASS_HELPER_CALLS = new Set(['cn', 'clsx', 'classNames', 'twMerge', 'cx']);
 const ALLOWED_TEXT_ALIGN_CLASSES = new Set([
@@ -566,6 +622,20 @@ const ALLOWED_MIN_HEIGHT_CLASSES = new Set([
   'min-h-full',
   'min-h-screen',
 ]);
+const ALLOWED_WIDTH_CLASSES = new Set([
+  'w-full',
+  'w-screen',
+  'w-fit',
+  'w-auto',
+]);
+const ALLOWED_MAX_HEIGHT_CLASSES = new Set([
+  'max-h-full',
+  'max-h-screen',
+  'max-h-dvh',
+  'max-h-svh',
+  'max-h-lvh',
+  'max-h-none',
+]);
 const DISALLOWED_EXACT_UI_CLASSES = new Set([
   'border',
   'ring',
@@ -585,6 +655,9 @@ const DISALLOWED_EXACT_UI_CLASSES = new Set([
   'line-through',
   'no-underline',
   'antialiased',
+  'transition',
+  'blur',
+  'grayscale',
 ]);
 const DISALLOWED_UI_CLASS_PREFIXES: ReadonlyArray<readonly [string, string]> = [
   ['bg-', 'background override'],
@@ -616,6 +689,16 @@ const DISALLOWED_UI_CLASS_PREFIXES: ReadonlyArray<readonly [string, string]> = [
   ['fill-', 'SVG fill override'],
   ['stroke-', 'SVG stroke override'],
   ['opacity-', 'opacity override'],
+  ['translate-', 'transform override'],
+  ['scale-', 'transform override'],
+  ['rotate-', 'transform override'],
+  ['animate-', 'motion override'],
+  ['transition-', 'motion override'],
+  ['blur-', 'filter override'],
+  ['brightness-', 'filter override'],
+  ['contrast-', 'filter override'],
+  ['grayscale-', 'filter override'],
+  ['mix-blend-', 'blend override'],
 ];
 
 function stripImportant(token: string): string {
@@ -727,10 +810,52 @@ export function isArbitraryFilter(rawToken: string): boolean {
   return ARBITRARY_FILTER_RE.test(base);
 }
 
+export function isArbitrarySpacing(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return ARBITRARY_SPACING_RE.test(base);
+}
+
+export function isArbitraryZIndex(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return ARBITRARY_Z_INDEX_RE.test(base);
+}
+
+export function isArbitraryMotion(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return ARBITRARY_MOTION_RE.test(base);
+}
+
+function findUnprotectedMotionToken(tokens: readonly string[]): string | null {
+  let hasGuard = false;
+  let firstMotionTok: string | null = null;
+  for (const tok of tokens) {
+    const { variants, base } = splitTailwindVariants(tok);
+    if (variants.includes('motion-reduce') || variants.includes('motion-ready')) {
+      hasGuard = true;
+      continue;
+    }
+    if (base === 'transition-none' || base === 'animate-none') continue;
+    if (MOTION_UTILITY_RE.test(base) && !firstMotionTok) {
+      firstMotionTok = tok;
+    }
+  }
+  return hasGuard ? null : firstMotionTok;
+}
+
 export function classifyDisallowedUiOverride(rawToken: string, isSkeleton: boolean): string | null {
   const { variants, base } = splitTailwindVariants(rawToken.trim());
   if (variants.some((variant) => variant.includes('[&'))) {
     return 'arbitrary child selector';
+  }
+  if (
+    variants.some(
+      (variant) =>
+        variant === '*' ||
+        variant === '**' ||
+        /(?:^|-)has-\[|(?:^|-)in-\[|(?:^|-)not-\[/.test(variant),
+    )
+  ) {
+    return 'child/relational variant';
   }
   if (base.startsWith('[') && base.endsWith(']') && base.includes(':')) {
     return 'arbitrary property override';
@@ -748,12 +873,19 @@ export function classifyDisallowedUiOverride(rawToken: string, isSkeleton: boole
     if (base.startsWith('min-h-') && !ALLOWED_MIN_HEIGHT_CLASSES.has(base)) {
       return 'min-height override';
     }
+    if (base.startsWith('max-h-') && !ALLOWED_MAX_HEIGHT_CLASSES.has(base)) {
+      return 'max-height override';
+    }
+    if (base.startsWith('w-') && !ALLOWED_WIDTH_CLASSES.has(base)) {
+      return 'fixed width override';
+    }
     if (base.startsWith('size-') && base !== 'size-full') {
       return 'fixed size/height override';
     }
   }
+  const unnegated = base.startsWith('-') ? base.slice(1) : base;
   for (const [prefix, reason] of DISALLOWED_UI_CLASS_PREFIXES) {
-    if (base.startsWith(prefix)) return reason;
+    if (unnegated.startsWith(prefix)) return reason;
   }
   return null;
 }
@@ -779,6 +911,11 @@ function kebabToCamel(prop: string): string {
   return prop.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
 }
 
+function isPaddingOrMarginStyleProp(rawProp: string): boolean {
+  const camel = kebabToCamel(rawProp.trim());
+  return camel === 'padding' || camel.startsWith('padding') || camel === 'margin' || camel.startsWith('margin');
+}
+
 export function isAllowedStyleProp(rawProp: string): boolean {
   const prop = rawProp.trim();
   if (!prop) return true;
@@ -788,6 +925,47 @@ export function isAllowedStyleProp(rawProp: string): boolean {
   if (camel === 'padding' || camel.startsWith('padding')) return true;
   if (camel === 'margin' || camel.startsWith('margin')) return true;
   return false;
+}
+
+function isDisplayNoneLiteral(node: AstNode | undefined, k: SyntaxKindMap): boolean {
+  const cur = unwrapExpr(node, k);
+  return Boolean(
+    cur &&
+      (cur.kind === k.StringLiteral || cur.kind === k.NoSubstitutionTemplateLiteral) &&
+      cur.text?.trim().toLowerCase() === 'none',
+  );
+}
+
+function isStaticDisplayVisibleBranch(node: AstNode | undefined, k: SyntaxKindMap): boolean {
+  const cur = unwrapExpr(node, k);
+  if (!cur) return false;
+  if (cur.kind === k.Identifier && cur.text === 'undefined') return true;
+  if (cur.kind === k.StringLiteral || cur.kind === k.NoSubstitutionTemplateLiteral) {
+    const v = cur.text?.trim().toLowerCase() ?? '';
+    return (
+      v === '' ||
+      v === 'block' ||
+      v === 'inline' ||
+      v === 'inline-block' ||
+      v === 'flex' ||
+      v === 'inline-flex' ||
+      v === 'grid' ||
+      v === 'inline-grid' ||
+      v === 'contents' ||
+      v === 'table' ||
+      v === 'list-item'
+    );
+  }
+  return false;
+}
+
+function isStaticDisplayToggle(node: AstNode | undefined, k: SyntaxKindMap): boolean {
+  const cur = unwrapExpr(node, k);
+  if (!cur || cur.kind !== k.ConditionalExpression) return false;
+  return (
+    (isDisplayNoneLiteral(cur.whenTrue, k) && isStaticDisplayVisibleBranch(cur.whenFalse, k)) ||
+    (isDisplayNoneLiteral(cur.whenFalse, k) && isStaticDisplayVisibleBranch(cur.whenTrue, k))
+  );
 }
 
 function countNewlines(text: string): number {
@@ -1094,6 +1272,30 @@ function checkTextValue(
             message: `arbitrary filter utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind filter scale tokens such as blur-sm/md/lg/2xl, brightness-*, saturate-*)`,
           });
         }
+        if (isArbitrarySpacing(tok)) {
+          out.push({
+            file,
+            line: baseLine + li,
+            rule: 'tsx-arbitrary-spacing',
+            message: `arbitrary spacing utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind spacing scale tokens)`,
+          });
+        }
+        if (isArbitraryZIndex(tok)) {
+          out.push({
+            file,
+            line: baseLine + li,
+            rule: 'tsx-arbitrary-z-index',
+            message: `arbitrary z-index utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind z-* scale or @aerial/ui overlay tokens)`,
+          });
+        }
+        if (isArbitraryMotion(tok)) {
+          out.push({
+            file,
+            line: baseLine + li,
+            rule: 'tsx-arbitrary-motion',
+            message: `arbitrary motion utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind duration-*/ease-*/animate-* scale tokens)`,
+          });
+        }
       }
     }
   }
@@ -1186,8 +1388,11 @@ export function lintTsxSource(
     const uiComponents = new Map<string, UiComponentBinding>();
     const uiNamespaces = new Set<string>();
     const checkedStyleNodes = new WeakSet<AstNode>();
+    const checkedUiStyleNodes = new WeakSet<AstNode>();
+    const checkedStyleAttrs = new WeakSet<AstNode>();
     const fragmentNodes = new WeakSet<AstNode>();
     const uiRenderRootNodes = new WeakSet<AstNode>();
+    let unicodeIconDepth = 0;
 
     const recordBinding = (
       scope: LexicalScope,
@@ -1336,25 +1541,6 @@ export function lintTsxSource(
     };
     indexWalk(sourceFile, moduleScope);
 
-    const resolveMemberBinding = (
-      objNode: AstNode,
-      objScope: LexicalScope,
-      propKey: string,
-      visited: Set<AstNode | BindingEntry>,
-    ) => {
-      const targets = collectStyleTargets(objNode, objScope, new Set());
-      for (const target of targets) {
-        if (!target.node.properties) continue;
-        for (const prop of target.node.properties) {
-          if (prop.kind === k.PropertyAssignment && getPropertyNameText(prop.name, k) === propKey) {
-            checkStyleExpr(prop.initializer, target.scope, visited);
-          } else if (prop.kind === k.ShorthandPropertyAssignment && getPropertyNameText(prop.name, k) === propKey) {
-            checkStyleExpr(prop.name, target.scope, visited);
-          }
-        }
-      }
-    };
-
     const collectObjectMemberTargets = (
       objExpr: AstNode,
       objScope: LexicalScope,
@@ -1391,6 +1577,24 @@ export function lintTsxSource(
       if (!node || seen.has(node)) return [];
       seen.add(node);
       if (node.kind === k.ObjectLiteralExpression) return [{ node, scope }];
+      if (node.kind === k.ConditionalExpression) {
+        return [
+          ...collectStyleTargets(node.whenTrue, scope, seen),
+          ...collectStyleTargets(node.whenFalse, scope, seen),
+        ];
+      }
+      if (node.kind === k.BinaryExpression) {
+        const op = node.operatorToken?.kind;
+        if (op === k.AmpersandAmpersandToken) {
+          return collectStyleTargets(node.right, scope, seen);
+        }
+        if (op === k.BarBarToken || op === k.QuestionQuestionToken) {
+          return [
+            ...collectStyleTargets(node.left, scope, seen),
+            ...collectStyleTargets(node.right, scope, seen),
+          ];
+        }
+      }
       if (node.kind === k.PropertyAccessExpression && node.expression && node.name?.kind === k.Identifier && node.name.text) {
         return collectObjectMemberTargets(node.expression, scope, node.name.text, seen);
       }
@@ -1433,53 +1637,95 @@ export function lintTsxSource(
       rawNode: AstNode | undefined,
       scope: LexicalScope,
       visited: Set<AstNode | BindingEntry>,
+      isUiComponent = false,
     ) => {
       const node = unwrapExpr(rawNode, k);
       if (!node || visited.has(node)) return;
       visited.add(node);
 
       if (node.kind === k.ObjectLiteralExpression && node.properties) {
-        if (checkedStyleNodes.has(node)) return;
-        checkedStyleNodes.add(node);
+        const seenSet = isUiComponent ? checkedUiStyleNodes : checkedStyleNodes;
+        if (seenSet.has(node)) return;
+        seenSet.add(node);
         for (const prop of node.properties) {
           if (prop.kind === k.PropertyAssignment || prop.kind === k.ShorthandPropertyAssignment) {
             const propName = getPropertyNameText(prop.name, k);
-            if (propName && !isAllowedStyleProp(propName)) {
+            if (!propName) continue;
+            if (!isAllowedStyleProp(propName)) {
               out.push({
                 file,
                 line: nodeLine(sourceFile, prop.name!),
                 rule: 'tsx-inline-style-prop',
                 message: `CSS property "${propName}" is not in the layout/geometry style allowlist (use Tailwind utilities and @aerial/ui tokens)`,
               });
+            } else if (isUiComponent && !isUiLibraryInternal && isPaddingOrMarginStyleProp(propName)) {
+              out.push({
+                file,
+                line: nodeLine(sourceFile, prop.name!),
+                rule: 'tsx-inline-style-prop',
+                message: `CSS property "${propName}" is forbidden on @aerial/ui components (use a plain layout wrapper for spacing)`,
+              });
+            }
+            if (
+              prop.kind === k.PropertyAssignment &&
+              kebabToCamel(propName) === 'display' &&
+              isStaticDisplayToggle(prop.initializer, k)
+            ) {
+              out.push({
+                file,
+                line: nodeLine(sourceFile, prop.name!),
+                rule: 'tsx-inline-style-prop',
+                message: 'static style={{ display: ... ? "" : "none" }} visibility toggle is forbidden (use conditional rendering or Tailwind hidden/block utilities)',
+              });
             }
           } else if (prop.kind === k.SpreadAssignment) {
-            checkStyleExpr(prop.expression, scope, visited);
+            checkStyleExpr(prop.expression, scope, visited, isUiComponent);
           }
         }
         return;
       }
 
       if (node.kind === k.ConditionalExpression) {
-        checkStyleExpr(node.whenTrue, scope, visited);
-        checkStyleExpr(node.whenFalse, scope, visited);
+        checkStyleExpr(node.whenTrue, scope, visited, isUiComponent);
+        checkStyleExpr(node.whenFalse, scope, visited, isUiComponent);
         return;
       }
 
       if (node.kind === k.BinaryExpression) {
-        checkStyleExpr(node.left, scope, visited);
-        checkStyleExpr(node.right, scope, visited);
+        checkStyleExpr(node.left, scope, visited, isUiComponent);
+        checkStyleExpr(node.right, scope, visited, isUiComponent);
         return;
       }
 
       if (node.kind === k.PropertyAccessExpression && node.expression && node.name?.kind === k.Identifier && node.name.text) {
-        resolveMemberBinding(node.expression, scope, node.name.text, visited);
+        const targets = collectStyleTargets(node.expression, scope, new Set());
+        for (const target of targets) {
+          if (!target.node.properties) continue;
+          for (const prop of target.node.properties) {
+            if (prop.kind === k.PropertyAssignment && getPropertyNameText(prop.name, k) === node.name.text) {
+              checkStyleExpr(prop.initializer, target.scope, visited, isUiComponent);
+            } else if (prop.kind === k.ShorthandPropertyAssignment && getPropertyNameText(prop.name, k) === node.name.text) {
+              checkStyleExpr(prop.name, target.scope, visited, isUiComponent);
+            }
+          }
+        }
         return;
       }
 
       if (node.kind === k.ElementAccessExpression && node.expression) {
         const keyNode = unwrapExpr(node.argumentExpression, k);
         if (keyNode && (keyNode.kind === k.StringLiteral || keyNode.kind === k.NoSubstitutionTemplateLiteral) && keyNode.text) {
-          resolveMemberBinding(node.expression, scope, keyNode.text, visited);
+          const targets = collectStyleTargets(node.expression, scope, new Set());
+          for (const target of targets) {
+            if (!target.node.properties) continue;
+            for (const prop of target.node.properties) {
+              if (prop.kind === k.PropertyAssignment && getPropertyNameText(prop.name, k) === keyNode.text) {
+                checkStyleExpr(prop.initializer, target.scope, visited, isUiComponent);
+              } else if (prop.kind === k.ShorthandPropertyAssignment && getPropertyNameText(prop.name, k) === keyNode.text) {
+                checkStyleExpr(prop.name, target.scope, visited, isUiComponent);
+              }
+            }
+          }
         }
         return;
       }
@@ -1487,7 +1733,7 @@ export function lintTsxSource(
       if (node.kind === k.CallExpression) {
         const memoReturns = extractUseMemoBody(node);
         if (memoReturns.length > 0) {
-          for (const ret of memoReturns) checkStyleExpr(ret, nodeScopes.get(ret)!, visited);
+          for (const ret of memoReturns) checkStyleExpr(ret, nodeScopes.get(ret)!, visited, isUiComponent);
           return;
         }
       }
@@ -1502,7 +1748,7 @@ export function lintTsxSource(
         for (const entry of lookupBindings(scope, targetIdent.text) ?? []) {
           if (entry.expr && !visited.has(entry)) {
             visited.add(entry);
-            checkStyleExpr(entry.expr, entry.scope, visited);
+            checkStyleExpr(entry.expr, entry.scope, visited, isUiComponent);
           }
         }
       }
@@ -1510,14 +1756,16 @@ export function lintTsxSource(
 
     const resolveUiComponent = (
       tagNode: AstNode | undefined,
-    ): { displayName: string; isSkeleton: boolean } | null => {
+    ): { displayName: string; exportedName: string; isSkeleton: boolean } | null => {
       if (!tagNode) return null;
       const chain = resolveJsxTagChain(tagNode, k);
       if (!chain) return null;
       const rootName = chain[0]!;
       if (uiNamespaces.has(rootName) && chain.length >= 2) {
+        const exportedName = chain.length === 2 ? chain[1]! : chain[chain.length - 1]!;
         return {
           displayName: chain.join('.'),
+          exportedName,
           isSkeleton: chain.length === 2 && chain[1] === 'Skeleton',
         };
       }
@@ -1525,6 +1773,7 @@ export function lintTsxSource(
       if (direct) {
         return {
           displayName: chain.join('.'),
+          exportedName: direct.exportedName,
           isSkeleton: chain.length === 1 && direct.exportedName === 'Skeleton',
         };
       }
@@ -1712,13 +1961,13 @@ export function lintTsxSource(
       const props = node.attributes?.properties;
       if (!props) return;
       for (const attr of props) {
+        const fragments: Array<{ text: string; line: number }> = [];
         if (
           attr.kind === k.JsxAttribute &&
           attr.name?.kind === k.Identifier &&
           attr.name.text === 'className' &&
           attr.initializer
         ) {
-          const fragments: Array<{ text: string; line: number }> = [];
           const init =
             attr.initializer.kind === k.JsxExpression
               ? attr.initializer.expression
@@ -1730,19 +1979,27 @@ export function lintTsxSource(
             false,
             fragments,
           );
-          for (const frag of fragments) {
-            const lines = frag.text.split('\n');
-            for (let li = 0; li < lines.length; li += 1) {
-              for (const tok of lines[li]!.split(/\s+/)) {
-                const reason = classifyDisallowedUiOverride(tok, target.isSkeleton);
-                if (reason) {
-                  out.push({
-                    file,
-                    line: frag.line + li,
-                    rule: 'tsx-ui-component-override',
-                    message: `visual className override "${tok}" (${reason}) is forbidden on @aerial/ui component <${target.displayName}> (use component props or a plain semantic HTML element)`,
-                  });
-                }
+        } else if (attr.kind === k.JsxSpreadAttribute && attr.expression) {
+          collectObjectPropFragments(
+            attr.expression,
+            nodeScopes.get(attr)!,
+            'className',
+            new Set(),
+            fragments,
+          );
+        }
+        for (const frag of fragments) {
+          const lines = frag.text.split('\n');
+          for (let li = 0; li < lines.length; li += 1) {
+            for (const tok of lines[li]!.split(/\s+/)) {
+              const reason = classifyDisallowedUiOverride(tok, target.isSkeleton);
+              if (reason) {
+                out.push({
+                  file,
+                  line: frag.line + li,
+                  rule: 'tsx-ui-component-override',
+                  message: `visual className override "${tok}" (${reason}) is forbidden on @aerial/ui component <${target.displayName}> (use component props or a plain semantic HTML element)`,
+                });
               }
             }
           }
@@ -1801,13 +2058,276 @@ export function lintTsxSource(
       return undefined;
     };
 
-    const checkStrictPrimitives = (node: AstNode) => {
+    const collectObjectPropBranches = (
+      objExpr: AstNode,
+      objScope: LexicalScope,
+      propKey: string | undefined,
+      visited: Set<AstNode | BindingEntry>,
+      seenTargets: Set<AstNode> = new Set(),
+    ): string[][] => {
+      const outBranches: string[][] = [];
+      for (const target of collectStyleTargets(objExpr, objScope, new Set())) {
+        if (seenTargets.has(target.node) || !target.node.properties) continue;
+        seenTargets.add(target.node);
+        for (const prop of target.node.properties) {
+          if (prop.kind === k.SpreadAssignment && prop.expression) {
+            outBranches.push(
+              ...collectObjectPropBranches(
+                prop.expression,
+                target.scope,
+                propKey,
+                visited,
+                seenTargets,
+              ),
+            );
+            continue;
+          }
+          if (propKey !== undefined && getPropertyNameText(prop.name, k) !== propKey) continue;
+          if (prop.kind === k.PropertyAssignment) {
+            outBranches.push(
+              ...collectClassBranches(prop.initializer, target.scope, visited, false),
+            );
+          } else if (prop.kind === k.ShorthandPropertyAssignment) {
+            outBranches.push(
+              ...collectClassBranches(prop.name, target.scope, visited, false),
+            );
+          }
+        }
+      }
+      return outBranches;
+    };
+
+    const collectClassBranches = (
+      rawNode: AstNode | undefined,
+      scope: LexicalScope,
+      visited: Set<AstNode | BindingEntry>,
+      inClassHelper: boolean,
+    ): string[][] => {
+      const cur = unwrapExpr(rawNode, k);
+      if (!cur || visited.has(cur)) return [];
+      visited.add(cur);
+      try {
+        if (cur.kind === k.StringLiteral || cur.kind === k.NoSubstitutionTemplateLiteral) {
+          return [splitClassTokens(cur.text)];
+        }
+        if (cur.kind === k.TemplateExpression) {
+          let acc = [splitClassTokens(cur.head?.text)];
+          for (const span of cur.templateSpans ?? []) {
+            acc = combineClassBranches(
+              acc,
+              collectClassBranches(span.expression, scope, visited, false),
+            );
+            acc = combineClassBranches(acc, [splitClassTokens(span.literal?.text)]);
+          }
+          return acc;
+        }
+        if (cur.kind === k.ConditionalExpression) {
+          return [
+            ...collectClassBranches(cur.whenTrue, scope, visited, inClassHelper),
+            ...collectClassBranches(cur.whenFalse, scope, visited, inClassHelper),
+          ];
+        }
+        if (cur.kind === k.BinaryExpression) {
+          const op = cur.operatorToken?.kind;
+          if (op === k.AmpersandAmpersandToken) {
+            return [[], ...collectClassBranches(cur.right, scope, visited, inClassHelper)];
+          }
+          if (op === k.BarBarToken || op === k.QuestionQuestionToken) {
+            return [
+              ...collectClassBranches(cur.left, scope, visited, inClassHelper),
+              ...collectClassBranches(cur.right, scope, visited, inClassHelper),
+            ];
+          }
+          if (op === k.PlusToken) {
+            return combineClassBranches(
+              collectClassBranches(cur.left, scope, visited, inClassHelper),
+              collectClassBranches(cur.right, scope, visited, inClassHelper),
+            );
+          }
+          return [];
+        }
+        if (cur.kind === k.ArrayLiteralExpression && cur.elements) {
+          let acc: string[][] = [[]];
+          for (const el of cur.elements) {
+            acc = combineClassBranches(
+              acc,
+              collectClassBranches(el, scope, visited, inClassHelper),
+            );
+          }
+          return acc;
+        }
+        if (cur.kind === k.ObjectLiteralExpression && cur.properties) {
+          if (!inClassHelper) return [];
+          let acc: string[][] = [[]];
+          for (const prop of cur.properties) {
+            if (prop.kind === k.PropertyAssignment || prop.kind === k.ShorthandPropertyAssignment) {
+              if (prop.name?.kind === k.ComputedPropertyName) {
+                const keyBranches = collectClassBranches(
+                  prop.name.expression,
+                  scope,
+                  visited,
+                  false,
+                );
+                if (keyBranches.length > 0) {
+                  acc = combineClassBranches(acc, [[], ...keyBranches]);
+                }
+              } else {
+                const key = getPropertyNameText(prop.name, k);
+                if (key) {
+                  acc = combineClassBranches(acc, [[], splitClassTokens(key)]);
+                }
+              }
+            } else if (prop.kind === k.SpreadAssignment) {
+              acc = combineClassBranches(
+                acc,
+                collectClassBranches(prop.expression, scope, visited, true),
+              );
+            }
+          }
+          return acc;
+        }
+        if (
+          cur.kind === k.PropertyAccessExpression &&
+          cur.expression &&
+          cur.name?.kind === k.Identifier
+        ) {
+          return collectObjectPropBranches(cur.expression, scope, cur.name.text, visited);
+        }
+        if (cur.kind === k.ElementAccessExpression && cur.expression) {
+          const keyNode = unwrapExpr(cur.argumentExpression, k);
+          const staticKey =
+            keyNode &&
+            (keyNode.kind === k.StringLiteral ||
+              keyNode.kind === k.NoSubstitutionTemplateLiteral)
+              ? keyNode.text
+              : undefined;
+          return collectObjectPropBranches(cur.expression, scope, staticKey, visited);
+        }
+        if (cur.kind === k.CallExpression) {
+          const callee = unwrapExpr(cur.expression, k);
+          if (callee?.kind === k.Identifier && callee.text && CLASS_HELPER_CALLS.has(callee.text)) {
+            let acc: string[][] = [[]];
+            for (const arg of cur.arguments ?? []) {
+              acc = combineClassBranches(acc, collectClassBranches(arg, scope, visited, true));
+            }
+            return acc;
+          }
+          if (
+            callee?.kind === k.PropertyAccessExpression &&
+            callee.name?.kind === k.Identifier &&
+            callee.name.text
+          ) {
+            const receiver = unwrapExpr(callee.expression, k);
+            if (
+              receiver?.kind === k.Identifier &&
+              receiver.text &&
+              uiNamespaces.has(receiver.text) &&
+              CLASS_HELPER_CALLS.has(callee.name.text)
+            ) {
+              let acc: string[][] = [[]];
+              for (const arg of cur.arguments ?? []) {
+                acc = combineClassBranches(
+                  acc,
+                  collectClassBranches(arg, scope, visited, true),
+                );
+              }
+              return acc;
+            }
+            if (callee.name.text === 'join' || callee.name.text === 'filter') {
+              return collectClassBranches(callee.expression, scope, visited, false);
+            }
+          }
+          const memoReturns = extractUseMemoBody(cur);
+          if (memoReturns.length > 0) {
+            return memoReturns.flatMap((ret) =>
+              collectClassBranches(ret, nodeScopes.get(ret)!, visited, inClassHelper),
+            );
+          }
+          if (callee?.kind === k.Identifier && callee.text) {
+            const outBranches: string[][] = [];
+            for (const entry of lookupBindings(scope, callee.text) ?? []) {
+              if (entry.expr && !visited.has(entry)) {
+                visited.add(entry);
+                try {
+                  outBranches.push(
+                    ...collectClassBranches(entry.expr, entry.scope, visited, false),
+                  );
+                } finally {
+                  visited.delete(entry);
+                }
+              }
+            }
+            return outBranches;
+          }
+          return [];
+        }
+        if (cur.kind === k.Identifier && cur.text) {
+          const outBranches: string[][] = [];
+          for (const entry of lookupBindings(scope, cur.text) ?? []) {
+            if (entry.expr && !visited.has(entry)) {
+              visited.add(entry);
+              try {
+                outBranches.push(
+                  ...collectClassBranches(entry.expr, entry.scope, visited, inClassHelper),
+                );
+              } finally {
+                visited.delete(entry);
+              }
+            }
+          }
+          return outBranches;
+        }
+        return [];
+      } finally {
+        visited.delete(cur);
+      }
+    };
+
+    const getElementClassBranches = (node: AstNode): string[][] => {
+      const classAttr = getJsxAttr(node, 'className');
+      if (!classAttr?.initializer) return [];
+      const init =
+        classAttr.initializer.kind === k.JsxExpression
+          ? classAttr.initializer.expression
+          : classAttr.initializer;
+      return collectClassBranches(init, nodeScopes.get(classAttr)!, new Set(), false);
+    };
+
+    const checkMotionReduce = (node: AstNode, branches: string[][]) => {
+      if (isUiLibraryInternal || branches.length === 0) return;
+      for (const tokens of branches) {
+        const motionTok = findUnprotectedMotionToken(tokens);
+        if (motionTok) {
+          out.push({
+            file,
+            line: nodeLine(sourceFile, node),
+            rule: 'tsx-missing-motion-reduce',
+            message: `motion utility "${motionTok}" is missing a motion-reduce: or motion-ready: guard (add motion-reduce:transition-none / motion-reduce:animate-none or gate with motion-ready:)`,
+          });
+          return;
+        }
+      }
+    };
+
+    const checkStrictPrimitives = (node: AstNode, elementBranches: string[][]) => {
       if (!strictPrimitives || isUiLibraryInternal) return;
+      const roleVal = getStaticStringAttr(getJsxAttr(node, 'role'))?.trim().toLowerCase();
+      const line = nodeLine(sourceFile, node);
+
+      // 0. <Card role="alert|status"> fake banner
+      const uiTarget = resolveUiComponent(node.tagName);
+      if (uiTarget?.exportedName === 'Card' && (roleVal === 'alert' || roleVal === 'status')) {
+        out.push({
+          file,
+          line,
+          rule: 'tsx-raw-surface-primitive',
+          message: `<${uiTarget.displayName} role="${roleVal}"> is forbidden in strictPrimitives mode (use <Banner role="${roleVal}"> from @azylman/aerial-ui)`,
+        });
+      }
+
       if (node.tagName?.kind !== k.Identifier || !node.tagName.text) return;
       const htmlTag = node.tagName.text;
       if (!/^[a-z]/.test(htmlTag)) return;
-
-      const line = nodeLine(sourceFile, node);
 
       // 1. tsx-raw-html-control (strict intrinsic-element allowlist)
       if (htmlTag === 'input') {
@@ -1844,12 +2364,21 @@ export function lintTsxSource(
         const h = getStaticNumericAttr(getJsxAttr(node, 'height'));
         const isSmallViewBox = vb !== null && vb.width <= 32 && vb.height <= 32;
         const isSmallDim = (w !== undefined && w <= 32) || (h !== undefined && h <= 32);
-        if (isSmallViewBox || isSmallDim) {
+        let classIconReason: string | null = null;
+        if (!isSmallViewBox && !isSmallDim) {
+          for (const tokens of elementBranches) {
+            classIconReason = evaluateSvgClassIconSize(tokens);
+            if (classIconReason) break;
+          }
+        }
+        if (isSmallViewBox || isSmallDim || classIconReason) {
           const reason = isSmallViewBox
             ? `viewBox="${viewBoxRaw}"`
-            : w !== undefined && w <= 32
-              ? `width=${w}`
-              : `height=${h}`;
+            : isSmallDim
+              ? w !== undefined && w <= 32
+                ? `width=${w}`
+                : `height=${h}`
+              : classIconReason!;
           out.push({
             file,
             line,
@@ -1859,7 +2388,6 @@ export function lintTsxSource(
         }
       }
 
-      const roleVal = getStaticStringAttr(getJsxAttr(node, 'role'))?.trim().toLowerCase();
       const ariaModalVal = getStaticStringAttr(getJsxAttr(node, 'aria-modal'))?.trim().toLowerCase();
       const isDialogRoleOrModal = roleVal === 'dialog' || roleVal === 'alertdialog' || ariaModalVal === 'true';
 
@@ -1893,244 +2421,11 @@ export function lintTsxSource(
       }
 
       // 4. tsx-raw-surface-primitive, tsx-raw-spinner, tsx-raw-modal-overlay (every non-SVG intrinsic HTML element)
-      if (!SVG_ELEMENTS.has(htmlTag)) {
-        const classAttr = getJsxAttr(node, 'className');
-        if (!classAttr?.initializer) return;
-        const init =
-          classAttr.initializer.kind === k.JsxExpression
-            ? classAttr.initializer.expression
-            : classAttr.initializer;
-
-        const collectObjectPropBranches = (
-          objExpr: AstNode,
-          objScope: LexicalScope,
-          propKey: string | undefined,
-          visited: Set<AstNode | BindingEntry>,
-          seenTargets: Set<AstNode> = new Set(),
-        ): string[][] => {
-          const outBranches: string[][] = [];
-          for (const target of collectStyleTargets(objExpr, objScope, new Set())) {
-            if (seenTargets.has(target.node) || !target.node.properties) continue;
-            seenTargets.add(target.node);
-            for (const prop of target.node.properties) {
-              if (prop.kind === k.SpreadAssignment && prop.expression) {
-                outBranches.push(
-                  ...collectObjectPropBranches(
-                    prop.expression,
-                    target.scope,
-                    propKey,
-                    visited,
-                    seenTargets,
-                  ),
-                );
-                continue;
-              }
-              if (propKey !== undefined && getPropertyNameText(prop.name, k) !== propKey) continue;
-              if (prop.kind === k.PropertyAssignment) {
-                outBranches.push(
-                  ...collectClassBranches(prop.initializer, target.scope, visited, false),
-                );
-              } else if (prop.kind === k.ShorthandPropertyAssignment) {
-                outBranches.push(
-                  ...collectClassBranches(prop.name, target.scope, visited, false),
-                );
-              }
-            }
-          }
-          return outBranches;
-        };
-
-        const collectClassBranches = (
-          rawNode: AstNode | undefined,
-          scope: LexicalScope,
-          visited: Set<AstNode | BindingEntry>,
-          inClassHelper: boolean,
-        ): string[][] => {
-          const cur = unwrapExpr(rawNode, k);
-          if (!cur || visited.has(cur)) return [];
-          visited.add(cur);
-          try {
-            if (cur.kind === k.StringLiteral || cur.kind === k.NoSubstitutionTemplateLiteral) {
-              return [splitClassTokens(cur.text)];
-            }
-            if (cur.kind === k.TemplateExpression) {
-              let acc = [splitClassTokens(cur.head?.text)];
-              for (const span of cur.templateSpans ?? []) {
-                acc = combineClassBranches(
-                  acc,
-                  collectClassBranches(span.expression, scope, visited, false),
-                );
-                acc = combineClassBranches(acc, [splitClassTokens(span.literal?.text)]);
-              }
-              return acc;
-            }
-            if (cur.kind === k.ConditionalExpression) {
-              return [
-                ...collectClassBranches(cur.whenTrue, scope, visited, inClassHelper),
-                ...collectClassBranches(cur.whenFalse, scope, visited, inClassHelper),
-              ];
-            }
-            if (cur.kind === k.BinaryExpression) {
-              const op = cur.operatorToken?.kind;
-              if (op === k.AmpersandAmpersandToken) {
-                return [[], ...collectClassBranches(cur.right, scope, visited, inClassHelper)];
-              }
-              if (op === k.BarBarToken || op === k.QuestionQuestionToken) {
-                return [
-                  ...collectClassBranches(cur.left, scope, visited, inClassHelper),
-                  ...collectClassBranches(cur.right, scope, visited, inClassHelper),
-                ];
-              }
-              if (op === k.PlusToken) {
-                return combineClassBranches(
-                  collectClassBranches(cur.left, scope, visited, inClassHelper),
-                  collectClassBranches(cur.right, scope, visited, inClassHelper),
-                );
-              }
-              return [];
-            }
-            if (cur.kind === k.ArrayLiteralExpression && cur.elements) {
-              let acc: string[][] = [[]];
-              for (const el of cur.elements) {
-                acc = combineClassBranches(
-                  acc,
-                  collectClassBranches(el, scope, visited, inClassHelper),
-                );
-              }
-              return acc;
-            }
-            if (cur.kind === k.ObjectLiteralExpression && cur.properties) {
-              if (!inClassHelper) return [];
-              let acc: string[][] = [[]];
-              for (const prop of cur.properties) {
-                if (prop.kind === k.PropertyAssignment || prop.kind === k.ShorthandPropertyAssignment) {
-                  if (prop.name?.kind === k.ComputedPropertyName) {
-                    const keyBranches = collectClassBranches(
-                      prop.name.expression,
-                      scope,
-                      visited,
-                      false,
-                    );
-                    if (keyBranches.length > 0) {
-                      acc = combineClassBranches(acc, [[], ...keyBranches]);
-                    }
-                  } else {
-                    const key = getPropertyNameText(prop.name, k);
-                    if (key) {
-                      acc = combineClassBranches(acc, [[], splitClassTokens(key)]);
-                    }
-                  }
-                } else if (prop.kind === k.SpreadAssignment) {
-                  acc = combineClassBranches(
-                    acc,
-                    collectClassBranches(prop.expression, scope, visited, true),
-                  );
-                }
-              }
-              return acc;
-            }
-            if (
-              cur.kind === k.PropertyAccessExpression &&
-              cur.expression &&
-              cur.name?.kind === k.Identifier
-            ) {
-              return collectObjectPropBranches(cur.expression, scope, cur.name.text, visited);
-            }
-            if (cur.kind === k.ElementAccessExpression && cur.expression) {
-              const keyNode = unwrapExpr(cur.argumentExpression, k);
-              const staticKey =
-                keyNode &&
-                (keyNode.kind === k.StringLiteral ||
-                  keyNode.kind === k.NoSubstitutionTemplateLiteral)
-                  ? keyNode.text
-                  : undefined;
-              return collectObjectPropBranches(cur.expression, scope, staticKey, visited);
-            }
-            if (cur.kind === k.CallExpression) {
-              const callee = unwrapExpr(cur.expression, k);
-              if (callee?.kind === k.Identifier && callee.text && CLASS_HELPER_CALLS.has(callee.text)) {
-                let acc: string[][] = [[]];
-                for (const arg of cur.arguments ?? []) {
-                  acc = combineClassBranches(acc, collectClassBranches(arg, scope, visited, true));
-                }
-                return acc;
-              }
-              if (
-                callee?.kind === k.PropertyAccessExpression &&
-                callee.name?.kind === k.Identifier &&
-                callee.name.text
-              ) {
-                const receiver = unwrapExpr(callee.expression, k);
-                if (
-                  receiver?.kind === k.Identifier &&
-                  receiver.text &&
-                  uiNamespaces.has(receiver.text) &&
-                  CLASS_HELPER_CALLS.has(callee.name.text)
-                ) {
-                  let acc: string[][] = [[]];
-                  for (const arg of cur.arguments ?? []) {
-                    acc = combineClassBranches(
-                      acc,
-                      collectClassBranches(arg, scope, visited, true),
-                    );
-                  }
-                  return acc;
-                }
-                if (callee.name.text === 'join' || callee.name.text === 'filter') {
-                  return collectClassBranches(callee.expression, scope, visited, false);
-                }
-              }
-              const memoReturns = extractUseMemoBody(cur);
-              if (memoReturns.length > 0) {
-                return memoReturns.flatMap((ret) =>
-                  collectClassBranches(ret, nodeScopes.get(ret)!, visited, inClassHelper),
-                );
-              }
-              if (callee?.kind === k.Identifier && callee.text) {
-                const outBranches: string[][] = [];
-                for (const entry of lookupBindings(scope, callee.text) ?? []) {
-                  if (entry.expr && !visited.has(entry)) {
-                    visited.add(entry);
-                    try {
-                      outBranches.push(
-                        ...collectClassBranches(entry.expr, entry.scope, visited, false),
-                      );
-                    } finally {
-                      visited.delete(entry);
-                    }
-                  }
-                }
-                return outBranches;
-              }
-              return [];
-            }
-            if (cur.kind === k.Identifier && cur.text) {
-              const outBranches: string[][] = [];
-              for (const entry of lookupBindings(scope, cur.text) ?? []) {
-                if (entry.expr && !visited.has(entry)) {
-                  visited.add(entry);
-                  try {
-                    outBranches.push(
-                      ...collectClassBranches(entry.expr, entry.scope, visited, inClassHelper),
-                    );
-                  } finally {
-                    visited.delete(entry);
-                  }
-                }
-              }
-              return outBranches;
-            }
-            return [];
-          } finally {
-            visited.delete(cur);
-          }
-        };
-
-        const branches = collectClassBranches(init, nodeScopes.get(classAttr)!, new Set(), false);
+      if (!SVG_ELEMENTS.has(htmlTag) && elementBranches.length > 0) {
         let reportedSurface = false;
         let reportedSpinner = false;
         let reportedOverlay = false;
-        for (const tokens of branches) {
+        for (const tokens of elementBranches) {
           if (!reportedSurface) {
             const message = evaluateSurfaceClassSet(htmlTag, tokens);
             if (message) {
@@ -2173,8 +2468,27 @@ export function lintTsxSource(
     };
 
     const walk = (node: AstNode) => {
+      if (
+        !isUiLibraryInternal &&
+        node.kind === k.JsxElement &&
+        node.openingElement &&
+        node.children
+      ) {
+        const uiTarget = resolveUiComponent(node.openingElement.tagName);
+        if (uiTarget && UNICODE_ICON_CONTAINER_COMPONENTS.has(uiTarget.exportedName)) {
+          walk(node.openingElement);
+          unicodeIconDepth += 1;
+          for (const child of node.children) {
+            walk(child);
+          }
+          unicodeIconDepth -= 1;
+          return;
+        }
+      }
+
       if (node.kind === k.JsxOpeningElement || node.kind === k.JsxSelfClosingElement) {
-        if (strictPrimitives && !isUiLibraryInternal && resolveUiComponent(node.tagName)) {
+        const uiTarget = !isUiLibraryInternal ? resolveUiComponent(node.tagName) : null;
+        if (strictPrimitives && uiTarget) {
           const renderAttr = getJsxAttr(node, 'render');
           if (renderAttr?.initializer?.kind === k.JsxExpression) {
             const renderExpr = unwrapExpr(renderAttr.initializer.expression, k);
@@ -2185,8 +2499,16 @@ export function lintTsxSource(
             }
           }
         }
+        const styleAttr = getJsxAttr(node, 'style');
+        if (styleAttr?.initializer?.kind === k.JsxExpression) {
+          checkedStyleAttrs.add(styleAttr);
+          checkStyleExpr(styleAttr.initializer.expression, nodeScopes.get(styleAttr)!, new Set(), Boolean(uiTarget));
+        }
+        const elementBranches =
+          !isUiLibraryInternal ? getElementClassBranches(node) : [];
         checkUiComponentClassName(node);
-        checkStrictPrimitives(node);
+        checkMotionReduce(node, elementBranches);
+        checkStrictPrimitives(node, elementBranches);
       }
 
       if (
@@ -2207,13 +2529,28 @@ export function lintTsxSource(
             isUiLibraryInternal,
             out,
           );
+          if (unicodeIconDepth > 0) {
+            const glyphMatch = UNICODE_UI_ICON_RE.exec(node.text);
+            if (glyphMatch) {
+              out.push({
+                file,
+                line: nodeLine(sourceFile, node),
+                rule: 'tsx-unicode-ui-icon',
+                message: `Unicode UI icon glyph "${glyphMatch[0]}" is forbidden inside <Button>, <Link>, or <Banner> (use <Icon name="..." /> from @azylman/aerial-ui)`,
+              });
+            }
+          }
         }
       }
 
       if (node.kind === k.JsxAttribute && node.name?.kind === k.Identifier) {
         const attrName = node.name.text!;
-        if (attrName === 'style' && node.initializer?.kind === k.JsxExpression) {
-          checkStyleExpr(node.initializer.expression, nodeScopes.get(node)!, new Set());
+        if (
+          attrName === 'style' &&
+          !checkedStyleAttrs.has(node) &&
+          node.initializer?.kind === k.JsxExpression
+        ) {
+          checkStyleExpr(node.initializer.expression, nodeScopes.get(node)!, new Set(), false);
         } else if (SVG_COLOR_ATTRS.has(attrName) && node.initializer) {
           const valNode =
             node.initializer.kind === k.JsxExpression

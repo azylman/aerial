@@ -27,7 +27,7 @@ function Comment({ comment }: { readonly comment: DocketTaskCommentDTO }) {
   return (
     <li className="min-w-0">
       <Card variant="recessed" className="docket-comment min-w-0 gap-0">
-        <div className="docket-comment-head mb-[0.35rem] flex justify-between gap-2 font-mono text-xs">
+        <div className="docket-comment-head mb-1.5 flex justify-between gap-2 font-mono text-xs">
           <span className="docket-comment-author min-w-0 font-bold text-info [overflow-wrap:anywhere]">
             {comment.author || 'unknown'}
           </span>
@@ -77,7 +77,7 @@ const TaskDetailContent = memo(function TaskDetailContent({ task }: { readonly t
             NO COMMENTS
           </div>
         ) : (
-          <ul className="docket-comments flex list-none flex-col gap-[0.6rem]">
+          <ul className="docket-comments flex list-none flex-col gap-2.5">
             {comments.map((c) => (
               <Comment key={c.id} comment={c} />
             ))}
@@ -99,7 +99,7 @@ function TaskDetail({ id }: { readonly id: number }) {
   if (task !== null) return <TaskDetailContent task={task} />;
   if (taskMissing(id, detail)) {
     return (
-      <div className="docket-state flex flex-col items-center gap-[0.4rem] px-4 py-8 text-center font-mono text-ink-muted">
+      <div className="docket-state flex flex-col items-center gap-1.5 px-4 py-8 text-center font-mono text-ink-muted">
         <span className="docket-state-icon">
           <Icon name="ban" size={14} />
         </span>
@@ -112,7 +112,7 @@ function TaskDetail({ id }: { readonly id: number }) {
   }
   if (error !== null) {
     return (
-      <div className="docket-state flex flex-col items-center gap-[0.4rem] px-4 py-8 text-center font-mono text-ink-muted">
+      <div className="docket-state flex flex-col items-center gap-1.5 px-4 py-8 text-center font-mono text-ink-muted">
         <span className="docket-state-icon text-danger">
           <Icon name="alert" size={14} />
         </span>
@@ -124,7 +124,7 @@ function TaskDetail({ id }: { readonly id: number }) {
     );
   }
   return (
-    <div className="docket-state flex flex-col items-center gap-[0.4rem] px-4 py-8 text-center font-mono text-ink-muted">
+    <div className="docket-state flex flex-col items-center gap-1.5 px-4 py-8 text-center font-mono text-ink-muted">
       <StatusDot tone="ok" /> <span>LOADING TASK #{id}...</span>
     </div>
   );

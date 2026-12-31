@@ -186,7 +186,7 @@ export const ServiceCard = memo(function ServiceCard({
         interactive
         data-card-id={card.id}
         data-layout="tile"
-        className="group h-full flex-row items-center justify-between gap-2.5 motion-reduce:transition-none"
+        className="group h-full flex-row items-center justify-between gap-2.5"
       >
         <Link
           variant="stretched"
@@ -248,7 +248,7 @@ export const ServiceCard = memo(function ServiceCard({
       interactive
       data-card-id={card.id}
       data-layout="widget"
-      className="group h-full motion-reduce:transition-none"
+      className="group h-full"
     >
       {hasBody ? (
         <CardHeader>{headerContent}</CardHeader>

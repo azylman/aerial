@@ -28,7 +28,7 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
       interactive
       tone={count >= 2 ? 'accent' : 'default'}
       className={cn(
-        'fact-card relative min-w-0 justify-between gap-4 overflow-hidden transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+        'fact-card relative min-w-0 justify-between gap-4 overflow-hidden',
         count >= 2 && 'high-importance',
       )}
     >
@@ -39,7 +39,7 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
           </Badge>
           <AgentBadge agent={fact.agent} />
         </div>
-        <div className="fact-importance-gauge flex items-center gap-[0.4rem] text-xs font-bold text-ink-muted tabular-nums">
+        <div className="fact-importance-gauge flex items-center gap-1.5 text-xs font-bold text-ink-muted tabular-nums">
           <span>
             <Glyph name="bolt" /> {count}x
           </span>

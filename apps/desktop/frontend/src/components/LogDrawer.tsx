@@ -91,7 +91,7 @@ export default function LogDrawer({
       }}
     >
       <Drawer.Portal>
-        <Drawer.Popup side="bottom" size="sm" className="max-h-[65vh]">
+        <Drawer.Popup side="bottom" size="md">
           <Drawer.Header>
             <Drawer.Title>Activity Logs</Drawer.Title>
             <Drawer.Close

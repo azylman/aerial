@@ -68,4 +68,24 @@ describe('Accordion', () => {
     expect(root.className).toContain('bg-surface');
     expect(item.className).toContain('min-w-0');
   });
+
+  it('disables height animation when overflow="visible" on Accordion.Panel', () => {
+    render(
+      <Accordion.Root defaultValue={['one']}>
+        <Accordion.Item value="one">
+          <Accordion.Header>
+            <Accordion.Trigger>One</Accordion.Trigger>
+          </Accordion.Header>
+          <Accordion.Panel overflow="visible" data-testid="acc-panel">
+            Unclipped panel
+          </Accordion.Panel>
+        </Accordion.Item>
+      </Accordion.Root>,
+    );
+
+    const panel = screen.getByTestId('acc-panel');
+    expect(panel.getAttribute('data-overflow')).toBe('visible');
+    expect(panel.className).toContain('overflow-visible');
+    expect(panel.className).not.toContain('transition-[height,opacity]');
+  });
 });

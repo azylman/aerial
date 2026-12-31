@@ -375,7 +375,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
       onPointerCancel={handlePointerUp}
     >
       <Toolbar.Root
-        className="entity-graph-zoom-toolbar absolute top-3 right-3 z-[2] inline-flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1"
+        className="entity-graph-zoom-toolbar absolute top-3 right-3 z-10 inline-flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1"
         aria-label="Graph zoom controls"
       >
         <Toolbar.Button
@@ -408,7 +408,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
         >
           <Icon name="target" size={16} />
         </Toolbar.Button>
-        <span className="entity-graph-zoom-readout min-w-[3.1rem] px-[0.35rem] text-right text-xs font-bold text-ink-muted tabular-nums" aria-live="polite">
+        <span className="entity-graph-zoom-readout min-w-[3.1rem] px-1.5 text-right text-xs font-bold text-ink-muted tabular-nums" aria-live="polite">
           {zoomPercent}%
         </span>
       </Toolbar.Root>
@@ -451,7 +451,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                 const isHighlighted = hasSelection && edge.edgeIds.some((id) => neighborhood.edgeIds.has(id));
                 const isDimmed = hasSelection && !isHighlighted;
                 const edgeClass = cn(
-                  'entity-edge transition-opacity duration-[160ms] ease-out motion-reduce:transition-none',
+                  'entity-edge transition-opacity duration-150 ease-out motion-reduce:transition-none',
                   isHighlighted ? 'highlighted' : isDimmed ? 'dimmed opacity-20' : 'opacity-100',
                 );
                 const markerUrl = isHighlighted ? 'url(#entity-arrow-active)' : 'url(#entity-arrow)';
@@ -519,7 +519,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                     data-entity-node="true"
                     data-entity-id={entity.id}
                     className={cn(
-                      'entity-node group cursor-pointer outline-none transition-opacity duration-[160ms] ease-out motion-reduce:transition-none',
+                      'entity-node group cursor-pointer outline-none transition-opacity duration-150 ease-out motion-reduce:transition-none',
                       kindCls,
                       stateClass,
                       isDimmed ? 'opacity-30' : 'opacity-100',

@@ -44,7 +44,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: CardTa
           onClick={() => openTask(task.id)}
         />
       }
-      className="docket-card grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-[0.4rem] sm:grid-cols-[auto_minmax(0,1fr)_auto]"
+      className="docket-card grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 sm:grid-cols-[auto_minmax(0,1fr)_auto]"
     >
       <span className="docket-card-id font-mono text-xs text-accent tabular-nums">
         #{task.id}

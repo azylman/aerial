@@ -310,7 +310,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                       </div>
                     </Accordion.Trigger>
                   </Accordion.Header>
-                  <Accordion.Panel className="overflow-visible transition-none">
+                  <Accordion.Panel overflow="visible">
                     <div className="overview-build-dag mt-1 w-full border-t border-dashed border-border pt-3">
                       {resolvedChunks.length > 0 ? (
                         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
@@ -464,7 +464,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                       </div>
                     </Accordion.Trigger>
                   </Accordion.Header>
-                  <Accordion.Panel className="overflow-visible transition-none">
+                  <Accordion.Panel overflow="visible">
                     <Card variant="recessed" className="overview-schedule-prompt gap-1.5">
                       <span className="overview-schedule-prompt-label font-mono text-xs font-bold tracking-wide text-ink-muted">
                         PROMPT DIRECTIVE

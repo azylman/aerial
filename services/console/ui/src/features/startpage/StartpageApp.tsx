@@ -97,7 +97,7 @@ export function StartpageApp() {
   }, []);
 
   return (
-    <div className="startpage-shell relative z-[1] flex min-h-screen w-full flex-col gap-4 pt-3 pb-6 max-md:gap-3 max-md:pt-2 max-md:pb-5">
+    <div className="startpage-shell relative z-10 flex min-h-screen w-full flex-col gap-4 pt-3 pb-6 max-md:gap-3 max-md:pt-2 max-md:pb-5">
       <AppHeader
         sticky
         maxWidth="default"

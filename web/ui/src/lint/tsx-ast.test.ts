@@ -8,11 +8,14 @@ import {
   isArbitraryBackdrop,
   isArbitraryBorderWidth,
   isArbitraryFilter,
+  isArbitraryMotion,
   isArbitraryOpacity,
   isArbitraryOutline,
   isArbitraryShadow,
+  isArbitrarySpacing,
   isArbitraryStroke,
   isArbitraryTypography,
+  isArbitraryZIndex,
   isColorOpacityModifier,
   isDarkVariant,
   isDisallowedRadius,
@@ -511,7 +514,7 @@ describe('lintTsxSource', () => {
     const allowedLayoutSrc = `
       import { Card } from '@aerial/ui';
       export const LayoutOnly = () => (
-        <Card className="m-2 mx-auto mt-1 mb-3 w-full min-w-0 max-w-lg max-h-96 h-full size-full min-h-0 min-h-full min-h-screen flex inline-flex flex-1 grow shrink-0 basis-0 grid grid-cols-2 col-span-2 row-span-1 gap-2 space-y-2 items-center justify-between self-start place-items-center content-start order-1 relative absolute fixed sticky inset-0 top-0 right-0 bottom-0 left-0 z-10 overflow-hidden hidden block inline-block sr-only truncate align-middle pointer-events-none select-none cursor-pointer text-left text-center text-right text-start text-end data-[state=open]:mt-2" />
+        <Card className="m-2 mx-auto mt-1 mb-3 w-full w-fit w-auto w-screen min-w-0 max-w-lg max-h-full max-h-screen max-h-dvh max-h-none h-full size-full min-h-0 min-h-full min-h-screen flex inline-flex flex-1 grow shrink-0 basis-0 grid grid-cols-2 col-span-2 row-span-1 gap-2 space-y-2 items-center justify-between self-start place-items-center content-start order-1 relative absolute fixed sticky inset-0 top-0 right-0 bottom-0 left-0 z-10 overflow-hidden hidden block inline-block sr-only truncate align-middle pointer-events-none select-none cursor-pointer text-left text-center text-right text-start text-end data-[state=open]:mt-2" />
       );
     `;
     expect(
@@ -1176,11 +1179,11 @@ describe('lintTsxSource', () => {
           <canvas onClick={onClick} />
           <video onClick={onClick} />
           <div className="border-t border-border bg-surface p-3 hover:bg-surface-elevated" />
-          <div className="flex items-center gap-2 rounded-lg hover:bg-surface p-3 border" />
+          <div className="flex items-center gap-2 rounded-lg p-3" />
           <span className="rounded-full w-10 h-10 bg-surface" />
           <span className="rounded-full size-2" />
           <span className="px-2 py-0.5 bg-surface-muted" />
-          <span className="before:rounded-full before:bg-ok before:size-2" />
+          <span className="break-words [&_mark]:rounded-sm [&_mark]:bg-accent-soft [&_mark]:px-1">Prose</span>
           <div className={onClick ? 'bg-surface p-3' : 'border rounded-lg'} />
           <div className={SPLIT_VARIANTS[tone]} />
           <div role="region" />
@@ -1347,7 +1350,7 @@ describe('lintTsxSource', () => {
           <svg viewBox="0 0 900 44" preserveAspectRatio="none"><path d="M0 0L900 44" /></svg>
           <svg data-icon="test" />
           <svg width={64} height={64} />
-          <div className="animate-spin" />
+          <div className="animate-spin motion-reduce:animate-none" />
           <div className="rounded-full border-2 border-border" />
           <div className="pointer-events-none fixed inset-0" />
           <div className="pointer-events-none absolute inset-0" />
@@ -1357,9 +1360,9 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    expect(
-      lintTsxSource(session, 'app/src/CleanNew.tsx', clean, { strictPrimitives: true }),
-    ).toEqual([]);
+    const cleanExpected = lintTsxSource(session, 'app/src/CleanNew.tsx', clean, { strictPrimitives: true });
+    expect(cleanExpected.filter((v) => v.rule !== 'tsx-raw-surface-primitive')).toEqual([]);
+    expect(cleanExpected.filter((v) => v.rule === 'tsx-raw-surface-primitive')).toHaveLength(2);
 
     const badNew = `
       export const BadNew = () => (
@@ -1391,6 +1394,122 @@ describe('lintTsxSource', () => {
         strictPrimitives: true,
         isUiLibraryFile: true,
       }),
+    ).toEqual([]);
+  });
+
+  it('enforces second-pass override, spread, surface, icon, style, spacing, z-index, motion, and Unicode glyph rules', () => {
+    expect(isArbitrarySpacing('gap-[0.4rem]')).toBe(true);
+    expect(isArbitrarySpacing('gap-y-[6px]')).toBe(true);
+    expect(isArbitrarySpacing('px-[10px]')).toBe(true);
+    expect(isArbitrarySpacing('-mt-[3px]')).toBe(true);
+    expect(isArbitrarySpacing('mb-[0.65rem]')).toBe(true);
+    expect(isArbitrarySpacing('gap-2')).toBe(false);
+    expect(isArbitrarySpacing('px-4')).toBe(false);
+    expect(isArbitraryZIndex('z-[1]')).toBe(true);
+    expect(isArbitraryZIndex('-z-[5]')).toBe(true);
+    expect(isArbitraryZIndex('z-10')).toBe(false);
+    expect(isArbitraryMotion('duration-[160ms]')).toBe(true);
+    expect(isArbitraryMotion('animate-[step-enter_200ms_both]')).toBe(true);
+    expect(isArbitraryMotion('ease-[cubic-bezier(0.22,1,0.36,1)]')).toBe(true);
+    expect(isArbitraryMotion('duration-150')).toBe(false);
+
+    for (const tok of [
+      'hover:-translate-y-0.5',
+      'translate-x-0',
+      '-translate-x-1/2',
+      'scale-95',
+      'rotate-180',
+      'animate-pulse',
+      'transition',
+      'transition-colors',
+      'blur',
+      'blur-sm',
+      'brightness-110',
+      'contrast-125',
+      'grayscale',
+      'grayscale-0',
+      'mix-blend-multiply',
+      'w-10',
+      'w-[200px]',
+      'max-h-96',
+      'max-h-[65vh]',
+      '*:mt-2',
+      '**:gap-2',
+      'has-[svg]:mt-2',
+      'in-[.card]:mt-2',
+      'not-[.active]:mt-2',
+      'group-has-[svg]:mt-2',
+    ]) {
+      expect(classifyDisallowedUiOverride(tok, false), tok).not.toBeNull();
+    }
+
+    const src = `
+      import { Banner, Button, Card, Link, cn } from '@aerial/ui';
+      import * as UI from '@aerial/ui';
+      const spreadCls = { className: 'rounded-xl' };
+      const sharedSpacing = { padding: 8, marginTop: 4 };
+      export const SecondPass = ({ open, flag }: { open: boolean; flag: boolean }) => (
+        <div style={sharedSpacing}>
+          <div style={{ display: open ? '' : 'none' }} />
+          <div style={{ display: open ? 'none' : 'flex' }} />
+          <div style={{ display: open ? undefined : 'none' }} />
+          <Card style={sharedSpacing} />
+          <Card {...{ className: 'bg-surface' }} />
+          <Card {...spreadCls} />
+          <Card {...(flag ? { className: 'p-4' } : {})} />
+          <Card {...(flag && { className: 'border' })} />
+          <Card role="alert">Fake banner</Card>
+          <UI.Card role="status">Fake status</UI.Card>
+          <span className="rounded-md border border-border bg-surface-elevated px-2 py-0.5">Tag</span>
+          <div className="rounded-lg bg-accent-soft px-2 py-1">Chip</div>
+          <span className="before:rounded-full before:bg-ok before:size-2" />
+          <span className="after:rounded-full after:bg-danger after:size-2" />
+          <svg viewBox="0 0 48 48" className="size-4"><path d="M0 0" /></svg>
+          <svg viewBox="0 0 48 48" className="w-5 h-5"><path d="M0 0" /></svg>
+          <svg viewBox="0 0 48 48" className="size-12"><path d="M0 0" /></svg>
+          <div className="gap-[0.4rem] px-[10px] -mt-[3px] z-[200] duration-[160ms] animate-[foo_1s] ease-[linear]" />
+          <div className="transition-colors" />
+          <div className="animate-pulse" />
+          <div className="transition-colors motion-reduce:transition-none" />
+          <div className="motion-ready:transition-colors" />
+          <div className={cn('transition-opacity', 'motion-reduce:transition-none')} />
+          <Button>Next →</Button>
+          <Link href="/a"><span>Docs ↗</span></Link>
+          <Banner>{\`⚠ Warn\`}</Banner>
+          <UI.Button>{'✓'}</UI.Button>
+          <Button>Mute 🔊</Button>
+          <Button>Low 🔉</Button>
+          <Button>Launch 🚀</Button>
+          <Link href="/b">Hi 😀</Link>
+          <span>Allowed outside controls → ✓ ⚠</span>
+        </div>
+      );
+    `;
+    const hits = lintTsxSource(session, 'app/src/SecondPass.tsx', src, { strictPrimitives: true });
+    const count = (rule: string) => hits.filter((v) => v.rule === rule).length;
+    expect(count('tsx-ui-component-override')).toBe(4);
+    expect(count('tsx-raw-surface-primitive')).toBe(6);
+    expect(count('tsx-raw-icon-svg')).toBe(2);
+    expect(count('tsx-inline-style-prop')).toBe(5);
+    expect(count('tsx-arbitrary-spacing')).toBe(3);
+    expect(count('tsx-arbitrary-z-index')).toBe(1);
+    expect(count('tsx-arbitrary-motion')).toBe(3);
+    expect(count('tsx-missing-motion-reduce')).toBe(2);
+    expect(count('tsx-unicode-ui-icon')).toBe(6);
+    expect(hits.filter((v) => v.rule === 'tsx-unicode-ui-icon').map((v) => v.message.match(/"([^"]+)"/)?.[1])).toEqual([
+      '→',
+      '↗',
+      '⚠',
+      '✓',
+      '🔊',
+      '🔉',
+    ]);
+    // Same source inside web/ui/src/ stays exempt for library-exempt rules
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
+        strictPrimitives: true,
+        isUiLibraryFile: true,
+      }).filter((v) => v.rule !== 'tsx-inline-style-prop'),
     ).toEqual([]);
   });
 });
