@@ -186,7 +186,7 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
           <span
             className={cn(
               'rounded-lg px-1.5 py-px text-xs tabular-nums',
-              pill.id === filter ? 'bg-surface text-inherit' : 'bg-surface-muted text-inherit',
+              pill.id === filter ? 'bg-transparent text-inherit' : 'bg-surface-muted text-inherit',
             )}
           >
             {counts[pill.id]}

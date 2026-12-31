@@ -152,7 +152,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
         'gap-0 transition-[border-color,box-shadow] duration-[250ms] ease-out motion-reduce:transition-none',
       )}
     >
-      <div className="deploy-card-header mb-[0.8rem] flex flex-wrap items-center justify-between gap-2">
+      <div className="deploy-card-header flex flex-wrap items-center justify-between gap-2">
         <div className="deploy-target flex min-w-0 flex-wrap items-center gap-[0.6rem]">
           {m.repo === null ? null : (
             <span

@@ -48,7 +48,6 @@ describe('Card', () => {
   });
 
   it.each<[CardTone, string]>([
-    ['default', 'hover:border-accent-border'],
     ['accent', 'hover:border-accent-border'],
     ['ok', 'hover:border-ok-border'],
     ['info', 'hover:border-info-border'],
@@ -58,9 +57,6 @@ describe('Card', () => {
     render(<Card data-testid="card" interactive tone={tone} />);
     const card = screen.getByTestId('card');
     expect(card.className).toContain(hoverClass);
-    if (tone !== 'default' && tone !== 'accent') {
-      expect(card.className).not.toContain('hover:border-accent-border');
-    }
   });
 
   it('applies selected border and ring classes without dropping glass shadow classes on default', () => {

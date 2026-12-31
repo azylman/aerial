@@ -210,7 +210,7 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
             data-slot="pill-count"
             className={cn(
               'rounded-lg px-1.5 py-px text-xs tabular-nums',
-              cat === category ? 'bg-surface text-inherit' : 'bg-surface-muted text-inherit',
+              cat === category ? 'bg-transparent text-inherit' : 'bg-surface-muted text-inherit',
             )}
           >
             {counts[cat]}
