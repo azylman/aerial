@@ -55,13 +55,13 @@ export function FaqSection() {
   return (
     <div className="flex flex-col gap-8" data-testid="faq-section">
       <div>
-        <span className="mb-2 block text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+        <span className="mb-2 block text-sm font-bold uppercase tracking-widest text-accent">
           Technical FAQ
         </span>
-        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           Frequently Asked Questions
         </h2>
-        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
+        <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
           Answers to common technical questions about architecture, self-hosting, and autonomous safety.
         </p>
       </div>
@@ -87,7 +87,7 @@ export function FaqSection() {
               id={`faq-answer-${item.id}`}
               data-testid={`faq-answer-${item.id}`}
             >
-              <p className="px-[0.15rem] pt-3.5 pb-1.5 text-[0.9375rem] leading-[1.65] text-ink-muted sm:px-2 sm:pb-2.5">
+              <p className="px-[0.15rem] pt-3.5 pb-1.5 text-base leading-relaxed text-ink-muted sm:px-2 sm:pb-2.5">
                 {item.answer}
               </p>
             </Accordion.Panel>

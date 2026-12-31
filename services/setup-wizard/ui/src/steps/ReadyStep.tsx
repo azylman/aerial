@@ -40,19 +40,19 @@ const ADDON_DISPLAY_NAMES: Readonly<Record<string, string>> = {
 const CARD_SHELL_CLASS = 'w-full text-center';
 
 const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+  "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 
 const PRIMARY_LINK_CLASS =
-  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent-border bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas no-underline shadow-glass-sm transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline hover:shadow-glass active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-5 py-2.5 text-sm font-semibold text-canvas no-underline shadow-glass-sm transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline hover:shadow-glass active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const SECONDARY_LINK_CLASS =
-  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-glass-hairline bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-glass-hairline bg-surface-elevated px-5 py-2.5 text-sm font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const ITEM_ICON_BASE =
   'mt-px inline-flex size-[22px] shrink-0 items-center justify-center rounded-full';
 
 const TEXT_LINK_BTN_CLASS =
-  'cursor-pointer appearance-none border-0 bg-transparent px-2.5 py-1.5 text-[0.88rem] font-semibold text-ink-muted hover:text-accent disabled:cursor-not-allowed disabled:opacity-55';
+  'cursor-pointer appearance-none border-0 bg-transparent px-2.5 py-1.5 text-sm font-semibold text-ink-muted hover:text-accent disabled:cursor-not-allowed disabled:opacity-55';
 
 type IntroState =
   | { kind: 'idle' }
@@ -347,10 +347,10 @@ export default function ReadyStep() {
   const combinedError = errorParts.join(' · ');
   const hasActivationError = introState.kind === 'error' || routinesState.kind === 'error';
   const summaryBadgeClass = isServicesStarting
-    ? 'badge-info inline-flex items-center text-[0.74rem] font-semibold text-info'
+    ? 'badge-info inline-flex items-center text-xs font-semibold text-info'
     : hasActivationError
-      ? 'badge-warn inline-flex items-center text-[0.74rem] font-semibold text-warn'
-      : "badge-ok inline-flex items-center gap-[5px] text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
+      ? 'badge-warn inline-flex items-center text-xs font-semibold text-warn'
+      : "badge-ok inline-flex items-center gap-[5px] text-xs font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
   const summaryBadgeLabel = isServicesStarting
     ? 'Services starting'
     : hasActivationError
@@ -400,13 +400,13 @@ export default function ReadyStep() {
           <h1 id="step-ready-heading" className={HERO_TITLE_CLASS}>
             {assistantName} is live!
           </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
+          <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
             {subtitleCopy}
           </p>
         </div>
 
         <div className="flex w-full flex-col items-center gap-2" role="group" aria-label="Try saying">
-          <span className="text-[0.78rem] font-semibold text-ink-muted">
+          <span className="text-xs font-semibold text-ink-muted">
             Try saying in Discord
           </span>
           <div className="flex w-full flex-wrap justify-center gap-2">
@@ -414,7 +414,7 @@ export default function ReadyStep() {
               <button
                 key={prompt}
                 type="button"
-                className={`cursor-pointer appearance-none rounded-full border-[0.5px] px-3 py-1.5 text-[0.8rem] leading-[1.3] transition-[border-color,background-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:not-disabled:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${
+                className={`cursor-pointer appearance-none rounded-full border px-3 py-1.5 text-sm leading-tight transition-[border-color,background-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:not-disabled:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${
                   copiedPrompt === prompt
                     ? 'border-ok-border bg-ok-soft text-ok'
                     : 'border-glass-hairline bg-glass-inset text-ink hover:border-accent-border'
@@ -455,7 +455,7 @@ export default function ReadyStep() {
               href={discordWebHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[0.8rem] font-medium text-ink-muted underline underline-offset-2 transition-[opacity] duration-150 ease-out hover:text-ink hover:opacity-90 motion-reduce:transition-none"
+              className="text-sm font-medium text-ink-muted underline underline-offset-2 transition-[opacity] duration-150 ease-out hover:text-ink hover:opacity-90 motion-reduce:transition-none"
             >
               Open in browser
             </a>
@@ -476,9 +476,9 @@ export default function ReadyStep() {
           </div>
         ) : null}
 
-        <div className="flex w-full flex-col gap-3.5 rounded-2xl border-[0.5px] border-glass-hairline bg-glass-inset px-[18px] py-4 text-left">
+        <div className="flex w-full flex-col gap-3.5 rounded-2xl border border-glass-hairline bg-glass-inset px-[18px] py-4 text-left">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <span className="text-[0.875rem] font-semibold tracking-[-0.015em] text-ink">
+            <span className="text-sm font-semibold tracking-tight text-ink">
               What&apos;s Active
             </span>
             <span className={summaryBadgeClass}>
@@ -499,8 +499,8 @@ export default function ReadyStep() {
                 {introState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
               </span>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">Discord Bot</span>
-                <span className="break-words text-[0.78rem] leading-[1.35] text-ink-muted">
+                <span className="text-sm leading-tight font-semibold text-ink">Discord Bot</span>
+                <span className="break-words text-xs leading-snug text-ink-muted">
                   {discordStatusCopy}
                 </span>
               </div>
@@ -511,8 +511,8 @@ export default function ReadyStep() {
                 {ITEM_CHECK_ICON}
               </span>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">AI Engine</span>
-                <span className="break-words text-[0.78rem] leading-[1.35] text-ink-muted">
+                <span className="text-sm leading-tight font-semibold text-ink">AI Engine</span>
+                <span className="break-words text-xs leading-snug text-ink-muted">
                   {activeEngineName}
                 </span>
               </div>
@@ -523,10 +523,10 @@ export default function ReadyStep() {
                 {ITEM_CHECK_ICON}
               </span>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">
+                <span className="text-sm leading-tight font-semibold text-ink">
                   Settings Repository
                 </span>
-                <span className="break-words text-[0.78rem] leading-[1.35] text-ink-muted">
+                <span className="break-words text-xs leading-snug text-ink-muted">
                   Synced with GitHub
                 </span>
               </div>
@@ -544,10 +544,10 @@ export default function ReadyStep() {
                 {connectedApps.length > 0 ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
               </span>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">
+                <span className="text-sm leading-tight font-semibold text-ink">
                   Connected Apps
                 </span>
-                <span className="break-words text-[0.78rem] leading-[1.35] text-ink-muted">
+                <span className="break-words text-xs leading-snug text-ink-muted">
                   {connectedApps.length > 0 ? connectedApps.join(', ') : 'Optional · Add anytime'}
                 </span>
               </div>
@@ -565,10 +565,10 @@ export default function ReadyStep() {
                 {isFunnelActive ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
               </span>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">
+                <span className="text-sm leading-tight font-semibold text-ink">
                   {publicWebhookLabel}
                 </span>
-                <span className="break-words text-[0.78rem] leading-[1.35] text-ink-muted">
+                <span className="break-words text-xs leading-snug text-ink-muted">
                   {isFunnelActive ? 'HTTPS webhooks active' : 'Optional · Not configured'}
                 </span>
               </div>
@@ -586,10 +586,10 @@ export default function ReadyStep() {
                 {routinesState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
               </span>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">
+                <span className="text-sm leading-tight font-semibold text-ink">
                   Starter Routines
                 </span>
-                <span className="break-words text-[0.78rem] leading-[1.35] text-ink-muted">
+                <span className="break-words text-xs leading-snug text-ink-muted">
                   {routinesStatusCopy}
                 </span>
               </div>
@@ -597,7 +597,7 @@ export default function ReadyStep() {
           </ul>
         </div>
 
-        <div className="ready-tip-bar flex w-full items-center gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-accent bg-accent-soft px-3.5 py-2.5 text-left text-[0.8125rem] leading-[1.4] text-ink-muted">
+        <div className="ready-tip-bar flex w-full items-center gap-2.5 rounded-xl border-0 border-l-4 border-l-accent bg-accent-soft px-3.5 py-2.5 text-left text-sm leading-snug text-ink-muted">
           <span className="inline-flex shrink-0 items-center justify-center text-accent" aria-hidden="true">
             {TIP_INFO_ICON}
           </span>
@@ -606,7 +606,7 @@ export default function ReadyStep() {
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 text-[0.82rem] text-ink-muted">
+        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 text-sm text-ink-muted">
           <button
             type="button"
             className={TEXT_LINK_BTN_CLASS}

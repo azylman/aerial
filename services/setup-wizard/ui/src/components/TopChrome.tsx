@@ -70,7 +70,7 @@ export function TopChrome() {
             ← Overview
           </Button>
         ) : (
-          <span className="hidden min-w-0 truncate text-[0.95rem] font-bold tracking-[-0.01em] text-ink sm:inline">
+          <span className="hidden min-w-0 truncate text-base font-bold tracking-tight text-ink sm:inline">
             {assistantName}
           </span>
         )}
@@ -108,7 +108,7 @@ export function TopChrome() {
             }}
           />
           {activeNav ? (
-            <span className="whitespace-nowrap text-[0.72rem] font-semibold text-ink-muted tabular-nums sm:text-[0.76rem]">
+            <span className="whitespace-nowrap text-xs font-semibold text-ink-muted tabular-nums">
               {activeNav.displayIndex} / {TOP_NAV_STEPS.length} · {activeNav.shortLabel}
             </span>
           ) : null}

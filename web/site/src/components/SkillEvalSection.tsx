@@ -200,13 +200,13 @@ export function SkillEvalSection() {
   return (
     <div className="flex flex-col gap-7" data-testid="skill-eval-section">
       <div>
-        <div className="mb-2 text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+        <div className="mb-2 text-sm font-bold uppercase tracking-widest text-accent">
           Engineering Skills &amp; RRSI
         </div>
-        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           Engineering Skills, Refined via RRSI
         </h2>
-        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
+        <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
           Aerial ships eight engineering skills for coding, system design, frontend UI, MCP servers, docs, and
           operations. Built on{' '}
           <a
@@ -235,7 +235,7 @@ export function SkillEvalSection() {
         >
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="flex min-w-0 max-w-[38rem] flex-col gap-[0.35rem]">
-              <span className="font-mono text-[0.72rem] font-bold uppercase tracking-[0.06em] text-accent">
+              <span className="font-mono text-xs font-bold uppercase tracking-wider text-accent">
                 Built-in Skills · 31 Active Benchmark Suites in{' '}
                 <a
                   href="https://github.com/azylman/aerial-rrsi-domains"
@@ -247,7 +247,7 @@ export function SkillEvalSection() {
                   aerial-rrsi-domains ↗
                 </a>
               </span>
-              <p className="text-sm leading-[1.5] text-ink-muted">
+              <p className="text-sm leading-normal text-ink-muted">
                 Every worker loads these skills on demand via progressive disclosure — inspect any{' '}
                 <InlineCode>SKILL.md</InlineCode> or its benchmark suites directly on GitHub.
               </p>
@@ -271,7 +271,7 @@ export function SkillEvalSection() {
                     data-testid={`skill-filter-${category.id}`}
                   >
                     <span>{category.label}</span>
-                    <span className="font-mono text-[0.72rem] font-bold tabular-nums text-accent">{count}</span>
+                    <span className="font-mono text-xs font-bold tabular-nums text-accent">{count}</span>
                   </Tabs.Tab>
                 );
               })}
@@ -304,10 +304,10 @@ export function SkillEvalSection() {
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 flex-col gap-[0.15rem]">
-                        <span className="font-mono text-[0.7rem] font-bold uppercase tracking-[0.05em] text-accent">
+                        <span className="font-mono text-xs font-bold uppercase tracking-wider text-accent">
                           {skill.categoryLabel}
                         </span>
-                        <h3 className="text-[0.975rem] font-extrabold leading-[1.3] text-ink">{skill.name}</h3>
+                        <h3 className="text-base font-extrabold leading-tight text-ink">{skill.name}</h3>
                         <code className="break-words font-mono text-xs text-ink-muted">{skill.id}</code>
                       </div>
                       <Badge tone="accent" size="sm" className="shrink-0">
@@ -315,12 +315,12 @@ export function SkillEvalSection() {
                       </Badge>
                     </div>
 
-                    <p className="text-[0.84rem] leading-[1.5] text-ink-muted">{skill.summary}</p>
+                    <p className="text-sm leading-normal text-ink-muted">{skill.summary}</p>
 
                     <div className="mt-auto flex flex-wrap items-center gap-4 border-t border-border pt-[0.35rem]">
                       <a
                         href={skill.skillUrl}
-                        className="font-mono text-[0.78rem] font-semibold text-accent no-underline hover:underline hover:underline-offset-[3px]"
+                        className="font-mono text-xs font-semibold text-accent no-underline hover:underline hover:underline-offset-[3px]"
                         target="_blank"
                         rel="noopener noreferrer"
                         data-testid={`skill-doc-link-${skill.id}`}
@@ -329,7 +329,7 @@ export function SkillEvalSection() {
                       </a>
                       <a
                         href={skill.benchmarksUrl}
-                        className="font-mono text-[0.78rem] font-semibold text-accent no-underline hover:underline hover:underline-offset-[3px]"
+                        className="font-mono text-xs font-semibold text-accent no-underline hover:underline hover:underline-offset-[3px]"
                         target="_blank"
                         rel="noopener noreferrer"
                         data-testid={`skill-bench-link-${skill.id}`}
@@ -348,10 +348,10 @@ export function SkillEvalSection() {
       {/* How the RRSI Refinement Loop Works */}
       <div className="flex flex-col gap-[0.85rem]">
         <div className="flex max-w-[46rem] flex-col gap-[0.35rem]">
-          <span className="font-mono text-[0.72rem] font-bold uppercase tracking-[0.06em] text-accent">
+          <span className="font-mono text-xs font-bold uppercase tracking-wider text-accent">
             How RRSI Hardens Every Skill
           </span>
-          <p className="text-sm leading-[1.5] text-ink-muted">
+          <p className="text-sm leading-normal text-ink-muted">
             Aerial also ships a built-in{' '}
             <a
               href="https://github.com/azylman/aerial/tree/main/rrsi"
@@ -383,14 +383,14 @@ export function SkillEvalSection() {
                   {SKILL_EVAL_ICONS[stage.id]}
                 </IconBadge>
                 <div className="flex min-w-0 flex-col gap-[0.15rem]">
-                  <span className="font-mono text-[0.72rem] font-bold text-accent">{stage.badge}</span>
-                  <h3 className="text-[1.0625rem] font-extrabold leading-[1.25] text-ink">{stage.title}</h3>
+                  <span className="font-mono text-xs font-bold text-accent">{stage.badge}</span>
+                  <h3 className="text-base font-extrabold leading-tight text-ink">{stage.title}</h3>
                 </div>
               </div>
 
-              <p className="text-sm font-semibold leading-[1.45] text-ink">{stage.summary}</p>
+              <p className="text-sm font-semibold leading-normal text-ink">{stage.summary}</p>
 
-              <ul className="flex list-none flex-col gap-2 text-sm leading-[1.45] text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+              <ul className="flex list-none flex-col gap-2 text-sm leading-normal text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                 {stage.bullets.map((bullet) => (
                   <li key={bullet}>{bullet}</li>
                 ))}

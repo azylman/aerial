@@ -387,13 +387,13 @@ export function UseCaseGallery() {
   return (
     <div className="flex flex-col gap-6" data-testid="use-case-gallery">
       <div>
-        <div className="mb-2 text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+        <div className="mb-2 text-sm font-bold uppercase tracking-widest text-accent">
           Day-in-the-Life Workflows
         </div>
-        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           What Aerial Does in Practice
         </h2>
-        <p className="mb-2 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
+        <p className="mb-2 max-w-[760px] text-base leading-relaxed text-ink-muted">
           Explore how Aerial handles everyday browser, phone, and scheduling errands alongside
           autonomous code delivery, cross-repository releases, and incident triage.
         </p>
@@ -439,7 +439,7 @@ export function UseCaseGallery() {
             >
               {/* (a) Thread header */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-elevated px-4 py-3 sm:px-[1.35rem] sm:py-[0.85rem]">
-                <span className="font-mono text-[0.8125rem] font-semibold text-ink">{scenario.channel}</span>
+                <span className="font-mono text-sm font-semibold text-ink">{scenario.channel}</span>
                 <Badge
                   tone={scenario.kind === 'errand' ? 'ok' : 'accent'}
                   size="sm"
@@ -454,7 +454,7 @@ export function UseCaseGallery() {
                   <>
                     <div className="flex items-start gap-[0.85rem]">
                       <div
-                        className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
+                        className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-sm"
                         aria-hidden="true"
                       >
                         A
@@ -471,7 +471,7 @@ export function UseCaseGallery() {
                           <span className="text-xs text-ink-muted">{scenario.proactive.meta}</span>
                         </div>
                         <div
-                          className="flex flex-col gap-3 rounded-lg border border-l-[3px] border-border border-l-accent bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                          className="flex flex-col gap-3 rounded-lg border border-l-4 border-border border-l-accent bg-canvas px-[1.1rem] py-[0.85rem] text-base leading-normal text-ink"
                           data-testid="usecase-prompt"
                         >
                           <p className="m-0">{scenario.prompt}</p>
@@ -484,7 +484,7 @@ export function UseCaseGallery() {
                               <span
                                 key={opt.id}
                                 className={cn(
-                                  'inline-flex items-center gap-[0.35rem] rounded-md border px-[0.7rem] py-[0.35rem] text-[0.78rem] font-semibold',
+                                  'inline-flex items-center gap-[0.35rem] rounded-md border px-[0.7rem] py-[0.35rem] text-xs font-semibold',
                                   opt.selected
                                     ? 'border-accent-border bg-accent-soft text-ink'
                                     : 'border-border bg-surface-elevated text-ink-muted',
@@ -506,7 +506,7 @@ export function UseCaseGallery() {
 
                     <div className="flex items-start gap-[0.85rem]">
                       <div
-                        className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated font-mono text-xs font-extrabold text-ink sm:size-[2.125rem] sm:text-[0.8125rem]"
+                        className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated font-mono text-xs font-extrabold text-ink sm:size-[2.125rem] sm:text-sm"
                         aria-hidden="true"
                       >
                         Y
@@ -517,7 +517,7 @@ export function UseCaseGallery() {
                           <span className="text-xs text-ink-muted">Selected Option</span>
                         </div>
                         <div
-                          className="rounded-lg border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                          className="rounded-lg border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-base leading-normal text-ink"
                           data-testid="usecase-user-choice"
                         >
                           {scenario.proactive.userChoice}
@@ -528,7 +528,7 @@ export function UseCaseGallery() {
                 ) : (
                   <div className="flex items-start gap-[0.85rem]">
                     <div
-                      className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated font-mono text-xs font-extrabold text-ink sm:size-[2.125rem] sm:text-[0.8125rem]"
+                      className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated font-mono text-xs font-extrabold text-ink sm:size-[2.125rem] sm:text-sm"
                       aria-hidden="true"
                     >
                       Y
@@ -539,7 +539,7 @@ export function UseCaseGallery() {
                         <span className="text-xs text-ink-muted">Discord</span>
                       </div>
                       <div
-                        className="rounded-lg border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                        className="rounded-lg border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-base leading-normal text-ink"
                         data-testid="usecase-prompt"
                       >
                         {scenario.prompt}
@@ -551,7 +551,7 @@ export function UseCaseGallery() {
                 {/* (c) Aerial progress-checklist embed row */}
                 <div className="flex items-start gap-[0.85rem]">
                   <div
-                    className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
+                    className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-sm"
                     aria-hidden="true"
                   >
                     A
@@ -578,7 +578,7 @@ export function UseCaseGallery() {
                         {scenario.steps.map((step, idx) => (
                           <li
                             key={idx}
-                            className="flex flex-col gap-[0.2rem] py-[0.55rem] text-sm leading-[1.45] text-ink first:pt-0 last:pb-0 [&+&]:border-t [&+&]:border-border"
+                            className="flex flex-col gap-[0.2rem] py-[0.55rem] text-sm leading-normal text-ink first:pt-0 last:pb-0 [&+&]:border-t [&+&]:border-border"
                             data-testid={`usecase-step-${idx}`}
                           >
                             <div className="flex items-start gap-[0.55rem]">
@@ -606,7 +606,7 @@ export function UseCaseGallery() {
                                 ) : null}
                               </span>
                               {step.prLabel ? (
-                                <span className="ml-auto inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-border bg-surface-elevated px-2 py-0.5 font-mono text-[0.6875rem] font-bold text-ink">
+                                <span className="ml-auto inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-border bg-surface-elevated px-2 py-0.5 font-mono text-xs font-bold text-ink">
                                   {step.prLabel}
                                 </span>
                               ) : null}
@@ -632,7 +632,7 @@ export function UseCaseGallery() {
                 {/* (d) Aerial separate final reply row */}
                 <div className="flex items-start gap-[0.85rem]">
                   <div
-                    className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
+                    className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-sm"
                     aria-hidden="true"
                   >
                     A
@@ -645,7 +645,7 @@ export function UseCaseGallery() {
                       </Badge>
                     </div>
                     <div
-                      className="rounded-lg border border-ok-border bg-ok-soft px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                      className="rounded-lg border border-ok-border bg-ok-soft px-[1.1rem] py-[0.85rem] text-base leading-normal text-ink"
                       data-testid="usecase-outcome"
                     >
                       {scenario.reply}

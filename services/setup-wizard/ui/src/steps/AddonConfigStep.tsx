@@ -29,37 +29,37 @@ const CARD_SHELL_CLASS = 'w-full';
 const CARD_SHELL_CENTERED_CLASS = 'w-full text-center';
 
 const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+  "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 
 const HELP_STEPS_CLASS =
-  'mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-ink-muted';
+  'mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-ink-muted';
 
 const CONFIGURED_STATUS_CLASS =
-  "inline-flex items-center gap-[5px] text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
+  "inline-flex items-center gap-[5px] text-xs font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
 
 const LINK_PRIMARY_SM_CLASS =
-  'btn-primary inline-flex items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent-border bg-accent px-3.5 py-1.5 text-[0.8rem] font-semibold text-canvas no-underline shadow-glass-sm transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+  'btn-primary inline-flex items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-3.5 py-1.5 text-sm font-semibold text-canvas no-underline shadow-glass-sm transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const LINK_SECONDARY_SM_CLASS =
-  'inline-flex items-center justify-center gap-1.5 rounded-full border-[0.5px] border-glass-hairline bg-surface-elevated px-3.5 py-1.5 text-[0.8rem] font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex items-center justify-center gap-1.5 rounded-full border border-glass-hairline bg-surface-elevated px-3.5 py-1.5 text-sm font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const SUBSTEP_BASE_CLASS =
-  'inline-flex min-w-0 cursor-pointer appearance-none items-center gap-1.5 rounded-full border-[0.5px] px-2.5 py-[5px] text-[0.78rem] leading-[1.2] font-semibold transition-[background-color,border-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:text-ink active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex min-w-0 cursor-pointer appearance-none items-center gap-1.5 rounded-full border px-2.5 py-[5px] text-xs leading-tight font-semibold transition-[background-color,border-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:text-ink active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const OAUTH_PANEL_CLASS =
-  'flex flex-col gap-3 rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset px-4 py-3 text-[0.8125rem] text-ink-muted';
+  'flex flex-col gap-3 rounded-xl border border-glass-hairline bg-glass-inset px-4 py-3 text-sm text-ink-muted';
 
 const SWITCH_GROUP_CLASS =
-  'flex flex-col overflow-hidden rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset';
+  'flex flex-col overflow-hidden rounded-xl border border-glass-hairline bg-glass-inset';
 
 const SWITCH_ROW_CLASS =
   'flex cursor-pointer select-none items-center justify-between gap-3 px-3.5 py-[11px] font-normal';
 
 const CALLBACK_PREVIEW_CLASS =
-  'mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border-[0.5px] border-glass-hairline bg-glass-inset px-2.5 py-2';
+  'mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-glass-hairline bg-glass-inset px-2.5 py-2';
 
 const ACCOUNT_CARD_CLASS =
-  'flex flex-col gap-3 rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset p-4';
+  'flex flex-col gap-3 rounded-xl border border-glass-hairline bg-glass-inset p-4';
 
 interface BlueskyAccountDraft {
   id: number;
@@ -729,7 +729,7 @@ export default function AddonConfigStep() {
             <h1 id="step-addon-config-heading" className={HERO_TITLE_CLASS}>
               Connect Apps
             </h1>
-            <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
+            <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
               No add-ons are currently queued for configuration.
             </p>
           </div>
@@ -1135,7 +1135,7 @@ export default function AddonConfigStep() {
           <h1 id="step-addon-config-heading" className={HERO_TITLE_CLASS}>
             {currentAddon === 'custom' ? displayName : `Connect ${displayName}`}
           </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-ink-muted">
+          <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
             {addonSubtitle}
           </p>
         </div>
@@ -1261,7 +1261,7 @@ export default function AddonConfigStep() {
                     the redirect URI below under <strong>Authorized redirect URIs</strong>, and copy the{' '}
                     <strong>Client ID</strong> and <strong>Client Secret</strong> above.
                     <div className={CALLBACK_PREVIEW_CLASS}>
-                      <code className="min-w-0 break-all font-mono text-[0.78rem] text-ink">
+                      <code className="min-w-0 break-all font-mono text-xs text-ink">
                         {googleRedirectUri}
                       </code>
                       <Button
@@ -1319,7 +1319,7 @@ export default function AddonConfigStep() {
               </div>
               <div className={SWITCH_GROUP_CLASS}>
                 <label className={SWITCH_ROW_CLASS}>
-                  <span className="text-[0.88rem] text-ink">Enable Gmail</span>
+                  <span className="text-sm text-ink">Enable Gmail</span>
                   <Switch
                     checked={enableGmail}
                     onCheckedChange={(checked) => {
@@ -1329,9 +1329,9 @@ export default function AddonConfigStep() {
                   />
                 </label>
                 <label
-                  className={`${SWITCH_ROW_CLASS} border-t-[0.5px] border-glass-hairline`}
+                  className={`${SWITCH_ROW_CLASS} border-t border-glass-hairline`}
                 >
-                  <span className="text-[0.88rem] text-ink">Enable Calendar</span>
+                  <span className="text-sm text-ink">Enable Calendar</span>
                   <Switch
                     checked={enableCalendar}
                     onCheckedChange={(checked) => {
@@ -1392,12 +1392,12 @@ export default function AddonConfigStep() {
                     >
                       <div className="flex flex-col gap-2.5">
                         <div className="flex min-w-0 flex-col gap-0.5">
-                          <span className="text-[0.84rem] leading-[1.35] font-semibold text-ink">
+                          <span className="text-sm leading-snug font-semibold text-ink">
                             {googleAuthState.kind === 'waiting'
                               ? googleAuthState.message
                               : GOOGLE_AUTH_WAITING_MESSAGE}
                           </span>
-                          <span className="text-[0.78rem] leading-[1.35] text-ink-muted">
+                          <span className="text-xs leading-snug text-ink-muted">
                             Your sign-in button will unlock automatically in a few seconds.
                           </span>
                         </div>
@@ -1440,7 +1440,7 @@ export default function AddonConfigStep() {
                     </div>
                   )}
                   {googleAuthState.kind === 'ready' ? (
-                    <p className="mt-1 mb-0 text-[0.8rem] text-ink-muted">
+                    <p className="mt-1 mb-0 text-sm text-ink-muted">
                       Opens Google sign-in in a new tab. Come back here once authorized.
                     </p>
                   ) : null}
@@ -1467,7 +1467,7 @@ export default function AddonConfigStep() {
               {bskyAccounts.map((acct, idx) => (
                 <div key={acct.id} className={ACCOUNT_CARD_CLASS}>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[0.875rem] font-semibold tracking-[-0.015em] text-ink tabular-nums">
+                    <span className="text-sm font-semibold tracking-tight text-ink tabular-nums">
                       Bluesky Account {idx + 1}
                     </span>
                     {bskyAccounts.length > 1 ? (
@@ -1501,7 +1501,7 @@ export default function AddonConfigStep() {
                         placeholder="e.g. personal, bot"
                         required
                       />
-                      <span className="mt-1 text-[0.8rem] text-ink-muted">
+                      <span className="mt-1 text-sm text-ink-muted">
                         Short internal name {assistantName} uses to tell accounts apart (lowercase letters, numbers, -, _).
                       </span>
                     </Field.Root>
@@ -1579,7 +1579,7 @@ export default function AddonConfigStep() {
                   </Disclosure>
                   <div className={SWITCH_GROUP_CLASS}>
                     <label className={SWITCH_ROW_CLASS}>
-                      <span className="text-[0.88rem] text-ink">
+                      <span className="text-sm text-ink">
                         Require approval before posting
                       </span>
                       <Switch
@@ -1592,9 +1592,9 @@ export default function AddonConfigStep() {
                       />
                     </label>
                     <label
-                      className={`${SWITCH_ROW_CLASS} border-t-[0.5px] border-glass-hairline`}
+                      className={`${SWITCH_ROW_CLASS} border-t border-glass-hairline`}
                     >
-                      <span className="text-[0.88rem] text-ink">Watch mentions</span>
+                      <span className="text-sm text-ink">Watch mentions</span>
                       <Switch
                         checked={acct.watchEvents}
                         onCheckedChange={(checked) =>
@@ -1678,7 +1678,7 @@ export default function AddonConfigStep() {
               </Disclosure>
               <div className="flex flex-col gap-1.5">
                 {funnelBaseUrl ? (
-                  <span className="text-[0.85rem] font-semibold text-ink">X OAuth Callback URL</span>
+                  <span className="text-sm font-semibold text-ink">X OAuth Callback URL</span>
                 ) : (
                   <Field.Root className="gap-1.5">
                     <Field.Label
@@ -1703,7 +1703,7 @@ export default function AddonConfigStep() {
                 {xCallbackFullUrl ? (
                   <>
                     <div className={CALLBACK_PREVIEW_CLASS}>
-                      <code className="min-w-0 break-all font-mono text-[0.78rem] text-ink">
+                      <code className="min-w-0 break-all font-mono text-xs text-ink">
                         {xCallbackFullUrl}
                       </code>
                       <Button
@@ -1718,7 +1718,7 @@ export default function AddonConfigStep() {
                             : 'Copy Callback URL'}
                       </Button>
                     </div>
-                    <span className="mt-1 text-[0.8rem] text-ink-muted">
+                    <span className="mt-1 text-sm text-ink-muted">
                       Must be registered under Callback URI / Redirect URL in the X Developer Portal before authorizing.
                     </span>
                   </>
@@ -1759,7 +1759,7 @@ export default function AddonConfigStep() {
                 {xAccounts.map((acct, idx) => (
                   <div key={acct.id} className={ACCOUNT_CARD_CLASS}>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[0.875rem] font-semibold tracking-[-0.015em] text-ink tabular-nums">
+                      <span className="text-sm font-semibold tracking-tight text-ink tabular-nums">
                         X Account {idx + 1}
                       </span>
                       {xAccounts.length > 1 ? (
@@ -1793,12 +1793,12 @@ export default function AddonConfigStep() {
                           placeholder="e.g. personal, bot"
                           required
                         />
-                        <span className="mt-1 text-[0.8rem] text-ink-muted">
+                        <span className="mt-1 text-sm text-ink-muted">
                           Short internal name {assistantName} uses to tell accounts apart (lowercase letters, numbers, -, _).
                         </span>
                       </Field.Root>
                       <div className="flex flex-col gap-1.5">
-                        <span className="text-[0.85rem] font-semibold text-ink">Permissions</span>
+                        <span className="text-sm font-semibold text-ink">Permissions</span>
                         <CheckboxGroup
                           size="sm"
                           className="mt-1 grid grid-cols-2 gap-x-3 gap-y-2"
@@ -1810,7 +1810,7 @@ export default function AddonConfigStep() {
                             return (
                               <label
                                 key={opt.id}
-                                className="inline-flex cursor-pointer items-center gap-2 text-[0.82rem] text-ink"
+                                className="inline-flex cursor-pointer items-center gap-2 text-sm text-ink"
                               >
                                 <Checkbox.Root
                                   size="sm"
@@ -2124,18 +2124,18 @@ export default function AddonConfigStep() {
           ) : null}
 
           {currentAddon === 'custom' ? (
-            <div className="flex flex-col gap-2.5 rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset px-4 py-3.5 text-left">
-              <div className="flex items-center justify-between gap-2 text-[0.92rem]">
+            <div className="flex flex-col gap-2.5 rounded-xl border border-glass-hairline bg-glass-inset px-4 py-3.5 text-left">
+              <div className="flex items-center justify-between gap-2 text-sm">
                 <strong>Ask {assistantName} to add it</strong>
-                <span className="text-[0.74rem] font-semibold text-info">
+                <span className="text-xs font-semibold text-info">
                   Self-configuring
                 </span>
               </div>
-              <p className="m-0 text-[0.86rem] leading-[1.45] text-ink-muted">
+              <p className="m-0 text-sm leading-normal text-ink-muted">
                 Once setup finishes, send a message like this in Discord and {assistantName} will
                 walk you through the process.
               </p>
-              <pre className="my-3 rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset p-[18px] text-left text-[0.94rem] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
+              <pre className="my-3 rounded-xl border border-glass-hairline bg-glass-inset p-[18px] text-left text-base leading-normal whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {customPrompt}
               </pre>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -2198,10 +2198,10 @@ export default function AddonConfigStep() {
                     >
                       <div className="flex flex-col gap-2.5">
                         <div className="flex min-w-0 flex-col gap-0.5">
-                          <span className="text-[0.84rem] leading-[1.35] font-semibold text-ink">
+                          <span className="text-sm leading-snug font-semibold text-ink">
                             Syncing the X connector…
                           </span>
-                          <span className="text-[0.78rem] leading-[1.35] text-ink-muted">
+                          <span className="text-xs leading-snug text-ink-muted">
                             Your authorize button will unlock automatically in a few seconds.
                           </span>
                         </div>
@@ -2242,7 +2242,7 @@ export default function AddonConfigStep() {
                 </div>
               ) : null}
               {submitState.response.pr?.url ? (
-                <div className="flex flex-col gap-1.5 rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset px-4 py-3.5 text-[0.8125rem] break-words text-ink">
+                <div className="flex flex-col gap-1.5 rounded-xl border border-glass-hairline bg-glass-inset px-4 py-3.5 text-sm break-words text-ink">
                   <div>
                     <strong>Config Pull Request:</strong>{' '}
                     <a href={submitState.response.pr.url} target="_blank" rel="noreferrer">
@@ -2256,7 +2256,7 @@ export default function AddonConfigStep() {
 
           {progressionBlocker !== null ? (
             <p
-              className="m-0 pt-1 text-right text-[0.8125rem] leading-[1.4] text-ink-muted"
+              className="m-0 pt-1 text-right text-sm leading-snug text-ink-muted"
               role="status"
             >
               {progressionBlocker}

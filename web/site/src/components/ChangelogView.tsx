@@ -99,11 +99,11 @@ export function ChangelogView({
     <div className="mx-auto flex max-w-[880px] flex-col gap-8" data-testid="changelog-view">
       <header className="flex flex-wrap items-start justify-between gap-5 border-b border-border pb-6 sm:items-end">
         <div className="max-w-[600px]">
-          <span className="mb-[0.4rem] inline-block font-mono text-xs font-bold tracking-[0.08em] text-accent">
+          <span className="mb-[0.4rem] inline-block font-mono text-xs font-bold tracking-wider text-accent">
             RELEASE FEED
           </span>
-          <h1 className="mb-2 text-[2rem] font-extrabold leading-[1.2] text-ink">Changelog</h1>
-          <p className="text-[0.95rem] text-ink-muted">
+          <h1 className="mb-2 text-3xl font-extrabold leading-tight text-ink">Changelog</h1>
+          <p className="text-base text-ink-muted">
             The last 7 days are tracked day-by-day and older changes are rolled up week-by-week to
             help you decide when to upgrade.
           </p>
@@ -191,7 +191,7 @@ export function ChangelogView({
                         {section.heading ? (
                           <h3
                             className={cn(
-                              'mb-2 text-[0.9rem] font-bold uppercase tracking-[0.04em]',
+                              'mb-2 text-sm font-bold uppercase tracking-wide',
                               breaking ? 'text-warn' : 'text-ink-muted'
                             )}
                           >
@@ -202,7 +202,7 @@ export function ChangelogView({
                           {section.items.map((item, itemIdx) => (
                             <li
                               key={`${entry.id}-${idx}-${itemIdx}`}
-                              className="text-[0.95rem] leading-[1.55] text-ink"
+                              className="text-base leading-normal text-ink"
                             >
                               {renderInlineMarkdown(item)}
                             </li>

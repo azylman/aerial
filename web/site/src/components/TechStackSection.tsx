@@ -108,13 +108,13 @@ export function TechStackSection() {
   return (
     <div className="flex flex-col gap-7" data-testid="tech-stack-section">
       <div>
-        <div className="mb-2 text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+        <div className="mb-2 text-sm font-bold uppercase tracking-widest text-accent">
           Under the Hood · Tech Stack
         </div>
-        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           Built on Proven Open-Source Infrastructure
         </h2>
-        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
+        <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
           Rather than reinventing databases, queues, or deployment scripts inside a fragile wrapper, Aerial glues
           together battle-tested self-hosted components—and exposes the same stack to the apps it builds for you.
         </p>
@@ -134,9 +134,9 @@ export function TechStackSection() {
               <IconBadge tone="accent" size="md" aria-hidden="true">
                 {TECH_STACK_ICONS[layer.id]}
               </IconBadge>
-              <h3 className="text-base font-extrabold leading-[1.25] text-ink">{layer.title}</h3>
+              <h3 className="text-base font-extrabold leading-tight text-ink">{layer.title}</h3>
             </div>
-            <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">{layer.summary}</p>
+            <p className="m-0 text-sm leading-normal text-ink-muted">{layer.summary}</p>
             <ul className="m-0 flex list-none flex-wrap gap-[0.4rem] p-0" aria-label={`${layer.title} technologies`}>
               {layer.items.map((item) => (
                 <li key={item}>
