@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Card, cn, StatusDot } from '@aerial/ui';
+import { Badge, type BadgeTone, Card, cn, StatusDot, Text } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { ActiveTaskStatus } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -46,9 +46,9 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
             <Glyph name={trigger.icon} /> {trigger.text}
           </Badge>
           <AgentBadge agent={task.agent} />
-          <span className="task-author font-sans text-sm font-bold text-ink">
+          <Text as="span" size="sm" weight="bold" className="task-author">
             {m.author}
-          </span>
+          </Text>
           {m.retry > 0 ? (
             <Badge
               tone="danger"
@@ -70,9 +70,9 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
         </div>
       </div>
       <Card variant="recessed" className="task-prompt-box my-3">
-        <div className="line-clamp-3 font-mono text-sm leading-normal text-ink [overflow-wrap:anywhere] break-words">
+        <Text as="div" size="sm" mono className="line-clamp-3 wrap-anywhere break-words">
           &gt; {m.summary}
-        </div>
+        </Text>
       </Card>
     </Card>
   );
@@ -85,11 +85,11 @@ function TaskIdleCard() {
         <span aria-hidden="true" className="inline-flex shrink-0 items-center text-ink-muted">
           <StatusDot tone="ok" />
         </span>
-        <div className="min-w-0 flex-1 text-sm font-normal text-ok">
+        <Text as="div" size="sm" tone="ok" className="min-w-0 flex-1">
           ALL WORKERS IDLE // NO PENDING TURNS
-        </div>
+        </Text>
       </div>
-      <div className="shrink-0 text-ink-muted">DISPATCH POLLING QUEUE (1s)</div>
+      <Text as="div" size="sm" tone="muted" className="shrink-0">DISPATCH POLLING QUEUE (1s)</Text>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Card, cn } from '@aerial/ui';
+import { Badge, type BadgeTone, Card, cn, Text } from '@aerial/ui';
 import { memo } from 'react';
 import type { DocketTaskSummaryDTO } from '../../api/types';
 import { useConsoleStore } from '../../store/store';
@@ -45,12 +45,12 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: CardTa
       }
       className="docket-card grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 sm:grid-cols-[auto_minmax(0,1fr)_auto]"
     >
-      <span className="docket-card-id font-mono text-xs text-accent tabular-nums">
+      <Text as="span" size="xs" tone="accent" mono tabular className="docket-card-id">
         #{task.id}
-      </span>
-      <span className="docket-card-title min-w-0 font-semibold [overflow-wrap:anywhere]">
+      </Text>
+      <Text as="span" size="sm" weight="semibold" className="docket-card-title min-w-0 wrap-anywhere">
         {task.title || 'Untitled task'}
-      </span>
+      </Text>
       <span className="docket-card-meta col-span-2 flex min-w-0 flex-wrap gap-1.5 sm:col-span-1">
         <StatusChip status={task.status} />
         {blockers > 0 ? (

@@ -1,4 +1,4 @@
-import { Banner, Card, cn, Link, Skeleton, Spinner, StatusDot } from '@aerial/ui';
+import { Banner, Card, cn, Link, Skeleton, Spinner, StatusDot, Text } from '@aerial/ui';
 import { memo } from 'react';
 import {
   isExternalHref,
@@ -207,7 +207,7 @@ export const ServiceCard = memo(function ServiceCard({
               {card.name}
             </span>
             {card.description !== undefined ? (
-              <span className="truncate text-xs leading-4 text-ink-muted">{card.description}</span>
+              <Text as="span" size="xs" tone="muted" truncate>{card.description}</Text>
             ) : null}
           </span>
         </Link>
@@ -261,7 +261,7 @@ export const ServiceCard = memo(function ServiceCard({
       {hasBody ? (
         <div className="flex min-w-0 flex-1 flex-col gap-2.5">
           {card.description !== undefined ? (
-            <p className="m-0 text-xs leading-5 text-ink-muted">{card.description}</p>
+            <Text size="xs" tone="muted" className="m-0">{card.description}</Text>
           ) : null}
           {hasWidget ? (
             card.widget_type === 'glance_custom_api' ? (

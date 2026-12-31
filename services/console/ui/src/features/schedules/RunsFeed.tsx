@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Banner, Card, cn } from '@aerial/ui';
+import { Badge, type BadgeTone, Banner, Card, cn, Text } from '@aerial/ui';
 import { memo } from 'react';
 import type { ScheduleRun } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -16,7 +16,7 @@ const CHIP_TONE: Readonly<Record<string, BadgeTone>> = {
 
 /** Relative start time; a leaf on the shared 1s clock so the run card itself never re-renders on a tick. */
 const RunAge = memo(function RunAge({ at }: { readonly at: string }) {
-  return <span className="run-time-badge text-xs text-ink-muted tabular-nums">{formatTimeAgo(at, useLiveNow())}</span>;
+  return <Text as="span" size="xs" tone="muted" tabular className="run-time-badge">{formatTimeAgo(at, useLiveNow())}</Text>;
 });
 
 /** One execution run, memoized on the reconciled run; highlights follow HighlightQuery. */
@@ -36,9 +36,9 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           >
             <Glyph name={status.icon} /> {status.label}
           </Badge>
-          <span className="run-title min-w-0 text-sm font-bold text-ink">
+          <Text as="span" size="sm" weight="bold" className="run-title min-w-0">
             <QueryHighlight text={run.title || 'Schedule Run'} />
-          </span>
+          </Text>
           <Badge tone="neutral" className="run-type-tag">
             {(run.schedule_type || 'cron').toUpperCase()}
           </Badge>
@@ -66,8 +66,8 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
         ) : null}
       </Card>
       {thread === null ? null : (
-        <div className="run-card-footer flex items-center justify-between border-t border-border pt-2 text-xs text-ink-muted max-md:flex-col max-md:items-start max-md:gap-1">
-          <span className="run-thread-link font-bold text-accent">THREAD #{thread.slice(0, 8)}</span>
+        <div className="run-card-footer flex items-center justify-between border-t border-border pt-2 max-md:flex-col max-md:items-start max-md:gap-1">
+          <Text as="span" size="xs" tone="accent" weight="bold" className="run-thread-link">THREAD #{thread.slice(0, 8)}</Text>
         </div>
       )}
     </Card>

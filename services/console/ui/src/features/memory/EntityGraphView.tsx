@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Icon, SearchInput, Skeleton, Text, Toggle, ToggleGroup } from '@aerial/ui';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { EntityGraphAPIResponse, EntityGraphEdge, EntityGraphNode } from '../../api/types';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
@@ -172,11 +172,13 @@ export default function EntityGraphView() {
         ))}
       </ToggleGroup>
 
-      <div className="mb-3 flex items-center justify-between px-1 font-mono text-xs text-ink-muted tabular-nums max-[900px]:flex-wrap max-[900px]:gap-x-3 max-[900px]:gap-y-1.5">
-        <span aria-live="polite">
+      <div className="mb-3 flex items-center justify-between px-1 max-[900px]:flex-wrap max-[900px]:gap-x-3 max-[900px]:gap-y-1.5">
+        <Text as="span" size="xs" tone="muted" mono tabular aria-live="polite">
           SHOWING {filtered.entities.length} / {allEntities.length} ENTITIES · {filtered.edges.length} EDGES
+        </Text>
+        <span className="opacity-70">
+          <Text as="span" size="xs" tone="muted" mono tabular>Drag canvas to pan · Scroll to zoom</Text>
         </span>
-        <span className="opacity-70">Drag canvas to pan · Scroll to zoom</span>
       </div>
 
       {error !== null && data !== null ? (
@@ -219,14 +221,14 @@ export default function EntityGraphView() {
       {phase === 'empty' ? (
         <div className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm">
           <div className="max-w-md min-w-0 space-y-1">
-            <div className="text-sm font-bold text-ink">
+            <Text as="div" size="sm" weight="bold">
               {allEntities.length === 0 ? 'No entities in memory graph yet' : 'No entities match your filters'}
-            </div>
-            <p className="mt-1.5 text-xs leading-5 text-ink-muted">
+            </Text>
+            <Text size="xs" tone="muted" className="mt-1.5">
               {allEntities.length === 0
                 ? 'Entities and relationships will appear here as memory extracts them.'
                 : 'Try clearing your search query or selecting ALL entity kinds.'}
-            </p>
+            </Text>
           </div>
         </div>
       ) : null}

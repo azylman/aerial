@@ -1,4 +1,4 @@
-import { AppHeader, Badge, type BadgeTone, Button, cn, Icon, Sidebar, Toggle, ToggleGroup } from '@aerial/ui';
+import { AppHeader, Badge, type BadgeTone, Button, cn, Heading, Icon, Sidebar, Text, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { getAgentPaletteIndex } from '../lib/formatters';
 import { type PermetTone, permetScore } from '../store/selectors';
@@ -141,9 +141,9 @@ const WorkspaceTitle = memo(function WorkspaceTitle() {
   const activeTab = useConsoleStore((s) => s.ui.activeTab);
   const title = TABS.find((t) => t.id === activeTab)?.label ?? 'Overview';
   return (
-    <h1 className="m-0 min-w-0 truncate font-sans text-base font-bold tracking-tight text-ink">
+    <Heading level={1} size="md" truncate className="m-0 min-w-0">
       {title}
-    </h1>
+    </Heading>
   );
 });
 
@@ -174,14 +174,18 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
           {...(collapsed ? { title: 'Aerial Console' } : {})}
         >
           <BrandMark />
-          <span
+          <Text
+            as="span"
+            size="sm"
+            weight="bold"
+            truncate
             className={cn(
-              'm-0 min-w-0 truncate whitespace-nowrap font-sans text-sm font-bold tracking-tight text-ink',
+              'm-0 min-w-0 whitespace-nowrap',
               collapsed && 'sr-only',
             )}
           >
             Aerial Console
-          </span>
+          </Text>
         </div>
         <Button
           iconOnly
@@ -240,9 +244,9 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }:
         <div className="hud-header-inner flex w-full flex-wrap items-center justify-between gap-2 py-2">
           <div className="brand-block flex min-w-0 items-center gap-2.5">
             <BrandMark />
-            <h1 className="m-0 whitespace-nowrap font-sans text-sm font-bold tracking-tight text-ink">
+            <Heading level={1} size="sm" className="m-0 whitespace-nowrap">
               Aerial Console
-            </h1>
+            </Heading>
           </div>
           <div className="cmd-right flex flex-wrap items-center gap-2">
             <AgentSelector />

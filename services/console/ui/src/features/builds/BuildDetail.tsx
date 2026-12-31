@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Button, Card, cn, Icon, Link, StatusDot, type StatusDotTone, Tooltip } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Button, Card, cn, Heading, Icon, Link, StatusDot, type StatusDotTone, Text, Tooltip } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { usePollingSync } from '../../hooks/usePollingSync';
@@ -79,9 +79,9 @@ const CHUNK_STATUS_MAP: Readonly<Record<string, BadgeTone>> = {
 function TagSection({ label, tags, className }: { readonly label: string; readonly tags: readonly string[]; readonly className: string }) {
   return (
     <div className="chunk-section flex flex-col gap-1">
-      <span className="chunk-section-label font-mono text-xs font-bold tracking-wide text-ink-muted">
+      <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="chunk-section-label">
         {label}
-      </span>
+      </Text>
       <div className="chunk-tags-list flex flex-wrap gap-1">
         {tags.map((tag, i) => (
           <Badge
@@ -282,12 +282,12 @@ export const ChunkCard = memo(function ChunkCard({
     <Card className="chunk-card gap-2" data-chunk-index={number}>
       <div className="chunk-header flex flex-wrap items-start justify-between gap-2 max-md:flex-col max-md:gap-1.5">
         <div className="chunk-header-left flex min-w-0 items-center gap-2">
-          <span className="chunk-index-badge font-mono text-xs font-extrabold text-accent">
+          <Text as="span" size="xs" tone="accent" weight="bold" mono className="chunk-index-badge">
             #{number}
-          </span>
-          <h4 className="chunk-title m-0 min-w-0 text-sm font-semibold text-ink">
+          </Text>
+          <Heading level={4} size="sm" className="chunk-title m-0 min-w-0">
             {chunk.title || `Chunk ${number}`}
-          </h4>
+          </Heading>
         </div>
         <div className="chunk-header-right flex flex-wrap items-center gap-1.5">
           {chunk.effort ? (
@@ -305,9 +305,9 @@ export const ChunkCard = memo(function ChunkCard({
           </Badge>
           {prUrl === null ? null : (
             <Link href={prUrl} external className="chunk-pr-link">
-              <span className="inline-flex items-center gap-1 font-mono text-xs font-medium">
+              <Text as="span" size="xs" weight="medium" mono className="inline-flex items-center gap-1">
                 #{chunk.pr_number} <Icon name="external" size={11} />
-              </span>
+              </Text>
             </Link>
           )}
         </div>
@@ -322,15 +322,15 @@ export const ChunkCard = memo(function ChunkCard({
                 <Accordion.Header>
                   <Accordion.Trigger className="chunk-section-label chunk-instructions-toggle">
                     <span className="flex w-full items-center gap-1.5">
-                      <span className="font-mono text-xs font-bold tracking-wide text-info">
+                      <Text as="span" size="xs" tone="info" weight="bold" mono uppercase>
                         INSTRUCTIONS
-                      </span>
-                      <span className="ml-auto font-mono text-xs text-ink-muted group-data-[panel-open]:hidden">
+                      </Text>
+                      <Text as="span" size="xs" tone="muted" mono className="ml-auto group-data-[panel-open]:hidden">
                         EXPAND
-                      </span>
-                      <span className="ml-auto hidden font-mono text-xs text-ink-muted group-data-[panel-open]:inline">
+                      </Text>
+                      <Text as="span" size="xs" tone="muted" mono className="ml-auto hidden group-data-[panel-open]:inline">
                         COLLAPSE
-                      </span>
+                      </Text>
                     </span>
                   </Accordion.Trigger>
                 </Accordion.Header>
@@ -349,9 +349,9 @@ export const ChunkCard = memo(function ChunkCard({
         {symbols.length > 0 ? <TagSection label="TARGET SYMBOLS" tags={symbols} className="chunk-tag symbol-tag" /> : null}
         {criteria.length > 0 ? (
           <div className="chunk-section flex flex-col gap-1">
-            <span className="chunk-section-label font-mono text-xs font-bold tracking-wide text-ink-muted">
+            <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="chunk-section-label">
               ACCEPTANCE CRITERIA
-            </span>
+            </Text>
             <ul className="chunk-criteria-list markdown-body ml-5 list-disc font-sans text-xs leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
               {criteria.map((c, i) => (
                 <li key={i}>
@@ -394,20 +394,20 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
             {build.id || ''}
           </Badge>
         </div>
-        <h3 className="build-drawer-title mb-4 text-lg font-bold text-ink">{build.title || build.id}</h3>
+        <Heading level={3} size="lg" className="build-drawer-title mb-4">{build.title || build.id}</Heading>
         <div className="build-drawer-section mb-4">
-          <span className="build-drawer-section-label mb-1.5 block font-mono text-xs font-bold tracking-wide text-info">
+          <Text as="span" size="xs" tone="info" weight="bold" mono uppercase className="build-drawer-section-label mb-1.5 block">
             OBJECTIVE
-          </span>
+          </Text>
           <div className="build-objective-text markdown-body font-sans text-sm leading-relaxed text-ink [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
             <Markdown source={build.objective || 'No objective provided'} />
           </div>
         </div>
         {build.shared_context ? (
           <div className="build-drawer-section mb-4">
-            <span className="build-drawer-section-label mb-1.5 block font-mono text-xs font-bold tracking-wide text-info">
+            <Text as="span" size="xs" tone="info" weight="bold" mono uppercase className="build-drawer-section-label mb-1.5 block">
               SHARED BUILD CONTEXT
-            </span>
+            </Text>
             <Card variant="recessed" className="build-context-box">
               <div className="markdown-body max-h-[240px] overflow-y-auto font-sans text-sm leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
                 <Markdown source={build.shared_context} />
@@ -420,9 +420,9 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
         </div>
       </div>
       <div className="build-drawer-chunks-section mt-6">
-        <h4 className="chunks-section-title mb-3 font-mono text-sm font-extrabold tracking-wide text-accent tabular-nums">
+        <Heading level={4} size="sm" tone="accent" mono className="chunks-section-title mb-3 tabular-nums">
           BUILD CHUNK DAG ({chunks.length})
-        </h4>
+        </Heading>
         <div className="chunks-list flex flex-col gap-3">
           {chunks.length === 0 ? (
             <div className="drawer-no-chunks rounded-xl border border-dashed border-border p-4 text-center font-mono text-sm text-ink-muted">
@@ -474,9 +474,9 @@ export function BuildDetail({ id, chunkId }: { readonly id: string; readonly chu
     );
   }
   return (
-    <div className="drawer-loading-box flex items-center gap-2 font-mono text-xs text-ink-muted">
+    <Text as="div" size="xs" tone="muted" mono className="drawer-loading-box flex items-center gap-2">
       <StatusDot tone="ok" /> <span>LOADING BUILD TELEMETRY // {id}...</span>
-    </div>
+    </Text>
   );
 }
 

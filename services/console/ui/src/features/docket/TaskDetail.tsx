@@ -1,4 +1,4 @@
-import { Card, Icon, StatusDot } from '@aerial/ui';
+import { Card, Heading, Icon, StatusDot, Text } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { DocketTaskCommentDTO, DocketTaskDTO } from '../../api/types';
 import { useLiveNow } from '../../hooks/useLiveNow';
@@ -20,19 +20,19 @@ const selectDetailError = (s: ConsoleState): string | null => s.docket.detail.er
 /** A comment's age: the only part of the drawer on the shared 1s clock. */
 function CommentAge({ at }: { readonly at: string }) {
   const now = useLiveNow();
-  return <span className="docket-comment-age whitespace-nowrap text-ink-muted">{formatTimeAgo(at, now)}</span>;
+  return <Text as="span" size="xs" tone="muted" mono className="docket-comment-age whitespace-nowrap">{formatTimeAgo(at, now)}</Text>;
 }
 
 function Comment({ comment }: { readonly comment: DocketTaskCommentDTO }) {
   return (
     <li className="min-w-0">
       <Card variant="recessed" className="docket-comment min-w-0 gap-0">
-        <div className="docket-comment-head mb-1.5 flex justify-between gap-2 font-mono text-xs">
-          <span className="docket-comment-author min-w-0 font-bold text-info [overflow-wrap:anywhere]">
+        <Text as="div" size="xs" mono className="docket-comment-head mb-1.5 flex justify-between gap-2">
+          <Text as="span" size="xs" tone="info" weight="bold" mono className="docket-comment-author min-w-0 wrap-anywhere">
             {comment.author || 'unknown'}
-          </span>
+          </Text>
           <CommentAge at={comment.created_at} />
-        </div>
+        </Text>
         <div className="docket-markdown markdown-body min-w-0 text-sm leading-relaxed text-ink-muted [overflow-wrap:anywhere] break-words [&>:last-child]:mb-0">
           <Markdown source={comment.comment} compact />
         </div>
@@ -47,31 +47,31 @@ const TaskDetailContent = memo(function TaskDetailContent({ task }: { readonly t
     <div className="docket-detail flex min-w-0 flex-col gap-4">
       <div className="docket-detail-head flex items-center gap-2">
         <StatusChip status={task.status} />
-        <span className="docket-card-id font-mono text-xs text-accent tabular-nums">
+        <Text as="span" size="xs" tone="accent" mono tabular className="docket-card-id">
           #{task.id}
-        </span>
+        </Text>
       </div>
-      <h3 className="docket-detail-title min-w-0 font-sans text-base text-ink [overflow-wrap:anywhere]">
+      <Heading level={3} size="md" className="docket-detail-title min-w-0 wrap-anywhere">
         {task.title || 'Untitled task'}
-      </h3>
+      </Heading>
       <section className="docket-detail-section flex min-w-0 flex-col gap-2">
-        <span className="docket-section-label font-mono text-xs font-bold tracking-wider text-ink-muted">
+        <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="docket-section-label">
           DESCRIPTION
-        </span>
+        </Text>
         <div className="docket-markdown markdown-body min-w-0 text-sm leading-relaxed text-ink-muted [overflow-wrap:anywhere] break-words [&>:last-child]:mb-0">
           <Markdown source={task.description || 'No description provided'} compact />
         </div>
       </section>
       <section className="docket-detail-section flex min-w-0 flex-col gap-2">
-        <span className="docket-section-label font-mono text-xs font-bold tracking-wider text-ink-muted">
+        <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="docket-section-label">
           DEPENDENCIES
-        </span>
+        </Text>
         <TaskGraph task={task} />
       </section>
       <section className="docket-detail-section flex min-w-0 flex-col gap-2">
-        <span className="docket-section-label font-mono text-xs font-bold tracking-wider text-ink-muted">
+        <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="docket-section-label">
           COMMENTS ({comments.length})
-        </span>
+        </Text>
         {comments.length === 0 ? (
           <div className="docket-empty rounded-xl border border-dashed border-border p-4 text-center font-mono text-xs text-ink-muted">
             NO COMMENTS
@@ -104,9 +104,9 @@ function TaskDetail({ id }: { readonly id: number }) {
           <Icon name="ban" size={14} />
         </span>
         <p>TASK #{id} NOT FOUND</p>
-        <span className="docket-state-sub text-xs text-ink-muted [overflow-wrap:anywhere]">
+        <Text as="span" size="xs" tone="muted" mono className="docket-state-sub wrap-anywhere">
           It may have been deleted or moved out of the project.
-        </span>
+        </Text>
       </div>
     );
   }
@@ -117,9 +117,9 @@ function TaskDetail({ id }: { readonly id: number }) {
           <Icon name="alert" size={14} />
         </span>
         <p>FAILED TO LOAD TASK</p>
-        <span className="docket-state-sub text-xs text-ink-muted [overflow-wrap:anywhere]">
+        <Text as="span" size="xs" tone="muted" mono className="docket-state-sub wrap-anywhere">
           {error}
-        </span>
+        </Text>
       </div>
     );
   }
