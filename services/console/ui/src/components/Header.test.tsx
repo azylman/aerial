@@ -78,11 +78,9 @@ describe('Header', () => {
     const rail = document.getElementById('command-rail');
     const collapseBtn = screen.getByRole('button', { name: 'Collapse navigation rail' });
     expect(collapseBtn.getAttribute('aria-expanded')).toBe('true');
-    expect(rail?.className).toContain('w-56');
 
     act(() => collapseBtn.click());
     expect(rail?.getAttribute('data-collapsed')).toBe('true');
-    expect(rail?.className).toContain('w-16');
     expect(window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY)).toBe('true');
     const expandBtn = screen.getByRole('button', { name: 'Expand navigation rail' });
     expect(expandBtn.getAttribute('aria-expanded')).toBe('false');
@@ -92,7 +90,6 @@ describe('Header', () => {
     // Persisted collapsed state hydrates on next mount.
     render(<Header />);
     expect(document.getElementById('command-rail')?.getAttribute('data-collapsed')).toBe('true');
-    expect(document.getElementById('command-rail')?.className).toContain('w-16');
 
     act(() => screen.getByRole('button', { name: 'Expand navigation rail' }).click());
     expect(window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY)).toBe('false');

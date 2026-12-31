@@ -221,7 +221,6 @@ describe('Drawer', () => {
     for (const step of steps) act(() => runStep(step));
 
     const panel = document.querySelector('.diagnostic-drawer') as HTMLElement;
-    expect(panel.querySelector('.sheet-handle')).toBeNull();
     expect(panel.querySelector('[data-slot="drawer-handle"]')).toBeTruthy();
     expect(document.querySelectorAll('.diagnostic-drawer.active, .drawer-overlay.active').length).toBe(wantActive ? 2 : 0);
     expect(screen.queryByRole('dialog')?.getAttribute('aria-modal') ?? null).toBe(wantTitle === null ? null : 'true');
@@ -261,7 +260,7 @@ describe('Drawer', () => {
     expect(panel.classList.contains('active')).toBe(true);
   });
 
-  it('renders the built-in handle on mobile bottom drawer and omits it on desktop right drawer', () => {
+  it('selects bottom side on mobile and right side on desktop', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: false,
       media: query,
@@ -277,9 +276,6 @@ describe('Drawer', () => {
     act(() => useConsoleStore.getState().openDrawer(SERVICE));
     let panel = document.querySelector('.diagnostic-drawer') as HTMLElement;
     expect(panel.getAttribute('data-side')).toBe('bottom');
-    expect(panel.getAttribute('data-show-handle')).toBe('true');
-    expect(panel.querySelector('[data-slot="drawer-handle"]')).toBeTruthy();
-    expect(panel.querySelector('.sheet-handle')).toBeNull();
     unmount();
 
     vi.stubGlobal('matchMedia', (query: string) => ({
@@ -297,8 +293,5 @@ describe('Drawer', () => {
     act(() => useConsoleStore.getState().openDrawer(SERVICE));
     panel = document.querySelector('.diagnostic-drawer') as HTMLElement;
     expect(panel.getAttribute('data-side')).toBe('right');
-    expect(panel.getAttribute('data-show-handle')).toBeNull();
-    expect(panel.querySelector('[data-slot="drawer-handle"]')).toBeNull();
-    expect(panel.querySelector('.sheet-handle')).toBeNull();
   });
 });

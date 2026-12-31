@@ -397,7 +397,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
           render={<IconButton variant="ghost" size="sm" aria-label="Reset fit" />}
           onClick={handleResetFit}
         >
-          <Icon name="refresh" size={16} />
+          <Icon name="maximize" size={16} />
         </Toolbar.Button>
         <Toolbar.Button
           className={ZOOM_BTN_CLASS}

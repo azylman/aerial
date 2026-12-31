@@ -340,6 +340,20 @@ describe('icons registry and GlanceShimWidget', () => {
     expect(grafana).not.toBe(def);
     expect(grafana).toBe(resolveStartpageIconName('metrics'));
     expect(resolveStartpageIconName('nonexistent')).toBe(def);
+    const distinct = [
+      'cloud',
+      'globe',
+      'database',
+      'kubernetes',
+      'server',
+      'storage',
+      'camera',
+      'photos',
+      'media',
+      'music',
+    ].map((name) => resolveStartpageIconName(name));
+    expect(new Set(distinct).size).toBe(distinct.length);
+    expect(distinct).not.toContain(def);
   });
 
   it('handles loading, empty, error, blank html, and sanitized html states', () => {
@@ -446,9 +460,7 @@ describe('ServiceCard states', () => {
     const link = screen.getByRole('link', { name: 'Plain' });
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(link.className).toContain('focus-visible:ring-2');
-    expect(link.className).toContain('focus-visible:ring-accent');
-    expect(link.className).toContain('focus-visible:ring-offset-2');
+    expect(link.getAttribute('data-variant')).toBe('stretched');
     expect(screen.queryByRole('status')).toBeNull();
   });
 
@@ -520,9 +532,7 @@ describe('ServiceCard states', () => {
     const link = screen.getByRole('link', { name: /Quick App/ });
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(link.className).toContain('focus-visible:ring-2');
-    expect(link.className).toContain('focus-visible:ring-accent');
-    expect(link.className).toContain('focus-visible:ring-offset-2');
+    expect(link.getAttribute('data-variant')).toBe('stretched');
     expect(within(link).queryByRole('status')).toBeNull();
     expect(link.querySelector('span')?.className).toContain('text-warn');
     const dot = screen.getByRole('status', { name: 'Quick App: ok (15ms)' });

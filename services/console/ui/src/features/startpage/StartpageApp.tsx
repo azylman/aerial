@@ -142,7 +142,7 @@ export function StartpageApp() {
           </div>
         </div>
       </AppHeader>
-      <main className="mx-auto flex w-[calc(100%-2rem)] max-w-[1380px] flex-col gap-5 max-md:w-[calc(100%-1.5rem)] max-md:gap-4">
+      <main className="mx-auto flex w-[calc(100%-1.5rem)] max-w-7xl flex-col gap-5 max-md:gap-4">
         <TabActiveContext value={true}>
           <StartpageView showHeader={false} searchQuery={searchQuery} />
         </TabActiveContext>

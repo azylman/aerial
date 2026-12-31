@@ -20,8 +20,7 @@ const ICON_ACCENT_CLASS: Readonly<Record<ServiceCardAccent, string>> = {
   accent: 'text-accent',
 };
 
-const CARD_LINK_CLASS =
-  "flex min-w-0 flex-1 items-center gap-2.5 after:absolute after:inset-0 after:content-['']";
+const CARD_LINK_CLASS = 'flex min-w-0 flex-1 items-center gap-2.5';
 
 function isHealthyStatus(status: string): boolean {
   const normalized = status.toLowerCase();
@@ -185,7 +184,7 @@ export const ServiceCard = memo(function ServiceCard({
         className="group h-full flex-row items-center justify-between gap-2.5 motion-reduce:transition-none"
       >
         <Link
-          variant="subtle"
+          variant="stretched"
           href={card.href}
           external={external}
           className={CARD_LINK_CLASS}
@@ -218,7 +217,7 @@ export const ServiceCard = memo(function ServiceCard({
   const headerContent = (
     <>
       <Link
-        variant="subtle"
+        variant="stretched"
         href={card.href}
         external={external}
         className={CARD_LINK_CLASS}
