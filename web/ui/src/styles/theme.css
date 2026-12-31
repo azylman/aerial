@@ -45,8 +45,6 @@
 @theme {
   --color-*: initial;
   --font-*: initial;
-  --color-white: #ffffff;
-  --color-black: #000000;
   --color-transparent: transparent;
   --color-current: currentColor;
 }
@@ -74,6 +72,8 @@
   --color-warn-soft: var(--ae-warn-soft);
   --color-danger-soft: var(--ae-danger-soft);
   --color-scrim: var(--ae-scrim);
+  --color-media-stage: var(--ae-media-stage);
+  --color-media-ink: var(--ae-media-ink);
   --color-surface-muted: var(--ae-surface-muted);
   --color-ink-subtle: var(--ae-ink-subtle);
   --color-accent-border: var(--ae-accent-border);

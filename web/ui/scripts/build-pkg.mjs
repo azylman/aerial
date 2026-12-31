@@ -282,7 +282,10 @@ async function emitCssEntrypoints() {
   assert.ok(rawThemeBridge.includes('@import "./tokens.css";'), 'theme.css must import ./tokens.css');
   assert.ok(rawThemeBridge.includes('--color-*: initial;'), 'theme.css must reset --color-* namespace');
   assert.ok(rawThemeBridge.includes('--font-*: initial;'), 'theme.css must reset --font-* namespace');
-  assert.ok(rawThemeBridge.includes('--color-white: #ffffff;'), 'theme.css must re-expose --color-white');
+  assert.ok(rawThemeBridge.includes('--color-media-stage: var(--ae-media-stage);'), 'theme.css must expose --color-media-stage');
+  assert.ok(rawThemeBridge.includes('--color-media-ink: var(--ae-media-ink);'), 'theme.css must expose --color-media-ink');
+  assert.ok(!rawThemeBridge.includes('--color-white'), 'theme.css must not expose --color-white');
+  assert.ok(!rawThemeBridge.includes('--color-black'), 'theme.css must not expose --color-black');
   assert.ok(rawThemeBridge.includes('@custom-variant dark'), 'theme.css must include @custom-variant dark');
   assert.ok(rawThemeBridge.includes('@theme inline'), 'theme.css must include @theme inline');
   assert.ok(rawThemeBridge.includes('@source "./components";') && rawThemeBridge.includes('@source "./lib";'), 'theme.css must register @source directives for built modules');

@@ -521,7 +521,7 @@ async function verifyThemeBridgeTailwindScan() {
     const outDir = join(consumerDir, 'out');
     writeFileSync(
       sampleTsx,
-      'export const Sample = () => <div className="bg-ok bg-accent bg-white/15 bg-black/55 bg-emerald-400 text-pink-700 font-sans font-mono font-serif" />;\n',
+      'export const Sample = () => <div className="bg-ok bg-accent bg-media-stage text-media-ink bg-white bg-black bg-emerald-400 text-pink-700 font-sans font-mono font-serif" />;\n',
     );
     writeFileSync(
       entryCss,
@@ -560,16 +560,19 @@ async function verifyThemeBridgeTailwindScan() {
     assert.ok(
       compiled.includes('.bg-ok') &&
         compiled.includes('.bg-accent') &&
-        compiled.includes('.bg-white\\/15') &&
+        compiled.includes('.bg-media-stage') &&
+        compiled.includes('.text-media-ink') &&
         compiled.includes('.font-sans') &&
         compiled.includes('.font-mono'),
-      'theme bridge consumer CSS must emit semantic token and neutral primitive utilities',
+      'theme bridge consumer CSS must emit semantic token and media primitive utilities',
     );
     assert.ok(
-      !compiled.includes('.bg-emerald-400') &&
+      !compiled.includes('.bg-white') &&
+        !compiled.includes('.bg-black') &&
+        !compiled.includes('.bg-emerald-400') &&
         !compiled.includes('.text-pink-700') &&
         !compiled.includes('.font-serif'),
-      'theme bridge consumer CSS must NOT emit locked Tailwind default palette or font utilities',
+      'theme bridge consumer CSS must NOT emit raw white/black, locked Tailwind default palette, or font utilities',
     );
     assert.ok(
       compiled.includes('data-\\[indeterminate\\]\\:ae-progress-indeterminate[data-indeterminate]') &&
