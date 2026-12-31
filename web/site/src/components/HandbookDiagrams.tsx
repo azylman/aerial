@@ -414,7 +414,7 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
         ))}
       </svg>
       {diagram.caption && (
-        <figcaption className="mt-3 text-center text-[0.8125rem] text-ink-muted">
+        <figcaption className="mt-3 text-center text-sm text-ink-muted">
           <RichInlineText text={diagram.caption} />
         </figcaption>
       )}

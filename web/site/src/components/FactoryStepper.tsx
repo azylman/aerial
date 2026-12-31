@@ -180,13 +180,13 @@ export function FactoryStepper() {
   return (
     <div className="flex flex-col gap-6" data-testid="factory-stepper">
       <div>
-        <div className="mb-2 text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+        <div className="mb-2 text-sm font-bold uppercase tracking-widest text-accent">
           Software Factory · Continuous CI/CD Pipeline
         </div>
-        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           Autonomous Software Factory
         </h2>
-        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
+        <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
           Every change Aerial authors—from a new homelab service or sidecar to a config update—moves through the same
           five-stage CI/CD pipeline from shared task list to live Flux rollout on your cluster, with automatic branch repair when CI or review fails.
         </p>
@@ -226,8 +226,8 @@ export function FactoryStepper() {
             {STAGE_ICONS[5]}
           </IconBadge>
           <div className="min-w-0 flex-1">
-            <h3 className="mb-[0.35rem] text-[1.0625rem] font-bold text-ink">Autonomous Self-Healing Loop</h3>
-            <p className="text-sm leading-[1.55] text-ink">
+            <h3 className="mb-[0.35rem] text-base font-bold text-ink">Autonomous Self-Healing Loop</h3>
+            <p className="text-sm leading-normal text-ink">
               When CI or the code review panel flags an issue, a webhook wakes a worker with the failure logs to patch
               the branch, re-run checks, and roll out via Flux automatically.
             </p>
@@ -284,7 +284,7 @@ export function FactoryStepper() {
             </IconBadge>
             <div>
               <span className="font-mono text-xs font-bold text-accent">{currentStage.component}</span>
-              <h3 className="mt-[0.2rem] text-[1.35rem] font-extrabold text-ink">
+              <h3 className="mt-[0.2rem] text-xl font-extrabold text-ink">
                 Stage {currentStage.id}: {currentStage.title}
               </h3>
               <p className="text-sm text-ink-muted">{currentStage.subtitle}</p>
@@ -319,10 +319,10 @@ export function FactoryStepper() {
 
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(260px,100%),1fr))] gap-6 border-t border-border pt-6">
           <div className="flex min-w-0 flex-col gap-3" data-testid="stage-what-happens">
-            <h4 className="text-[0.8125rem] font-bold uppercase tracking-[0.05em] text-ink-muted">
+            <h4 className="text-sm font-bold uppercase tracking-wider text-ink-muted">
               What Happens
             </h4>
-            <ul className="flex list-none flex-col gap-2 text-sm leading-[1.45] text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+            <ul className="flex list-none flex-col gap-2 text-sm leading-normal text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {currentStage.whatHappens.map((item) => (
                 <li key={item}>{item}</li>
               ))}
@@ -333,10 +333,10 @@ export function FactoryStepper() {
             className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-surface-elevated p-4"
             data-testid="stage-guardrails"
           >
-            <h4 className="text-[0.8125rem] font-bold uppercase tracking-[0.05em] text-ink-muted">
+            <h4 className="text-sm font-bold uppercase tracking-wider text-ink-muted">
               Guardrails
             </h4>
-            <ul className="flex list-none flex-col gap-2 text-sm leading-[1.45] text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+            <ul className="flex list-none flex-col gap-2 text-sm leading-normal text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {currentStage.guardrails.map((item) => (
                 <li key={item}>{item}</li>
               ))}

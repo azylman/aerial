@@ -160,7 +160,7 @@ function InstallPill({
             {activePlatform.prompt}
           </span>
           <code
-            className="install-pill-code min-w-0 flex-1 whitespace-normal break-words text-left font-mono text-[0.8125rem] text-ink sm:truncate sm:whitespace-nowrap"
+            className="install-pill-code min-w-0 flex-1 whitespace-normal break-words text-left font-mono text-sm text-ink sm:truncate sm:whitespace-nowrap"
             title={activePlatform.command}
           >
             {activePlatform.shortLabel}
@@ -217,10 +217,10 @@ export function LandingView() {
           <span>•</span>
           <span>Self-Hosted</span>
         </Badge>
-        <h1 className="mb-5 text-[1.75rem] font-extrabold leading-[1.15] tracking-[-0.02em] text-ink sm:text-[clamp(2rem,5vw,3.25rem)]">
+        <h1 className="mb-5 text-2xl font-extrabold leading-tight tracking-tight text-ink sm:text-3xl md:text-4xl lg:text-5xl">
           A Personal AI Agent for Builders
         </h1>
-        <p className="mb-8 text-[clamp(1.0625rem,2.5vw,1.25rem)] leading-[1.6] text-ink-muted">
+        <p className="mb-8 text-lg sm:text-xl leading-relaxed text-ink-muted">
           A self-hosted personal AI agent in Discord (plus voice and phone calls) paired with its own Kubernetes app stack and closed-loop CI/CD software factory on your hardware.
           Powered under the hood by your existing Claude Code, Codex, Antigravity, or Muse subscription to handle everyday errands and build, review, test, and deploy your own services straight onto your cluster.
         </p>
@@ -277,7 +277,7 @@ export function LandingView() {
               </IconBadge>
               <h2 className="text-lg font-bold text-ink">{pillar.title}</h2>
             </div>
-            <p className="flex-1 text-[0.9375rem] leading-[1.55] text-ink-muted">{pillar.description}</p>
+            <p className="flex-1 text-base leading-normal text-ink-muted">{pillar.description}</p>
             <div className="mt-[1.125rem] flex flex-col gap-2">
               {pillar.specs.map((spec) => (
                 <div
@@ -286,7 +286,7 @@ export function LandingView() {
                   data-testid={`pillar-spec-${spec.id}`}
                 >
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
-                    <span className="inline-flex items-center gap-[0.35rem] whitespace-nowrap text-[0.78125rem] font-bold text-ink">
+                    <span className="inline-flex items-center gap-[0.35rem] whitespace-nowrap text-xs font-bold text-ink">
                       <span className="text-xs font-extrabold text-ok" aria-hidden="true">✓</span>
                       <span>{spec.capability}</span>
                     </span>
@@ -317,7 +317,7 @@ export function LandingView() {
             className="flex flex-col flex-wrap items-start gap-2 sm:flex-row sm:items-center"
             data-testid={`works-with-group-${group.id}`}
           >
-            <span className="mr-1 text-xs font-bold uppercase tracking-[0.08em] text-ink-muted">
+            <span className="mr-1 text-xs font-bold uppercase tracking-wider text-ink-muted">
               {group.label}
             </span>
             <div className="flex flex-wrap items-center gap-[0.4rem]">
@@ -383,10 +383,10 @@ export function LandingView() {
         className="mt-14 items-center text-center sm:mt-20"
         data-testid="bottom-cta"
       >
-        <h2 className="text-[clamp(1.5rem,3vw,2rem)] font-extrabold leading-[1.2] text-ink">
+        <h2 className="text-2xl sm:text-3xl font-extrabold leading-tight text-ink">
           Ready to run it on your own cluster?
         </h2>
-        <p className="max-w-[620px] text-base leading-[1.6] text-ink-muted">
+        <p className="max-w-[620px] text-base leading-relaxed text-ink-muted">
           Install locally on macOS, Windows, or Linux, deploy on Google Cloud, or explore the architecture docs first.
         </p>
 

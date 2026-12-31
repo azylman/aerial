@@ -353,13 +353,13 @@ export function App() {
       {/* Top Navigation Bar */}
       <header
         ref={headerRef}
-        className="sticky top-0 z-[100] border-b-[0.5px] border-glass-hairline bg-canvas shadow-glass-sm sm:bg-glass-card sm:backdrop-blur-md"
+        className="sticky top-0 z-[100] border-b border-glass-hairline bg-canvas shadow-glass-sm sm:bg-glass-card sm:backdrop-blur-md"
         role="banner"
       >
         <div className="mx-auto flex w-full max-w-[1600px] flex-nowrap items-center justify-between gap-1.5 px-2 py-2 sm:gap-4 sm:px-5 sm:py-[0.65rem] max-[380px]:gap-[0.3rem]">
           <a
             href="#/"
-            className="flex shrink-0 items-center gap-1.5 text-[0.9375rem] font-bold tracking-[0.04em] text-ink no-underline visited:text-ink hover:text-ink hover:no-underline focus-visible:text-ink focus-visible:no-underline sm:gap-2 sm:text-[1.05rem]"
+            className="flex shrink-0 items-center gap-1.5 text-base font-bold tracking-wide text-ink no-underline visited:text-ink hover:text-ink hover:no-underline focus-visible:text-ink focus-visible:no-underline sm:gap-2"
             aria-label="Aerial Home"
             onClick={() => handleLandingNavClick()}
           >
@@ -383,10 +383,10 @@ export function App() {
             <a
               href="#/"
               className={cn(
-                'inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem] sm:text-sm',
+                'inline-flex items-center whitespace-nowrap rounded-md border-b-2 px-1.5 py-[0.3rem] text-sm font-semibold no-underline transition-[color,background-color,border-color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem]',
                 route.view === 'landing'
-                  ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_currentColor]'
-                  : 'text-ink-muted',
+                  ? 'active border-current bg-surface-elevated text-accent'
+                  : 'border-transparent text-ink-muted',
               )}
               aria-current={route.view === 'landing' ? 'page' : undefined}
               onClick={() => handleLandingNavClick()}
@@ -396,10 +396,10 @@ export function App() {
             <a
               href="#/docs"
               className={cn(
-                'inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem] sm:text-sm',
+                'inline-flex items-center whitespace-nowrap rounded-md border-b-2 px-1.5 py-[0.3rem] text-sm font-semibold no-underline transition-[color,background-color,border-color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem]',
                 route.view === 'docs'
-                  ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_currentColor]'
-                  : 'text-ink-muted',
+                  ? 'active border-current bg-surface-elevated text-accent'
+                  : 'border-transparent text-ink-muted',
               )}
               aria-current={route.view === 'docs' ? 'page' : undefined}
               data-testid="nav-link-handbook"
@@ -409,10 +409,10 @@ export function App() {
             <a
               href="#/changelog"
               className={cn(
-                'inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem] sm:text-sm',
+                'inline-flex items-center whitespace-nowrap rounded-md border-b-2 px-1.5 py-[0.3rem] text-sm font-semibold no-underline transition-[color,background-color,border-color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem]',
                 route.view === 'changelog'
-                  ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_currentColor]'
-                  : 'text-ink-muted',
+                  ? 'active border-current bg-surface-elevated text-accent'
+                  : 'border-transparent text-ink-muted',
               )}
               aria-current={route.view === 'changelog' ? 'page' : undefined}
               data-testid="nav-link-changelog"
@@ -424,7 +424,7 @@ export function App() {
           <div className="flex shrink-0 items-center gap-1.5 max-[380px]:gap-1 sm:gap-2">
             <button
               type="button"
-              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border border-glass-hairline bg-surface-muted text-xs font-medium text-ink shadow-glass-sm backdrop-blur-[10px] select-none transition-[background-color,border-color,box-shadow,color,opacity] duration-200 ease-out hover:border-accent-border hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:w-auto sm:min-w-[12rem] sm:justify-start sm:px-3 lg:min-w-[18rem]"
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border border-glass-hairline bg-surface-muted text-xs font-medium text-ink shadow-glass-sm backdrop-blur-md select-none transition-[background-color,border-color,box-shadow,color,opacity] duration-200 ease-out hover:border-accent-border hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:w-auto sm:min-w-[12rem] sm:justify-start sm:px-3 lg:min-w-[18rem]"
               onClick={() => setIsSearchOpen(true)}
               aria-label="Search docs"
               data-testid="navbar-search-btn"
@@ -450,7 +450,7 @@ export function App() {
             </button>
             <a
               href="https://github.com/azylman/aerial"
-              className="inline-flex size-8 items-center justify-center gap-1.5 rounded-md border border-border bg-surface text-[0.8125rem] font-semibold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline sm:h-8 sm:w-auto sm:px-[0.65rem] sm:py-[0.35rem]"
+              className="inline-flex size-8 items-center justify-center gap-1.5 rounded-md border border-border bg-surface text-sm font-semibold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline sm:h-8 sm:w-auto sm:px-[0.65rem] sm:py-[0.35rem]"
               target="_blank"
               rel="noopener noreferrer"
               aria-label="GitHub Repository"
@@ -488,10 +488,10 @@ export function App() {
                       key={item.id}
                       href={isIntro ? '#/' : `#${item.id}`}
                       className={cn(
-                        'subbar-tab inline-flex items-center whitespace-nowrap rounded-md px-[0.6rem] py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+                        'subbar-tab inline-flex items-center whitespace-nowrap rounded-md border-b-2 px-[0.6rem] py-[0.3rem] text-sm font-semibold no-underline transition-[color,background-color,border-color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
                         isActive
-                          ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_currentColor]'
-                          : 'text-ink-muted',
+                          ? 'active border-current bg-surface-elevated text-accent'
+                          : 'border-transparent text-ink-muted',
                       )}
                       aria-current={isActive ? 'location' : undefined}
                       data-testid={item.testId}
@@ -542,10 +542,10 @@ export function App() {
                       key={cat.id}
                       href={`#/docs/${cat.id}/${cat.pages[0]!.id}`}
                       className={cn(
-                        'subbar-tab inline-flex items-center whitespace-nowrap rounded-md px-[0.6rem] py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+                        'subbar-tab inline-flex items-center whitespace-nowrap rounded-md border-b-2 px-[0.6rem] py-[0.3rem] text-sm font-semibold no-underline transition-[color,background-color,border-color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
                         isActive
-                          ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_currentColor]'
-                          : 'text-ink-muted',
+                          ? 'active border-current bg-surface-elevated text-accent'
+                          : 'border-transparent text-ink-muted',
                       )}
                       aria-current={isActive ? 'page' : undefined}
                       data-testid={`subbar-cat-${cat.id}`}
@@ -584,7 +584,7 @@ export function App() {
 
       {/* Site Footer */}
       <footer
-        className="border-t-[0.5px] border-glass-hairline bg-glass-card px-6 py-10 text-center shadow-glass-sm backdrop-blur-md"
+        className="border-t border-glass-hairline bg-glass-card px-6 py-10 text-center shadow-glass-sm backdrop-blur-md"
         role="contentinfo"
       >
         <div className="mx-auto flex max-w-[1280px] flex-col items-center gap-3 text-sm text-ink-muted">
