@@ -1,6 +1,15 @@
 import { createContext, useContext } from 'react';
 import { Slider as BaseSlider } from '@base-ui/react/slider';
-import { cn } from '../../lib/cn';
+import { cn, mergeClassName } from '../../lib/cn';
+import {
+  BAR_INDICATOR_SHEEN_CLASSES,
+  BAR_LABEL_BASE_CLASSES,
+  BAR_ROOT_BASE_CLASSES,
+  BAR_TONE_GLOW_CLASSES,
+  BAR_TRACK_BASE_CLASSES,
+  BAR_TRACK_WELL_CLASSES,
+  BAR_VALUE_BASE_CLASSES,
+} from '../../lib/styles/barStyles';
 
 export type SliderSize = 'sm' | 'md' | 'touch';
 export type SliderTone = 'accent' | 'danger';
@@ -31,12 +40,14 @@ export interface SliderThumbProps extends BaseSlider.Thumb.Props {
   size?: SliderSize;
 }
 
-const ROOT_CLASSES =
-  'flex w-full min-w-0 flex-col gap-2 data-[orientation=vertical]:h-48 data-[orientation=vertical]:w-auto data-[orientation=vertical]:items-center data-[disabled]:opacity-60';
+const ROOT_CLASSES = cn(
+  BAR_ROOT_BASE_CLASSES,
+  'gap-2 data-[orientation=vertical]:h-48 data-[orientation=vertical]:w-auto data-[orientation=vertical]:items-center data-[disabled]:opacity-60',
+);
 
-const LABEL_CLASSES = 'text-sm font-medium text-ink data-[disabled]:opacity-70';
+const LABEL_CLASSES = cn(BAR_LABEL_BASE_CLASSES, 'text-sm data-[disabled]:opacity-70');
 
-const VALUE_CLASSES = 'text-sm font-medium tabular-nums text-ink-muted data-[disabled]:opacity-70';
+const VALUE_CLASSES = cn(BAR_VALUE_BASE_CLASSES, 'text-sm font-medium data-[disabled]:opacity-70');
 
 const CONTROL_BASE_CLASSES =
   'relative flex w-full cursor-pointer touch-none items-center select-none data-[orientation=vertical]:h-full data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col data-[orientation=vertical]:py-0 data-[disabled]:pointer-events-none data-[disabled]:cursor-not-allowed';
@@ -48,12 +59,13 @@ const CONTROL_SIZE_CLASSES: Record<SliderSize, string> = {
     'min-h-12 py-4 data-[orientation=vertical]:min-h-0 data-[orientation=vertical]:min-w-12 data-[orientation=vertical]:px-4 [-webkit-tap-highlight-color:transparent]',
 };
 
-const TRACK_BASE_CLASSES =
-  'relative w-full grow rounded-full data-[orientation=vertical]:h-full data-[disabled]:opacity-60';
+const TRACK_BASE_CLASSES = cn(
+  BAR_TRACK_BASE_CLASSES,
+  'grow data-[orientation=vertical]:h-full data-[disabled]:opacity-60',
+);
 
 const TRACK_VARIANT_CLASSES: Record<SliderTrackVariant, string> = {
-  default:
-    'border border-[var(--ae-control-well-border)] bg-[var(--ae-control-well-bg)] shadow-[var(--ae-control-well-shadow)]',
+  default: BAR_TRACK_WELL_CLASSES,
   transparent: 'bg-transparent',
 };
 
@@ -63,14 +75,14 @@ const TRACK_SIZE_CLASSES: Record<SliderSize, string> = {
   touch: 'h-3 data-[orientation=vertical]:w-3',
 };
 
-const INDICATOR_BASE_CLASSES =
-  'rounded-full bg-[image:var(--ae-control-fill-sheen)] data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full data-[disabled]:bg-ink-subtle data-[disabled]:bg-none data-[disabled]:shadow-none';
+const INDICATOR_BASE_CLASSES = cn(
+  BAR_INDICATOR_SHEEN_CLASSES,
+  'data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full data-[disabled]:bg-ink-subtle data-[disabled]:bg-none data-[disabled]:shadow-none',
+);
 
 const INDICATOR_TONE_CLASSES: Record<SliderTone, string> = {
-  accent:
-    'bg-accent shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-alpha))]',
-  danger:
-    'bg-danger shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-danger-rgb)/var(--ae-control-fill-glow-alpha))]',
+  accent: BAR_TONE_GLOW_CLASSES.md.accent,
+  danger: BAR_TONE_GLOW_CLASSES.md.danger,
 };
 
 const THUMB_BASE_CLASSES =
@@ -86,13 +98,6 @@ const THUMB_SIZE_CLASSES: Record<SliderSize, string> = {
   md: 'h-[18px] w-7',
   touch: 'h-7 w-10 [-webkit-tap-highlight-color:transparent]',
 };
-
-function mergeClassName<S>(
-  base: string,
-  className: string | ((state: S) => string | undefined) | undefined,
-): string | ((state: S) => string) {
-  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
-}
 
 function SliderRoot<
   Value extends number | readonly number[] = number | readonly number[],

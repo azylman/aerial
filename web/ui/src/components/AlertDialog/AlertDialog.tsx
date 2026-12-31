@@ -1,8 +1,23 @@
 import type { ComponentPropsWithRef } from 'react';
 import { AlertDialog as BaseAlertDialog } from '@base-ui/react/alert-dialog';
-import { cn } from '../../lib/cn';
+import { cn, mergeClassName } from '../../lib/cn';
 import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
+import {
+  MODAL_BACKDROP_ANIMATED_CLASSES,
+  MODAL_BACKDROP_BASE_CLASSES,
+  MODAL_BACKDROP_DIALOG_CLASSES,
+  MODAL_BODY_CLASSES,
+  MODAL_CENTERED_POPUP_CLASSES,
+  MODAL_CLOSE_ICON_BASE_CLASSES,
+  MODAL_CLOSE_TEXT_BASE_CLASSES,
+  MODAL_DESCRIPTION_CLASSES,
+  MODAL_FOOTER_CLASSES,
+  MODAL_GLASS_CARD_SURFACE_CLASSES,
+  MODAL_HEADER_BASE_CLASSES,
+  MODAL_POPUP_BASE_CLASSES,
+  MODAL_TITLE_CLASSES,
+} from '../../lib/styles/modalStyles';
 
 export interface AlertDialogRootProps extends BaseAlertDialog.Root.Props {
   animated?: boolean;
@@ -22,36 +37,26 @@ export type AlertDialogTitleProps = BaseAlertDialog.Title.Props;
 export type AlertDialogDescriptionProps = BaseAlertDialog.Description.Props;
 export type AlertDialogCloseProps = BaseAlertDialog.Close.Props;
 
-const BACKDROP_CLASSES =
-  'fixed inset-0 z-[var(--ae-z-dialog)] bg-[rgb(var(--ae-canvas-rgb)/0.65)] data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:opacity-0';
+const BACKDROP_CLASSES = cn(MODAL_BACKDROP_BASE_CLASSES, MODAL_BACKDROP_DIALOG_CLASSES);
 
-const BACKDROP_ANIMATED_CLASSES =
-  'backdrop-blur-sm transition-opacity duration-200 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
-
-const POPUP_CLASSES =
-  'fixed top-1/2 left-1/2 z-[var(--ae-z-dialog)] flex max-h-[85vh] w-[min(460px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain data-[open]:scale-100 data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0';
+const POPUP_CLASSES = cn(
+  MODAL_POPUP_BASE_CLASSES,
+  MODAL_CENTERED_POPUP_CLASSES,
+  MODAL_GLASS_CARD_SURFACE_CLASSES,
+  'w-[min(460px,calc(100vw-2rem))] rounded-xl',
+);
 
 const POPUP_ANIMATED_CLASSES =
   'backdrop-blur-md transition-[opacity,scale] duration-200 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
-const HEADER_CLASSES =
-  'sticky top-0 z-10 flex shrink-0 items-start justify-between gap-4 border-b border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-5 py-4 backdrop-blur-md';
+const HEADER_CLASSES = cn(
+  MODAL_HEADER_BASE_CLASSES,
+  'sticky top-0 z-10 items-start border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] backdrop-blur-md',
+);
 
-const BODY_CLASSES =
-  'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 text-sm leading-6 text-ink';
+const CLOSE_ICON_CLASSES = cn(MODAL_CLOSE_ICON_BASE_CLASSES, 'rounded-lg');
 
-const FOOTER_CLASSES =
-  'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface px-5 py-3.5';
-
-const TITLE_CLASSES = 'text-base font-semibold leading-6 text-ink';
-
-const DESCRIPTION_CLASSES = 'text-sm leading-5 text-ink-muted';
-
-const CLOSE_ICON_CLASSES =
-  'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-ink-muted transition-[background-color,color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
-
-const CLOSE_TEXT_CLASSES =
-  'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-border bg-surface-elevated px-4 text-sm font-medium text-ink transition-[background-color,border-color,opacity] duration-150 ease-out hover:border-accent-border hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const CLOSE_TEXT_CLASSES = cn(MODAL_CLOSE_TEXT_BASE_CLASSES, 'rounded-lg');
 
 function CloseIcon() {
   return (
@@ -65,13 +70,6 @@ function CloseIcon() {
       />
     </svg>
   );
-}
-
-function mergeClassName<S>(
-  base: string,
-  className: string | ((state: S) => string | undefined) | undefined,
-): string | ((state: S) => string) {
-  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
 }
 
 function AlertDialogRoot({ animated = true, ...props }: AlertDialogRootProps) {
@@ -98,7 +96,7 @@ function AlertDialogPortal({ container, ...props }: AlertDialogPortalProps) {
 
 function AlertDialogBackdrop({ animated, className, ...props }: AlertDialogBackdropProps) {
   const isAnimated = useOverlayAnimated(animated);
-  const baseClasses = cn(BACKDROP_CLASSES, isAnimated ? BACKDROP_ANIMATED_CLASSES : 'transition-none');
+  const baseClasses = cn(BACKDROP_CLASSES, isAnimated ? MODAL_BACKDROP_ANIMATED_CLASSES : 'transition-none');
   return (
     <BaseAlertDialog.Backdrop
       data-animated={isAnimated ? undefined : 'false'}
@@ -131,7 +129,7 @@ function AlertDialogHeader({ className, children, ...props }: AlertDialogHeaderP
 
 function AlertDialogBody({ className, children, ...props }: AlertDialogBodyProps) {
   return (
-    <div className={cn(BODY_CLASSES, className)} {...props}>
+    <div className={cn(MODAL_BODY_CLASSES, className)} {...props}>
       {children}
     </div>
   );
@@ -139,20 +137,22 @@ function AlertDialogBody({ className, children, ...props }: AlertDialogBodyProps
 
 function AlertDialogFooter({ className, children, ...props }: AlertDialogFooterProps) {
   return (
-    <div className={cn(FOOTER_CLASSES, className)} {...props}>
+    <div className={cn(MODAL_FOOTER_CLASSES, className)} {...props}>
       {children}
     </div>
   );
 }
 
 function AlertDialogTitle({ className, ...props }: AlertDialogTitleProps) {
-  return <BaseAlertDialog.Title className={mergeClassName(TITLE_CLASSES, className)} {...props} />;
+  return (
+    <BaseAlertDialog.Title className={mergeClassName(MODAL_TITLE_CLASSES, className)} {...props} />
+  );
 }
 
 function AlertDialogDescription({ className, ...props }: AlertDialogDescriptionProps) {
   return (
     <BaseAlertDialog.Description
-      className={mergeClassName(DESCRIPTION_CLASSES, className)}
+      className={mergeClassName(MODAL_DESCRIPTION_CLASSES, className)}
       {...props}
     />
   );

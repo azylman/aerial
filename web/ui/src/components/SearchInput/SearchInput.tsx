@@ -8,6 +8,12 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from '../../lib/cn';
+import {
+  INPUT_FOCUS_WITHIN_CLASSES,
+  INPUT_SIZE_CLASSES,
+  INPUT_SURFACE_CLASSES,
+  INPUT_TOUCH_SIZE_CLASSES,
+} from '../../lib/styles/inputStyles';
 import { IconButton } from '../IconButton/IconButton';
 import { Kbd } from '../Kbd/Kbd';
 
@@ -27,8 +33,11 @@ export interface SearchInputProps
   inputClassName?: string;
 }
 
-const WRAPPER_BASE_CLASSES =
-  'flex w-full min-w-0 items-center border border-border bg-surface text-ink transition-[border-color,background-color,box-shadow,opacity] duration-150 ease-out hover:border-accent-border focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-ring has-[input:disabled]:pointer-events-none has-[input:disabled]:opacity-50 has-[input[aria-invalid=true]]:border-danger has-[input[aria-invalid=true]]:focus-within:ring-danger-ring motion-reduce:transition-none';
+const WRAPPER_BASE_CLASSES = cn(
+  INPUT_SURFACE_CLASSES,
+  INPUT_FOCUS_WITHIN_CLASSES,
+  'flex w-full items-center transition-[border-color,background-color,box-shadow,opacity] duration-150 ease-out has-[input:disabled]:pointer-events-none has-[input:disabled]:opacity-50 has-[input[aria-invalid=true]]:border-danger has-[input[aria-invalid=true]]:focus-within:ring-danger-ring',
+);
 
 const SHAPE_CLASSES: Record<SearchInputShape, string> = {
   default: 'rounded-lg',
@@ -36,9 +45,9 @@ const SHAPE_CLASSES: Record<SearchInputShape, string> = {
 };
 
 const SIZE_CLASSES: Record<SearchInputSize, string> = {
-  sm: 'h-8 gap-1.5 px-2.5 text-xs',
-  md: 'h-9 gap-2 px-3 text-sm',
-  touch: 'h-12 gap-2.5 px-4 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]',
+  sm: cn(INPUT_SIZE_CLASSES.sm, 'gap-1.5'),
+  md: cn(INPUT_SIZE_CLASSES.md, 'gap-2'),
+  touch: cn(INPUT_TOUCH_SIZE_CLASSES, 'gap-2.5'),
 };
 
 const ICON_SIZE_CLASSES: Record<SearchInputSize, string> = {

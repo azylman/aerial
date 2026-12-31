@@ -1,7 +1,16 @@
 import { Menu as BaseMenu } from '@base-ui/react/menu';
-import { cn } from '../../lib/cn';
+import { cn, mergeClassName } from '../../lib/cn';
 import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
+import {
+  POPUP_ANIMATED_CLASSES,
+  POPUP_GROUP_LABEL_BASE_CLASSES,
+  POPUP_ITEM_BASE_CLASSES,
+  POPUP_ITEM_INDICATOR_CLASSES,
+  POPUP_POSITIONER_CLASSES,
+  POPUP_SEPARATOR_CLASSES,
+  POPUP_SURFACE_CLASSES,
+} from '../../lib/styles/popupStyles';
 
 export interface MenuRootProps<Payload = unknown> extends BaseMenu.Root.Props<Payload> {
   animated?: boolean;
@@ -22,28 +31,29 @@ export type MenuRadioItemIndicatorProps = BaseMenu.RadioItemIndicator.Props;
 export type MenuCheckboxItemProps = BaseMenu.CheckboxItem.Props;
 export type MenuCheckboxItemIndicatorProps = BaseMenu.CheckboxItemIndicator.Props;
 
-const POSITIONER_CLASSES = 'z-[var(--ae-z-popover)] outline-none';
+const POPUP_CLASSES = cn(
+  POPUP_SURFACE_CLASSES,
+  'min-w-[10rem] overflow-y-auto p-1 overscroll-contain',
+);
 
-const POPUP_CLASSES =
-  'max-h-[var(--available-height)] min-w-[10rem] overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-1 text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] backdrop-blur-md outline-none overscroll-contain';
+const ITEM_CLASSES = cn(
+  POPUP_ITEM_BASE_CLASSES,
+  'gap-2 px-2.5 py-1.5 text-sm transition-[background-color,color] duration-100 ease-out',
+);
 
-const POPUP_ANIMATED_CLASSES =
-  'transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
+const CHOICE_ITEM_CLASSES = cn(
+  POPUP_ITEM_BASE_CLASSES,
+  'justify-between gap-3 px-2.5 py-1.5 text-sm transition-[background-color,color] duration-100 ease-out data-[checked]:font-medium data-[checked]:text-accent',
+);
 
-const ITEM_CLASSES =
-  'relative flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-ink select-none outline-none transition-[background-color,color] duration-100 ease-out data-[highlighted]:bg-accent-soft data-[highlighted]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
-
-const CHOICE_ITEM_CLASSES =
-  'relative flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm text-ink select-none outline-none transition-[background-color,color] duration-100 ease-out data-[highlighted]:bg-accent-soft data-[highlighted]:text-ink data-[checked]:font-medium data-[checked]:text-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
-
-const SEPARATOR_CLASSES = 'my-1 h-px w-full bg-border';
-
-const GROUP_LABEL_CLASSES =
-  'px-2.5 py-1.5 text-xs font-semibold leading-4 text-ink-muted select-none';
+const GROUP_LABEL_CLASSES = cn(
+  POPUP_GROUP_LABEL_BASE_CLASSES,
+  'px-2.5 leading-4 select-none',
+);
 
 const RADIO_INDICATOR_DOT_CLASSES = 'block size-1.5 rounded-full bg-accent';
 
-const INDICATOR_CUSTOM_CLASSES = 'inline-flex shrink-0 items-center justify-center text-accent';
+const INDICATOR_CUSTOM_CLASSES = cn(POPUP_ITEM_INDICATOR_CLASSES, 'justify-center');
 
 function CheckIcon() {
   return (
@@ -57,13 +67,6 @@ function CheckIcon() {
       />
     </svg>
   );
-}
-
-function mergeClassName<S>(
-  base: string,
-  className: string | ((state: S) => string | undefined) | undefined,
-): string | ((state: S) => string) {
-  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
 }
 
 function MenuRoot<Payload = unknown>({ animated = true, ...props }: MenuRootProps<Payload>) {
@@ -92,7 +95,7 @@ function MenuPositioner({ className, sideOffset = 6, ...props }: MenuPositionerP
   return (
     <BaseMenu.Positioner
       sideOffset={sideOffset}
-      className={mergeClassName(POSITIONER_CLASSES, className)}
+      className={mergeClassName(POPUP_POSITIONER_CLASSES, className)}
       {...props}
     />
   );
@@ -117,7 +120,7 @@ function MenuItem({ className, ...props }: MenuItemProps) {
 
 function MenuSeparator({ className, ...props }: MenuSeparatorProps) {
   return (
-    <BaseMenu.Separator className={mergeClassName(SEPARATOR_CLASSES, className)} {...props} />
+    <BaseMenu.Separator className={mergeClassName(POPUP_SEPARATOR_CLASSES, className)} {...props} />
   );
 }
 

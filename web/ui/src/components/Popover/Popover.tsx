@@ -1,7 +1,18 @@
 import { Popover as BasePopover } from '@base-ui/react/popover';
-import { cn } from '../../lib/cn';
+import { cn, mergeClassName } from '../../lib/cn';
 import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
+import {
+  MODAL_CLOSE_ICON_BASE_CLASSES,
+  MODAL_CLOSE_TEXT_BASE_CLASSES,
+  MODAL_DESCRIPTION_CLASSES,
+  MODAL_TITLE_CLASSES,
+} from '../../lib/styles/modalStyles';
+import {
+  POPUP_ANIMATED_CLASSES,
+  POPUP_POSITIONER_CLASSES,
+  POPUP_SURFACE_CLASSES,
+} from '../../lib/styles/popupStyles';
 
 export interface PopoverRootProps extends BasePopover.Root.Props {
   animated?: boolean;
@@ -17,20 +28,10 @@ export type PopoverDescriptionProps = BasePopover.Description.Props;
 export type PopoverCloseProps = BasePopover.Close.Props;
 export type PopoverArrowProps = BasePopover.Arrow.Props;
 
-const POSITIONER_CLASSES = 'z-[var(--ae-z-popover)] outline-none';
-
 // The popup itself scrolls (height limit includes padding/border, caller layout classes apply
 // to the content parent). Scrolling clips the arrow, so pass `max-h-none overflow-visible`
 // via className when using Popover.Arrow with short content.
-const POPUP_CLASSES =
-  'max-h-[var(--available-height)] overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] backdrop-blur-md outline-none overscroll-contain';
-
-const POPUP_ANIMATED_CLASSES =
-  'transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
-
-const TITLE_CLASSES = 'text-base font-semibold leading-6 text-ink';
-
-const DESCRIPTION_CLASSES = 'text-sm leading-5 text-ink-muted';
+const POPUP_CLASSES = cn(POPUP_SURFACE_CLASSES, 'overflow-y-auto overscroll-contain');
 
 const ARROW_CLASSES =
   'flex size-4 items-center justify-center text-surface data-[side=top]:-bottom-[11px] data-[side=bottom]:-top-[11px] data-[side=bottom]:rotate-180 data-[side=left]:-right-[11px] data-[side=left]:-rotate-90 data-[side=right]:-left-[11px] data-[side=right]:rotate-90';
@@ -44,11 +45,9 @@ function ArrowIcon() {
   );
 }
 
-const CLOSE_ICON_CLASSES =
-  'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-ink-muted transition-[background-color,color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const CLOSE_ICON_CLASSES = cn(MODAL_CLOSE_ICON_BASE_CLASSES, 'rounded-lg');
 
-const CLOSE_TEXT_CLASSES =
-  'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-border bg-surface-elevated px-4 text-sm font-medium text-ink transition-[background-color,border-color,opacity] duration-150 ease-out hover:border-accent-border hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const CLOSE_TEXT_CLASSES = cn(MODAL_CLOSE_TEXT_BASE_CLASSES, 'rounded-lg');
 
 function CloseIcon() {
   return (
@@ -62,13 +61,6 @@ function CloseIcon() {
       />
     </svg>
   );
-}
-
-function mergeClassName<S>(
-  base: string,
-  className: string | ((state: S) => string | undefined) | undefined,
-): string | ((state: S) => string) {
-  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
 }
 
 function PopoverRoot({ animated = true, ...props }: PopoverRootProps) {
@@ -97,7 +89,7 @@ function PopoverPositioner({ className, sideOffset = 8, ...props }: PopoverPosit
   return (
     <BasePopover.Positioner
       sideOffset={sideOffset}
-      className={mergeClassName(POSITIONER_CLASSES, className)}
+      className={mergeClassName(POPUP_POSITIONER_CLASSES, className)}
       {...props}
     />
   );
@@ -117,12 +109,15 @@ function PopoverPopup({ animated, className, ...props }: PopoverPopupProps) {
 }
 
 function PopoverTitle({ className, ...props }: PopoverTitleProps) {
-  return <BasePopover.Title className={mergeClassName(TITLE_CLASSES, className)} {...props} />;
+  return <BasePopover.Title className={mergeClassName(MODAL_TITLE_CLASSES, className)} {...props} />;
 }
 
 function PopoverDescription({ className, ...props }: PopoverDescriptionProps) {
   return (
-    <BasePopover.Description className={mergeClassName(DESCRIPTION_CLASSES, className)} {...props} />
+    <BasePopover.Description
+      className={mergeClassName(MODAL_DESCRIPTION_CLASSES, className)}
+      {...props}
+    />
   );
 }
 

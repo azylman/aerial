@@ -1,8 +1,22 @@
 import type { ComponentPropsWithRef } from 'react';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
-import { cn } from '../../lib/cn';
+import { cn, mergeClassName } from '../../lib/cn';
 import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
+import {
+  MODAL_BACKDROP_ANIMATED_CLASSES,
+  MODAL_BACKDROP_BASE_CLASSES,
+  MODAL_BACKDROP_DIALOG_CLASSES,
+  MODAL_BODY_CLASSES,
+  MODAL_CENTERED_POPUP_CLASSES,
+  MODAL_CLOSE_ICON_BASE_CLASSES,
+  MODAL_CLOSE_TEXT_BASE_CLASSES,
+  MODAL_DESCRIPTION_CLASSES,
+  MODAL_FOOTER_CLASSES,
+  MODAL_HEADER_BASE_CLASSES,
+  MODAL_POPUP_BASE_CLASSES,
+  MODAL_TITLE_CLASSES,
+} from '../../lib/styles/modalStyles';
 
 export type DialogSize = 'sm' | 'md' | 'lg' | 'fullscreen';
 
@@ -26,14 +40,13 @@ export type DialogTitleProps = BaseDialog.Title.Props;
 export type DialogDescriptionProps = BaseDialog.Description.Props;
 export type DialogCloseProps = BaseDialog.Close.Props;
 
-const BACKDROP_CLASSES =
-  'fixed inset-0 z-[var(--ae-z-dialog)] bg-[rgb(var(--ae-canvas-rgb)/0.65)] data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:opacity-0';
+const BACKDROP_CLASSES = cn(MODAL_BACKDROP_BASE_CLASSES, MODAL_BACKDROP_DIALOG_CLASSES);
 
-const BACKDROP_ANIMATED_CLASSES =
-  'backdrop-blur-sm transition-opacity duration-200 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
-
-const POPUP_CLASSES =
-  'fixed top-1/2 left-1/2 z-[var(--ae-z-dialog)] flex max-h-[85vh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-dialog border text-ink shadow-[var(--ae-glass-dialog-shadow)] outline-none overscroll-contain data-[open]:scale-100 data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0';
+const POPUP_CLASSES = cn(
+  MODAL_POPUP_BASE_CLASSES,
+  MODAL_CENTERED_POPUP_CLASSES,
+  'rounded-dialog shadow-[var(--ae-glass-dialog-shadow)] data-[closed]:scale-95',
+);
 
 const POPUP_SIZE_CLASSES: Record<DialogSize, string> = {
   sm: 'w-[min(420px,calc(100vw-2rem))]',
@@ -47,24 +60,14 @@ const POPUP_ANIMATED_CLASSES =
 
 const POPUP_INSTANT_CLASSES = 'border-border bg-surface transition-none';
 
-const HEADER_CLASSES =
-  'sticky top-0 z-10 flex shrink-0 items-start justify-between gap-4 border-b border-[var(--ae-glass-dialog-border)] bg-transparent px-5 py-4';
+const HEADER_CLASSES = cn(
+  MODAL_HEADER_BASE_CLASSES,
+  'sticky top-0 z-10 items-start border-[var(--ae-glass-dialog-border)] bg-transparent',
+);
 
-const BODY_CLASSES =
-  'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 text-sm leading-6 text-ink';
+const CLOSE_ICON_CLASSES = cn(MODAL_CLOSE_ICON_BASE_CLASSES, 'rounded-full');
 
-const FOOTER_CLASSES =
-  'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface px-5 py-3.5';
-
-const TITLE_CLASSES = 'text-base font-semibold leading-6 text-ink';
-
-const DESCRIPTION_CLASSES = 'text-sm leading-5 text-ink-muted';
-
-const CLOSE_ICON_CLASSES =
-  'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-transparent text-ink-muted transition-[background-color,color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
-
-const CLOSE_TEXT_CLASSES =
-  'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-border bg-surface-elevated px-4 text-sm font-medium text-ink transition-[background-color,border-color,opacity] duration-150 ease-out hover:border-accent-border hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const CLOSE_TEXT_CLASSES = cn(MODAL_CLOSE_TEXT_BASE_CLASSES, 'rounded-full');
 
 function CloseIcon() {
   return (
@@ -78,13 +81,6 @@ function CloseIcon() {
       />
     </svg>
   );
-}
-
-function mergeClassName<S>(
-  base: string,
-  className: string | ((state: S) => string | undefined) | undefined,
-): string | ((state: S) => string) {
-  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
 }
 
 function DialogRoot({ animated = true, ...props }: DialogRootProps) {
@@ -111,7 +107,7 @@ function DialogPortal({ container, ...props }: DialogPortalProps) {
 
 function DialogBackdrop({ animated, className, ...props }: DialogBackdropProps) {
   const isAnimated = useOverlayAnimated(animated);
-  const baseClasses = cn(BACKDROP_CLASSES, isAnimated ? BACKDROP_ANIMATED_CLASSES : 'transition-none');
+  const baseClasses = cn(BACKDROP_CLASSES, isAnimated ? MODAL_BACKDROP_ANIMATED_CLASSES : 'transition-none');
   return (
     <BaseDialog.Backdrop
       data-animated={isAnimated ? undefined : 'false'}
@@ -157,7 +153,7 @@ function DialogHeader({ className, children, ...props }: DialogHeaderProps) {
 
 function DialogBody({ className, children, ...props }: DialogBodyProps) {
   return (
-    <div className={cn(BODY_CLASSES, className)} {...props}>
+    <div className={cn(MODAL_BODY_CLASSES, className)} {...props}>
       {children}
     </div>
   );
@@ -165,19 +161,22 @@ function DialogBody({ className, children, ...props }: DialogBodyProps) {
 
 function DialogFooter({ className, children, ...props }: DialogFooterProps) {
   return (
-    <div className={cn(FOOTER_CLASSES, className)} {...props}>
+    <div className={cn(MODAL_FOOTER_CLASSES, className)} {...props}>
       {children}
     </div>
   );
 }
 
 function DialogTitle({ className, ...props }: DialogTitleProps) {
-  return <BaseDialog.Title className={mergeClassName(TITLE_CLASSES, className)} {...props} />;
+  return <BaseDialog.Title className={mergeClassName(MODAL_TITLE_CLASSES, className)} {...props} />;
 }
 
 function DialogDescription({ className, ...props }: DialogDescriptionProps) {
   return (
-    <BaseDialog.Description className={mergeClassName(DESCRIPTION_CLASSES, className)} {...props} />
+    <BaseDialog.Description
+      className={mergeClassName(MODAL_DESCRIPTION_CLASSES, className)}
+      {...props}
+    />
   );
 }
 

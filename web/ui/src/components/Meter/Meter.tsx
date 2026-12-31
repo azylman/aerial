@@ -1,6 +1,18 @@
 import { createContext, useContext } from 'react';
 import { Meter as BaseMeter } from '@base-ui/react/meter';
-import { cn } from '../../lib/cn';
+import { cn, mergeClassName } from '../../lib/cn';
+import {
+  BAR_INDICATOR_SHEEN_CLASSES,
+  BAR_INDICATOR_TRANSITION_CLASSES,
+  BAR_LABEL_BASE_CLASSES,
+  BAR_ROOT_STACK_CLASSES,
+  BAR_TEXT_SIZE_CLASSES,
+  BAR_TONE_BG_CLASSES,
+  BAR_TRACK_BASE_CLASSES,
+  BAR_TRACK_SIZE_CLASSES,
+  BAR_TRACK_WELL_CLASSES,
+  BAR_VALUE_BASE_CLASSES,
+} from '../../lib/styles/barStyles';
 
 export type MeterSize = 'sm' | 'md';
 export type MeterTone = 'accent' | 'ok' | 'warn' | 'danger';
@@ -25,42 +37,13 @@ export interface MeterIndicatorProps extends BaseMeter.Indicator.Props {
 }
 export type MeterValueProps = BaseMeter.Value.Props;
 
-const ROOT_CLASSES = 'flex w-full min-w-0 flex-col gap-1.5';
+const TRACK_BASE_CLASSES = cn(BAR_TRACK_BASE_CLASSES, BAR_TRACK_WELL_CLASSES, 'overflow-hidden');
 
-const LABEL_SIZE_CLASSES: Record<MeterSize, string> = {
-  sm: 'text-xs',
-  md: 'text-sm',
-};
-
-const VALUE_SIZE_CLASSES: Record<MeterSize, string> = {
-  sm: 'text-xs',
-  md: 'text-sm',
-};
-
-const TRACK_BASE_CLASSES =
-  'relative w-full overflow-hidden rounded-full border border-[var(--ae-control-well-border)] bg-[var(--ae-control-well-bg)] shadow-[var(--ae-control-well-shadow)]';
-
-const TRACK_SIZE_CLASSES: Record<MeterSize, string> = {
-  sm: 'h-1.5',
-  md: 'h-2.5',
-};
-
-const INDICATOR_BASE_CLASSES =
-  'h-full rounded-full bg-[image:var(--ae-control-fill-sheen)] shadow-[var(--ae-control-fill-rim)] transition-[width,background-color] duration-200 ease-out motion-reduce:transition-none';
-
-const INDICATOR_TONE_CLASSES: Record<MeterTone, string> = {
-  accent: 'bg-accent',
-  ok: 'bg-ok',
-  warn: 'bg-warn',
-  danger: 'bg-danger',
-};
-
-function mergeClassName<S>(
-  base: string,
-  className: string | ((state: S) => string | undefined) | undefined,
-): string | ((state: S) => string) {
-  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
-}
+const INDICATOR_BASE_CLASSES = cn(
+  BAR_INDICATOR_SHEEN_CLASSES,
+  BAR_INDICATOR_TRANSITION_CLASSES,
+  'h-full shadow-[var(--ae-control-fill-rim)]',
+);
 
 function MeterRoot({
   size = 'md',
@@ -73,7 +56,7 @@ function MeterRoot({
       <BaseMeter.Root
         data-size={size}
         data-tone={tone}
-        className={mergeClassName(ROOT_CLASSES, className)}
+        className={mergeClassName(BAR_ROOT_STACK_CLASSES, className)}
         {...props}
       />
     </MeterContext.Provider>
@@ -82,20 +65,20 @@ function MeterRoot({
 
 function MeterLabel({ className, ...props }: MeterLabelProps) {
   const { size } = useContext(MeterContext);
-  const baseClasses = cn('font-medium text-ink', LABEL_SIZE_CLASSES[size]);
+  const baseClasses = cn(BAR_LABEL_BASE_CLASSES, BAR_TEXT_SIZE_CLASSES[size]);
   return <BaseMeter.Label className={mergeClassName(baseClasses, className)} {...props} />;
 }
 
 function MeterValue({ className, ...props }: MeterValueProps) {
   const { size } = useContext(MeterContext);
-  const baseClasses = cn('tabular-nums text-ink-muted', VALUE_SIZE_CLASSES[size]);
+  const baseClasses = cn(BAR_VALUE_BASE_CLASSES, BAR_TEXT_SIZE_CLASSES[size]);
   return <BaseMeter.Value className={mergeClassName(baseClasses, className)} {...props} />;
 }
 
 function MeterTrack({ size, className, ...props }: MeterTrackProps) {
   const { size: inheritedSize } = useContext(MeterContext);
   const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(TRACK_BASE_CLASSES, TRACK_SIZE_CLASSES[resolvedSize]);
+  const baseClasses = cn(TRACK_BASE_CLASSES, BAR_TRACK_SIZE_CLASSES[resolvedSize]);
   return (
     <BaseMeter.Track
       data-size={resolvedSize}
@@ -108,7 +91,7 @@ function MeterTrack({ size, className, ...props }: MeterTrackProps) {
 function MeterIndicator({ tone, className, ...props }: MeterIndicatorProps) {
   const { tone: inheritedTone } = useContext(MeterContext);
   const resolvedTone = tone ?? inheritedTone;
-  const baseClasses = cn(INDICATOR_BASE_CLASSES, INDICATOR_TONE_CLASSES[resolvedTone]);
+  const baseClasses = cn(INDICATOR_BASE_CLASSES, BAR_TONE_BG_CLASSES[resolvedTone]);
   return (
     <BaseMeter.Indicator
       data-tone={resolvedTone}
