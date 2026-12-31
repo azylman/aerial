@@ -1026,15 +1026,15 @@ describe('EnginesStep', () => {
 
     const openLink = screen.getByRole('link', { name: 'Open Sign-In Page ↗' });
     const submitBtn = screen.getByRole('button', { name: 'Submit Code' }) as HTMLButtonElement;
-    expect(openLink.className).toContain('btn-primary');
-    expect(submitBtn.className).toContain('btn-secondary');
+    expect(openLink.getAttribute('data-variant')).toBe('primary');
+    expect(submitBtn.getAttribute('data-variant')).toBe('secondary');
     expect(submitBtn.disabled).toBe(true);
 
     // Clicking Open Sign-In Page promotes Step 2 and demotes Step 1 button
     openLink.addEventListener('click', (e) => e.preventDefault());
     fireEvent.click(openLink);
-    expect(openLink.className).toContain('btn-secondary');
-    expect(submitBtn.className).toContain('btn-primary');
+    expect(openLink.getAttribute('data-variant')).toBe('secondary');
+    expect(submitBtn.getAttribute('data-variant')).toBe('primary');
     expect(screen.getByText('✓')).toBeTruthy();
 
     // Returning focus to the window focuses the authorization code input

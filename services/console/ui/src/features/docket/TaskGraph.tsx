@@ -1,4 +1,4 @@
-import { cn } from '@aerial/ui';
+import { Card, cn } from '@aerial/ui';
 import type { DocketTaskDTO, DocketTaskSummaryDTO } from '../../api/types';
 import { type GraphGroup, graphGroups } from './model';
 import { openTask, StatusChip } from './TaskCard';
@@ -17,15 +17,21 @@ const NODE_BASE =
 
 function GraphNode({ node, isRelated }: { readonly node: DocketTaskSummaryDTO; readonly isRelated: boolean }) {
   return (
-    <button
-      type="button"
+    <Card
+      variant="inset"
+      padding="xs"
+      interactive
+      render={
+        <button
+          type="button"
+          data-task-id={node.id}
+          onClick={() => openTask(node.id)}
+        />
+      }
       className={cn(
-        NODE_BASE,
-        'cursor-pointer hover:border-accent-border focus-visible:border-accent-border focus-visible:outline-none',
+        'docket-node flex w-full flex-row flex-wrap items-center gap-x-2 gap-y-1.5',
         isRelated && 'min-[720px]:w-auto',
       )}
-      data-task-id={node.id}
-      onClick={() => openTask(node.id)}
     >
       <span className="docket-node-id font-mono text-xs text-accent tabular-nums">
         #{node.id}
@@ -34,7 +40,7 @@ function GraphNode({ node, isRelated }: { readonly node: DocketTaskSummaryDTO; r
         {node.title || 'Untitled task'}
       </span>
       <StatusChip status={node.status} />
-    </button>
+    </Card>
   );
 }
 

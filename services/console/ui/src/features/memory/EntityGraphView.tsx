@@ -210,18 +210,19 @@ export default function EntityGraphView() {
       ) : null}
 
       {phase === 'error' ? (
-        <div
-          className="col-span-full rounded-xl border border-danger bg-danger-soft px-6 py-10 text-center"
+        <Banner
+          tone="danger"
           role="alert"
+          title="Unable to reach entity graph"
+          action={
+            <Button variant="secondary" size="sm" onClick={refresh}>
+              Retry
+            </Button>
+          }
+          className="col-span-full"
         >
-          <h3 className="mb-2 font-sans text-xl font-bold tracking-wide text-danger">
-            Unable to reach entity graph
-          </h3>
-          <p className="mb-6 text-sm text-ink-muted">{error ?? 'Unknown error'}</p>
-          <Button variant="secondary" size="sm" className="mx-auto" onClick={refresh}>
-            Retry
-          </Button>
-        </div>
+          {error ?? 'Unknown error'}
+        </Banner>
       ) : null}
 
       {phase === 'empty' ? (

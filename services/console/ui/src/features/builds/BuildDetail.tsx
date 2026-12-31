@@ -1,4 +1,6 @@
-import { Badge, type BadgeTone, Button, Card, cn, Collapsible, StatusDot } from '@aerial/ui';
+import { Badge, type BadgeTone, Button, Card, type CardProps, cn, Collapsible, StatusDot, type StatusDotTone } from '@aerial/ui';
+
+type CardTone = NonNullable<CardProps['tone']>;
 import { memo, useMemo } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -32,24 +34,28 @@ const EDGE_PATH_CLASS: Readonly<Record<DagEdgeTone, string>> = {
   pending: 'stroke-ink-muted stroke-2',
 };
 
-const NODE_DONE = {
-  card: 'border-ok-border border-l-ok bg-ok-soft text-ink',
-  port: 'border-ok',
+const NODE_DONE: { readonly tone: CardTone; readonly port: StatusDotTone; readonly surface: 'default' | 'soft' } = {
+  tone: 'ok',
+  port: 'ok',
+  surface: 'soft',
 };
-const NODE_RUN = {
-  card: 'border-info-border border-l-info bg-info-soft text-ink',
-  port: 'border-info',
+const NODE_RUN: { readonly tone: CardTone; readonly port: StatusDotTone; readonly surface: 'default' | 'soft' } = {
+  tone: 'info',
+  port: 'info',
+  surface: 'soft',
 };
-const NODE_FAIL = {
-  card: 'border-danger-border border-l-danger bg-danger-soft text-ink',
-  port: 'border-danger',
+const NODE_FAIL: { readonly tone: CardTone; readonly port: StatusDotTone; readonly surface: 'default' | 'soft' } = {
+  tone: 'danger',
+  port: 'danger',
+  surface: 'soft',
 };
-const NODE_PEND = {
-  card: 'border-border border-l-ink-muted bg-surface-elevated text-ink-muted',
-  port: 'border-ink-muted',
+const NODE_PEND: { readonly tone: CardTone; readonly port: StatusDotTone; readonly surface: 'default' | 'soft' } = {
+  tone: 'default',
+  port: 'neutral',
+  surface: 'default',
 };
 
-const NODE_STYLE_MAP: Readonly<Record<string, { readonly card: string; readonly port: string }>> = {
+const NODE_STYLE_MAP: Readonly<Record<string, { readonly tone: CardTone; readonly port: StatusDotTone; readonly surface: 'default' | 'soft' }>> = {
   completed: NODE_DONE,
   merged: NODE_DONE,
   running: NODE_RUN,
@@ -113,123 +119,145 @@ export function BuildDagGraph({
   if (dag.ranks.length === 0) return null;
 
   return (
-    <div className="build-dag-viewport mt-2 mb-3 w-full overflow-auto rounded-lg border border-border bg-canvas py-[0.35rem] [-webkit-overflow-scrolling:touch]">
-      <div
-        className="build-dag-graph relative mx-auto w-full shrink-0"
-        style={{
-          width: `${dag.width}px`,
-          minWidth: `${dag.width}px`,
-          height: `${dag.height}px`,
-        }}
-      >
-        {dag.edges.length > 0 ? (
+    <Card variant="recessed" padding="none" className="build-dag-viewport mt-2 mb-3 w-full">
+      <div className="w-full overflow-auto [-webkit-overflow-scrolling:touch]">
+        <div className="relative min-w-full w-fit py-[0.35rem]">
           <svg
-            className="build-dag-edges pointer-events-none absolute top-0 left-0 z-[1] h-full w-full overflow-visible"
-            viewBox={`0 0 ${dag.width} ${dag.height}`}
-            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 h-full w-full"
             aria-hidden="true"
           >
             <defs>
-              {EDGE_TONES.map((tone) => (
-                <marker
-                  key={tone}
-                  id={`dag-arrow-${tone}`}
-                  viewBox="0 0 10 10"
-                  refX="7"
-                  refY="5"
-                  markerUnits="userSpaceOnUse"
-                  markerWidth="8"
-                  markerHeight="8"
-                  orient="auto-start-reverse"
-                >
-                  <path
-                    d="M 0 1.5 L 8 5 L 0 8.5 z"
-                    className={cn(`build-dag-arrow arrow-${tone}`, EDGE_ARROW_FILL_CLASS[tone])}
-                  />
-                </marker>
-              ))}
+              <pattern id={`dag-grid-${buildId}`} width="16" height="16" patternUnits="userSpaceOnUse">
+                <circle cx="8" cy="8" r="1" className="fill-border" />
+              </pattern>
             </defs>
-            {dag.edges.map((edge) => (
-              <path
-                key={`${edge.fromId}->${edge.toId}`}
-                className={cn(`build-dag-edge edge-${edge.tone}`, 'fill-none', EDGE_PATH_CLASS[edge.tone])}
-                d={edge.path}
-                vectorEffect="non-scaling-stroke"
-                markerEnd={`url(#dag-arrow-${edge.tone})`}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeDasharray={edge.tone === 'pending' ? '4 3' : undefined}
-              />
-            ))}
+            <rect width="100%" height="100%" fill={`url(#dag-grid-${buildId})`} />
           </svg>
-        ) : null}
-        {dag.ranks.map((rankNodes, rankIdx) => (
-          <div key={rankIdx} className="build-dag-rank contents" data-rank={rankIdx}>
-            {rankNodes.map((node) => {
-              const isActive =
-                activeChunkId !== undefined &&
-                (activeChunkId === node.chunk.id || activeChunkId === String(node.number));
-              const statusRaw = (node.chunk.status || 'pending').toLowerCase();
-              const nodeColors = NODE_STYLE_MAP[statusRaw] ?? NODE_PEND;
-              const titleText = node.chunk.title || `Chunk ${node.number}`;
-              const leftPct = ((node.x - node.width / 2) / dag.width) * 100;
-              const widthPct = (node.width / dag.width) * 100;
-              return (
-                <button
-                  key={node.chunk.id}
-                  type="button"
-                  className={cn(
-                    'build-dag-node',
-                    `node-status-${statusRaw}`,
-                    isActive && 'active',
-                    'absolute z-[2] flex cursor-pointer flex-col items-stretch justify-center rounded-lg border border-l-4 px-2.5 py-1.5 text-left font-sans transition-[border-color,box-shadow,transform,background-color] duration-[180ms] ease-out hover:-translate-y-px hover:border-accent hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0',
-                    nodeColors.card,
-                    isActive
-                      ? 'border-accent ring-2 ring-accent-ring'
-                      : 'shadow-sm',
-                  )}
-                  data-chunk-id={node.chunk.id}
-                  data-chunk-index={node.number}
-                  title={titleText}
-                  aria-label={`${titleText}, chunk ${node.number}, status ${node.status.label}`}
-                  style={{
-                    left: `${leftPct}%`,
-                    top: `${node.y - Math.round(node.height / 2)}px`,
-                    width: `${widthPct}%`,
-                    height: `${node.height}px`,
-                  }}
-                  onClick={() =>
-                    useConsoleStore.getState().openDrawer({ kind: 'build', id: buildId, chunkId: node.chunk.id })
-                  }
-                >
-                  {node.dependsOn.length > 0 ? (
-                    <span
-                      className={cn(
-                        'dag-node-port port-in pointer-events-none absolute -top-1 left-1/2 size-[7px] -translate-x-1/2 rounded-full border-2 bg-surface',
-                        nodeColors.port,
-                      )}
-                      aria-hidden="true"
+          <div
+            className="build-dag-graph relative mx-auto w-full shrink-0"
+            style={{
+              width: `${dag.width}px`,
+              minWidth: `${dag.width}px`,
+              height: `${dag.height}px`,
+            }}
+          >
+            {dag.edges.length > 0 ? (
+            <svg
+              className="build-dag-edges pointer-events-none absolute top-0 left-0 z-[1] h-full w-full overflow-visible"
+              viewBox={`0 0 ${dag.width} ${dag.height}`}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <defs>
+                {EDGE_TONES.map((tone) => (
+                  <marker
+                    key={tone}
+                    id={`dag-arrow-${tone}`}
+                    viewBox="0 0 10 10"
+                    refX="7"
+                    refY="5"
+                    markerUnits="userSpaceOnUse"
+                    markerWidth="8"
+                    markerHeight="8"
+                    orient="auto-start-reverse"
+                  >
+                    <path
+                      d="M 0 1.5 L 8 5 L 0 8.5 z"
+                      className={cn(`build-dag-arrow arrow-${tone}`, EDGE_ARROW_FILL_CLASS[tone])}
                     />
-                  ) : null}
-                  <span className="chunk-title line-clamp-3 min-w-0 overflow-hidden text-xs font-semibold leading-tight whitespace-normal text-inherit [overflow-wrap:break-word]">
-                    {titleText}
-                  </span>
-                  {node.hasOutEdge ? (
-                    <span
+                  </marker>
+                ))}
+              </defs>
+              {dag.edges.map((edge) => (
+                <path
+                  key={`${edge.fromId}->${edge.toId}`}
+                  className={cn(`build-dag-edge edge-${edge.tone}`, 'fill-none', EDGE_PATH_CLASS[edge.tone])}
+                  d={edge.path}
+                  vectorEffect="non-scaling-stroke"
+                  markerEnd={`url(#dag-arrow-${edge.tone})`}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeDasharray={edge.tone === 'pending' ? '4 3' : undefined}
+                />
+              ))}
+            </svg>
+          ) : null}
+          {dag.ranks.map((rankNodes, rankIdx) => (
+            <div key={rankIdx} className="build-dag-rank contents" data-rank={rankIdx}>
+              {rankNodes.map((node) => {
+                const isActive =
+                  activeChunkId !== undefined &&
+                  (activeChunkId === node.chunk.id || activeChunkId === String(node.number));
+                const statusRaw = (node.chunk.status || 'pending').toLowerCase();
+                const nodeColors = NODE_STYLE_MAP[statusRaw] ?? NODE_PEND;
+                const titleText = node.chunk.title || `Chunk ${node.number}`;
+                const leftPct = ((node.x - node.width / 2) / dag.width) * 100;
+                const widthPct = (node.width / dag.width) * 100;
+                return (
+                  <div
+                    key={node.chunk.id}
+                    className="absolute z-[2]"
+                    style={{
+                      left: `${leftPct}%`,
+                      top: `${node.y - Math.round(node.height / 2)}px`,
+                      width: `${widthPct}%`,
+                      height: `${node.height}px`,
+                    }}
+                  >
+                    {node.dependsOn.length > 0 ? (
+                      <StatusDot
+                        tone={nodeColors.port}
+                        size="xs"
+                        className="dag-node-port port-in pointer-events-none absolute -top-1 left-1/2 z-[3] -translate-x-1/2"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    <Card
+                      interactive
+                      padding="none"
+                      tone={nodeColors.tone}
+                      surface={nodeColors.surface}
+                      selected={isActive}
                       className={cn(
-                        'dag-node-port port-out pointer-events-none absolute -bottom-1 left-1/2 size-[7px] -translate-x-1/2 rounded-full border-2 bg-surface',
-                        nodeColors.port,
+                        'build-dag-node',
+                        `node-status-${statusRaw}`,
+                        isActive && 'active',
+                        'h-full w-full items-stretch justify-center transition-[border-color,box-shadow,transform,background-color] duration-[180ms] ease-out hover:-translate-y-px motion-reduce:transition-none motion-reduce:hover:translate-y-0',
                       )}
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                </button>
-              );
-            })}
+                      render={
+                        <button
+                          type="button"
+                          data-chunk-id={node.chunk.id}
+                          data-chunk-index={node.number}
+                          title={titleText}
+                          aria-label={`${titleText}, chunk ${node.number}, status ${node.status.label}`}
+                          onClick={() =>
+                            useConsoleStore.getState().openDrawer({ kind: 'build', id: buildId, chunkId: node.chunk.id })
+                          }
+                        />
+                      }
+                    >
+                      <span className="chunk-title line-clamp-3 min-w-0 overflow-hidden px-2.5 py-1.5 text-xs font-semibold leading-tight whitespace-normal text-ink [overflow-wrap:break-word]">
+                        {titleText}
+                      </span>
+                    </Card>
+                    {node.hasOutEdge ? (
+                      <StatusDot
+                        tone={nodeColors.port}
+                        size="xs"
+                        className="dag-node-port port-out pointer-events-none absolute -bottom-1 left-1/2 z-[3] -translate-x-1/2"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
           </div>
-        ))}
+        </div>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -289,7 +317,7 @@ export const ChunkCard = memo(function ChunkCard({
       </div>
       <div className="chunk-body mt-1 flex flex-col gap-2">
         {chunk.instructions ? (
-          <div className="chunk-section rounded-md border border-border bg-surface px-2.5 py-1.5">
+          <Card variant="inset" padding="xs" className="chunk-section">
             <Collapsible.Root defaultOpen={Boolean(defaultOpen)} className="chunk-instructions-details gap-1">
               <Collapsible.Trigger className="chunk-section-label chunk-instructions-toggle flex w-full cursor-pointer items-center justify-start gap-1.5 select-none">
                 <span className="chunk-instructions-chevron inline-block transition-transform duration-200 group-data-[panel-open]:rotate-90 motion-reduce:transition-none">
@@ -307,13 +335,13 @@ export const ChunkCard = memo(function ChunkCard({
               </Collapsible.Trigger>
               <Collapsible.Panel className="overflow-visible transition-none">
                 <Card padding="sm" className="chunk-instructions-box mt-1.5">
-                  <div className="markdown-body font-sans text-sm text-ink-muted">
+                  <div className="markdown-body font-sans text-sm leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
                     <Markdown source={chunk.instructions} />
                   </div>
                 </Card>
               </Collapsible.Panel>
             </Collapsible.Root>
-          </div>
+          </Card>
         ) : null}
         {files.length > 0 ? <TagSection label="TARGET FILES" tags={files} className="chunk-tag file-tag" /> : null}
         {symbols.length > 0 ? <TagSection label="TARGET SYMBOLS" tags={symbols} className="chunk-tag symbol-tag" /> : null}
@@ -322,7 +350,7 @@ export const ChunkCard = memo(function ChunkCard({
             <span className="chunk-section-label font-mono text-xs font-bold tracking-wide text-ink-muted">
               ACCEPTANCE CRITERIA
             </span>
-            <ul className="chunk-criteria-list markdown-body ml-[1.2rem] list-disc font-sans text-xs text-ink-muted">
+            <ul className="chunk-criteria-list markdown-body ml-[1.2rem] list-disc font-sans text-xs leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
               {criteria.map((c, i) => (
                 <li key={i}>
                   <InlineMarkdown source={c} />
@@ -369,7 +397,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
           <span className="build-drawer-section-label mb-[0.35rem] block font-mono text-xs font-bold tracking-wide text-info">
             OBJECTIVE
           </span>
-          <div className="build-objective-text markdown-body font-sans text-sm leading-normal text-ink">
+          <div className="build-objective-text markdown-body font-sans text-sm leading-relaxed text-ink [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
             <Markdown source={build.objective || 'No objective provided'} />
           </div>
         </div>
@@ -378,9 +406,11 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
             <span className="build-drawer-section-label mb-[0.35rem] block font-mono text-xs font-bold tracking-wide text-info">
               SHARED BUILD CONTEXT
             </span>
-            <div className="build-context-box markdown-body max-h-[240px] overflow-y-auto rounded-md border border-border bg-surface-elevated px-3 py-2.5 font-sans text-sm text-ink-muted">
-              <Markdown source={build.shared_context} />
-            </div>
+            <Card variant="inset" padding="xs" className="build-context-box">
+              <div className="markdown-body max-h-[240px] overflow-y-auto font-sans text-sm leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
+                <Markdown source={build.shared_context} />
+              </div>
+            </Card>
           </div>
         ) : null}
         <div className="build-drawer-progress-bar mt-4 mb-6">

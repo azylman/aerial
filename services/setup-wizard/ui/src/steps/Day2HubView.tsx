@@ -242,16 +242,21 @@ export function Day2HubView() {
           </p>
         </div>
 
-        <Card variant="inset" padding="none">
-          {cards.map((card, index) => (
-            <button
+        <div className="flex flex-col gap-2">
+          {cards.map((card) => (
+            <Card
               key={card.id}
-              type="button"
-              className={`group flex w-full cursor-pointer appearance-none items-center gap-3.5 rounded-none border-0 bg-transparent px-4 py-3.5 text-left text-ink transition-[background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-accent-soft active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100 ${
-                index > 0 ? 'border-t border-border' : ''
-              }`}
+              interactive
+              variant="inset"
+              padding="sm"
+              className="group w-full flex-row items-center gap-3.5"
               data-configured={card.configured ? 'true' : 'false'}
-              onClick={() => openStepFromHub(card.targetStep)}
+              render={
+                <button
+                  type="button"
+                  onClick={() => openStepFromHub(card.targetStep)}
+                />
+              }
             >
               <span
                 className={`grid size-10 shrink-0 place-items-center rounded-xl border ${TONE_ICON_CLASSES[card.tone]}`}
@@ -279,9 +284,9 @@ export function Day2HubView() {
                   {CHEVRON_ICON}
                 </span>
               </span>
-            </button>
+            </Card>
           ))}
-        </Card>
+        </div>
       </Card>
     </section>
   );

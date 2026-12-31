@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, EmptyState } from '@aerial/ui';
+import { Badge, type BadgeTone, Button, EmptyState } from '@aerial/ui';
 import { memo } from 'react';
 import type { EntityGraphNode } from '../../api/types';
 import { type EntityNeighborhood, normalizeEntityKind } from './graphLayout';
@@ -26,9 +26,6 @@ const INSPECTOR_CLASS =
 
 const SECTION_TITLE_CLASS =
   'entity-inspector-section-title m-0 text-xs font-extrabold uppercase tracking-wider text-ink-muted tabular-nums';
-
-const NEIGHBOR_BTN_CLASS =
-  'entity-neighbor-btn cursor-pointer appearance-none rounded-md border border-accent-border bg-accent-soft px-[0.55rem] py-[0.18rem] text-xs font-bold text-ink transition-[opacity,transform,border-color] duration-150 ease-out hover:border-accent motion-reduce:transition-none';
 
 export const EntityInspector = memo(function EntityInspector({
   entity,
@@ -117,13 +114,14 @@ export const EntityInspector = memo(function EntityInspector({
                   <Badge tone="info" size="sm" className="entity-relation-tag">
                     {edge.relation}
                   </Badge>
-                  <button
-                    type="button"
-                    className={NEIGHBOR_BTN_CLASS}
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    className="entity-neighbor-btn"
                     onClick={() => onNavigateEntity(edge.target_entity_id)}
                   >
                     {edge.target_name || `Entity #${edge.target_entity_id}`}
-                  </button>
+                  </Button>
                 </div>
                 {edge.notes !== '' ? (
                   <p className="entity-relation-notes m-0 text-xs leading-snug text-ink-muted">{edge.notes}</p>
@@ -146,13 +144,14 @@ export const EntityInspector = memo(function EntityInspector({
                 className="entity-relation-item flex flex-col gap-[0.3rem] rounded-lg border border-border bg-surface-elevated px-[0.7rem] py-[0.55rem]"
               >
                 <div className="entity-relation-row flex flex-wrap items-center gap-[0.4rem]">
-                  <button
-                    type="button"
-                    className={NEIGHBOR_BTN_CLASS}
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    className="entity-neighbor-btn"
                     onClick={() => onNavigateEntity(edge.source_entity_id)}
                   >
                     {edge.source_name || `Entity #${edge.source_entity_id}`}
-                  </button>
+                  </Button>
                   <Badge tone="info" size="sm" className="entity-relation-tag">
                     {edge.relation}
                   </Badge>

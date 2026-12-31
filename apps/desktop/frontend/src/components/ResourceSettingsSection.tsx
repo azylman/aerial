@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Card, Field, IconBadge, Slider, Spinner, Toggle, ToggleGroup, cn } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 import type { BuildConcurrencySettings, ResourceLimits } from '../types';
@@ -70,18 +70,47 @@ function buildSliderTicks(
   return ticks;
 }
 
-function buildZoneTrackStyle(
+interface ZoneTrackWidths {
+  readonly okPct: number;
+  readonly accentPct: number;
+  readonly infoPct: number;
+}
+
+function buildZoneTrackWidths(
   min: number,
   max: number,
   lightDevStop: number,
   heavyStop: number,
-): CSSProperties {
-  const z1 = `${clampPct(lightDevStop, min, max).toFixed(2)}%`;
-  const z2 = `${clampPct(heavyStop, min, max).toFixed(2)}%`;
+): ZoneTrackWidths {
+  const z1 = clampPct(lightDevStop, min, max);
+  const z2 = Math.max(z1, clampPct(heavyStop, min, max));
   return {
-    '--zone-warn-pct': z1,
-    '--zone-danger-pct': z2,
-  } as CSSProperties;
+    okPct: z1,
+    accentPct: z2 - z1,
+    infoPct: 100 - z2,
+  };
+}
+
+function ResourceZoneTrack({ widths }: { readonly widths: ZoneTrackWidths }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 top-1/2 flex h-1.5 -translate-y-1/2 overflow-hidden rounded-full border border-border"
+    >
+      {widths.okPct > 0 ? (
+        <span className="h-full bg-ok-soft" style={{ width: `${widths.okPct.toFixed(2)}%` }} />
+      ) : null}
+      {widths.accentPct > 0 ? (
+        <span
+          className="h-full bg-accent-soft"
+          style={{ width: `${widths.accentPct.toFixed(2)}%` }}
+        />
+      ) : null}
+      {widths.infoPct > 0 ? (
+        <span className="h-full bg-info-soft" style={{ width: `${widths.infoPct.toFixed(2)}%` }} />
+      ) : null}
+    </div>
+  );
 }
 
 const PERFORMANCE_ICON = (
@@ -184,8 +213,8 @@ export function ResourceSettingsSection({
   const cpuSliderMax = Math.max(limits.min_cpus + 1, limits.max_cpus);
   const memSliderMax = Math.max(limits.min_memory_gib + 1, limits.max_memory_gib);
 
-  const cpuZoneStyle = buildZoneTrackStyle(limits.min_cpus, limits.max_cpus, 4, 8);
-  const memZoneStyle = buildZoneTrackStyle(limits.min_memory_gib, limits.max_memory_gib, 12, 24);
+  const cpuZoneWidths = buildZoneTrackWidths(limits.min_cpus, limits.max_cpus, 4, 8);
+  const memZoneWidths = buildZoneTrackWidths(limits.min_memory_gib, limits.max_memory_gib, 12, 24);
 
   const cpuTicks = buildSliderTicks(limits.min_cpus, limits.max_cpus, CPU_TIER_STOPS, (v) => `${v}`);
   const memTicks = buildSliderTicks(
@@ -367,11 +396,7 @@ export function ResourceSettingsSection({
                   </Slider.Value>
                 </div>
                 <Slider.Control>
-                  <div
-                    aria-hidden="true"
-                    className="resource-zone-track pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full"
-                    style={cpuZoneStyle}
-                  />
+                  <ResourceZoneTrack widths={cpuZoneWidths} />
                   <Slider.Track variant="transparent">
                     <Slider.Indicator />
                     {cpuPips.map((pip) => (
@@ -431,11 +456,7 @@ export function ResourceSettingsSection({
                   </Slider.Value>
                 </div>
                 <Slider.Control>
-                  <div
-                    aria-hidden="true"
-                    className="resource-zone-track pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full"
-                    style={memZoneStyle}
-                  />
+                  <ResourceZoneTrack widths={memZoneWidths} />
                   <Slider.Track variant="transparent">
                     <Slider.Indicator />
                     {memPips.map((pip) => (

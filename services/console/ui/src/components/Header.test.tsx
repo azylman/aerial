@@ -175,7 +175,7 @@ describe('Header', () => {
     });
     expect(badges()).toEqual({ Overview: null, Tasks: '2', Schedules: '40', Memory: '150', Builds: '5', Docket: null });
     const score = screen.getByText('3 / 4 Healthy');
-    expect(score.classList.contains('text-warn')).toBe(true);
+    expect(score.closest('.permet-gauge')?.getAttribute('data-tone')).toBe('warn');
   });
 
   it('clicking a tab navigates through the store', () => {
@@ -258,7 +258,8 @@ const isolationRows: IsolationRow[] = [
     name: 'ui slice: only the two affected tab buttons re-render, never the header shell',
     update: () => useConsoleStore.getState().setActiveTab('memory'),
     wantIcons: ['bolt:14', 'brain:14'],
-    wantCommits: 1,
+    // Base UI Tabs.Indicator re-measures the active tab in a second commit after the state update.
+    wantCommits: 2,
   },
   {
     name: 'drawer slice: nothing in the header renders',

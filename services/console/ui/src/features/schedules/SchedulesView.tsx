@@ -223,40 +223,44 @@ const ActiveBadge = memo(function ActiveBadge() {
 
 function SchedulesSkeleton() {
   return [0, 1, 2, 3].map((i) => (
-    <div
+    <Card
       key={i}
+      variant="recessed"
+      padding="md"
       aria-busy="true"
-      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-border bg-surface p-5 backdrop-blur-md after:absolute after:inset-0 after:-translate-x-full after:bg-gradient-to-r after:from-transparent after:via-surface-muted after:to-transparent after:content-['']"
+      className="fact-card-skeleton relative"
     >
-      <Skeleton variant="line" className="h-[18px] w-[40%]" />
-      <Skeleton variant="block" className="my-3 h-[60px] w-full" />
-      <Skeleton variant="line" className="h-[14px] w-[50%]" />
-    </div>
+      <div className="relative flex h-[180px] flex-col justify-between overflow-hidden after:absolute after:inset-0 after:-translate-x-full after:bg-gradient-to-r after:from-transparent after:via-surface-muted after:to-transparent after:content-[''] motion-ready:after:animate-[skeleton-shimmer_1.8s_infinite]">
+        <Skeleton variant="line" className="h-[18px] w-[40%]" />
+        <Skeleton variant="block" className="my-3 h-[60px] w-full" />
+        <Skeleton variant="line" className="h-[14px] w-[50%]" />
+      </div>
+    </Card>
   ));
 }
 
 function SchedulesError({ message, onRetry }: { readonly message: string; readonly onRetry: () => void }) {
   return (
-    <div
+    <Banner
+      tone="danger"
       role="alert"
-      className="col-span-full rounded-xl border border-danger bg-danger-soft px-6 py-10 text-center shadow-sm"
+      title={
+        <>
+          <Glyph name="bolt" /> Unable to reach scheduler
+        </>
+      }
+      action={
+        <Button variant="secondary" size="sm" onClick={onRetry}>
+          <span className="inline-flex items-center">
+            <Icon name="bolt" />
+          </span>{' '}
+          Retry
+        </Button>
+      }
+      className="col-span-full"
     >
-      <h3 className="mb-2 font-sans text-xl tracking-wide text-danger">
-        <Glyph name="bolt" /> Unable to reach scheduler
-      </h3>
-      <p className="mb-6 text-sm text-ink-muted">{message}</p>
-      <Button
-        variant="secondary"
-        size="sm"
-        className="mx-auto"
-        onClick={onRetry}
-      >
-        <span className="inline-flex items-center">
-          <Icon name="bolt" />
-        </span>{' '}
-        Retry
-      </Button>
-    </div>
+      <p>{message}</p>
+    </Banner>
   );
 }
 

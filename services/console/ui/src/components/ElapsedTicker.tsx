@@ -1,4 +1,4 @@
-import { StatusDot } from '@aerial/ui';
+import { Badge } from '@aerial/ui';
 import { memo } from 'react';
 import { useLiveNow } from '../hooks/useLiveNow';
 import { formatElapsedTicker, parseValidTimestampMs } from '../lib/formatters';
@@ -27,9 +27,14 @@ export const ElapsedTicker = memo(function ElapsedTicker({ startedAt }: { readon
 /** The pulsing timer pill shared by running tasks and in-flight deploys. */
 export const TimerBadge = memo(function TimerBadge({ startedAt }: { readonly startedAt: string }) {
   return (
-    <div className="deploy-timer-badge inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-muted px-2 py-[3px] text-xs text-ink">
-      <StatusDot tone="accent" size="xs" pulse />
+    <Badge
+      tone="neutral"
+      size="sm"
+      shape="square"
+      dot="pulse"
+      className="deploy-timer-badge"
+    >
       <ElapsedTicker startedAt={startedAt} />
-    </div>
+    </Badge>
   );
 });

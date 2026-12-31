@@ -218,7 +218,7 @@ export function App() {
           <Suspense fallback={null}>
             <div
               key={activeView === 'hub' ? 'hub' : displayedStep}
-              className="step-transition-stage"
+              className="w-full animate-[step-enter-forward_220ms_cubic-bezier(0.22,1,0.36,1)_both] data-[direction=backward]:animate-[step-enter-backward_220ms_cubic-bezier(0.22,1,0.36,1)_both] motion-reduce:animate-none"
               data-direction={navigationDirection}
             >
               {activeView === 'hub' ? <Day2HubView /> : renderStep(displayedStep)}

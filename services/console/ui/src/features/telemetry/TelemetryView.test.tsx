@@ -162,20 +162,16 @@ describe('service card render isolation', () => {
 });
 
 describe('opening the service drawer', () => {
-  it.each([
-    { name: 'click', key: null, want: { kind: 'service', name: 'aerial-vision' } },
-    { name: 'Enter', key: 'Enter', want: { kind: 'service', name: 'aerial-vision' } },
-    { name: 'Space', key: ' ', want: { kind: 'service', name: 'aerial-vision' } },
-    { name: 'other key', key: 'a', want: { kind: 'closed' } },
-  ])('card $name', ({ key, want }) => {
+  it('card click opens the service drawer', () => {
     render(<ServicesGrid />);
     seed(cluster());
     const card = screen.getByRole('button', { name: 'aerial-vision diagnostics' });
+    expect(card.tagName).toBe('BUTTON');
+    expect(card.getAttribute('type')).toBe('button');
     act(() => {
-      if (key === null) fireEvent.click(card);
-      else fireEvent.keyDown(card, { key });
+      fireEvent.click(card);
     });
-    expect(useConsoleStore.getState().drawer).toEqual(want);
+    expect(useConsoleStore.getState().drawer).toEqual({ kind: 'service', name: 'aerial-vision' });
   });
 
   it.each([
@@ -295,18 +291,46 @@ describe('Deployments', () => {
   });
 
   it.each([
-    { name: 'container chip click', chip: 'aerial-console', event: 'click', want: { kind: 'service', name: 'aerial-console' } },
-    { name: 'container chip Enter', chip: 'aerial-console', event: 'enter', want: { kind: 'service', name: 'aerial-console' } },
-    { name: 'chip without a service', chip: 'lint (31s)', event: 'click', want: { kind: 'closed' } },
-  ])('$name', ({ chip, event, want }) => {
+    { name: 'container chip click', chip: 'aerial-console', want: { kind: 'service', name: 'aerial-console' } },
+    { name: 'chip without a service', chip: 'lint (31s)', want: { kind: 'closed' } },
+  ])('$name', ({ chip, want }) => {
     render(<Deployments />);
     seed(cluster());
     const el = screen.getByRole('button', { name: chip });
+    expect(el.tagName).toBe('BUTTON');
+    expect(el.getAttribute('type')).toBe('button');
     act(() => {
-      if (event === 'click') fireEvent.click(el);
-      else fireEvent.keyDown(el, { key: 'Enter' });
+      fireEvent.click(el);
     });
     expect(useConsoleStore.getState().drawer).toEqual(want);
+  });
+
+  it('assigns semantic status tones and expanded touch target to matrix chips', () => {
+    render(<Deployments />);
+    seed(cluster({
+      deployments: [{
+        id: 'dep-tones',
+        service: 'console',
+        commit: 'a1b2c3d',
+        stage: 'failed',
+        progress: 40,
+        started_at: '2026-11-08T11:57:00Z',
+        steps: [{ name: 'CI Build & GHCR', icon: '⚙️', status: 'failed' }],
+        matrix_jobs: [
+          { name: 'test-done', type: 'ci', status: 'completed' },
+          { name: 'test-run', type: 'ci', status: 'active' },
+          { name: 'test-queue', type: 'ci', status: 'queued' },
+          { name: 'test-fail', type: 'ci', status: 'failed' },
+        ],
+      }],
+    }));
+    const chips = ['test-done', 'test-run', 'test-queue', 'test-fail'].map((name) =>
+      screen.getByRole('button', { name }),
+    );
+    expect(chips.map((el) => el.getAttribute('data-tone'))).toEqual(['ok', 'warn', 'default', 'danger']);
+    expect(chips.map((el) => el.getAttribute('data-surface'))).toEqual(['soft', 'soft', 'default', 'soft']);
+    expect(chips[3]?.className).toContain('overflow-visible');
+    expect(chips[3]?.className).toContain('after:-inset-y-[10px]');
   });
 });
 

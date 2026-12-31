@@ -654,8 +654,8 @@ describe('BuildDetailPanel', () => {
       'Sixth chunk, chunk 5, status CONFLICT',
     ]);
     for (const node of nodes) {
-      const el = node as HTMLElement;
-      const widthPct = Number.parseFloat(el.style.width);
+      const slot = node.parentElement as HTMLElement;
+      const widthPct = Number.parseFloat(slot.style.width);
       const computedWidth = (widthPct / 100) * Number.parseFloat(graph.style.minWidth);
       expect(Math.round(computedWidth)).toBe(220);
       expect(node.querySelector('.chunk-status-badge')).toBeNull();

@@ -1,4 +1,6 @@
 import { Card, type CardProps, cn, EmptyState, Progress, StatusDot } from '@aerial/ui';
+
+type CardTone = NonNullable<CardProps['tone']>;
 import { type MouseEvent, memo } from 'react';
 import type { DeploymentStatus } from '../../api/types';
 import { TimerBadge } from '../../components/ElapsedTicker';
@@ -15,7 +17,6 @@ import {
   type StepModel,
 } from './model';
 import { openServiceDrawer } from './openService';
-import { onActivateKey } from './ServicesGrid';
 
 const EMPTY_DEPLOYS: readonly DeploymentStatus[] = Object.freeze([]);
 const selectDeploys = (s: ConsoleState): readonly DeploymentStatus[] => s.status.cluster.data?.deployments ?? EMPTY_DEPLOYS;
@@ -56,11 +57,11 @@ const STAGE_BADGE_CLASS: Readonly<Record<string, string>> = {
   active: 'border-accent bg-accent-soft text-accent',
 };
 
-const STEP_PANEL_CLASS: Readonly<Record<string, string>> = {
-  'step-completed': 'border-ok-border bg-ok-soft hover:border-ok-border',
-  'step-active': 'border-accent bg-accent-soft ring-2 ring-accent-ring hover:border-accent',
-  'step-failed': 'border-danger bg-danger-soft hover:border-danger',
-  'step-pending': 'border-dashed opacity-45',
+const STEP_PANEL_TONE: Readonly<Record<string, CardTone>> = {
+  'step-completed': 'ok',
+  'step-active': 'accent',
+  'step-failed': 'danger',
+  'step-pending': 'default',
 };
 
 const STEP_STATUS_CLASS: Readonly<Record<string, string>> = {
@@ -70,70 +71,101 @@ const STEP_STATUS_CLASS: Readonly<Record<string, string>> = {
   'step-pending': 'text-ink-muted',
 };
 
-const CHIP_CLASS: Readonly<Record<string, string>> = {
-  'chip-done': 'border border-ok-border bg-ok-soft text-ok',
-  'chip-running': 'border border-warn bg-warn-soft text-warn',
-  'chip-queued': 'border border-border bg-surface-elevated text-ink-muted',
-  'chip-failed': 'border border-danger bg-danger-soft text-danger',
-};
-
 function suffixToken(className: string): string {
   const idx = className.lastIndexOf(' ');
   return idx === -1 ? className : className.slice(idx + 1);
 }
 
+const CHIP_TONE: Readonly<Record<string, CardTone>> = {
+  'chip-done': 'ok',
+  'chip-running': 'warn',
+  'chip-queued': 'default',
+  'chip-failed': 'danger',
+};
+
+const CHIP_TEXT_CLASS: Readonly<Record<string, string>> = {
+  'chip-done': 'text-ok',
+  'chip-running': 'text-warn',
+  'chip-queued': 'text-ink-muted',
+  'chip-failed': 'text-danger',
+};
+
 function MatrixChip({ chip }: { readonly chip: ChipModel }) {
   const open = (): void => openServiceDrawer(chip.name);
   const styleKey = suffixToken(chip.className);
+  const tone = CHIP_TONE[styleKey] ?? 'default';
   return (
-    <span
-      className={`${chip.className} ${cn(
-        'relative inline-flex min-h-[24px] cursor-pointer touch-manipulation select-none items-center gap-1 rounded-sm px-2 py-[3px] text-xs font-bold uppercase tracking-wide transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:shadow-sm after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\'] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
-        CHIP_CLASS[styleKey],
-      )}`}
-      role="button"
-      tabIndex={0}
-      title={chip.title}
-      onClick={(e: MouseEvent) => {
-        e.stopPropagation();
-        open();
-      }}
-      onKeyDown={(e) => onActivateKey(e, open)}
+    <Card
+      variant="inset"
+      padding="none"
+      tone={tone}
+      surface={tone === 'default' ? 'default' : 'soft'}
+      interactive
+      render={
+        <button
+          type="button"
+          title={chip.title}
+          onClick={(e: MouseEvent) => {
+            e.stopPropagation();
+            open();
+          }}
+        />
+      }
+      className={cn(
+        chip.className,
+        'relative inline-flex flex-row items-center overflow-visible touch-manipulation select-none after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\']',
+        styleKey === 'chip-running' && 'motion-ready:animate-[pulse-border_1.2s_infinite_alternate]',
+      )}
     >
-      {chip.label} <Glyph name={chip.icon} />
-    </span>
+      <span
+        className={cn(
+          'inline-flex min-h-[24px] items-center gap-1 px-2 py-[3px] text-xs font-bold uppercase tracking-wide',
+          CHIP_TEXT_CLASS[styleKey] ?? 'text-ink-muted',
+        )}
+      >
+        {chip.label} <Glyph name={chip.icon} />
+      </span>
+    </Card>
   );
 }
 
 function StepPanel({ step }: { readonly step: StepModel }) {
   const statusKey = suffixToken(step.className);
+  const tone = STEP_PANEL_TONE[statusKey] ?? 'default';
   return (
-    <div
-      className={`${step.className} ${cn(
-        'flex flex-col gap-[0.4rem] rounded-lg border border-border bg-surface-elevated p-3 transition-[background-color,border-color,box-shadow] duration-[250ms] ease-out hover:border-accent-border motion-reduce:transition-none',
-        STEP_PANEL_CLASS[statusKey],
-      )}`}
-    >
-      <div className="step-header flex items-center justify-between">
-        <span className="step-icon text-lg">{step.icon}</span>
-        <span
-          className={cn(
-            'step-status-badge text-xs font-extrabold tracking-wide',
-            STEP_STATUS_CLASS[statusKey],
-          )}
-        >
-          <Glyph name={step.statusIcon} /> {step.statusText}
-        </span>
-      </div>
-      <div className="step-name text-xs font-bold leading-tight text-ink">{step.name}</div>
-      {step.chips.length === 0 ? null : (
-        <div className="matrix-chips-container mt-1.5 flex flex-wrap gap-1">
-          {step.chips.map((chip) => (
-            <MatrixChip key={chip.name} chip={chip} />
-          ))}
-        </div>
+    <Card
+      variant="inset"
+      padding="sm"
+      tone={tone}
+      surface={tone === 'default' ? 'default' : 'soft'}
+      className={cn(
+        step.className,
+        statusKey === 'step-active' && 'motion-ready:animate-[pulse-panel_1.5s_infinite_alternate]',
+        'gap-[0.4rem]',
       )}
-    </div>
+    >
+      <div className={cn('flex flex-col gap-[0.4rem]', statusKey === 'step-pending' && 'opacity-45')}>
+        <div className="step-header flex items-center justify-between">
+          <span className="step-icon text-lg">{step.icon}</span>
+          <span
+            className={cn(
+              'step-status-badge text-xs font-extrabold tracking-wide',
+              STEP_STATUS_CLASS[statusKey],
+            )}
+          >
+            <Glyph name={step.statusIcon} /> {step.statusText}
+          </span>
+        </div>
+        <div className="step-name text-xs font-bold leading-tight text-ink">{step.name}</div>
+        {step.chips.length === 0 ? null : (
+          <div className="matrix-chips-container mt-1.5 flex flex-wrap gap-1">
+            {step.chips.map((chip) => (
+              <MatrixChip key={chip.name} chip={chip} />
+            ))}
+          </div>
+        )}
+      </div>
+    </Card>
   );
 }
 
@@ -202,6 +234,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           <span
             className={`${m.badgeClass} ${cn(
               'rounded-sm border px-[0.8rem] py-[0.3rem] text-xs font-extrabold tracking-wide',
+              badgeKey !== 'live' && badgeKey !== 'failed' && 'motion-ready:animate-[pulse-border_1.5s_infinite_alternate]',
               STAGE_BADGE_CLASS[badgeKey],
             )}`}
           >

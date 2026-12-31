@@ -68,10 +68,10 @@ export const WeatherStrip = memo(function WeatherStrip() {
 
   if (loading && weather === null) {
     return (
-      <div className="flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 backdrop-blur-md">
+      <Card padding="xs" className="flex-row items-center gap-2">
         <Spinner size="xs" label="Loading weather" />
         <Skeleton variant="line" className="h-3 w-24" />
-      </div>
+      </Card>
     );
   }
   if (weather === null) return null;
@@ -84,24 +84,25 @@ export const WeatherStrip = memo(function WeatherStrip() {
   }
 
   return (
-    <div
+    <Card
+      padding="xs"
       aria-label="Current weather"
-      className="flex flex-wrap items-center gap-2.5 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs text-ink backdrop-blur-md"
+      className="flex-row flex-wrap items-center gap-2.5"
     >
-      <span className="inline-flex items-center gap-1.5 font-semibold text-accent">
+      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent">
         <StartpageIcon name="sun" size={14} />
         <span className="font-mono tabular-nums">
           {formatTemp(weather.temperature, weather.units)}
         </span>
       </span>
-      <span className="text-ink-muted">{weather.condition}</span>
+      <span className="text-xs text-ink-muted">{weather.condition}</span>
       <span className="font-mono text-xs text-ink-muted tabular-nums">
         H {formatTemp(weather.temp_high, weather.units)} · L {formatTemp(weather.temp_low, weather.units)}
       </span>
       <span className="font-mono text-xs text-ink-muted tabular-nums max-sm:hidden">
         Wind {formatWind(weather.wind_speed, weather.units)}
       </span>
-    </div>
+    </Card>
   );
 });
 

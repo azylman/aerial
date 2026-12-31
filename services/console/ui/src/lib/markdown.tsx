@@ -4,6 +4,7 @@
 // -/*/• and 1. lists, paragraphs (soft breaks become <br>), fenced code, `inline code`, **bold** /
 // __bold__, *italic* and [links](...) restricted to http(s) and same-origin absolute paths.
 
+import { Separator } from '@aerial/ui';
 import { Fragment, memo, type ReactNode } from 'react';
 
 export type MdInline =
@@ -198,75 +199,113 @@ export function parseMarkdown(src: string | null | undefined): MdNode[] {
 
 // ---- rendering ----
 
-function renderInline(nodes: readonly MdInline[]): ReactNode[] {
+function renderInline(nodes: readonly MdInline[], compact: boolean): ReactNode[] {
   return nodes.map((n, i) => {
     switch (n.type) {
       case 'text':
         return <Fragment key={i}>{n.text}</Fragment>;
       case 'code':
         return (
-          <code key={i} className="md-inline-code">
+          <code
+            key={i}
+            className={
+              compact
+                ? 'md-inline-code rounded-sm bg-surface-elevated px-[5px] py-px font-mono text-xs text-accent'
+                : 'md-inline-code rounded-sm border border-border bg-surface-elevated px-[5px] py-px font-mono text-xs text-accent'
+            }
+          >
             {n.text}
           </code>
         );
       case 'strong':
-        return <strong key={i}>{renderInline(n.children)}</strong>;
+        return (
+          <strong key={i} className="font-bold text-ink">
+            {renderInline(n.children, compact)}
+          </strong>
+        );
       case 'em':
-        return <em key={i}>{renderInline(n.children)}</em>;
+        return <em key={i}>{renderInline(n.children, compact)}</em>;
       case 'link':
         return (
-          <a key={i} href={n.href} target="_blank" rel="noopener noreferrer" className="md-link">
-            {renderInline(n.children)}
+          <a
+            key={i}
+            href={n.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="md-link text-accent underline"
+          >
+            {renderInline(n.children, compact)}
           </a>
         );
     }
   });
 }
 
-function renderBlock(node: MdNode, key: number): ReactNode {
+function renderBlock(node: MdNode, key: number, compact: boolean): ReactNode {
   switch (node.type) {
     case 'heading': {
       const H = `h${node.level}` as const;
+      const toneClass = node.level <= 2 ? 'text-sm text-accent' : 'text-sm text-info';
+      const spacingClass = compact ? 'mt-2.5 mb-1 first:mt-0' : 'mt-2.5 mb-1.5 first:mt-0';
       return (
-        <H key={key} className={`md-heading md-h${node.level}`}>
-          {renderInline(node.children)}
+        <H
+          key={key}
+          className={`md-heading md-h${node.level} font-sans font-bold leading-snug ${spacingClass} ${toneClass}`}
+        >
+          {renderInline(node.children, compact)}
         </H>
       );
     }
     case 'blockquote':
       return (
-        <blockquote key={key} className="md-blockquote">
-          {renderInline(node.children)}
+        <blockquote
+          key={key}
+          className="md-blockquote my-1.5 border-l-2 border-info pl-2.5 text-ink-muted"
+        >
+          {renderInline(node.children, compact)}
         </blockquote>
       );
     case 'hr':
-      return <hr key={key} className="md-hr" />;
+      return <Separator key={key} className="md-hr my-2.5" />;
     case 'list': {
-      const items = node.items.map((item, i) => <li key={i}>{renderInline(item)}</li>);
+      const items = node.items.map((item, i) => <li key={i}>{renderInline(item, compact)}</li>);
       return node.ordered ? (
-        <ol key={key} className="md-list md-ol">
+        <ol
+          key={key}
+          className="md-list md-ol mt-1 mb-2 ml-5 flex list-decimal flex-col gap-1"
+        >
           {items}
         </ol>
       ) : (
-        <ul key={key} className="md-list">
+        <ul
+          key={key}
+          className="md-list mt-1 mb-2 ml-5 flex list-disc flex-col gap-1"
+        >
           {items}
         </ul>
       );
     }
     case 'paragraph':
       return (
-        <p key={key} className="md-p">
+        <p key={key} className="md-p m-0 mb-2 last:mb-0">
           {node.lines.map((line, i) => (
             <Fragment key={i}>
               {i > 0 && <br />}
-              {renderInline(line)}
+              {renderInline(line, compact)}
             </Fragment>
           ))}
         </p>
       );
     case 'code':
       return (
-        <pre key={key} className="md-code-block">
+        <pre
+          key={key}
+          className={
+            compact
+              ? 'md-code-block my-1.5 overflow-x-auto whitespace-pre rounded-md border border-border bg-surface-elevated px-2.5 py-2 font-mono text-xs text-ink'
+              : 'md-code-block my-2 overflow-x-auto whitespace-pre rounded-md border border-border bg-surface-elevated px-2.5 py-2 font-mono text-xs text-ink'
+          }
+        >
           <code {...(node.lang ? { 'data-lang': node.lang } : {})}>{node.text}</code>
         </pre>
       );
@@ -275,14 +314,15 @@ function renderBlock(node: MdNode, key: number): ReactNode {
 
 export interface MarkdownProps {
   readonly source: string | null | undefined;
+  readonly compact?: boolean;
 }
 
 /** Block Markdown. Memoized on `source`, so unchanged poll data never re-parses. */
-export const Markdown = memo(function Markdown({ source }: MarkdownProps) {
-  return parseMarkdown(source).map(renderBlock);
+export const Markdown = memo(function Markdown({ source, compact = false }: MarkdownProps) {
+  return parseMarkdown(source).map((node, key) => renderBlock(node, key, compact));
 });
 
 /** Single-line Markdown (e.g. acceptance criteria list items). */
-export const InlineMarkdown = memo(function InlineMarkdown({ source }: MarkdownProps) {
-  return renderInline(parseInline(source ?? ''));
+export const InlineMarkdown = memo(function InlineMarkdown({ source, compact = false }: MarkdownProps) {
+  return renderInline(parseInline(source ?? ''), compact);
 });
