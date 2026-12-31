@@ -228,17 +228,17 @@ describe('OAuthApp start screen', () => {
     const markByProvider = new Map<string, string>();
     for (const brand of distinctBrands) {
       const badge = getProviderBadge(brand, brand);
-      const svgMarkup = badge.querySelector('svg')?.innerHTML ?? '';
-      expect(svgMarkup, `missing SVG mark for "${brand}"`).not.toBe('');
-      markByProvider.set(brand, svgMarkup);
+      const imgSrc = badge.querySelector('img')?.getAttribute('src') ?? '';
+      expect(imgSrc, `missing SVG logo mark for "${brand}"`).not.toBe('');
+      markByProvider.set(brand, imgSrc);
     }
     expect(new Set(markByProvider.values()).size).toBe(distinctBrands.length);
 
     const twitterBadge = getProviderBadge('twitter', 'twitter');
-    expect(twitterBadge.querySelector('svg')?.innerHTML).toBe(markByProvider.get('x'));
+    expect(twitterBadge.querySelector('img')?.getAttribute('src')).toBe(markByProvider.get('x'));
 
     const fallbackBadge = getProviderBadge('custom-app', '---');
-    expect(fallbackBadge.querySelector('svg')).toBeNull();
+    expect(fallbackBadge.querySelector('img')).toBeNull();
     expect(fallbackBadge.textContent?.trim()).toBe('A');
   });
 

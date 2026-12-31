@@ -133,7 +133,6 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
     <Card
       variant="recessed"
       padding="sm"
-      render={<figure />}
       className="my-6"
       data-testid={`diagram-${diagram.id}`}
     >
@@ -159,9 +158,9 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
         />
       )}
       {diagram.caption && (
-        <figcaption className="mt-1 text-center text-sm text-ink-muted">
+        <p className="mt-1 text-center text-sm text-ink-muted" data-testid="diagram-caption">
           <RichInlineText text={diagram.caption} />
-        </figcaption>
+        </p>
       )}
     </Card>
   );

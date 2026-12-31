@@ -77,7 +77,7 @@ describe('runLint', () => {
 
     writeFileSync(join(root, '.aerial-ui-lint.json'), JSON.stringify({ tokenDirs: ['app/src/tokens'] }));
     writeFileSync(join(root, 'app/src/tokens/tokens.css'), ':root { --ae-canvas: #181825; }\n');
-    writeFileSync(join(root, 'app/src/index.css'), '@import "tailwindcss";\n.a { color: var(--ae-ink); }\n');
+    writeFileSync(join(root, 'app/src/index.css'), '@import "tailwindcss";\n@layer components { .a { color: var(--ae-ink); } }\n');
     writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head><meta name="theme-color" content="#181825"></head><body></body></html>\n');
     writeFileSync(join(root, 'app/src/App.tsx'), 'export const App = () => <div className="bg-surface text-ink" />;\n');
     writeFileSync(join(root, 'app/src/App.test.tsx'), 'export const t = <div className="bg-[#ff0000]" />;\n');
