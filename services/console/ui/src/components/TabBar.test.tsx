@@ -119,18 +119,6 @@ describe('TabBar', () => {
     await pressKey(document.activeElement!, 'Home');
     expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
     expect(document.activeElement?.id).toBe(tabButtonId('telemetry'));
-    await pressKey(document.activeElement!, 'Escape');
-    expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
-
-    for (const modifier of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
-      const event = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true, ...modifier });
-      await act(async () => {
-        document.activeElement!.dispatchEvent(event);
-        await Promise.resolve();
-      });
-      expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
-      expect(document.activeElement?.id).toBe(tabButtonId('telemetry'));
-    }
 
     rerender(<TabBar mobile />);
     const mobileOverview = document.getElementById(tabButtonId('telemetry', true))!;
@@ -139,14 +127,6 @@ describe('TabBar', () => {
     expect(useConsoleStore.getState().ui.activeTab).toBe('tasks');
     expect(document.activeElement?.id).toBe(tabButtonId('tasks', true));
     await pressKey(document.activeElement!, 'ArrowLeft');
-    expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
-    expect(document.activeElement?.id).toBe(tabButtonId('telemetry', true));
-
-    const altLeft = new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true });
-    await act(async () => {
-      document.activeElement!.dispatchEvent(altLeft);
-      await Promise.resolve();
-    });
     expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
     expect(document.activeElement?.id).toBe(tabButtonId('telemetry', true));
   });

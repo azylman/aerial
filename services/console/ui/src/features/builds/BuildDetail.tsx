@@ -120,15 +120,8 @@ export function BuildDagGraph({
 
   return (
     <Card variant="recessed" padding="none" className="build-dag-viewport mt-2 mb-3 w-full">
-      <div className="w-full overflow-auto py-[0.35rem] [-webkit-overflow-scrolling:touch]">
-        <div
-          className="build-dag-graph relative mx-auto w-full shrink-0"
-          style={{
-            width: `${dag.width}px`,
-            minWidth: `${dag.width}px`,
-            height: `${dag.height}px`,
-          }}
-        >
+      <div className="w-full overflow-auto [-webkit-overflow-scrolling:touch]">
+        <div className="relative min-w-full w-fit py-[0.35rem]">
           <svg
             className="pointer-events-none absolute inset-0 h-full w-full"
             aria-hidden="true"
@@ -140,7 +133,15 @@ export function BuildDagGraph({
             </defs>
             <rect width="100%" height="100%" fill={`url(#dag-grid-${buildId})`} />
           </svg>
-          {dag.edges.length > 0 ? (
+          <div
+            className="build-dag-graph relative mx-auto w-full shrink-0"
+            style={{
+              width: `${dag.width}px`,
+              minWidth: `${dag.width}px`,
+              height: `${dag.height}px`,
+            }}
+          >
+            {dag.edges.length > 0 ? (
             <svg
               className="build-dag-edges pointer-events-none absolute top-0 left-0 z-[1] h-full w-full overflow-visible"
               viewBox={`0 0 ${dag.width} ${dag.height}`}
@@ -253,6 +254,7 @@ export function BuildDagGraph({
               })}
             </div>
           ))}
+          </div>
         </div>
       </div>
     </Card>

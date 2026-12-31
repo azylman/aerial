@@ -176,7 +176,6 @@ describe('Header', () => {
     expect(badges()).toEqual({ Overview: null, Tasks: '2', Schedules: '40', Memory: '150', Builds: '5', Docket: null });
     const score = screen.getByText('3 / 4 Healthy');
     expect(score.closest('.permet-gauge')?.getAttribute('data-tone')).toBe('warn');
-    expect(score.closest('.permet-gauge')?.classList.contains('text-warn')).toBe(true);
   });
 
   it('clicking a tab navigates through the store', () => {

@@ -1,4 +1,4 @@
-import { Button, Card, type CardProps, cn, EmptyState, Progress, StatusDot } from '@aerial/ui';
+import { Card, type CardProps, cn, EmptyState, Progress, StatusDot } from '@aerial/ui';
 
 type CardTone = NonNullable<CardProps['tone']>;
 import { type MouseEvent, memo } from 'react';
@@ -76,25 +76,56 @@ function suffixToken(className: string): string {
   return idx === -1 ? className : className.slice(idx + 1);
 }
 
+const CHIP_TONE: Readonly<Record<string, CardTone>> = {
+  'chip-done': 'ok',
+  'chip-running': 'warn',
+  'chip-queued': 'default',
+  'chip-failed': 'danger',
+};
+
+const CHIP_TEXT_CLASS: Readonly<Record<string, string>> = {
+  'chip-done': 'text-ok',
+  'chip-running': 'text-warn',
+  'chip-queued': 'text-ink-muted',
+  'chip-failed': 'text-danger',
+};
+
 function MatrixChip({ chip }: { readonly chip: ChipModel }) {
   const open = (): void => openServiceDrawer(chip.name);
   const styleKey = suffixToken(chip.className);
+  const tone = CHIP_TONE[styleKey] ?? 'default';
   return (
-    <Button
-      variant="secondary"
-      size="xs"
+    <Card
+      variant="inset"
+      padding="none"
+      tone={tone}
+      surface={tone === 'default' ? 'default' : 'soft'}
+      interactive
+      render={
+        <button
+          type="button"
+          title={chip.title}
+          onClick={(e: MouseEvent) => {
+            e.stopPropagation();
+            open();
+          }}
+        />
+      }
       className={cn(
         chip.className,
+        'relative inline-flex flex-row items-center overflow-visible touch-manipulation select-none after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\']',
         styleKey === 'chip-running' && 'motion-ready:animate-[pulse-border_1.2s_infinite_alternate]',
       )}
-      title={chip.title}
-      onClick={(e: MouseEvent) => {
-        e.stopPropagation();
-        open();
-      }}
     >
-      {chip.label} <Glyph name={chip.icon} />
-    </Button>
+      <span
+        className={cn(
+          'inline-flex min-h-[24px] items-center gap-1 px-2 py-[3px] text-xs font-bold uppercase tracking-wide',
+          CHIP_TEXT_CLASS[styleKey] ?? 'text-ink-muted',
+        )}
+      >
+        {chip.label} <Glyph name={chip.icon} />
+      </span>
+    </Card>
   );
 }
 

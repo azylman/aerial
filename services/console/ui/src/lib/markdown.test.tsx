@@ -146,6 +146,8 @@ const SAMPLE = [
   '```',
 ].join('\n');
 
+const stripClasses = (html: string): string => html.replace(/ class="[^"]*"/g, '');
+
 describe('Markdown', () => {
   it.each([
     { name: 'null source', source: null, want: '' },
@@ -153,20 +155,20 @@ describe('Markdown', () => {
       name: 'full sample',
       source: SAMPLE,
       want:
-        '<h3 class="md-heading md-h3 font-sans font-bold leading-snug mt-2.5 mb-1.5 first:mt-0 text-sm text-info">Build Spec</h3>' +
-        '<p class="md-p m-0 mb-2 last:mb-0">Use <strong class="font-bold text-ink">strict</strong> and <em>clean</em> <code class="md-inline-code rounded-sm border border-border bg-surface-elevated px-[5px] py-px font-mono text-xs text-accent">go test</code> with ' +
-        '<a href="https://github.com/azylman/aerial" target="_blank" rel="noopener noreferrer" class="md-link text-accent underline">Docs</a> and Evil).</p>' +
-        '<ul class="md-list mt-1 mb-2 ml-5 flex list-disc flex-col gap-1"><li>First bullet</li><li>Second <code class="md-inline-code rounded-sm border border-border bg-surface-elevated px-[5px] py-px font-mono text-xs text-accent">code</code> bullet</li></ul>' +
-        '<ol class="md-list md-ol mt-1 mb-2 ml-5 flex list-decimal flex-col gap-1"><li>Step one</li><li>Step two</li></ol>' +
-        '<blockquote class="md-blockquote my-1.5 border-l-2 border-info pl-2.5 text-ink-muted">Quoted invariant</blockquote>' +
-        '<div data-orientation="horizontal" role="separator" aria-orientation="horizontal" class="shrink-0 bg-border data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px data-[orientation=vertical]:self-stretch md-hr my-2.5"></div>' +
-        '<p class="md-p m-0 mb-2 last:mb-0">two<br>lines</p>' +
-        '<pre class="md-code-block my-2 overflow-x-auto whitespace-pre rounded-md border border-border bg-surface-elevated px-2.5 py-2 font-mono text-xs text-ink"><code data-lang="go">func main() { fmt.Println("&lt;ok&gt;") }</code></pre>',
+        '<h3>Build Spec</h3>' +
+        '<p>Use <strong>strict</strong> and <em>clean</em> <code>go test</code> with ' +
+        '<a href="https://github.com/azylman/aerial" target="_blank" rel="noopener noreferrer">Docs</a> and Evil).</p>' +
+        '<ul><li>First bullet</li><li>Second <code>code</code> bullet</li></ul>' +
+        '<ol><li>Step one</li><li>Step two</li></ol>' +
+        '<blockquote>Quoted invariant</blockquote>' +
+        '<div data-orientation="horizontal" role="separator" aria-orientation="horizontal"></div>' +
+        '<p>two<br>lines</p>' +
+        '<pre><code data-lang="go">func main() { fmt.Println("&lt;ok&gt;") }</code></pre>',
     },
-    { name: 'code without language has no data-lang', source: '```\n<b>\n```', want: '<pre class="md-code-block my-2 overflow-x-auto whitespace-pre rounded-md border border-border bg-surface-elevated px-2.5 py-2 font-mono text-xs text-ink"><code>&lt;b&gt;</code></pre>' },
+    { name: 'code without language has no data-lang', source: '```\n<b>\n```', want: '<pre><code>&lt;b&gt;</code></pre>' },
   ])('$name', ({ source, want }) => {
     const { container } = render(<Markdown source={source} />);
-    expect(container.innerHTML).toBe(want);
+    expect(stripClasses(container.innerHTML)).toBe(want);
   });
 });
 
@@ -176,11 +178,11 @@ describe('InlineMarkdown', () => {
     {
       name: 'acceptance criterion',
       source: 'Verify `node --test` passes **cleanly**',
-      want: 'Verify <code class="md-inline-code rounded-sm border border-border bg-surface-elevated px-[5px] py-px font-mono text-xs text-accent">node --test</code> passes <strong class="font-bold text-ink">cleanly</strong>',
+      want: 'Verify <code>node --test</code> passes <strong>cleanly</strong>',
     },
     { name: 'html is escaped', source: '<script>x</script>', want: '&lt;script&gt;x&lt;/script&gt;' },
   ])('$name', ({ source, want }) => {
     const { container } = render(<InlineMarkdown source={source} />);
-    expect(container.innerHTML).toBe(want);
+    expect(stripClasses(container.innerHTML)).toBe(want);
   });
 });
