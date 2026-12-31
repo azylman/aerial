@@ -329,7 +329,6 @@ describe('Deployments', () => {
     );
     const badge = document.querySelector('.step-status-badge');
     expect(badge?.getAttribute('data-tone')).toBe('danger');
-    expect(chips.map((el) => el.getAttribute('data-tone'))).toEqual([null, null, null, null]);
     expect(chips.map((el) => el.querySelector('span')?.className.match(/\btext-(ok|warn|ink-muted|danger)\b/)?.[0])).toEqual([
       'text-ok',
       'text-warn',

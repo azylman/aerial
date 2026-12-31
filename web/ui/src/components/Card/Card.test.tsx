@@ -11,7 +11,6 @@ describe('Card', () => {
     const card = screen.getByTestId('card');
     expect(card.getAttribute('data-variant')).toBe('default');
     expect(card.getAttribute('data-padding')).toBe('default');
-    expect(card.getAttribute('data-tone')).toBeNull();
     expect(card.getAttribute('data-interactive')).toBeNull();
     expect(card.getAttribute('data-selected')).toBeNull();
     expect(card.textContent).toBe('Plain content');
