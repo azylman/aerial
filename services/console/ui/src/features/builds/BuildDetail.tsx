@@ -342,7 +342,7 @@ export const ChunkCard = memo(function ChunkCard({
                     </span>
                   </Accordion.Trigger>
                 </Accordion.Header>
-                <Accordion.Panel className="overflow-visible">
+                <Accordion.Panel overflow="visible">
                   <Card className="chunk-instructions-box mt-1.5">
                     <div className="markdown-body font-sans text-sm leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
                       <Markdown source={chunk.instructions} />

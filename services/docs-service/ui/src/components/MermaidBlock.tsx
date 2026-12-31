@@ -127,7 +127,7 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
         <Dialog.Root open={expanded} onOpenChange={setExpanded}>
           <Dialog.Portal>
             <Dialog.Backdrop />
-            <Dialog.Popup size="lg">
+            <Dialog.Popup size="fullscreen">
               <Dialog.Header>
                 <Dialog.Title>Mermaid Diagram</Dialog.Title>
                 <Dialog.Close aria-label="Close expanded diagram" />

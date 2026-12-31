@@ -402,7 +402,7 @@ describe('runLint', () => {
     writeFileSync(join(root, 'vendor/lib/bad.html'), '<html><head><style>body{color:red}</style></head></html>\n');
     writeFileSync(join(root, 'testdata/mock/bad.css'), '.x { color: #ff0000; }\n');
     writeFileSync(join(root, 'deploy/examples/bad.css'), '.y { color: #00ff00; }\n');
-    writeFileSync(join(root, 'out/compiled.css'), '.ok { color: var(--ae-ink); }\n');
+    writeFileSync(join(root, 'out/compiled.css'), '.ae-card { color: var(--ae-ink); }\n');
 
     writeFileSync(
       join(root, 'docs/sms-opt-in.html'),

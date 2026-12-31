@@ -81,6 +81,7 @@ export function HandbookSearchModal({
         />
         <Dialog.Popup
           size="lg"
+          placement="top"
           flush
           initialFocus={inputRef}
           finalFocus={() => returnFocusEl}

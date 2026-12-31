@@ -1477,6 +1477,10 @@ describe('lintTsxSource', () => {
           <Link href="/a"><span>Docs ↗</span></Link>
           <Banner>{\`⚠ Warn\`}</Banner>
           <UI.Button>{'✓'}</UI.Button>
+          <Button>Mute 🔊</Button>
+          <Button>Low 🔉</Button>
+          <Button>Launch 🚀</Button>
+          <Link href="/b">Hi 😀</Link>
           <span>Allowed outside controls → ✓ ⚠</span>
         </div>
       );
@@ -1491,7 +1495,15 @@ describe('lintTsxSource', () => {
     expect(count('tsx-arbitrary-z-index')).toBe(1);
     expect(count('tsx-arbitrary-motion')).toBe(3);
     expect(count('tsx-missing-motion-reduce')).toBe(2);
-    expect(count('tsx-unicode-ui-icon')).toBe(4);
+    expect(count('tsx-unicode-ui-icon')).toBe(6);
+    expect(hits.filter((v) => v.rule === 'tsx-unicode-ui-icon').map((v) => v.message.match(/"([^"]+)"/)?.[1])).toEqual([
+      '→',
+      '↗',
+      '⚠',
+      '✓',
+      '🔊',
+      '🔉',
+    ]);
     // Same source inside web/ui/src/ stays exempt for library-exempt rules
     expect(
       lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {

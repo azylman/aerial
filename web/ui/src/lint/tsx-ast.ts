@@ -197,7 +197,7 @@ const ARBITRARY_SPACING_RE =
 const ARBITRARY_Z_INDEX_RE = /^-?z-\[[^\]]+\]$/;
 const ARBITRARY_MOTION_RE = /^(?:duration|animate|ease)-\[[^\]]+\]$/;
 const MOTION_UTILITY_RE = /^(?:transition(?:-[a-z0-9-]+)?|animate-[a-z0-9-]+)$/;
-const UNICODE_UI_ICON_RE = /[←→↗↓✓✕⚠▾▲▼➔⏮⏸▶⏭🔉🔊]/;
+const UNICODE_UI_ICON_RE = /[←→↗↓✓✕⚠▾▲▼➔⏮⏸▶⏭🔉🔊]/u;
 const UNICODE_ICON_CONTAINER_COMPONENTS = new Set(['Button', 'Link', 'Banner']);
 const DISALLOWED_RADIUS_RE =
   /^rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?-(?:2xl|3xl)$/;

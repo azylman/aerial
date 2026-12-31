@@ -219,7 +219,7 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
               </div>
             </Accordion.Trigger>
           </Accordion.Header>
-          <Accordion.Panel className="overflow-visible">
+          <Accordion.Panel overflow="visible">
             {expanded ? <BuildCardInlineDag build={build} /> : null}
           </Accordion.Panel>
         </Accordion.Item>

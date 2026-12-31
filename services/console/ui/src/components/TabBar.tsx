@@ -172,19 +172,21 @@ export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }
   if (mobile) {
     return (
       <nav
-        className="hud-view-tabs hud-view-tabs-mobile safe-pb fixed inset-x-0 bottom-0 z-40 grid w-full grid-cols-6 items-stretch gap-1 border-t border-border bg-surface px-2 pt-1 backdrop-blur-md backdrop-saturate-150 md:hidden"
+        className="hud-view-tabs hud-view-tabs-mobile safe-pb fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface backdrop-blur-md backdrop-saturate-150 md:hidden"
         aria-label="Command Center Views (Mobile)"
         onKeyDown={handleKeyDown}
       >
-        {TABS.map((tab) => (
-          <TabButton
-            key={tab.id}
-            tab={tab}
-            mobile
-            collapsed={false}
-            onSelect={selectTab}
-          />
-        ))}
+        <div className="grid w-full grid-cols-6 items-stretch gap-1 px-2 pt-1 pb-1">
+          {TABS.map((tab) => (
+            <TabButton
+              key={tab.id}
+              tab={tab}
+              mobile
+              collapsed={false}
+              onSelect={selectTab}
+            />
+          ))}
+        </div>
       </nav>
     );
   }
