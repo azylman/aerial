@@ -3,6 +3,7 @@ package progresscard
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -93,8 +94,8 @@ func (s *Stage) UnmarshalJSON(data []byte) error {
 }
 
 // stagePriority lists stages in keep-priority order: active and failed steps
-// first, then completed steps, then pending steps.
-var stagePriority = [...]Stage{StageInProgress, StageFailed, StageDone, StagePending}
+// first, then pending (future) steps, then completed steps.
+var stagePriority = [...]Stage{StageInProgress, StageFailed, StagePending, StageDone}
 
 // Step represents a single body step in a progress card.
 type Step struct {
@@ -515,14 +516,50 @@ func assembleRows(rows []renderedRow, keep []bool, emojis *EmojiSet) []discordgo
 
 func dropLastRow(rows []renderedRow, keep []bool) bool {
 	for p := len(stagePriority) - 1; p >= 0; p-- {
+		stage := stagePriority[p]
+		if stage == StageDone {
+			for i := range rows {
+				if keep[i] && rows[i].stage == stage {
+					keep[i] = false
+					return true
+				}
+			}
+			continue
+		}
 		for i := len(rows) - 1; i >= 0; i-- {
-			if keep[i] && rows[i].stage == stagePriority[p] {
+			if keep[i] && rows[i].stage == stage {
 				keep[i] = false
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func fitStageRows(rows []renderedRow, idxs []int, keepFromEnd bool, keep []bool, remaining, reserve int) int {
+	order := idxs
+	if keepFromEnd {
+		order = slices.Clone(idxs)
+		slices.Reverse(order)
+	}
+	kept := 0
+	for k, i := range order {
+		more := 0
+		if k < len(order)-1 {
+			more = 1
+		}
+		cost := componentCount(rows[i].component)
+		if remaining-cost < more+reserve {
+			break
+		}
+		keep[i] = true
+		remaining -= cost
+		kept++
+	}
+	if kept < len(order) {
+		remaining--
+	}
+	return remaining
 }
 
 func fitRows(rows []renderedRow, fixedComponents, fixedRunes int, emojis *EmojiSet) []discordgo.MessageComponent {
@@ -552,24 +589,7 @@ func fitRows(rows []renderedRow, fixedComponents, fixedRunes int, emojis *EmojiS
 				reserve++
 			}
 		}
-		idxs := byStage[stage]
-		kept := 0
-		for k, i := range idxs {
-			more := 0
-			if k < len(idxs)-1 {
-				more = 1
-			}
-			cost := componentCount(rows[i].component)
-			if remaining-cost < more+reserve {
-				break
-			}
-			keep[i] = true
-			remaining -= cost
-			kept++
-		}
-		if kept < len(idxs) {
-			remaining--
-		}
+		remaining = fitStageRows(rows, byStage[stage], stage == StageDone, keep, remaining, reserve)
 	}
 
 	out := assembleRows(rows, keep, emojis)
