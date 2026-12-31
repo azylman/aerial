@@ -10,6 +10,7 @@ import {
   Link,
   Toggle,
   ToggleGroup,
+  Tooltip,
   cn,
 } from '@aerial/ui';
 import { FactoryStepper } from './FactoryStepper';
@@ -112,104 +113,132 @@ function InstallPill({
   const activePlatform = CLI_PLATFORM_BY_ID[selectedPlatform];
 
   return (
-    <Card
-      interactive
-      className={cn(
-        'mx-auto mb-8 max-w-[760px] gap-[0.65rem] sm:gap-[0.55rem]',
-        className,
-      )}
-      data-testid={pillTestId}
-    >
-      <div className="flex flex-wrap items-center justify-start gap-[0.65rem] sm:justify-between">
-        {badge && (
-          <Badge
-            tone="accent"
-            size="sm"
-            className="self-start"
-          >
-            {badge}
-          </Badge>
+    <Tooltip.Provider delay={150}>
+      <Card
+        interactive
+        className={cn(
+          'mx-auto mb-8 max-w-[760px] gap-2.5 sm:gap-2',
+          className,
         )}
-        <ToggleGroup
-          variant="segmented"
-          size="sm"
-          value={[activePlatform.id]}
-          onValueChange={(values) => {
-            const next = values[0] as CliQuickstartPlatformId | undefined;
-            if (next) {
-              onSelectPlatform(next);
-            }
-          }}
-          aria-label="Select install platform"
-          data-testid={`${pillTestId}-platforms`}
-          className="w-full justify-between sm:w-auto sm:justify-start"
-        >
-          {CLI_QUICKSTART_PLATFORMS.map((platform) => (
-            <Toggle
-              key={platform.id}
-              value={platform.id}
-              aria-label={platform.pillTitle}
-              title={platform.pillTitle}
-              data-testid={`${pillTestId}-platform-${platform.id}`}
-              className="flex-1 sm:flex-none"
+        data-testid={pillTestId}
+      >
+        <div className="flex flex-wrap items-center justify-start gap-2.5 sm:justify-between">
+          {badge && (
+            <Badge
+              tone="accent"
+              size="sm"
+              className="self-start"
             >
-              {platform.pillLabel}
-            </Toggle>
-          ))}
-        </ToggleGroup>
-      </div>
-
-      <div className="flex min-w-0 flex-col items-stretch justify-between gap-[0.65rem] sm:flex-row sm:items-center sm:gap-3">
-        <Card
-          variant="recessed"
-          className="min-w-0 flex-1 flex-row items-center gap-2 sm:hidden"
-        >
-          <span className="install-pill-prompt shrink-0 select-none font-mono text-sm font-bold text-accent" aria-hidden="true">
-            {activePlatform.prompt}
-          </span>
-          <InlineCode
-            className="install-pill-code min-w-0 flex-1 whitespace-normal break-words text-left"
-            title={activePlatform.command}
-          >
-            {activePlatform.shortLabel}
-          </InlineCode>
-        </Card>
-        <div className="hidden min-w-0 flex-1 items-center gap-2 sm:flex">
-          <span className="install-pill-prompt shrink-0 select-none font-mono text-sm font-bold text-accent" aria-hidden="true">
-            {activePlatform.prompt}
-          </span>
-          <InlineCode
-            className="install-pill-code min-w-0 flex-1 truncate whitespace-nowrap text-left"
-            title={activePlatform.command}
-          >
-            {activePlatform.shortLabel}
-          </InlineCode>
-        </div>
-        <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-start">
-          <CopyButton
-            key={activePlatform.id}
-            value={activePlatform.command}
-            label="Copy"
-            copiedLabel="Copied!"
-            failedLabel="Copy failed"
-            aria-label={`Copy ${activePlatform.label} install command`}
-            data-testid={copyBtnTestId}
-          />
-          {jumpHref && (
-            <Link
-              variant="subtle"
-              href={jumpHref}
-              className="whitespace-nowrap"
-              data-testid={jumpTestId}
-            >
-              <span className="inline-block px-[0.6rem] py-[0.35rem] text-xs font-semibold">
-                Setup Guide ↓
-              </span>
-            </Link>
+              {badge}
+            </Badge>
           )}
+          <ToggleGroup
+            variant="segmented"
+            size="sm"
+            value={[activePlatform.id]}
+            onValueChange={(values) => {
+              const next = values[0] as CliQuickstartPlatformId | undefined;
+              if (next) {
+                onSelectPlatform(next);
+              }
+            }}
+            aria-label="Select install platform"
+            data-testid={`${pillTestId}-platforms`}
+            className="w-full justify-between sm:w-auto sm:justify-start"
+          >
+            {CLI_QUICKSTART_PLATFORMS.map((platform) => (
+              <Tooltip.Root key={platform.id}>
+                <Tooltip.Trigger
+                  render={
+                    <Toggle
+                      value={platform.id}
+                      aria-label={platform.pillTitle}
+                      data-testid={`${pillTestId}-platform-${platform.id}`}
+                      className="flex-1 sm:flex-none"
+                    >
+                      {platform.pillLabel}
+                    </Toggle>
+                  }
+                />
+                <Tooltip.Portal>
+                  <Tooltip.Positioner side="top">
+                    <Tooltip.Popup>{platform.pillTitle}</Tooltip.Popup>
+                  </Tooltip.Positioner>
+                </Tooltip.Portal>
+              </Tooltip.Root>
+            ))}
+          </ToggleGroup>
         </div>
-      </div>
-    </Card>
+
+        <div className="flex min-w-0 flex-col items-stretch justify-between gap-2.5 sm:flex-row sm:items-center sm:gap-3">
+          <Card
+            variant="recessed"
+            className="min-w-0 flex-1 flex-row items-center gap-2 sm:hidden"
+          >
+            <span className="install-pill-prompt shrink-0 select-none font-mono text-sm font-bold text-accent" aria-hidden="true">
+              {activePlatform.prompt}
+            </span>
+            <Tooltip.Root>
+              <Tooltip.Trigger
+                render={
+                  <InlineCode className="install-pill-code min-w-0 flex-1 whitespace-normal break-words text-left">
+                    {activePlatform.shortLabel}
+                  </InlineCode>
+                }
+              />
+              <Tooltip.Portal>
+                <Tooltip.Positioner side="top">
+                  <Tooltip.Popup>{activePlatform.command}</Tooltip.Popup>
+                </Tooltip.Positioner>
+              </Tooltip.Portal>
+            </Tooltip.Root>
+          </Card>
+          <div className="hidden min-w-0 flex-1 items-center gap-2 sm:flex">
+            <span className="install-pill-prompt shrink-0 select-none font-mono text-sm font-bold text-accent" aria-hidden="true">
+              {activePlatform.prompt}
+            </span>
+            <Tooltip.Root>
+              <Tooltip.Trigger
+                render={
+                  <InlineCode className="install-pill-code min-w-0 flex-1 truncate whitespace-nowrap text-left">
+                    {activePlatform.shortLabel}
+                  </InlineCode>
+                }
+              />
+              <Tooltip.Portal>
+                <Tooltip.Positioner side="top">
+                  <Tooltip.Popup>{activePlatform.command}</Tooltip.Popup>
+                </Tooltip.Positioner>
+              </Tooltip.Portal>
+            </Tooltip.Root>
+          </div>
+          <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-start">
+            <CopyButton
+              key={activePlatform.id}
+              value={activePlatform.command}
+              label="Copy"
+              copiedLabel="Copied!"
+              failedLabel="Copy failed"
+              aria-label={`Copy ${activePlatform.label} install command`}
+              data-testid={copyBtnTestId}
+            />
+            {jumpHref && (
+              <Link
+                variant="subtle"
+                href={jumpHref}
+                className="whitespace-nowrap"
+                data-testid={jumpTestId}
+              >
+                <span className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold">
+                  <span>Setup Guide</span>
+                  <Icon name="arrow-down" size={13} />
+                </span>
+              </Link>
+            )}
+          </div>
+        </div>
+      </Card>
+    </Tooltip.Provider>
   );
 }
 
@@ -231,7 +260,7 @@ export function LandingView() {
         <Badge
           tone="accent"
           size="md"
-          className="mb-[1.1rem] flex-wrap justify-center gap-2 sm:mb-6"
+          className="mb-4.5 flex-wrap justify-center gap-2 sm:mb-6"
         >
           <span>Apache-2.0 Open Source</span>
           <span>•</span>
@@ -272,7 +301,8 @@ export function LandingView() {
               />
             }
           >
-            GitHub Repository ↗
+            <span>GitHub Repository</span>
+            <Icon name="arrow-up-right" size={15} />
           </Button>
           <Button
             nativeButton={false}
@@ -289,7 +319,8 @@ export function LandingView() {
               />
             }
           >
-            Deploy on Google Cloud ↗
+            <span>Deploy on Google Cloud</span>
+            <Icon name="arrow-up-right" size={15} />
           </Button>
           <Button
             nativeButton={false}
@@ -299,7 +330,8 @@ export function LandingView() {
             className="w-full sm:w-auto"
             render={<a href="#/docs" data-testid="hero-cta-handbook" />}
           >
-            Read the Docs →
+            <span>Read the Docs</span>
+            <Icon name="arrow-right" size={15} />
           </Button>
         </div>
       </div>
@@ -320,7 +352,7 @@ export function LandingView() {
               <h2 className="text-lg font-bold text-ink">{pillar.title}</h2>
             </div>
             <p className="flex-1 text-base leading-normal text-ink-muted">{pillar.description}</p>
-            <div className="mt-[1.125rem] flex flex-col gap-2">
+            <div className="mt-4.5 flex flex-col gap-2">
               {pillar.specs.map((spec) => (
                 <Card
                   key={spec.id}
@@ -329,15 +361,17 @@ export function LandingView() {
                   data-testid={`pillar-spec-${spec.id}`}
                 >
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
-                    <span className="inline-flex items-center gap-[0.35rem] whitespace-nowrap text-xs font-bold text-ink">
-                      <span className="text-xs font-extrabold text-ok" aria-hidden="true">✓</span>
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-bold text-ink">
+                      <span className="inline-flex text-ok">
+                        <Icon name="check" size={13} strokeWidth={2.5} />
+                      </span>
                       <span>{spec.capability}</span>
                     </span>
                     <Badge tone="accent" size="sm">
                       {spec.tech}
                     </Badge>
                   </div>
-                  <div className="pl-[1.05rem] text-xs text-ink-muted">{spec.detail}</div>
+                  <div className="pl-4 text-xs text-ink-muted">{spec.detail}</div>
                 </Card>
               ))}
             </div>
@@ -361,7 +395,7 @@ export function LandingView() {
             <span className="mr-1 text-xs font-bold uppercase tracking-wider text-ink-muted">
               {group.label}
             </span>
-            <div className="flex flex-wrap items-center gap-[0.4rem]">
+            <div className="flex flex-wrap items-center gap-1.5">
               {group.items.map((item) => (
                 <Badge
                   key={item}
@@ -377,42 +411,42 @@ export function LandingView() {
       </Card>
 
       {/* Filterable Competitor Comparison Matrix */}
-      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="comparison" data-testid="section-comparison">
+      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="comparison" data-testid="section-comparison">
         <ComparisonMatrix />
       </section>
 
       {/* Interactive Use-Case Gallery */}
-      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="use-cases" data-testid="section-use-cases">
+      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="use-cases" data-testid="section-use-cases">
         <UseCaseGallery />
       </section>
 
       {/* Interactive Factory Stepper */}
-      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="software-factory" data-testid="section-factory">
+      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="software-factory" data-testid="section-factory">
         <FactoryStepper />
       </section>
 
       {/* Chaos-Benchmarked Skill Refinement */}
-      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="skill-refinement" data-testid="section-skill-refinement">
+      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="skill-refinement" data-testid="section-skill-refinement">
         <SkillEvalSection />
       </section>
 
       {/* Security & Defense-in-Depth */}
-      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="security" data-testid="section-security">
+      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="security" data-testid="section-security">
         <SecuritySection />
       </section>
 
       {/* Under the Hood · Tech Stack */}
-      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="tech-stack" data-testid="section-tech-stack">
+      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="tech-stack" data-testid="section-tech-stack">
         <TechStackSection />
       </section>
 
       {/* Platform Quickstart */}
-      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="quickstart" data-testid="section-quickstart">
+      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="quickstart" data-testid="section-quickstart">
         <QuickstartSteps selectedPlatform={selectedPlatform} onSelectPlatform={handleSelectPlatform} />
       </section>
 
       {/* Frequently Asked Questions */}
-      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="faq" data-testid="section-faq">
+      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="faq" data-testid="section-faq">
         <FaqSection />
       </section>
 
@@ -453,7 +487,8 @@ export function LandingView() {
               />
             }
           >
-            View on GitHub ↗
+            <span>View on GitHub</span>
+            <Icon name="arrow-up-right" size={15} />
           </Button>
           <Button
             nativeButton={false}
@@ -463,7 +498,8 @@ export function LandingView() {
             className="w-full sm:w-auto"
             render={<a href="#/docs" data-testid="bottom-cta-handbook" />}
           >
-            Read the Docs →
+            <span>Read the Docs</span>
+            <Icon name="arrow-right" size={15} />
           </Button>
         </div>
       </Card>

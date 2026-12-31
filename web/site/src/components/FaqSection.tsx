@@ -86,7 +86,7 @@ export function FaqSection() {
               id={`faq-answer-${item.id}`}
               data-testid={`faq-answer-${item.id}`}
             >
-              <p className="px-[0.15rem] pt-3.5 pb-1.5 text-base leading-relaxed text-ink-muted sm:px-2 sm:pb-2.5">
+              <p className="px-0.5 pt-3.5 pb-1.5 text-base leading-relaxed text-ink-muted sm:px-2 sm:pb-2.5">
                 {item.answer}
               </p>
             </Accordion.Panel>

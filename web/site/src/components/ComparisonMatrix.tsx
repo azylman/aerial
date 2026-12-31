@@ -1,4 +1,4 @@
-import { Badge, Banner, Card, Icon } from '@aerial/ui';
+import { Badge, Banner, Card, Icon, IconBadge } from '@aerial/ui';
 
 export interface CategoryBoundary {
   id: string;
@@ -90,11 +90,11 @@ export function ComparisonMatrix() {
           >
             <div className="border-b border-border bg-surface-elevated px-5 pt-5 pb-4 text-center">
               <h3 className="m-0 text-base font-bold leading-tight text-ink">{cat.name}</h3>
-              <p className="mt-[0.35rem] mb-0 font-mono text-xs leading-snug text-ink-muted">{cat.examples}</p>
+              <p className="mt-1.5 mb-0 font-mono text-xs leading-snug text-ink-muted">{cat.examples}</p>
             </div>
 
             <div className="flex flex-1 flex-col">
-              <div className="flex min-w-0 items-start gap-2.5 border-b border-border px-[1.125rem] py-[0.875rem]">
+              <div className="flex min-w-0 items-start gap-2.5 border-b border-border px-4.5 py-3.5">
                 <span className="mt-0.5 inline-flex shrink-0 text-ok">
                   <Icon name="check-circle" size={18} strokeWidth={1.75} />
                 </span>
@@ -103,7 +103,7 @@ export function ComparisonMatrix() {
                 </p>
               </div>
 
-              <div className="flex min-w-0 items-start gap-2.5 border-b border-border px-[1.125rem] py-[0.875rem]">
+              <div className="flex min-w-0 items-start gap-2.5 border-b border-border px-4.5 py-3.5">
                 <span className="mt-0.5 inline-flex shrink-0 text-warn">
                   <Icon name="ban" size={18} strokeWidth={1.75} />
                 </span>
@@ -112,7 +112,7 @@ export function ComparisonMatrix() {
                 </p>
               </div>
 
-              <div className="mt-auto flex min-w-0 items-center gap-2.5 bg-surface-elevated px-[1.125rem] py-[0.875rem]">
+              <div className="mt-auto flex min-w-0 items-center gap-2.5 bg-surface-elevated px-4.5 py-3.5">
                 <Badge tone="neutral" size="sm" className="shrink-0">
                   Keep if:
                 </Badge>
@@ -140,7 +140,7 @@ export function ComparisonMatrix() {
         tone="accent"
         data-testid="comparison-aerial-loop"
       >
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border bg-accent-soft px-[1.125rem] py-[1.125rem] min-[601px]:px-6">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border bg-accent-soft px-4.5 py-4.5 min-[601px]:px-6">
           <Badge
             tone="accent"
             size="md"
@@ -152,20 +152,17 @@ export function ComparisonMatrix() {
           </h3>
         </div>
 
-        <ol className="m-0 grid list-none grid-cols-1 gap-3 p-[1.125rem] min-[601px]:grid-cols-2 min-[601px]:px-6 min-[601px]:py-[1.375rem] min-[961px]:grid-cols-4">
+        <ol className="m-0 grid list-none grid-cols-1 gap-3 p-4.5 min-[601px]:grid-cols-2 min-[601px]:px-6 min-[601px]:py-5.5 min-[961px]:grid-cols-4">
           {AERIAL_LOOP_STAGES.map((stage, idx) => (
             <li key={stage.step} className="flex min-w-0 items-center gap-2" data-testid={`comparison-loop-stage-${stage.step}`}>
               <Card
                 variant="recessed"
                 className="h-full min-w-0 flex-1 flex-row items-start gap-3"
               >
-                <span
-                  className="inline-flex size-[1.625rem] shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-bold text-accent"
-                  aria-hidden="true"
-                >
-                  {stage.step}
-                </span>
-                <div className="flex min-w-0 flex-col gap-[0.2rem]">
+                <IconBadge tone="accent" size="sm" aria-hidden="true">
+                  <span className="font-mono text-xs font-bold">{stage.step}</span>
+                </IconBadge>
+                <div className="flex min-w-0 flex-col gap-1">
                   <div className="text-base font-bold leading-tight text-ink">{stage.title}</div>
                   <p className="m-0 text-sm leading-snug text-ink-muted">{stage.detail}</p>
                 </div>
@@ -179,7 +176,7 @@ export function ComparisonMatrix() {
           ))}
         </ol>
 
-        <div className="px-[1.125rem] pb-[1.125rem] min-[601px]:px-6">
+        <div className="px-4.5 pb-4.5 min-[601px]:px-6">
           <Banner
             tone="ok"
             icon={null}

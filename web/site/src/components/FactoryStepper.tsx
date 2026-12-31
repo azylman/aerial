@@ -164,7 +164,8 @@ export function FactoryStepper() {
             size="md"
             render={<a href="#skill-refinement" data-testid="factory-skills-link" />}
           >
-            <span>Explore 8 Engineering Skills ↓</span>
+            <span>Explore 8 Engineering Skills</span>
+            <Icon name="arrow-down" size={15} />
           </Button>
         </div>
       </div>
@@ -180,7 +181,7 @@ export function FactoryStepper() {
             {STAGE_ICONS[5]}
           </IconBadge>
           <div className="min-w-0 flex-1">
-            <h3 className="mb-[0.35rem] text-base font-bold text-ink">Autonomous Self-Healing Loop</h3>
+            <h3 className="mb-1.5 text-base font-bold text-ink">Autonomous Self-Healing Loop</h3>
             <p className="text-sm leading-normal text-ink">
               When CI or the code review panel flags an issue, a webhook wakes a worker with the failure logs to patch
               the branch, re-run checks, and roll out via Flux automatically.
@@ -189,19 +190,27 @@ export function FactoryStepper() {
               <Badge tone="danger" size="sm">
                 CI / Review Fails
               </Badge>
-              <span className="text-ink-muted" aria-hidden="true">➔</span>
+              <span className="inline-flex text-ink-muted">
+                <Icon name="arrow-right" size={14} />
+              </span>
               <Badge tone="info" size="sm">
                 Webhook Wake
               </Badge>
-              <span className="text-ink-muted" aria-hidden="true">➔</span>
+              <span className="inline-flex text-ink-muted">
+                <Icon name="arrow-right" size={14} />
+              </span>
               <Badge tone="warn" size="sm">
                 Isolated Fix
               </Badge>
-              <span className="text-ink-muted" aria-hidden="true">➔</span>
+              <span className="inline-flex text-ink-muted">
+                <Icon name="arrow-right" size={14} />
+              </span>
               <Badge tone="accent" size="sm">
                 Auto Re-Verify
               </Badge>
-              <span className="text-ink-muted" aria-hidden="true">➔</span>
+              <span className="inline-flex text-ink-muted">
+                <Icon name="arrow-right" size={14} />
+              </span>
               <Badge tone="ok" size="sm">
                 Flux Rollout
               </Badge>
@@ -283,7 +292,7 @@ export function FactoryStepper() {
             </IconBadge>
             <div>
               <span className="font-mono text-xs font-bold text-accent">{currentStage.component}</span>
-              <h3 className="mt-[0.2rem] text-xl font-extrabold text-ink">
+              <h3 className="mt-1 text-xl font-extrabold text-ink">
                 Stage {currentStage.id}: {currentStage.title}
               </h3>
               <p className="text-sm text-ink-muted">{currentStage.subtitle}</p>
@@ -300,7 +309,8 @@ export function FactoryStepper() {
               aria-label="Previous Stage"
               data-testid="prev-stage-btn"
             >
-              ← Previous
+              <Icon name="arrow-left" size={15} />
+              <span>Previous</span>
             </Button>
             <Button
               type="button"
@@ -311,7 +321,8 @@ export function FactoryStepper() {
               aria-label="Next Stage"
               data-testid="next-stage-btn"
             >
-              Next →
+              <span>Next</span>
+              <Icon name="arrow-right" size={15} />
             </Button>
           </div>
         </div>

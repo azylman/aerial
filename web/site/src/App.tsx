@@ -373,7 +373,7 @@ export function App() {
         role="banner"
       >
         <div className="-mx-4 flex w-[calc(100%+2rem)] flex-col sm:-mx-5 sm:w-[calc(100%+2.5rem)]">
-          <div className="mx-auto flex w-full max-w-[1600px] flex-nowrap items-center justify-between gap-1.5 px-2 py-2 sm:gap-4 sm:px-5 sm:py-[0.65rem] max-[380px]:gap-[0.3rem]">
+          <div className="mx-auto flex w-full max-w-[1600px] flex-nowrap items-center justify-between gap-1.5 px-2 py-2 sm:gap-4 sm:px-5 sm:py-2.5 max-[380px]:gap-1">
             <Link
               variant="subtle"
               href="#/"
@@ -496,7 +496,7 @@ export function App() {
           <div className="border-t border-border">
             <div
               ref={subbarRef}
-              className="mx-auto w-full max-w-[1600px] overflow-x-auto px-3 py-1 [scrollbar-width:none] sm:px-5 sm:py-[0.35rem] [&::-webkit-scrollbar]:hidden"
+              className="mx-auto w-full max-w-[1600px] overflow-x-auto px-3 py-1 [scrollbar-width:none] sm:px-5 sm:py-1.5 [&::-webkit-scrollbar]:hidden"
             >
               {route.view === 'landing' ? (
                 <nav className="flex min-w-max items-center gap-1" aria-label="Overview sections">

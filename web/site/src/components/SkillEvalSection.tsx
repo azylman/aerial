@@ -191,7 +191,10 @@ export function SkillEvalSection() {
             external
             data-testid="skill-eval-rrsi-link"
           >
-            Google&apos;s RRSI process ↗
+            <span className="inline-flex items-center gap-0.5">
+              <span>Google&apos;s RRSI process</span>
+              <Icon name="arrow-up-right" size={13} />
+            </span>
           </Link>
           , each skill is refined through clean-room A/B trials and bounded edits that generalize across engines.
         </p>
@@ -207,7 +210,7 @@ export function SkillEvalSection() {
           className="gap-5"
         >
           <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="flex min-w-0 max-w-[38rem] flex-col gap-[0.35rem]">
+            <div className="flex min-w-0 max-w-[38rem] flex-col gap-1.5">
               <span className="font-mono text-xs font-bold uppercase tracking-wider text-accent">
                 Built-in Skills · 31 Active Benchmark Suites in{' '}
                 <Link
@@ -215,7 +218,10 @@ export function SkillEvalSection() {
                   external
                   data-testid="skill-eval-domains-link"
                 >
-                  aerial-rrsi-domains ↗
+                  <span className="inline-flex items-center gap-0.5">
+                    <span>aerial-rrsi-domains</span>
+                    <Icon name="arrow-up-right" size={13} />
+                  </span>
                 </Link>
               </span>
               <p className="text-sm leading-normal text-ink-muted">
@@ -268,11 +274,11 @@ export function SkillEvalSection() {
                     variant="recessed"
                     interactive
                     role="article"
-                    className="gap-[0.65rem]"
+                    className="gap-2.5"
                     data-testid={`skill-card-${skill.id}`}
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 flex-col gap-[0.15rem]">
+                      <div className="flex min-w-0 flex-col gap-0.5">
                         <span className="font-mono text-xs font-bold uppercase tracking-wider text-accent">
                           {skill.categoryLabel}
                         </span>
@@ -286,20 +292,26 @@ export function SkillEvalSection() {
 
                     <p className="text-sm leading-normal text-ink-muted">{skill.summary}</p>
 
-                    <div className="mt-auto flex flex-wrap items-center gap-4 border-t border-border pt-[0.35rem] font-mono text-xs">
+                    <div className="mt-auto flex flex-wrap items-center gap-4 border-t border-border pt-1.5 font-mono text-xs">
                       <Link
                         href={skill.skillUrl}
                         external
                         data-testid={`skill-doc-link-${skill.id}`}
                       >
-                        Read SKILL.md ↗
+                        <span className="inline-flex items-center gap-1">
+                          <span>Read SKILL.md</span>
+                          <Icon name="arrow-up-right" size={13} />
+                        </span>
                       </Link>
                       <Link
                         href={skill.benchmarksUrl}
                         external
                         data-testid={`skill-bench-link-${skill.id}`}
                       >
-                        Benchmark suites ↗
+                        <span className="inline-flex items-center gap-1">
+                          <span>Benchmark suites</span>
+                          <Icon name="arrow-up-right" size={13} />
+                        </span>
                       </Link>
                     </div>
                   </Card>
@@ -311,8 +323,8 @@ export function SkillEvalSection() {
       </Card>
 
       {/* How the RRSI Refinement Loop Works */}
-      <div className="flex flex-col gap-[0.85rem]">
-        <div className="flex max-w-[46rem] flex-col gap-[0.35rem]">
+      <div className="flex flex-col gap-3.5">
+        <div className="flex max-w-[46rem] flex-col gap-1.5">
           <span className="font-mono text-xs font-bold uppercase tracking-wider text-accent">
             How RRSI Hardens Every Skill
           </span>
@@ -323,7 +335,10 @@ export function SkillEvalSection() {
               external
               data-testid="skill-eval-harness-link"
             >
-              RRSI harness ↗
+              <span className="inline-flex items-center gap-0.5">
+                <span>RRSI harness</span>
+                <Icon name="arrow-up-right" size={13} />
+              </span>
             </Link>{' '}
             so you can run this same sandboxed A/B loop to evolve your own custom skills against your own benchmark
             suites.
@@ -336,14 +351,14 @@ export function SkillEvalSection() {
               key={stage.id}
               interactive
               role="article"
-              className="gap-[0.9rem]"
+              className="gap-3.5"
               data-testid={`skill-eval-stage-${stage.id}`}
             >
-              <div className="flex items-center gap-[0.85rem]">
+              <div className="flex items-center gap-3.5">
                 <IconBadge tone="accent" size="md" aria-hidden="true">
                   {SKILL_EVAL_ICONS[stage.id]}
                 </IconBadge>
-                <div className="flex min-w-0 flex-col gap-[0.15rem]">
+                <div className="flex min-w-0 flex-col gap-0.5">
                   <span className="font-mono text-xs font-bold text-accent">{stage.badge}</span>
                   <h3 className="text-base font-extrabold leading-tight text-ink">{stage.title}</h3>
                 </div>
