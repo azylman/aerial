@@ -224,4 +224,32 @@ describe('Card', () => {
     const link = screen.getByRole('link', { name: 'Docs' });
     expect(link.textContent).toBe('Docs');
   });
+
+  it.each<[CardTone, string]>([
+    ['default', 'enabled:hover:border-accent-border'],
+    ['accent', 'enabled:hover:border-accent-border'],
+    ['ok', 'enabled:hover:border-ok-border'],
+    ['info', 'enabled:hover:border-info-border'],
+    ['warn', 'enabled:hover:border-warn-border'],
+    ['danger', 'enabled:hover:border-danger-border'],
+  ])(
+    'applies disabled styling and enabled-only hover border on native button render for tone=%s',
+    (tone, hoverClass) => {
+      render(
+        <Card
+          interactive
+          tone={tone}
+          render={<button type="button" disabled />}
+        >
+          Disabled action
+        </Card>,
+      );
+      const button = screen.getByRole('button', { name: 'Disabled action' });
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+      expect(button.className).toContain('disabled:cursor-not-allowed');
+      expect(button.className).toContain('disabled:opacity-55');
+      expect(button.className).toContain(hoverClass);
+      expect(button.className.split(/\s+/)).not.toContain(hoverClass.replace(/^enabled:/, ''));
+    },
+  );
 });
