@@ -1,4 +1,4 @@
-import { AppHeader, Badge, BrandMark, Button, SearchInput, ThemeToggle } from '@aerial/ui';
+import { AppHeader, Badge, BrandMark, Button, Heading, SearchInput, ThemeToggle } from '@aerial/ui';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { TabActiveContext } from '../../hooks/useTabActive';
 import { useConsoleStore, type ConsoleStore } from '../../store/store';
@@ -106,9 +106,9 @@ export function StartpageApp() {
         <div className="flex w-full flex-wrap items-center justify-between gap-2.5 py-2 max-md:gap-2">
           <div className="flex min-w-0 shrink-0 items-center gap-2.5 max-md:order-1">
             <BrandMark size="sm" />
-            <h1 className="m-0 truncate font-sans text-base font-bold tracking-tight text-ink">
+            <Heading level={1} size="md" truncate className="m-0">
               {title}
-            </h1>
+            </Heading>
           </div>
 
           <SearchInput

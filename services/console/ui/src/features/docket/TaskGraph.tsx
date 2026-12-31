@@ -1,4 +1,4 @@
-import { Card, cn } from '@aerial/ui';
+import { Card, cn, Text } from '@aerial/ui';
 import type { DocketTaskDTO, DocketTaskSummaryDTO } from '../../api/types';
 import { type GraphGroup, graphGroups } from './model';
 import { openTask, StatusChip } from './TaskCard';
@@ -29,12 +29,12 @@ function GraphNode({ node, isRelated }: { readonly node: DocketTaskSummaryDTO; r
         isRelated && 'min-[720px]:w-auto',
       )}
     >
-      <span className="docket-node-id font-mono text-xs text-accent tabular-nums">
+      <Text as="span" size="xs" tone="accent" mono tabular className="docket-node-id">
         #{node.id}
-      </span>
-      <span className="docket-node-title min-w-0 flex-[1_1_8rem] [overflow-wrap:anywhere]">
+      </Text>
+      <Text as="span" size="sm" className="docket-node-title min-w-0 flex-[1_1_8rem] wrap-anywhere">
         {node.title || 'Untitled task'}
-      </span>
+      </Text>
       <StatusChip status={node.status} />
     </Card>
   );
@@ -58,12 +58,12 @@ export function TaskGraph({ task }: { readonly task: DocketTaskDTO }) {
           className="docket-node docket-node-current flex w-full flex-row flex-wrap items-center gap-x-2 gap-y-1.5"
           aria-current="true"
         >
-          <span className="docket-node-id font-mono text-xs text-accent tabular-nums">
+          <Text as="span" size="xs" tone="accent" mono tabular className="docket-node-id">
             #{task.id}
-          </span>
-          <span className="docket-node-title min-w-0 flex-[1_1_8rem] [overflow-wrap:anywhere]">
+          </Text>
+          <Text as="span" size="sm" className="docket-node-title min-w-0 flex-[1_1_8rem] wrap-anywhere">
             {task.title || 'Untitled task'}
-          </span>
+          </Text>
           <StatusChip status={task.status} />
         </Card>
       </div>
@@ -77,9 +77,9 @@ export function TaskGraph({ task }: { readonly task: DocketTaskDTO }) {
           )}
           aria-label={group.label}
         >
-          <span className="docket-graph-label font-mono text-xs font-bold tracking-wider text-ink-muted">
+          <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="docket-graph-label">
             {group.label}
-          </span>
+          </Text>
           {group.nodes.map((node) => (
             <GraphNode key={node.id} node={node} isRelated={group.key === 'related'} />
           ))}

@@ -1,4 +1,4 @@
-import { Badge, Card, CopyButton, InlineCode, StatusDot, Tooltip } from '@aerial/ui';
+import { Badge, Card, CopyButton, Heading, InlineCode, StatusDot, Text, Tooltip } from '@aerial/ui';
 import { memo } from 'react';
 import type { CronSchedule, OneShotSchedule } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -18,9 +18,9 @@ function PromptBox({ text }: { readonly text: string }) {
   return (
     <Card variant="recessed" className="schedule-prompt-wrap gap-0">
       <div className="schedule-prompt-header mb-1.5 flex items-center justify-between">
-        <span className="prompt-lbl text-xs font-bold tracking-wide text-ink-muted">
+        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className="prompt-lbl">
           PROMPT DIRECTIVE
-        </span>
+        </Text>
         <CopyButton
           value={text}
           label="COPY"
@@ -76,22 +76,22 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
         </div>
       </div>
       <div className="schedule-title-bar my-0.5">
-        <h3 className="schedule-title font-sans text-base font-bold leading-tight text-ink">
+        <Heading level={3} size="md" className="schedule-title">
           <QueryHighlight text={cron.title_prefix || 'RECURRING ROUTINE'} />
-        </h3>
-        <div className="schedule-cron-human mt-1 text-xs font-medium text-ok">
+        </Heading>
+        <Text as="div" size="xs" tone="ok" weight="medium" className="schedule-cron-human mt-1">
           <Glyph name="calendar" /> {cron.cron_description || formatCronExpression(cron.cron_expr)}
-        </div>
+        </Text>
       </div>
-      <div className="schedule-meta-bar flex flex-wrap gap-2.5 text-xs text-ink-muted">
+      <Text as="div" size="xs" tone="muted" className="schedule-meta-bar flex flex-wrap gap-2.5">
         <span className="schedule-meta-item">
           <strong>CRON:</strong>{' '}
           <InlineCode>{cron.cron_expr}</InlineCode>
         </span>
-      </div>
+      </Text>
       <PromptBox text={cron.prompt || ''} />
-      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-2.5 text-xs text-ink-muted [&>*]:min-w-0">
-        <span>NEXT: {formatTimestamp(cron.next_run_at)}</span>
+      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-2.5 [&>*]:min-w-0">
+        <Text as="span" size="xs" tone="muted">NEXT: {formatTimestamp(cron.next_run_at)}</Text>
       </div>
     </Card>
   );
@@ -130,21 +130,21 @@ export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly one
         </div>
       </div>
       <div className="schedule-title-bar my-0.5">
-        <h3 className="schedule-title font-sans text-base font-bold leading-tight text-ink">
+        <Heading level={3} size="md" className="schedule-title">
           ONE-TIME REMINDER
-        </h3>
-        <div className="schedule-cron-human mt-1 text-xs font-medium text-ok">
+        </Heading>
+        <Text as="div" size="xs" tone="ok" weight="medium" className="schedule-cron-human mt-1">
           <Glyph name="target" /> Single Execution Timer
-        </div>
+        </Text>
       </div>
-      <div className="schedule-meta-bar flex flex-wrap gap-2.5 text-xs text-ink-muted">
+      <Text as="div" size="xs" tone="muted" className="schedule-meta-bar flex flex-wrap gap-2.5">
         <span className="schedule-meta-item">
           <strong>THREAD:</strong> <ThreadRef threadId={oneShot.thread_id || 'N/A'} />
         </span>
-      </div>
+      </Text>
       <PromptBox text={oneShot.prompt || ''} />
-      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-2.5 text-xs text-ink-muted [&>*]:min-w-0">
-        <span>RUN AT: {formatTimestamp(oneShot.run_at)}</span>
+      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-2.5 [&>*]:min-w-0">
+        <Text as="span" size="xs" tone="muted">RUN AT: {formatTimestamp(oneShot.run_at)}</Text>
       </div>
     </Card>
   );

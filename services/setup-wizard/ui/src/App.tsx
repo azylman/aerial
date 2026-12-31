@@ -1,4 +1,4 @@
-import { Button, Card, Tooltip } from '@aerial/ui';
+import { Button, Card, Heading, Text, Tooltip } from '@aerial/ui';
 import { type ComponentType, lazy, startTransition, Suspense, useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from './components/StatusBanner';
@@ -197,14 +197,16 @@ export function App() {
         ) : null}
 
         {view.kind === 'loading' ? (
-          <div className="flex items-center justify-center px-4 py-12 text-base text-ink-muted" role="status">
-            Loading setup status…
+          <div className="flex items-center justify-center px-4 py-12" role="status">
+            <Text size="base" tone="muted">
+              Loading setup status…
+            </Text>
           </div>
         ) : view.kind === 'error' ? (
           <Card className="w-full">
-            <h1 className="m-0 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl">
+            <Heading level={1}>
               Connection Error
-            </h1>
+            </Heading>
             <StatusBanner variant="error" message={view.message} />
             <div className="flex flex-wrap items-center gap-2.5">
               <Button

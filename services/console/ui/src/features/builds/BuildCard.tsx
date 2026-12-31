@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Card, cn, Progress, StatusDot } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Card, cn, Heading, Progress, StatusDot, Text } from '@aerial/ui';
 import { type MouseEvent, memo, useCallback, useMemo, useState } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -64,16 +64,19 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
       {resolvedChunks.length > 0 ? (
         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
       ) : isPending ? (
-        <div className="overview-build-loading flex items-center gap-2 py-2 font-mono text-xs text-ink-muted">
-          <StatusDot tone="ok" /> LOADING BUILD CHUNKS...
+        <div className="overview-build-loading flex items-center gap-2 py-2">
+          <StatusDot tone="ok" />{' '}
+          <Text as="span" size="xs" tone="muted" mono>LOADING BUILD CHUNKS...</Text>
         </div>
       ) : hasFailed ? (
-        <div className="overview-build-error py-2 font-mono text-xs text-danger">
-          FAILED TO LOAD BUILD CHUNKS // {failed}
+        <div className="overview-build-error py-2">
+          <Text as="span" size="xs" tone="danger" mono>
+            FAILED TO LOAD BUILD CHUNKS // {failed}
+          </Text>
         </div>
       ) : (
-        <div className="overview-build-empty py-2 font-mono text-xs text-ink-muted">
-          NO CHUNKS REGISTERED
+        <div className="overview-build-empty py-2">
+          <Text as="span" size="xs" tone="muted" mono>NO CHUNKS REGISTERED</Text>
         </div>
       )}
     </div>
@@ -106,14 +109,14 @@ export function ChunkProgress({
 }) {
   return (
     <Progress.Root value={stats.percent} size="sm" tone="accent" active={active} className="gap-1.5">
-      <div className="build-chunk-progress-header flex justify-between font-mono text-xs text-ink-muted tabular-nums">
+      <Text as="div" size="xs" tone="muted" mono tabular className="build-chunk-progress-header flex justify-between">
         <Progress.Label className="build-chunk-progress-label">
           {stats.completed} / {stats.total} {suffix}
         </Progress.Label>
         <Progress.Value className="build-chunk-progress-pct tabular-nums">
           {() => `${stats.percent}%`}
         </Progress.Value>
-      </div>
+      </Text>
       <Progress.Track size="sm" className="build-progress-bar-bg">
         <Progress.Indicator
           tone="accent"
@@ -199,19 +202,19 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
                   {running ? <LiveDuration build={build} /> : <DurationBadge text={timing.durationText} />}
                 </div>
                 <div className="build-card-body flex min-w-0 flex-col gap-2">
-                  <h3 className="build-title min-w-0 text-base font-bold leading-tight text-ink">
+                  <Heading level={3} size="md" className="build-title min-w-0">
                     {build.title || build.id || 'Untitled Build'}
-                  </h3>
-                  <div className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5 font-mono text-xs text-ink-muted tabular-nums">
+                  </Heading>
+                  <Text as="div" size="xs" tone="muted" mono tabular className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5">
                     <span className="build-time-item">
-                      <strong className="font-bold tracking-wide text-ink-muted">START:</strong> {timing.startText}
+                      <Text as="strong" size="xs" tone="muted" weight="bold" mono uppercase>START:</Text> {timing.startText}
                     </span>
                     {timing.endText ? (
                       <span className="build-time-item">
-                        <strong className="font-bold tracking-wide text-ink-muted">END:</strong> {timing.endText}
+                        <Text as="strong" size="xs" tone="muted" weight="bold" mono uppercase>END:</Text> {timing.endText}
                       </span>
                     ) : null}
-                  </div>
+                  </Text>
                 </div>
                 <div className="build-chunk-progress-wrap mt-1 flex flex-col gap-1.5">
                   <ChunkProgress stats={stats} suffix="CHUNKS" active={running} />

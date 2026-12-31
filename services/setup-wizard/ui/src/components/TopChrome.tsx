@@ -6,6 +6,7 @@ import {
   Icon,
   IconBadge,
   StatusDot,
+  Text,
   ThemeToggle,
 } from '@aerial/ui';
 import { useState } from 'react';
@@ -67,9 +68,9 @@ export function TopChrome() {
               Overview
             </Button>
           ) : (
-            <span className="hidden min-w-0 truncate text-base font-bold tracking-tight text-ink sm:inline">
+            <Text as="span" size="base" weight="bold" truncate className="hidden min-w-0 sm:inline">
               {assistantName}
-            </span>
+            </Text>
           )}
         </div>
 
@@ -123,9 +124,9 @@ export function TopChrome() {
               </ol>
             </nav>
             {activeNav ? (
-              <span className="whitespace-nowrap text-xs font-semibold text-ink-muted tabular-nums">
+              <Text as="span" size="xs" weight="semibold" tone="muted" tabular className="whitespace-nowrap">
                 {activeNav.displayIndex} / {TOP_NAV_STEPS.length} · {activeNav.shortLabel}
-              </span>
+              </Text>
             ) : null}
           </div>
         ) : null}

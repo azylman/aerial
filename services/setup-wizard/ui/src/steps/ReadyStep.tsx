@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, Icon, IconBadge, Link } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Heading, Icon, IconBadge, Link, Text } from '@aerial/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBanner } from '../components/StatusBanner';
 import {
@@ -38,9 +38,6 @@ const ADDON_DISPLAY_NAMES: Readonly<Record<string, string>> = {
 };
 
 const CARD_SHELL_CLASS = 'w-full text-center';
-
-const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 
 type IntroState =
   | { kind: 'idle' }
@@ -358,18 +355,18 @@ export default function ReadyStep() {
           <IconBadge size="md" tone="ok" className="mx-auto mb-4 flex" aria-hidden="true">
             {READY_HERO_ICON}
           </IconBadge>
-          <h1 id="step-ready-heading" className={HERO_TITLE_CLASS}>
+          <Heading level={1} id="step-ready-heading" className="mb-3">
             {assistantName} is live!
-          </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
+          </Heading>
+          <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
             {subtitleCopy}
-          </p>
+          </Text>
         </div>
 
         <div className="flex w-full flex-col items-center gap-2" role="group" aria-label="Try saying">
-          <span className="text-xs font-semibold text-ink-muted">
+          <Text as="span" size="xs" weight="semibold" tone="muted">
             Try saying in Discord
-          </span>
+          </Text>
           <div className="flex w-full flex-wrap justify-center gap-2">
             {starterPrompts.map((prompt) => (
               <Button
@@ -449,9 +446,9 @@ export default function ReadyStep() {
 
         <Card variant="recessed" className="w-full gap-3.5 text-left">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <span className="text-sm font-semibold tracking-tight text-ink">
+            <Text as="span" weight="semibold">
               What&apos;s Active
-            </span>
+            </Text>
             <Badge
               tone={summaryBadgeTone}
               size="sm"
@@ -472,10 +469,10 @@ export default function ReadyStep() {
                 {introState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm leading-tight font-semibold text-ink">Discord Bot</span>
-                <span className="break-words text-xs leading-snug text-ink-muted">
+                <Text as="span" weight="semibold">Discord Bot</Text>
+                <Text as="span" size="xs" tone="muted" className="break-words">
                   {discordStatusCopy}
-                </span>
+                </Text>
               </div>
             </li>
 
@@ -484,10 +481,10 @@ export default function ReadyStep() {
                 {ITEM_CHECK_ICON}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm leading-tight font-semibold text-ink">AI Engine</span>
-                <span className="break-words text-xs leading-snug text-ink-muted">
+                <Text as="span" weight="semibold">AI Engine</Text>
+                <Text as="span" size="xs" tone="muted" className="break-words">
                   {activeEngineName}
-                </span>
+                </Text>
               </div>
             </li>
 
@@ -496,12 +493,12 @@ export default function ReadyStep() {
                 {ITEM_CHECK_ICON}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm leading-tight font-semibold text-ink">
+                <Text as="span" weight="semibold">
                   Settings Repository
-                </span>
-                <span className="break-words text-xs leading-snug text-ink-muted">
+                </Text>
+                <Text as="span" size="xs" tone="muted" className="break-words">
                   Synced with GitHub
-                </span>
+                </Text>
               </div>
             </li>
 
@@ -514,12 +511,12 @@ export default function ReadyStep() {
                 {connectedApps.length > 0 ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm leading-tight font-semibold text-ink">
+                <Text as="span" weight="semibold">
                   Connected Apps
-                </span>
-                <span className="break-words text-xs leading-snug text-ink-muted">
+                </Text>
+                <Text as="span" size="xs" tone="muted" className="break-words">
                   {connectedApps.length > 0 ? connectedApps.join(', ') : 'Optional · Add anytime'}
-                </span>
+                </Text>
               </div>
             </li>
 
@@ -532,12 +529,12 @@ export default function ReadyStep() {
                 {isFunnelActive ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm leading-tight font-semibold text-ink">
+                <Text as="span" weight="semibold">
                   {publicWebhookLabel}
-                </span>
-                <span className="break-words text-xs leading-snug text-ink-muted">
+                </Text>
+                <Text as="span" size="xs" tone="muted" className="break-words">
                   {isFunnelActive ? 'HTTPS webhooks active' : 'Optional · Not configured'}
-                </span>
+                </Text>
               </div>
             </li>
 
@@ -551,12 +548,12 @@ export default function ReadyStep() {
                 {routinesState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm leading-tight font-semibold text-ink">
+                <Text as="span" weight="semibold">
                   Starter Routines
-                </span>
-                <span className="break-words text-xs leading-snug text-ink-muted">
+                </Text>
+                <Text as="span" size="xs" tone="muted" className="break-words">
                   {routinesStatusCopy}
-                </span>
+                </Text>
               </div>
             </li>
           </ul>
