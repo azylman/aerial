@@ -1234,13 +1234,13 @@ describe('AddonConfigStep', () => {
     expect(mainLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/main/start?popup=1');
     expect(mainLink.getAttribute('target')).toBe('_blank');
     expect(mainLink.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(mainLink.className).toContain('btn-primary');
+    expect(mainLink.getAttribute('data-variant')).toBe('primary');
 
     const botLink = screen.getByRole('link', { name: 'Authorize @bot on X ↗' });
     expect(botLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/bot/start?popup=1');
     expect(botLink.getAttribute('target')).toBe('_blank');
     expect(botLink.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(botLink.className).toContain('btn-primary');
+    expect(botLink.getAttribute('data-variant')).toBe('primary');
 
     expect(screen.getAllByText('Connected')).toHaveLength(1);
     expect(screen.queryByText(/OAuth Callback URLs:/)).toBeNull();

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, CopyButton, Drawer, EmptyState, Spinner, Toolbar } from '@aerial/ui';
+import { Banner, Button, CopyButton, Drawer, EmptyState, Spinner, Toolbar } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 24;
@@ -150,9 +150,9 @@ export default function LogDrawer({
             {logsState.kind === 'loading' ? (
               <Spinner size="sm" label="Loading logs..." srOnly={false} />
             ) : logsState.kind === 'error' ? (
-              <p className="m-0 text-xs text-danger" role="alert">
-                {logsState.message}
-              </p>
+              <Banner tone="danger" size="sm" role="alert">
+                <span className="break-words">{logsState.message}</span>
+              </Banner>
             ) : logsState.kind === 'ready' && logsState.lines.length > 0 ? (
               <pre
                 ref={logOutputRef}

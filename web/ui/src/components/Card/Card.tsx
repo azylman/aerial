@@ -87,6 +87,15 @@ const INTERACTIVE_HOVER_BORDER_CLASSES: Record<CardTone, string> = {
   danger: 'hover:border-danger-border',
 };
 
+const INTERACTIVE_BUTTON_HOVER_BORDER_CLASSES: Record<CardTone, string> = {
+  default: 'enabled:hover:border-accent-border',
+  accent: 'enabled:hover:border-accent-border',
+  ok: 'enabled:hover:border-ok-border',
+  info: 'enabled:hover:border-info-border',
+  warn: 'enabled:hover:border-warn-border',
+  danger: 'enabled:hover:border-danger-border',
+};
+
 const HEADER_SIZE_CLASSES: Record<CardSize, string> = {
   sm: 'pb-2.5',
   md: 'pb-3',
@@ -113,6 +122,7 @@ export function Card({
 }: CardProps) {
   const resolvedPadding = padding ?? size;
   const isNativeInteractive = render?.type === 'button' || render?.type === 'a';
+  const isNativeButton = render?.type === 'button';
   const cardClassName = cn(
     'relative flex min-w-0 flex-col overflow-hidden border',
     VARIANT_CLASSES[variant],
@@ -123,10 +133,13 @@ export function Card({
     surface === 'soft' && SOFT_SURFACE_CLASSES[tone],
     (interactive || isNativeInteractive) &&
       'cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
+    isNativeButton && 'disabled:cursor-not-allowed disabled:opacity-55',
     interactive &&
       cn(
         'transition-[border-color,box-shadow] duration-150 ease-out',
-        INTERACTIVE_HOVER_BORDER_CLASSES[tone],
+        isNativeButton
+          ? INTERACTIVE_BUTTON_HOVER_BORDER_CLASSES[tone]
+          : INTERACTIVE_HOVER_BORDER_CLASSES[tone],
       ),
     selected && 'border-accent ring-1 ring-accent',
     className,
