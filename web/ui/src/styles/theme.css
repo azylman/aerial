@@ -116,6 +116,12 @@
         background-image: var(--ae-ambient-backdrop);
         background-attachment: fixed;
     }
+    mark {
+        background-color: var(--ae-accent-soft);
+        color: var(--ae-ink);
+        border-radius: var(--ae-radius-sm);
+        padding-inline: 0.15em;
+    }
     @supports not selector(::-webkit-scrollbar) {
         * {
             scrollbar-width: thin;

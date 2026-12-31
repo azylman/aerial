@@ -26,6 +26,12 @@ export {
   type IconButtonVariant,
 } from './components/IconButton/IconButton';
 export {
+  Avatar,
+  type AvatarProps,
+  type AvatarShape,
+  type AvatarSize,
+} from './components/Avatar/Avatar';
+export {
   Badge,
   type BadgeProps,
   type BadgeSize,
@@ -338,6 +344,8 @@ export {
   InlineCode,
   type CodeBlockProps,
   type InlineCodeProps,
+  type InlineCodeTone,
+  type InlineCodeVariant,
 } from './components/CodeBlock/CodeBlock';
 export {
   IconBadge,
@@ -351,6 +359,11 @@ export {
   type KbdProps,
   type KbdSize,
 } from './components/Kbd/Kbd';
+export {
+  Link,
+  type LinkProps,
+  type LinkVariant,
+} from './components/Link/Link';
 export {
   SearchInput,
   type SearchInputProps,

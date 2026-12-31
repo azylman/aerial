@@ -38,8 +38,19 @@ export const WithLabelAndMaxHeight: Story = {
 
 export const Inline: Story = {
   render: () => (
-    <p className="text-sm text-ink">
-      Run <InlineCode>bazel test //web/ui/...</InlineCode> before submitting.
-    </p>
+    <div className="space-y-2 text-sm text-ink">
+      <p>
+        Run <InlineCode>bazel test //web/ui/...</InlineCode> before submitting.
+      </p>
+      <p>
+        Accent pill: <InlineCode tone="accent">--vanadis-chunk</InlineCode>
+      </p>
+      <p>
+        Plain: <InlineCode variant="plain">src/index.ts</InlineCode> and{' '}
+        <InlineCode variant="plain" tone="accent">
+          LinkProps
+        </InlineCode>
+      </p>
+    </div>
   ),
 };
