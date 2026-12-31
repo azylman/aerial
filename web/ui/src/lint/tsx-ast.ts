@@ -171,6 +171,15 @@ const PAREN_COLOR_INNER_RE = /^\((?:color:)?--[a-zA-Z0-9_-]+\)$/i;
 const FONT_ARBITRARY_RE = /font-\[["']/g;
 const ARBITRARY_RADIUS_RE =
   /(^|[^a-zA-Z0-9_-])(rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?-\[([^\]]+)\])/g;
+const ARBITRARY_TYPOGRAPHY_RE =
+  /^(?:text|leading|tracking)-\[[^\]]+\](?:\/(?:[a-zA-Z0-9._-]+|\[[^\]]+\]|\([^)]+\)))?$/;
+const ARBITRARY_BORDER_WIDTH_RE = /^border(?:-(?:t|r|b|l|x|y|s|e|bs|be))?-\[[^\]]+\]$/;
+const ARBITRARY_SHADOW_RE =
+  /^(?:inset-|drop-)?shadow-\[[^\]]+\](?:\/(?:[a-zA-Z0-9._-]+|\[[^\]]+\]|\([^)]+\)))?$/;
+const ARBITRARY_BACKDROP_RE =
+  /^backdrop-(?:blur|brightness|contrast|grayscale|hue-rotate|invert|opacity|saturate|sepia)-\[[^\]]+\]$/;
+const RAW_GLASS_UTILITY_RE =
+  /^(?:(?:bg|border(?:-(?:t|r|b|l|x|y|s|e|bs|be))?|ring|outline|divide)-glass-(?:card|inset|hairline)|shadow-glass(?:-sm)?|ae-glass-specular)$/;
 const HEX_COLOR_RE =
   /(^|[^a-zA-Z0-9_.-])(#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3}))(?=[^a-zA-Z0-9_-]|$)/g;
 const COLOR_FN_RE =
@@ -299,6 +308,31 @@ export function isColorOpacityModifier(rawToken: string): boolean {
     return false;
   }
   return true;
+}
+
+export function isArbitraryTypography(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return ARBITRARY_TYPOGRAPHY_RE.test(base);
+}
+
+export function isArbitraryBorderWidth(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return ARBITRARY_BORDER_WIDTH_RE.test(base);
+}
+
+export function isArbitraryShadow(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return ARBITRARY_SHADOW_RE.test(base);
+}
+
+export function isArbitraryBackdrop(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return ARBITRARY_BACKDROP_RE.test(base);
+}
+
+export function isRawGlassUtility(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return RAW_GLASS_UTILITY_RE.test(base);
 }
 
 export function classifyDisallowedUiOverride(rawToken: string, isSkeleton: boolean): string | null {
@@ -562,13 +596,56 @@ function checkTextValue(
   const lines = rawText.split('\n');
   for (let li = 0; li < lines.length; li += 1) {
     for (const tok of lines[li]!.split(/\s+/)) {
-      if (tok && isColorOpacityModifier(tok)) {
+      if (!tok) continue;
+      if (isColorOpacityModifier(tok)) {
         out.push({
           file,
           line: baseLine + li,
           rule: 'tsx-color-opacity-modifier',
           message: `Tailwind color opacity modifier "${tok}" is forbidden (use canonical semantic theme tokens such as bg-scrim, bg-surface-muted, border-*-border, or ring-*-ring)`,
         });
+      }
+      if (!isUiLibraryInternal) {
+        if (isArbitraryTypography(tok)) {
+          out.push({
+            file,
+            line: baseLine + li,
+            rule: 'tsx-arbitrary-typography',
+            message: `arbitrary typography utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind scale tokens such as text-xs/sm/base/lg, leading-tight/normal/relaxed, tracking-tight/wide/wider)`,
+          });
+        }
+        if (isArbitraryBorderWidth(tok)) {
+          out.push({
+            file,
+            line: baseLine + li,
+            rule: 'tsx-arbitrary-border-width',
+            message: `arbitrary border-width utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind border, border-2, border-4, or directional variants)`,
+          });
+        }
+        if (isArbitraryShadow(tok)) {
+          out.push({
+            file,
+            line: baseLine + li,
+            rule: 'tsx-arbitrary-shadow',
+            message: `arbitrary shadow utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind shadow-* scale tokens or @aerial/ui components)`,
+          });
+        }
+        if (isArbitraryBackdrop(tok)) {
+          out.push({
+            file,
+            line: baseLine + li,
+            rule: 'tsx-arbitrary-backdrop',
+            message: `arbitrary backdrop utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind backdrop-blur-sm/md/lg/xl tokens or @aerial/ui components)`,
+          });
+        }
+        if (isRawGlassUtility(tok)) {
+          out.push({
+            file,
+            line: baseLine + li,
+            rule: 'tsx-raw-glass-surface',
+            message: `raw glass surface utility "${tok}" is forbidden outside @aerial/ui (use @aerial/ui components such as <Card> instead)`,
+          });
+        }
       }
     }
   }
