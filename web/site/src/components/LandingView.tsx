@@ -155,7 +155,11 @@ function InstallPill({
       </div>
 
       <div className="flex min-w-0 flex-col items-stretch justify-between gap-[0.65rem] sm:flex-row sm:items-center sm:gap-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-canvas px-3 py-[0.55rem] sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+        <Card
+          variant="recessed"
+          padding="xs"
+          className="min-w-0 flex-1 flex-row items-center gap-2"
+        >
           <span className="install-pill-prompt shrink-0 select-none font-mono text-sm font-bold text-accent" aria-hidden="true">
             {activePlatform.prompt}
           </span>
@@ -165,7 +169,7 @@ function InstallPill({
           >
             {activePlatform.shortLabel}
           </code>
-        </div>
+        </Card>
         <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-start">
           <CopyButton
             key={activePlatform.id}
@@ -280,9 +284,11 @@ export function LandingView() {
             <p className="flex-1 text-base leading-normal text-ink-muted">{pillar.description}</p>
             <div className="mt-[1.125rem] flex flex-col gap-2">
               {pillar.specs.map((spec) => (
-                <div
+                <Card
                   key={spec.id}
-                  className="flex flex-col gap-1 rounded-lg border border-border bg-canvas px-[0.65rem] py-[0.55rem]"
+                  variant="recessed"
+                  padding="xs"
+                  className="gap-1"
                   data-testid={`pillar-spec-${spec.id}`}
                 >
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
@@ -295,7 +301,7 @@ export function LandingView() {
                     </Badge>
                   </div>
                   <div className="pl-[1.05rem] text-xs text-ink-muted">{spec.detail}</div>
-                </div>
+                </Card>
               ))}
             </div>
           </Card>

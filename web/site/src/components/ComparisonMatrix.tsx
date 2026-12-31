@@ -1,4 +1,4 @@
-import { Badge, Card } from '@aerial/ui';
+import { Badge, Banner, Card } from '@aerial/ui';
 
 export interface CategoryBoundary {
   id: string;
@@ -176,7 +176,11 @@ export function ComparisonMatrix() {
         <ol className="m-0 grid list-none grid-cols-1 gap-3 p-[1.125rem] min-[601px]:grid-cols-2 min-[601px]:px-6 min-[601px]:py-[1.375rem] min-[961px]:grid-cols-4">
           {AERIAL_LOOP_STAGES.map((stage, idx) => (
             <li key={stage.step} className="flex min-w-0 items-center gap-2" data-testid={`comparison-loop-stage-${stage.step}`}>
-              <div className="flex h-full min-w-0 flex-1 items-start gap-3 rounded-lg border border-border bg-surface-elevated p-[0.875rem]">
+              <Card
+                variant="recessed"
+                padding="sm"
+                className="h-full min-w-0 flex-1 flex-row items-start gap-3"
+              >
                 <span
                   className="inline-flex size-[1.625rem] shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-bold text-accent"
                   aria-hidden="true"
@@ -187,7 +191,7 @@ export function ComparisonMatrix() {
                   <div className="text-base font-bold leading-tight text-ink">{stage.title}</div>
                   <p className="m-0 text-sm leading-snug text-ink-muted">{stage.detail}</p>
                 </div>
-              </div>
+              </Card>
               {idx < AERIAL_LOOP_STAGES.length - 1 && (
                 <svg className="hidden size-[1.125rem] shrink-0 text-ink-muted min-[961px]:block" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                   <path
@@ -203,11 +207,17 @@ export function ComparisonMatrix() {
           ))}
         </ol>
 
-        <div
-          className="border-t border-ok-border bg-ok-soft px-[1.125rem] py-[0.8rem] text-center font-mono text-sm font-semibold leading-normal text-ok min-[601px]:px-6"
-          data-testid="comparison-aerial-footer"
-        >
-          Self-hosted on Kubernetes · Crash-safe durable state · Read-only mounts &amp; secret scanning
+        <div className="px-[1.125rem] pb-[1.125rem] min-[601px]:px-6">
+          <Banner
+            tone="ok"
+            size="sm"
+            icon={null}
+            role="note"
+            className="text-center"
+            data-testid="comparison-aerial-footer"
+          >
+            Self-hosted on Kubernetes · Crash-safe durable state · Read-only mounts &amp; secret scanning
+          </Banner>
         </div>
       </Card>
     </div>

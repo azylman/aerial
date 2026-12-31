@@ -560,9 +560,11 @@ export function OAuthApp({ state }: OAuthAppProps) {
           </section>
 
           {state.variant === 'start' && state.scopeRows.length > 0 ? (
-            <section
-              aria-label="Permissions requested"
-              className="flex flex-col gap-2 rounded-2xl border border-border bg-surface-muted p-4 text-left"
+            <Card
+              variant="inset"
+              padding="sm"
+              render={<section aria-label="Permissions requested" />}
+              className="gap-2 text-left"
             >
               <span className="text-xs font-semibold text-ink-muted">Aerial will be able to</span>
               <ul className="divide-y divide-border">
@@ -590,7 +592,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
                   </ul>
                 </details>
               ) : null}
-            </section>
+            </Card>
           ) : null}
 
           <div className="flex w-full flex-col gap-2.5">

@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import changelogRaw from '@changelog?raw';
-import { Badge, cn, EmptyState, InlineCode, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Card, cn, EmptyState, InlineCode, Toggle, ToggleGroup } from '@aerial/ui';
 import { type ChangelogEntry, parseChangelog } from '../data/changelogParser';
 
 export type ChangelogFilter = 'all' | 'day' | 'week';
@@ -150,12 +150,16 @@ export function ChangelogView({
           {filteredEntries.map((entry) => {
             const isHighlighted = activeEntryId === entry.id;
             return (
-              <article
+              <Card
                 key={entry.id}
                 id={entry.id}
+                render={<article />}
+                tone={isHighlighted ? 'accent' : 'default'}
+                selected={isHighlighted}
+                padding="md"
                 className={cn(
-                  'scroll-mt-[7.5rem] rounded-xl border bg-surface p-[1.15rem] transition-[border-color] duration-150 ease-out sm:p-6',
-                  isHighlighted ? 'changelog-entry-active border-accent' : 'border-border'
+                  'scroll-mt-[7.5rem]',
+                  isHighlighted && 'changelog-entry-active'
                 )}
                 data-testid={`changelog-entry-${entry.id}`}
               >
@@ -180,14 +184,8 @@ export function ChangelogView({
                 <div className="flex flex-col gap-[1.15rem]">
                   {entry.sections.map((section, idx) => {
                     const breaking = isBreakingHeading(section.heading);
-                    return (
-                      <section
-                        key={`${entry.id}-${section.heading || idx}`}
-                        className={cn(
-                          breaking &&
-                            'changelog-section-breaking rounded-lg border border-warn border-l-4 bg-surface-elevated px-4 py-[0.9rem]'
-                        )}
-                      >
+                    const content = (
+                      <>
                         {section.heading ? (
                           <h3
                             className={cn(
@@ -208,11 +206,28 @@ export function ChangelogView({
                             </li>
                           ))}
                         </ul>
+                      </>
+                    );
+                    return breaking ? (
+                      <Card
+                        key={`${entry.id}-${section.heading || idx}`}
+                        render={<section />}
+                        variant="recessed"
+                        tone="warn"
+                        surface="soft"
+                        padding="sm"
+                        className="changelog-section-breaking gap-2"
+                      >
+                        {content}
+                      </Card>
+                    ) : (
+                      <section key={`${entry.id}-${section.heading || idx}`}>
+                        {content}
                       </section>
                     );
                   })}
                 </div>
-              </article>
+              </Card>
             );
           })}
         </div>

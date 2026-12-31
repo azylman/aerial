@@ -1,4 +1,4 @@
-import { Dialog, EmptyState, SearchInput, Spinner, cn } from '@aerial/ui';
+import { Card, Dialog, EmptyState, SearchInput, Spinner } from '@aerial/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildSearchSnippet, extractSearchText } from '../markdown';
 import { fetchMarkdownFile, formatDocTitle, toDocHash, type SidebarDocLink } from '../sidebar';
@@ -213,16 +213,18 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                   const isActive = idx === clampedIndex;
                   return (
                     <li key={hit.doc.filePath} role="option" aria-selected={isActive}>
-                      <button
-                        type="button"
-                        onMouseEnter={() => setActiveIndex(idx)}
-                        onClick={() => selectDoc(hit.doc)}
-                        className={cn(
-                          'flex w-full cursor-pointer flex-col gap-0.5 rounded-lg px-3 py-2.5 text-left transition-[background-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none',
-                          isActive
-                            ? 'bg-accent-soft text-ink'
-                            : 'text-ink hover:bg-surface-elevated',
-                        )}
+                      <Card
+                        interactive
+                        selected={isActive}
+                        padding="xs"
+                        className="w-full gap-0.5"
+                        render={
+                          <button
+                            type="button"
+                            onMouseEnter={() => setActiveIndex(idx)}
+                            onClick={() => selectDoc(hit.doc)}
+                          />
+                        }
                       >
                         <div className="flex items-center gap-2">
                           <span className="min-w-0 truncate text-sm font-medium text-ink">
@@ -239,7 +241,7 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                             {hit.snippet}
                           </p>
                         ) : null}
-                      </button>
+                      </Card>
                     </li>
                   );
                 })}
