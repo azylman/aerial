@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, cn, Icon, SearchInput, Skeleton, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, Icon, SearchInput, Skeleton, Text, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
 import { lazy, memo, type RefObject, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { FactItem, FactsAPIResponse } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -43,10 +43,10 @@ const IDLE_CATEGORIES: readonly FactCategory[] = ['ALL'];
 
 const SUMMARY_CARD_CLASS = 'gap-0';
 
-const SUMMARY_LABEL_CLASS = 'mb-2 block text-xs font-bold tracking-wider text-ink-muted';
+const SUMMARY_LABEL_CLASS = 'mb-2 block';
 const SUMMARY_VALUE_CLASS =
   'font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums';
-const SUMMARY_SUB_CLASS = 'mt-1.5 block text-xs text-ink-muted';
+const SUMMARY_SUB_CLASS = 'mt-1.5 block';
 
 const GRAPH_LOADING_FALLBACK = (
   <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" role="status" aria-busy="true">
@@ -95,35 +95,35 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
     <section className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
       <Card interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
-        <span className={SUMMARY_LABEL_CLASS}>TOTAL MEMORY NODES</span>{' '}
+        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>TOTAL MEMORY NODES</Text>{' '}
         <span className={SUMMARY_VALUE_CLASS} id="memory-total-count">
           {metrics.total}
         </span>{' '}
-        <span className={SUMMARY_SUB_CLASS}>{metrics.reinforced}</span>
+        <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>{metrics.reinforced}</Text>
       </Card>
       <Card interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
-        <span className={SUMMARY_LABEL_CLASS}>PERMET SYNAPSE STORE</span>{' '}
+        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>PERMET SYNAPSE STORE</Text>{' '}
         <span id="memory-store-status" className={cn(SUMMARY_VALUE_CLASS, failed ? 'text-danger' : 'text-ok')}>
           {failed ? 'DEGRADED' : 'OPTIMAL'}
         </span>{' '}
-        <span className={SUMMARY_SUB_CLASS}>
+        <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>
           {data === null ? 'SYNCED' : `SYNCED ${new Date(syncedAt).toLocaleTimeString()}`}
-        </span>
+        </Text>
       </Card>
       <Card interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
-        <span className={SUMMARY_LABEL_CLASS}>AVG REINFORCEMENTS</span>{' '}
+        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>AVG REINFORCEMENTS</Text>{' '}
         <span className={SUMMARY_VALUE_CLASS} id="memory-avg-importance">
           {metrics.average}
         </span>{' '}
-        <span className={SUMMARY_SUB_CLASS}>EMPIRICAL ACTIVATION</span>
+        <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>EMPIRICAL ACTIVATION</Text>
       </Card>
       <Card interactive className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
-        <span className={SUMMARY_LABEL_CLASS}>VECTOR EMBEDDING MODEL</span>{' '}
+        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>VECTOR EMBEDDING MODEL</Text>{' '}
         <span className={SUMMARY_VALUE_CLASS}>SENSES</span>{' '}
-        <span className={SUMMARY_SUB_CLASS}>bge-small-en-v1.5 (384d)</span>
+        <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>bge-small-en-v1.5 (384d)</Text>
       </Card>
     </section>
   );
@@ -282,10 +282,10 @@ function NoMatches() {
           <Glyph name="sparkle" />
         </span>
         <div className="max-w-md min-w-0 space-y-1">
-          <div className="text-sm font-bold text-ink">No memory facts match your filters</div>
-          <p className="mt-1.5 text-xs leading-5 text-ink-muted">
+          <Text as="div" size="sm" weight="bold">No memory facts match your filters</Text>
+          <Text size="xs" tone="muted" className="mt-1.5">
             Try adjusting your keyword filter or switching category pills.
-          </p>
+          </Text>
         </div>
       </div>
     </div>
@@ -403,9 +403,13 @@ export default function MemoryView() {
 
           <CategoryPills index={index} loaded={data !== null} category={category} onSelect={setCategory} />
 
-          <div className="mb-3 flex items-center justify-between px-1 font-mono text-xs text-ink-muted tabular-nums">
-            <span id="memory-results-count" aria-live="polite">{resultsLabel(visible.length, index.length)}</span>
-            <span className="opacity-70">Press Esc to clear search</span>
+          <div className="mb-3 flex items-center justify-between px-1">
+            <Text as="span" size="xs" tone="muted" mono tabular id="memory-results-count" aria-live="polite">
+              {resultsLabel(visible.length, index.length)}
+            </Text>
+            <span className="opacity-70">
+              <Text as="span" size="xs" tone="muted" mono tabular>Press Esc to clear search</Text>
+            </span>
           </div>
 
           {phase === 'loading' ? <FactsSkeleton /> : null}

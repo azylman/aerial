@@ -1,4 +1,4 @@
-import { Card, cn, Icon } from '@aerial/ui';
+import { Card, cn, Heading, Icon, Text } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { ActiveTaskStatus, ServiceStatus } from '../../api/types';
 import { filterByAgent, permetScore } from '../../store/selectors';
@@ -13,9 +13,9 @@ const selectServices = (s: ConsoleState): readonly ServiceStatus[] | null => s.s
 
 const SUMMARY_CARD_CLASS = 'gap-0';
 
-const SUMMARY_LABEL_CLASS = 'mb-2 block text-xs font-bold tracking-wider text-ink-muted';
+const SUMMARY_LABEL_CLASS = 'mb-2 block';
 const SUMMARY_VALUE_CLASS = 'font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums';
-const SUMMARY_SUB_CLASS = 'mt-1.5 block text-xs text-ink-muted';
+const SUMMARY_SUB_CLASS = 'mt-1.5 block';
 
 // Summary cards keep whitespace between their spans, so label, value and sub-label wrap and
 // space as separate words.
@@ -26,18 +26,18 @@ const QueueKpis = memo(function QueueKpis() {
   return (
     <>
       <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
-        <span className={SUMMARY_LABEL_CLASS}>Queue Concurrency</span>
+        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>Queue Concurrency</Text>
         {' '}
         <span className={cn(SUMMARY_VALUE_CLASS, kpis.workersClass)}>{kpis.workers}</span>
         {' '}
-        <span className={SUMMARY_SUB_CLASS}>{kpis.workersSub}</span>
+        <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>{kpis.workersSub}</Text>
       </Card>
       <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
-        <span className={SUMMARY_LABEL_CLASS}>Queued Backlog</span>
+        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>Queued Backlog</Text>
         {' '}
         <span className={cn(SUMMARY_VALUE_CLASS, 'text-warn')}>{kpis.queued}</span>
         {' '}
-        <span className={SUMMARY_SUB_CLASS}>FIFO DISPATCH READY</span>
+        <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>FIFO DISPATCH READY</Text>
       </Card>
     </>
   );
@@ -56,11 +56,11 @@ const ClusterHealthKpi = memo(function ClusterHealthKpi() {
   const subLabel = services === null ? 'Awaiting cluster status' : `${score.percent}% services healthy`;
   return (
     <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
-      <span className={SUMMARY_LABEL_CLASS}>Cluster Health</span>
+      <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>Cluster Health</Text>
       {' '}
       <span className={valueClass}>{score.label}</span>
       {' '}
-      <span className={SUMMARY_SUB_CLASS}>{subLabel}</span>
+      <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>{subLabel}</Text>
     </Card>
   );
 });
@@ -75,13 +75,13 @@ const RetryingTurnsKpi = memo(function RetryingTurnsKpi() {
   );
   return (
     <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
-      <span className={SUMMARY_LABEL_CLASS}>Retrying Turns</span>
+      <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>Retrying Turns</Text>
       {' '}
       <span className={cn(SUMMARY_VALUE_CLASS, retrying > 0 ? 'text-warn' : 'text-ok')}>
         {retrying} RETRYING
       </span>
       {' '}
-      <span className={SUMMARY_SUB_CLASS}>{retrying > 0 ? 'Active retry backoff' : 'No retries in progress'}</span>
+      <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>{retrying > 0 ? 'Active retry backoff' : 'No retries in progress'}</Text>
     </Card>
   );
 });
@@ -105,9 +105,9 @@ export default function TasksView() {
             <span className="text-lg">
               <Icon name="bolt" size={14} />
             </span>
-            <h2 className="font-sans text-lg font-bold tracking-wide text-ink">
+            <Heading level={2} size="lg">
               Live Dispatch Stream
-            </h2>
+            </Heading>
           </div>
           <QueueBadge id="tasks-view-badge" />
         </div>

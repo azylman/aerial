@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Banner, Button, Card, cn, Icon, IconBadge, type IconBadgeTone, type IconName, StatusDot } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Banner, Button, Card, cn, Heading, Icon, IconBadge, type IconBadgeTone, type IconName, StatusDot, Text } from '@aerial/ui';
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import {
@@ -32,7 +32,6 @@ const SECTION_HEADER_CLASS =
   'section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2';
 
 const SECTION_TITLE_CLASS = 'flex min-w-0 items-center gap-2.5';
-const SECTION_HEADING_CLASS = 'font-sans text-lg font-bold tracking-wide text-ink';
 const SECTION_ACTIONS_CLASS = 'section-header-actions flex shrink-0 items-center gap-2';
 
 const EXPAND_BTN_CLASS = 'task-inspect-btn expand-tasks-btn gap-1.5';
@@ -66,9 +65,9 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconTone }: KpiCardProps
       className="overview-kpi-card gap-2.5"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="min-w-0 truncate font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
+        <Text as="span" size="xs" tone="muted" weight="semibold" mono uppercase truncate className="min-w-0">
           {label}
-        </span>
+        </Text>
         <IconBadge tone={iconTone} size="sm">
           <Icon name={icon} size={13} />
         </IconBadge>
@@ -76,9 +75,9 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconTone }: KpiCardProps
       <div className="overview-kpi-value font-mono text-2xl font-bold leading-none text-ink tabular-nums">
         {value}
       </div>
-      <div className="overview-kpi-sub truncate font-mono text-xs text-ink-muted tabular-nums">
+      <Text as="div" size="xs" tone="muted" mono tabular truncate className="overview-kpi-sub">
         {sublabel}
-      </div>
+      </Text>
     </Card>
   );
 }
@@ -220,7 +219,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
           <span className="text-lg">
             <Icon name="wrench" size={14} />
           </span>
-          <h2 className={SECTION_HEADING_CLASS}>Vanadis Build Pipeline</h2>
+          <Heading level={2} size="lg">Vanadis Build Pipeline</Heading>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
           <Badge tone="neutral" size="sm" id="overview-builds-badge">
@@ -246,7 +245,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
         ) : panel === 'loading' ? (
           <Card variant="recessed" className="overview-build-loading flex-row items-center justify-center gap-2">
             <StatusDot tone="ok" />
-            <span className="font-mono text-sm text-ink-muted">Loading builds...</span>
+            <Text as="span" size="sm" tone="muted" mono>Loading builds...</Text>
           </Card>
         ) : panel === 'idle' ? (
           <div
@@ -255,7 +254,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
               'flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs',
             )}
           >
-            <p className="text-sm leading-5 text-ink-muted">No active or queued builds</p>
+            <Text size="sm" tone="muted">No active or queued builds</Text>
           </div>
         ) : (
           <Accordion.Root
@@ -291,9 +290,9 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                     <Accordion.Trigger className="overview-build-header gap-2">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                         <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
-                          <span className="overview-row-title truncate font-sans text-sm font-bold text-ink">
+                          <Text as="span" size="sm" weight="bold" truncate className="overview-row-title">
                             {build.title || `Build #${build.id}`}
-                          </span>
+                          </Text>
                         </div>
                         <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
                           <Badge
@@ -303,9 +302,9 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                           >
                             {badge.label}
                           </Badge>
-                          <span className="overview-chunk-progress whitespace-nowrap font-mono text-xs text-ink-muted tabular-nums">
+                          <Text as="span" size="xs" tone="muted" mono tabular className="overview-chunk-progress whitespace-nowrap">
                             {stats.completed}/{stats.total} done{stats.running > 0 ? ` · ${stats.running} active` : ''}
-                          </span>
+                          </Text>
                         </div>
                       </div>
                     </Accordion.Trigger>
@@ -317,7 +316,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                       ) : isPending ? (
                         <Card variant="recessed" className="overview-build-loading flex-row items-center justify-center gap-2">
                           <StatusDot tone="ok" />
-                          <span className="font-mono text-sm text-ink-muted">Loading build chunks...</span>
+                          <Text as="span" size="sm" tone="muted" mono>Loading build chunks...</Text>
                         </Card>
                       ) : hasFailed ? (
                         <Banner tone="danger" role="alert" className="overview-build-error">
@@ -330,7 +329,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                             'flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs',
                           )}
                         >
-                          <p className="text-sm leading-5 text-ink-muted">No chunks registered</p>
+                          <Text size="sm" tone="muted">No chunks registered</Text>
                         </div>
                       )}
                     </div>
@@ -403,7 +402,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
           <span className="text-lg">
             <Icon name="alarm" size={14} />
           </span>
-          <h2 className={SECTION_HEADING_CLASS}>Upcoming Schedules</h2>
+          <Heading level={2} size="lg">Upcoming Schedules</Heading>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
           <Badge tone="neutral" size="sm" id="overview-schedules-badge">
@@ -424,7 +423,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
               'flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs',
             )}
           >
-            <p className="text-sm leading-5 text-ink-muted">No upcoming schedules</p>
+            <Text size="sm" tone="muted">No upcoming schedules</Text>
           </div>
         ) : (
           <Accordion.Root
@@ -447,18 +446,18 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                     <Accordion.Trigger className="overview-schedule-header gap-2">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                         <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
-                          <span className="overview-row-title truncate font-sans text-sm font-bold text-ink">
+                          <Text as="span" size="sm" weight="bold" truncate className="overview-row-title">
                             {item.title}
-                          </span>
+                          </Text>
                         </div>
                         <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
                           <Badge tone="info" size="sm" className="overview-cron-expr">
                             {item.expr}
                           </Badge>
                           {item.desc ? (
-                            <span className="overview-cron-desc max-w-[180px] truncate text-xs text-ink-muted max-md:hidden">
+                            <Text as="span" size="xs" tone="muted" truncate className="overview-cron-desc max-w-[180px] max-md:hidden">
                               {item.desc}
-                            </span>
+                            </Text>
                           ) : null}
                         </div>
                       </div>
@@ -466,12 +465,12 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                   </Accordion.Header>
                   <Accordion.Panel overflow="visible">
                     <Card variant="recessed" className="overview-schedule-prompt gap-1.5">
-                      <span className="overview-schedule-prompt-label font-mono text-xs font-bold tracking-wide text-ink-muted">
+                      <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="overview-schedule-prompt-label">
                         PROMPT DIRECTIVE
-                      </span>
-                      <div className="overview-schedule-prompt-body break-words whitespace-pre-wrap font-mono text-sm leading-normal text-ink">
+                      </Text>
+                      <Text as="div" size="sm" mono className="overview-schedule-prompt-body break-words whitespace-pre-wrap">
                         {item.prompt}
-                      </div>
+                      </Text>
                     </Card>
                   </Accordion.Panel>
                 </Accordion.Item>
@@ -517,7 +516,7 @@ export default function TelemetryView() {
                 <span className="text-lg">
                   <Icon name="bolt" size={14} />
                 </span>
-                <h2 className={SECTION_HEADING_CLASS}>Cluster Service Matrix</h2>
+                <Heading level={2} size="lg">Cluster Service Matrix</Heading>
               </div>
               <HealthyCount />
             </div>
@@ -536,7 +535,7 @@ export default function TelemetryView() {
                 <span className="text-lg">
                   <Icon name="rocket" size={14} />
                 </span>
-                <h2 className={SECTION_HEADING_CLASS}>Deployment Pipeline</h2>
+                <Heading level={2} size="lg">Deployment Pipeline</Heading>
               </div>
               <div className="section-header-badges flex shrink-0 items-center gap-2">
                 <DeployBadge />
@@ -560,7 +559,7 @@ export default function TelemetryView() {
                 <span className="text-lg">
                   <Icon name="bolt" size={14} />
                 </span>
-                <h2 className={SECTION_HEADING_CLASS}>Active Agent Turns</h2>
+                <Heading level={2} size="lg">Active Agent Turns</Heading>
               </div>
               <div className={SECTION_ACTIONS_CLASS}>
                 <QueueBadge id="tasks-count-badge" />
