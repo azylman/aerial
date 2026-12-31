@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Badge, Card, StatusDot, Tabs, cn } from '@aerial/ui';
+import { Badge, Banner, Card, IconBadge, StatusDot, Tabs, cn } from '@aerial/ui';
 
 export interface UseCaseStep {
   text: string;
@@ -453,12 +453,15 @@ export function UseCaseGallery() {
                 {scenario.proactive ? (
                   <>
                     <div className="flex items-start gap-[0.85rem]">
-                      <div
-                        className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-sm"
+                      <IconBadge
+                        tone="accent"
+                        size="sm"
+                        shape="circle"
+                        className="mt-[0.1rem]"
                         aria-hidden="true"
                       >
-                        A
-                      </div>
+                        <span className="font-mono text-xs font-extrabold">A</span>
+                      </IconBadge>
                       <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
                         <div className="flex items-center gap-[0.45rem]">
                           <span className="text-sm font-bold text-ink">Aerial</span>
@@ -470,11 +473,13 @@ export function UseCaseGallery() {
                           </Badge>
                           <span className="text-xs text-ink-muted">{scenario.proactive.meta}</span>
                         </div>
-                        <div
-                          className="flex flex-col gap-3 rounded-lg border border-l-4 border-border border-l-accent bg-canvas px-[1.1rem] py-[0.85rem] text-base leading-normal text-ink"
+                        <Card
+                          variant="recessed"
+                          tone="accent"
+                          padding="sm"
                           data-testid="usecase-prompt"
                         >
-                          <p className="m-0">{scenario.prompt}</p>
+                          <p className="m-0 text-base leading-normal text-ink">{scenario.prompt}</p>
                           <div
                             className="flex flex-wrap gap-2"
                             data-testid="usecase-approval-options"
@@ -500,62 +505,77 @@ export function UseCaseGallery() {
                               </span>
                             ))}
                           </div>
-                        </div>
+                        </Card>
                       </div>
                     </div>
 
                     <div className="flex items-start gap-[0.85rem]">
-                      <div
-                        className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated font-mono text-xs font-extrabold text-ink sm:size-[2.125rem] sm:text-sm"
+                      <IconBadge
+                        tone="neutral"
+                        size="sm"
+                        shape="circle"
+                        className="mt-[0.1rem]"
                         aria-hidden="true"
                       >
-                        Y
-                      </div>
+                        <span className="font-mono text-xs font-extrabold">Y</span>
+                      </IconBadge>
                       <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
                         <div className="flex items-center gap-[0.45rem]">
                           <span className="text-sm font-bold text-ink">You</span>
                           <span className="text-xs text-ink-muted">Selected Option</span>
                         </div>
-                        <div
-                          className="rounded-lg border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-base leading-normal text-ink"
+                        <Card
+                          variant="recessed"
+                          padding="sm"
                           data-testid="usecase-user-choice"
                         >
-                          {scenario.proactive.userChoice}
-                        </div>
+                          <p className="m-0 text-base leading-normal text-ink">
+                            {scenario.proactive.userChoice}
+                          </p>
+                        </Card>
                       </div>
                     </div>
                   </>
                 ) : (
                   <div className="flex items-start gap-[0.85rem]">
-                    <div
-                      className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated font-mono text-xs font-extrabold text-ink sm:size-[2.125rem] sm:text-sm"
+                    <IconBadge
+                      tone="neutral"
+                      size="sm"
+                      shape="circle"
+                      className="mt-[0.1rem]"
                       aria-hidden="true"
                     >
-                      Y
-                    </div>
+                      <span className="font-mono text-xs font-extrabold">Y</span>
+                    </IconBadge>
                     <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
                       <div className="flex items-center gap-[0.45rem]">
                         <span className="text-sm font-bold text-ink">You</span>
                         <span className="text-xs text-ink-muted">Discord</span>
                       </div>
-                      <div
-                        className="rounded-lg border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-base leading-normal text-ink"
+                      <Card
+                        variant="recessed"
+                        padding="sm"
                         data-testid="usecase-prompt"
                       >
-                        {scenario.prompt}
-                      </div>
+                        <p className="m-0 text-base leading-normal text-ink">
+                          {scenario.prompt}
+                        </p>
+                      </Card>
                     </div>
                   </div>
                 )}
 
                 {/* (c) Aerial progress-checklist embed row */}
                 <div className="flex items-start gap-[0.85rem]">
-                  <div
-                    className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-sm"
+                  <IconBadge
+                    tone="accent"
+                    size="sm"
+                    shape="circle"
+                    className="mt-[0.1rem]"
                     aria-hidden="true"
                   >
-                    A
-                  </div>
+                    <span className="font-mono text-xs font-extrabold">A</span>
+                  </IconBadge>
                   <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
                     <div className="flex items-center gap-[0.45rem]">
                       <span className="text-sm font-bold text-ink">Aerial</span>
@@ -563,7 +583,12 @@ export function UseCaseGallery() {
                         AGENT
                       </Badge>
                     </div>
-                    <div className="flex w-full flex-col gap-[0.9rem] rounded-lg border border-l-4 border-border border-l-ok bg-canvas px-4 py-[0.9rem] sm:px-5 sm:py-[1.1rem]">
+                    <Card
+                      variant="recessed"
+                      tone="ok"
+                      padding="sm"
+                      className="w-full gap-[0.9rem]"
+                    >
                       <div className="flex flex-col gap-1 border-b border-border pb-[0.65rem]">
                         <div className="flex items-center gap-2">
                           <CircleCheckIcon className="size-4 shrink-0 text-ok" />
@@ -625,18 +650,21 @@ export function UseCaseGallery() {
                           ))}
                         </div>
                       </div>
-                    </div>
+                    </Card>
                   </div>
                 </div>
 
                 {/* (d) Aerial separate final reply row */}
                 <div className="flex items-start gap-[0.85rem]">
-                  <div
-                    className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-sm"
+                  <IconBadge
+                    tone="accent"
+                    size="sm"
+                    shape="circle"
+                    className="mt-[0.1rem]"
                     aria-hidden="true"
                   >
-                    A
-                  </div>
+                    <span className="font-mono text-xs font-extrabold">A</span>
+                  </IconBadge>
                   <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
                     <div className="flex items-center gap-[0.45rem]">
                       <span className="text-sm font-bold text-ink">Aerial</span>
@@ -644,12 +672,15 @@ export function UseCaseGallery() {
                         AGENT
                       </Badge>
                     </div>
-                    <div
-                      className="rounded-lg border border-ok-border bg-ok-soft px-[1.1rem] py-[0.85rem] text-base leading-normal text-ink"
+                    <Banner
+                      tone="ok"
+                      size="md"
+                      icon={null}
+                      role="status"
                       data-testid="usecase-outcome"
                     >
-                      {scenario.reply}
-                    </div>
+                      <p className="m-0 text-base leading-normal text-ink">{scenario.reply}</p>
+                    </Banner>
                   </div>
                 </div>
               </div>

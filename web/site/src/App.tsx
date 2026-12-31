@@ -1,6 +1,6 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import aerialTileSvg from '@aerial-theme/aerial-tile.svg';
-import { Badge, cn, Kbd, ThemeToggle, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Button, cn, IconButton, Kbd, ThemeToggle, Toggle, ToggleGroup } from '@aerial/ui';
 import '@aerial-theme/aerial-theme.js';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
@@ -422,9 +422,32 @@ export function App() {
           </nav>
 
           <div className="flex shrink-0 items-center gap-1.5 max-[380px]:gap-1 sm:gap-2">
-            <button
-              type="button"
-              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface-muted text-xs font-medium text-ink shadow-sm backdrop-blur-md select-none transition-[background-color,border-color,box-shadow,color,opacity] duration-200 ease-out hover:border-accent-border hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:w-auto sm:min-w-[12rem] sm:justify-start sm:px-3 lg:min-w-[18rem]"
+            <IconButton
+              variant="secondary"
+              size="sm"
+              className="sm:hidden"
+              onClick={() => setIsSearchOpen(true)}
+              aria-label="Search docs"
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+            </IconButton>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="hidden sm:inline-flex sm:min-w-[12rem] sm:justify-start lg:min-w-[18rem]"
               onClick={() => setIsSearchOpen(true)}
               aria-label="Search docs"
               data-testid="navbar-search-btn"
@@ -443,17 +466,25 @@ export function App() {
                 <circle cx="11" cy="11" r="8" />
                 <line x1="21" y1="21" x2="16.65" y2="16.65" />
               </svg>
-              <span className="hidden sm:inline">Search docs...</span>
-              <Kbd size="sm" className="ml-auto hidden sm:inline-flex" aria-hidden="true">
+              <span>Search docs...</span>
+              <Kbd size="sm" className="ml-auto inline-flex" aria-hidden="true">
                 {isMac ? '⌘K' : 'Ctrl K'}
               </Kbd>
-            </button>
-            <a
-              href="https://github.com/azylman/aerial"
-              className="inline-flex size-8 items-center justify-center gap-1.5 rounded-md border border-border bg-surface text-sm font-semibold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline sm:h-8 sm:w-auto sm:px-[0.65rem] sm:py-[0.35rem]"
-              target="_blank"
-              rel="noopener noreferrer"
+            </Button>
+            <IconButton
+              variant="secondary"
+              size="sm"
+              className="sm:hidden"
+              nativeButton={false}
+              role="link"
               aria-label="GitHub Repository"
+              render={
+                <a
+                  href="https://github.com/azylman/aerial"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              }
             >
               <svg
                 width="15"
@@ -464,8 +495,33 @@ export function App() {
               >
                 <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
               </svg>
-              <span className="hidden sm:inline">GitHub</span>
-            </a>
+            </IconButton>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="hidden sm:inline-flex"
+              nativeButton={false}
+              role="link"
+              render={
+                <a
+                  href="https://github.com/azylman/aerial"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="GitHub Repository"
+                />
+              }
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
+              </svg>
+              <span>GitHub</span>
+            </Button>
             <ThemeToggle variant="icon" size="sm" />
           </div>
         </div>

@@ -2,6 +2,7 @@ import {
   Badge,
   Banner,
   Button,
+  Card,
   CodeBlock as UiCodeBlock,
   IconButton,
   Skeleton,
@@ -284,28 +285,23 @@ export function DocView({
         {h2Headings.length > 0 ? (
           <nav
             aria-label="On this page"
-            className="docs-jump-pills mx-auto mt-2.5 flex max-w-4xl items-center gap-1.5 overflow-x-auto pb-0.5"
+            className="mx-auto mt-2.5 flex max-w-4xl items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {h2Headings.map((heading) => {
               const isActive = heading.id === activeSectionId;
               return (
-                <button
+                <Button
                   key={heading.id}
-                  type="button"
+                  variant={isActive ? 'secondary' : 'ghost'}
+                  size="xs"
                   aria-current={isActive ? 'true' : undefined}
                   onClick={() => {
                     setActiveSectionId(heading.id);
                     scrollToHeading(heading.id);
                   }}
-                  className={cn(
-                    'shrink-0 cursor-pointer rounded-full border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none',
-                    isActive
-                      ? 'border-accent-border bg-accent-soft text-accent'
-                      : 'border-border bg-surface-elevated text-ink-muted hover:border-accent-border hover:text-ink',
-                  )}
                 >
                   {heading.text}
-                </button>
+                </Button>
               );
             })}
           </nav>
@@ -314,9 +310,9 @@ export function DocView({
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
         {state.status === 'loading' ? (
-          <div className="rounded-2xl border border-border bg-surface p-6 sm:p-8">
+          <Card padding="lg">
             <Skeleton variant="line" count={6} label="Loading documentation" />
-          </div>
+          </Card>
         ) : state.status === 'error' ? (
           <Banner
             tone="danger"
@@ -330,9 +326,11 @@ export function DocView({
             {state.message}
           </Banner>
         ) : (
-          <article
+          <Card
+            padding="lg"
+            render={<article />}
             onClick={handleArticleClick}
-            className="rounded-2xl border border-border bg-surface p-6 shadow-sm sm:p-8 lg:p-10"
+            className="block"
           >
             {state.notFound ? (
               <div className="mb-4 flex items-center gap-2">
@@ -372,7 +370,7 @@ export function DocView({
                 />
               );
             })}
-          </article>
+          </Card>
         )}
       </main>
     </div>

@@ -23,10 +23,6 @@
 }
 
 @layer components {
-  .docs-scroll-pane {
-    overscroll-behavior: contain;
-  }
-
   .docs-prose {
     color: var(--ae-ink);
     font-size: 0.9375rem;
@@ -279,14 +275,6 @@
   }
 
   /* Syntax highlighting (highlight.js) mapped to dual-theme --ae-* tokens */
-  .docs-code-pre {
-    font-family: var(--font-mono);
-    font-size: 0.8125rem;
-    line-height: 1.6;
-    tab-size: 2;
-    color: var(--ae-ink);
-  }
-
   .hljs-comment,
   .hljs-quote {
     color: var(--ae-ink-muted);
@@ -338,21 +326,5 @@
 
   .hljs-strong {
     font-weight: 600;
-  }
-
-  /* Mermaid SVG scaling */
-  .docs-mermaid-svg svg {
-    display: block;
-    max-width: 100%;
-    height: auto;
-    margin: 0 auto;
-  }
-
-  .docs-jump-pills {
-    scrollbar-width: none;
-  }
-
-  .docs-jump-pills::-webkit-scrollbar {
-    display: none;
   }
 }

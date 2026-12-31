@@ -410,9 +410,9 @@ export function HandbookView({
                     >
                       <span>{link.label}</span>
                       {link.relation && (
-                        <span className="handbook-relation-badge rounded-full border border-border bg-surface px-2 py-0.5 font-mono text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                        <Badge tone="neutral" size="sm" className="handbook-relation-badge">
                           {link.relation}
-                        </span>
+                        </Badge>
                       )}
                     </a>
                   </li>

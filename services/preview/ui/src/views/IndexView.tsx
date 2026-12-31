@@ -8,6 +8,7 @@ import {
   CardHeader,
   EmptyState,
   IconButton,
+  Skeleton,
   ThemeToggle,
 } from '@aerial/ui';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
@@ -159,18 +160,14 @@ export function IndexView() {
       {state.status === 'loading' ? (
         <div role="status" aria-live="polite" className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
           {[0, 1, 2].map((slot) => (
-            <div
-              key={slot}
-              aria-hidden="true"
-              className="flex h-[116px] animate-pulse flex-col gap-3 rounded-xl border border-border bg-surface p-3.5 motion-reduce:animate-none"
-            >
-              <div className="h-4 w-2/3 rounded bg-surface-elevated" />
-              <div className="h-3 w-1/3 rounded bg-surface-elevated" />
-              <div className="mt-auto flex justify-between">
-                <div className="h-4 w-16 rounded-full bg-surface-elevated" />
-                <div className="h-4 w-20 rounded-full bg-surface-elevated" />
+            <Card key={slot} size="sm" aria-hidden="true">
+              <Skeleton variant="line" className="w-2/3" />
+              <Skeleton variant="line" className="w-1/3" />
+              <div className="mt-auto flex justify-between pt-2">
+                <Skeleton variant="line" className="w-16" />
+                <Skeleton variant="line" className="w-20" />
               </div>
-            </div>
+            </Card>
           ))}
           <span className="sr-only">Loading previews</span>
         </div>

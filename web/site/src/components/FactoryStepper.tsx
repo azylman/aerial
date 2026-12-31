@@ -329,8 +329,10 @@ export function FactoryStepper() {
             </ul>
           </div>
 
-          <div
-            className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-surface-elevated p-4"
+          <Card
+            variant="recessed"
+            padding="sm"
+            className="min-w-0"
             data-testid="stage-guardrails"
           >
             <h4 className="text-sm font-bold uppercase tracking-wider text-ink-muted">
@@ -341,7 +343,7 @@ export function FactoryStepper() {
                 <li key={item}>{item}</li>
               ))}
             </ul>
-          </div>
+          </Card>
         </div>
       </Card>
     </div>

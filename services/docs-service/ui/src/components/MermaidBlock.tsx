@@ -121,14 +121,14 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
               <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-ink-muted hover:text-ink">
                 View Mermaid source
               </summary>
-              <pre className="docs-code-pre overflow-x-auto border-t border-border p-3 text-xs">
+              <pre className="overflow-x-auto border-t border-border p-3 font-mono text-xs leading-relaxed text-ink [tab-size:2]">
                 <code>{code}</code>
               </pre>
             </details>
           </div>
         ) : (
           <div
-            className="docs-mermaid-svg overflow-x-auto"
+            className="overflow-x-auto [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:max-w-full"
             data-theme={theme}
             role="img"
             aria-label="Mermaid diagram"
@@ -148,7 +148,7 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
               </Dialog.Header>
               <Dialog.Body className="flex items-center justify-center">
                 <div
-                  className="docs-mermaid-svg w-full overflow-x-auto"
+                  className="w-full overflow-x-auto [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:max-w-full"
                   data-theme={theme}
                   role="img"
                   aria-label="Expanded Mermaid diagram"
