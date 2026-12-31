@@ -185,10 +185,10 @@ export function HandbookSearchModal({
                         <span className="text-xs font-semibold text-accent">
                           {hit.categoryNumber}. {hit.categoryTitle} &rsaquo; {hit.pageTitle}
                         </span>
-                        <span className="text-[0.925rem] font-bold text-ink">
+                        <span className="text-sm font-bold text-ink">
                           {hit.sectionTitle}
                         </span>
-                        <span className="break-words text-[0.825rem] leading-[1.45] text-ink-muted [&_mark]:rounded-sm [&_mark]:bg-accent-soft [&_mark]:px-[0.2rem] [&_mark]:py-[0.05rem] [&_mark]:font-bold [&_mark]:text-ink">
+                        <span className="break-words text-sm leading-normal text-ink-muted [&_mark]:rounded-sm [&_mark]:bg-accent-soft [&_mark]:px-[0.2rem] [&_mark]:py-[0.05rem] [&_mark]:font-bold [&_mark]:text-ink">
                           {hit.snippetSegments.map((seg, segIdx) =>
                             seg.match ? (
                               <mark key={segIdx}>{seg.text}</mark>
