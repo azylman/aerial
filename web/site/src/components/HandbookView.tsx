@@ -6,11 +6,13 @@ import {
   Card,
   cn,
   CodeBlock,
+  Heading,
   Icon,
   IconBadge,
   Link,
   Sidebar,
   Table,
+  Text,
 } from '@aerial/ui';
 import {
   type ChapterCallout,
@@ -67,9 +69,9 @@ function renderCallout(sectionId: string, callout: ChapterCallout) {
       className="my-6"
       data-testid={`callout-${sectionId}`}
     >
-      <div className="text-sm leading-normal text-ink-muted">
+      <Text as="div" tone="muted">
         <RichInlineText text={callout.text} />
-      </div>
+      </Text>
     </Banner>
   );
 }
@@ -161,8 +163,10 @@ export function HandbookView({
             className="w-full"
           >
           <div className="py-1 [scrollbar-width:thin] min-[901px]:pr-3">
-          <div className="mb-4 border-b border-border pb-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
-            Deep-Dive Docs
+          <div className="mb-4 border-b border-border pb-2.5">
+            <Text as="div" size="xs" tone="muted" weight="semibold" mono uppercase>
+              Deep-Dive Docs
+            </Text>
           </div>
 
           <div className="flex flex-col gap-5" data-testid="handbook-nav-list">
@@ -172,9 +176,11 @@ export function HandbookView({
                 className="handbook-category-group flex flex-col gap-1"
                 data-testid={`handbook-category-${cat.id}`}
               >
-                <div className="flex items-center gap-1.5 px-2 py-1 font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  <span>{cat.number}.</span>
-                  <span>{cat.title}</span>
+                <div className="px-2 py-1">
+                  <Text as="div" size="xs" tone="muted" weight="semibold" mono uppercase className="flex items-center gap-1.5">
+                    <span>{cat.number}.</span>
+                    <span>{cat.title}</span>
+                  </Text>
                 </div>
                 <ul className="ml-2 flex list-none flex-col gap-0.5 border-l border-border pl-2">
                   {cat.pages.map((page) => {
@@ -214,9 +220,9 @@ export function HandbookView({
           >
             {displayCategory.number}. {displayCategory.title.toUpperCase()}
           </Badge>
-          <h1 className="mb-6 text-3xl font-extrabold leading-tight tracking-tight text-ink">
+          <Heading level={1} size="3xl" className="mb-6">
             {displayPage.title}
-          </h1>
+          </Heading>
           <div className="leading-relaxed text-ink [&_p]:mb-5">
             <p>
               <RichInlineText text={displayPage.summary} />
@@ -228,9 +234,9 @@ export function HandbookView({
                 render={<nav aria-label="Section table of contents" />}
                 className="my-6 mb-10 gap-3 xl:hidden"
               >
-                <div className="font-mono text-xs font-semibold uppercase tracking-wider text-accent">
+                <Text as="div" size="xs" tone="accent" weight="semibold" mono uppercase>
                   On This Page
-                </div>
+                </Text>
                 <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
                   {displayPage.sections.map((sec) => (
                     <li key={sec.id}>
@@ -260,17 +266,19 @@ export function HandbookView({
                   aria-labelledby={`heading-${sec.id}`}
                   data-testid={`section-${sec.id}`}
                 >
-                  <h2
+                  <Heading
+                    level={2}
+                    size="2xl"
                     id={`heading-${sec.id}`}
-                    className="mb-4 text-2xl font-bold leading-tight text-ink"
+                    className="mb-4"
                   >
                     {sec.title}
-                  </h2>
+                  </Heading>
 
                   {sec.lead && (
-                    <p className="mb-5 text-base font-medium leading-relaxed text-ink">
+                    <Text size="base" weight="medium" className="mb-5">
                       <RichInlineText text={sec.lead} />
-                    </p>
+                    </Text>
                   )}
 
                   {sec.diagram && <HandbookDiagramView diagram={sec.diagram} />}
@@ -293,7 +301,9 @@ export function HandbookView({
                           <li key={idx} className={cn('relative flex items-start gap-3', !isLast && 'pb-4')}>
                             <div className="flex shrink-0 flex-col items-center self-stretch">
                               <IconBadge tone="accent" size="sm" aria-hidden="true">
-                                <span className="font-mono text-xs font-bold">{idx + 1}</span>
+                                <Text as="span" size="xs" tone="accent" weight="bold" mono>
+                                  {idx + 1}
+                                </Text>
                               </IconBadge>
                               {!isLast ? (
                                 <span aria-hidden="true" className="mt-1 w-px flex-1 bg-border" />
@@ -386,16 +396,16 @@ export function HandbookView({
                       tone="ok"
                       role="note"
                       title={
-                        <span className="font-mono text-xs font-semibold uppercase tracking-wider text-ok">
+                        <Text as="span" size="xs" tone="ok" weight="semibold" mono uppercase>
                           Expected Result
-                        </span>
+                        </Text>
                       }
                       className="my-5 mb-6"
                       data-testid={`checkpoint-${sec.id}`}
                     >
-                      <div className="text-sm leading-normal text-ink">
+                      <Text as="div" size="sm">
                         <RichInlineText text={sec.checkpoint} />
-                      </div>
+                      </Text>
                     </Banner>
                   )}
 
@@ -413,9 +423,9 @@ export function HandbookView({
               className="mt-10 gap-3"
               data-testid="handbook-related"
             >
-              <div className="font-mono text-xs font-semibold uppercase tracking-wider text-accent">
+              <Text as="div" size="xs" tone="accent" weight="semibold" mono uppercase>
                 Related Pages
-              </div>
+              </Text>
               <ul className="m-0 flex list-none flex-wrap gap-2.5 p-0">
                 {displayPage.relatedPages.map((link) => (
                   <li key={`${link.categoryId}/${link.pageId}`}>
@@ -502,9 +512,9 @@ export function HandbookView({
               className="w-full"
             >
             <div className="py-1 pl-3.5 pr-1">
-            <div className="mb-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
+            <Text as="div" size="xs" tone="muted" weight="semibold" mono uppercase className="mb-2.5">
               On This Page
-            </div>
+            </Text>
             <ul className="m-0 flex list-none flex-col gap-1 p-0">
               {displayPage.sections.map((sec) => {
                 const isActive = currentActiveSection === sec.id;

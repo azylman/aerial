@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import changelogRaw from '@changelog?raw';
-import { Badge, Card, cn, InlineCode, Link, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Card, cn, Heading, InlineCode, Link, Text, Toggle, ToggleGroup } from '@aerial/ui';
 import { type ChangelogEntry, parseChangelog } from '../data/changelogParser';
 
 export type ChangelogFilter = 'all' | 'day' | 'week';
@@ -98,14 +98,14 @@ export function ChangelogView({
     <div className="mx-auto flex max-w-[880px] flex-col gap-8" data-testid="changelog-view">
       <div className="flex flex-wrap items-start justify-between gap-5 border-b border-border pb-6 sm:items-end">
         <div className="max-w-[600px]">
-          <span className="mb-1.5 inline-block font-mono text-xs font-bold tracking-wider text-accent">
+          <Text as="span" size="xs" tone="accent" weight="bold" mono uppercase className="mb-1.5 inline-block">
             RELEASE FEED
-          </span>
-          <h1 className="mb-2 text-3xl font-extrabold leading-tight text-ink">Changelog</h1>
-          <p className="text-base text-ink-muted">
+          </Text>
+          <Heading level={1} size="3xl" className="mb-2">Changelog</Heading>
+          <Text size="base" tone="muted">
             The last 7 days are tracked day-by-day and older changes are rolled up week-by-week to
             help you decide when to upgrade.
-          </p>
+          </Text>
         </div>
 
         <ToggleGroup
@@ -138,14 +138,14 @@ export function ChangelogView({
           className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-ink"
         >
           <div className="max-w-md min-w-0 space-y-1">
-            <div className="text-sm font-semibold text-ink">
+            <Text as="div" size="sm" weight="semibold">
               {entries.length === 0 ? 'No changelog entries yet' : 'No matching entries'}
-            </div>
-            <p className="text-sm leading-5 text-ink-muted">
+            </Text>
+            <Text size="sm" tone="muted">
               {entries.length === 0
                 ? 'Nightly summaries will appear here automatically as changes land on main.'
                 : `No ${activeFilter === 'day' ? 'daily' : 'weekly'} entries are available yet. Switch back to All to see the full history.`}
-            </p>
+            </Text>
           </div>
         </div>
       ) : (
@@ -165,13 +165,13 @@ export function ChangelogView({
                 data-testid={`changelog-entry-${entry.id}`}
               >
                 <div className="mb-4 flex flex-col items-start justify-between gap-3 border-b border-border pb-3 sm:flex-row sm:items-center">
-                  <h2 className="text-xl font-bold text-ink">
+                  <Heading level={2} size="xl">
                     <Link variant="subtle" href={`#/changelog/${entry.id}`}>
                       <span className="text-ink transition-colors hover:text-accent motion-reduce:transition-none">
                         {entry.title}
                       </span>
                     </Link>
-                  </h2>
+                  </Heading>
                   <Badge
                     tone={entry.kind === 'day' ? 'accent' : 'neutral'}
                     className="shrink-0"
@@ -186,13 +186,10 @@ export function ChangelogView({
                     const content = (
                       <>
                         {section.heading ? (
-                          <h3
-                            className={cn(
-                              'mb-2 text-sm font-bold uppercase tracking-wide',
-                              breaking ? 'text-warn' : 'text-ink-muted'
-                            )}
-                          >
-                            {section.heading}
+                          <h3 className="mb-2">
+                            <Text as="span" size="sm" weight="bold" tone={breaking ? 'warn' : 'muted'} uppercase>
+                              {section.heading}
+                            </Text>
                           </h3>
                         ) : null}
                         <ul className="flex list-disc flex-col gap-2 pl-5">

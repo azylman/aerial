@@ -4,10 +4,12 @@ import {
   Button,
   Card,
   CopyButton,
+  Heading,
   Icon,
   IconBadge,
   InlineCode,
   Link,
+  Text,
   Toggle,
   ToggleGroup,
   Tooltip,
@@ -174,9 +176,17 @@ function InstallPill({
             variant="recessed"
             className="min-w-0 flex-1 flex-row items-center gap-2 sm:hidden"
           >
-            <span className="install-pill-prompt shrink-0 select-none font-mono text-sm font-bold text-accent" aria-hidden="true">
+            <Text
+              as="span"
+              size="sm"
+              weight="bold"
+              tone="accent"
+              mono
+              className="install-pill-prompt shrink-0 select-none"
+              aria-hidden="true"
+            >
               {activePlatform.prompt}
-            </span>
+            </Text>
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
@@ -193,9 +203,17 @@ function InstallPill({
             </Tooltip.Root>
           </Card>
           <div className="hidden min-w-0 flex-1 items-center gap-2 sm:flex">
-            <span className="install-pill-prompt shrink-0 select-none font-mono text-sm font-bold text-accent" aria-hidden="true">
+            <Text
+              as="span"
+              size="sm"
+              weight="bold"
+              tone="accent"
+              mono
+              className="install-pill-prompt shrink-0 select-none"
+              aria-hidden="true"
+            >
               {activePlatform.prompt}
-            </span>
+            </Text>
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
@@ -347,9 +365,9 @@ export function LandingView() {
               <IconBadge tone="accent" size="md" aria-hidden="true">
                 {PILLAR_ICONS[pillar.id]}
               </IconBadge>
-              <h2 className="text-lg font-bold text-ink">{pillar.title}</h2>
+              <Heading level={2} size="lg">{pillar.title}</Heading>
             </div>
-            <p className="flex-1 text-base leading-normal text-ink-muted">{pillar.description}</p>
+            <Text size="base" tone="muted" className="flex-1">{pillar.description}</Text>
             <div className="mt-4.5 flex flex-col gap-2">
               {pillar.specs.map((spec) => (
                 <Card
@@ -359,17 +377,19 @@ export function LandingView() {
                   data-testid={`pillar-spec-${spec.id}`}
                 >
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
-                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-bold text-ink">
+                    <Text as="span" size="xs" weight="bold" className="inline-flex items-center gap-1.5 whitespace-nowrap">
                       <span className="inline-flex text-ok">
                         <Icon name="check" size={13} strokeWidth={2.5} />
                       </span>
                       <span>{spec.capability}</span>
-                    </span>
+                    </Text>
                     <Badge tone="accent">
                       {spec.tech}
                     </Badge>
                   </div>
-                  <div className="pl-4 text-xs text-ink-muted">{spec.detail}</div>
+                  <div className="pl-4">
+                    <Text as="div" size="xs" tone="muted">{spec.detail}</Text>
+                  </div>
                 </Card>
               ))}
             </div>
@@ -390,9 +410,9 @@ export function LandingView() {
             className="flex flex-col flex-wrap items-start gap-2 sm:flex-row sm:items-center"
             data-testid={`works-with-group-${group.id}`}
           >
-            <span className="mr-1 text-xs font-bold uppercase tracking-wider text-ink-muted">
+            <Text as="span" size="xs" tone="muted" weight="bold" uppercase className="mr-1">
               {group.label}
-            </span>
+            </Text>
             <div className="flex flex-wrap items-center gap-1.5">
               {group.items.map((item) => (
                 <Badge
@@ -456,9 +476,9 @@ export function LandingView() {
         <h2 className="text-2xl sm:text-3xl font-extrabold leading-tight text-ink">
           Ready to run it on your own cluster?
         </h2>
-        <p className="max-w-[620px] text-base leading-relaxed text-ink-muted">
+        <Text size="base" tone="muted" className="max-w-[620px]">
           Install locally on macOS, Windows, or Linux, deploy on Google Cloud, or explore the architecture docs first.
-        </p>
+        </Text>
 
         <InstallPill
           pillTestId="bottom-install-pill"

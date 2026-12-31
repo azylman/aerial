@@ -1,4 +1,4 @@
-import { Badge, Banner, Card, Icon, IconBadge } from '@aerial/ui';
+import { Badge, Banner, Card, Heading, Icon, IconBadge, Text } from '@aerial/ui';
 
 export interface CategoryBoundary {
   id: string;
@@ -69,15 +69,15 @@ export function ComparisonMatrix() {
   return (
     <div className="flex flex-col gap-0" data-testid="comparison-matrix">
       <div className="mb-6">
-        <div className="mb-2 text-sm font-bold uppercase tracking-widest text-accent">
+        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
           Closing the Loop
-        </div>
+        </Text>
         <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           Other tools stop halfway. Aerial closes the loop.
         </h2>
-        <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
+        <Text size="base" tone="muted" className="mb-8 max-w-[760px]">
           Most setups duct-tape a personal assistant, a coding agent, and a cluster—leaving you to bridge the gaps.
-        </p>
+        </Text>
       </div>
 
       <div className="grid grid-cols-1 gap-5 min-[961px]:grid-cols-3" data-testid="comparison-category-grid">
@@ -89,8 +89,8 @@ export function ComparisonMatrix() {
             data-testid={`comparison-category-${cat.id}`}
           >
             <div className="border-b border-border bg-surface-elevated px-5 pt-5 pb-4 text-center">
-              <h3 className="m-0 text-base font-bold leading-tight text-ink">{cat.name}</h3>
-              <p className="mt-1.5 mb-0 font-mono text-xs leading-snug text-ink-muted">{cat.examples}</p>
+              <Heading level={3} size="md" className="m-0">{cat.name}</Heading>
+              <Text size="xs" tone="muted" mono className="mt-1.5 mb-0">{cat.examples}</Text>
             </div>
 
             <div className="flex flex-1 flex-col">
@@ -98,25 +98,25 @@ export function ComparisonMatrix() {
                 <span className="mt-0.5 inline-flex shrink-0 text-ok">
                   <Icon name="check-circle" size={18} strokeWidth={1.75} />
                 </span>
-                <p className="m-0 min-w-0 text-sm leading-normal text-ink">
+                <Text size="sm" className="m-0 min-w-0">
                   <strong className="font-semibold text-ink">Great at:</strong> {cat.greatAt}
-                </p>
+                </Text>
               </div>
 
               <div className="flex min-w-0 items-start gap-2.5 border-b border-border px-4.5 py-3.5">
                 <span className="mt-0.5 inline-flex shrink-0 text-warn">
                   <Icon name="ban" size={18} strokeWidth={1.75} />
                 </span>
-                <p className="m-0 min-w-0 text-sm leading-normal text-ink">
+                <Text size="sm" className="m-0 min-w-0">
                   <strong className="font-semibold text-ink">Stops at:</strong> {cat.stopsAt}
-                </p>
+                </Text>
               </div>
 
               <div className="mt-auto flex min-w-0 items-center gap-2.5 bg-surface-elevated px-4.5 py-3.5">
                 <Badge tone="neutral" className="shrink-0">
                   Keep if:
                 </Badge>
-                <span className="min-w-0 text-sm leading-snug text-ink-muted">{cat.keepIf}</span>
+                <Text as="span" size="sm" tone="muted" className="min-w-0">{cat.keepIf}</Text>
               </div>
             </div>
           </Card>
@@ -146,9 +146,9 @@ export function ComparisonMatrix() {
           >
             AERIAL · CLOSED-LOOP
           </Badge>
-          <h3 className="m-0 min-w-0 text-lg font-bold leading-snug text-ink">
+          <Heading level={3} size="lg" className="m-0 min-w-0">
             One self-hosted agent for everyday tasks and your own apps, covering the full software-development lifecycle
-          </h3>
+          </Heading>
         </div>
 
         <ol className="m-0 grid list-none grid-cols-1 gap-3 p-4.5 min-[601px]:grid-cols-2 min-[601px]:px-6 min-[601px]:py-5.5 min-[961px]:grid-cols-4">
@@ -159,11 +159,11 @@ export function ComparisonMatrix() {
                 className="h-full min-w-0 flex-1 flex-row items-start gap-3"
               >
                 <IconBadge tone="accent" size="sm" aria-hidden="true">
-                  <span className="font-mono text-xs font-bold">{stage.step}</span>
+                  <Text as="span" size="xs" tone="accent" weight="bold" mono>{stage.step}</Text>
                 </IconBadge>
                 <div className="flex min-w-0 flex-col gap-1">
-                  <div className="text-base font-bold leading-tight text-ink">{stage.title}</div>
-                  <p className="m-0 text-sm leading-snug text-ink-muted">{stage.detail}</p>
+                  <Text as="div" size="base" weight="bold">{stage.title}</Text>
+                  <Text size="sm" tone="muted" className="m-0">{stage.detail}</Text>
                 </div>
               </Card>
               {idx < AERIAL_LOOP_STAGES.length - 1 && (

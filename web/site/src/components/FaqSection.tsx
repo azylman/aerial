@@ -1,4 +1,4 @@
-import { Accordion } from '@aerial/ui';
+import { Accordion, Text } from '@aerial/ui';
 
 export interface FaqItem {
   id: string;
@@ -55,15 +55,15 @@ export function FaqSection() {
   return (
     <div className="flex flex-col gap-8" data-testid="faq-section">
       <div>
-        <span className="mb-2 block text-sm font-bold uppercase tracking-widest text-accent">
+        <Text as="span" size="sm" tone="accent" weight="bold" uppercase className="mb-2 block">
           Technical FAQ
-        </span>
+        </Text>
         <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           Frequently Asked Questions
         </h2>
-        <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
+        <Text size="base" tone="muted" className="mb-8 max-w-[760px]">
           Answers to common technical questions about architecture, self-hosting, and autonomous safety.
-        </p>
+        </Text>
       </div>
 
       <Accordion.Root
@@ -86,9 +86,11 @@ export function FaqSection() {
               id={`faq-answer-${item.id}`}
               data-testid={`faq-answer-${item.id}`}
             >
-              <p className="px-0.5 pt-3.5 pb-1.5 text-base leading-relaxed text-ink-muted sm:px-2 sm:pb-2.5">
-                {item.answer}
-              </p>
+              <div className="px-0.5 pt-3.5 pb-1.5 sm:px-2 sm:pb-2.5">
+                <Text size="base" tone="muted">
+                  {item.answer}
+                </Text>
+              </div>
             </Accordion.Panel>
           </Accordion.Item>
         ))}

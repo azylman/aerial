@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, Card, Icon, IconBadge, cn } from '@aerial/ui';
+import { Badge, Button, Card, Heading, Icon, IconBadge, Text, cn } from '@aerial/ui';
 
 export interface FactoryStage {
   id: number;
@@ -134,16 +134,16 @@ export function FactoryStepper() {
   return (
     <div className="flex flex-col gap-6" data-testid="factory-stepper">
       <div>
-        <div className="mb-2 text-sm font-bold uppercase tracking-widest text-accent">
+        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
           Software Factory · Continuous CI/CD Pipeline
-        </div>
+        </Text>
         <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           Autonomous Software Factory
         </h2>
-        <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
+        <Text size="base" tone="muted" className="mb-8 max-w-[760px]">
           Every change Aerial authors—from a new homelab service or sidecar to a config update—moves through the same
           five-stage CI/CD pipeline from shared task list to live Flux rollout on your cluster, with automatic branch repair when CI or review fails.
-        </p>
+        </Text>
 
         <div className="mt-2 flex flex-wrap gap-4">
           <Button
@@ -181,11 +181,11 @@ export function FactoryStepper() {
             {STAGE_ICONS[5]}
           </IconBadge>
           <div className="min-w-0 flex-1">
-            <h3 className="mb-1.5 text-base font-bold text-ink">Autonomous Self-Healing Loop</h3>
-            <p className="text-sm leading-normal text-ink">
+            <Heading level={3} size="md" className="mb-1.5">Autonomous Self-Healing Loop</Heading>
+            <Text size="sm">
               When CI or the code review panel flags an issue, a webhook wakes a worker with the failure logs to patch
               the branch, re-run checks, and roll out via Flux automatically.
-            </p>
+            </Text>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Badge tone="danger">
                 CI / Review Fails
@@ -264,13 +264,13 @@ export function FactoryStepper() {
                       >
                         {isDone ? <Icon name="check" size={12} strokeWidth={2.25} /> : stage.id}
                       </span>
-                      <span className="text-xs font-medium text-ink-muted">Stage {stage.id}</span>
+                      <Text as="span" size="xs" tone="muted" weight="medium">Stage {stage.id}</Text>
                       {isDone ? <span className="sr-only"> (completed)</span> : null}
                       {!isDone && !isActive ? <span className="sr-only"> (pending)</span> : null}
                     </div>
-                    <span className={cn('text-xs leading-4', isActive ? 'font-semibold text-ink' : 'font-medium text-ink')}>
+                    <Text as="span" size="xs" weight={isActive ? 'semibold' : 'medium'}>
                       {stage.title}
-                    </span>
+                    </Text>
                   </Card>
                 </li>
               );
@@ -290,11 +290,11 @@ export function FactoryStepper() {
               {STAGE_ICONS[currentStage.id]}
             </IconBadge>
             <div>
-              <span className="font-mono text-xs font-bold text-accent">{currentStage.component}</span>
-              <h3 className="mt-1 text-xl font-extrabold text-ink">
+              <Text as="span" size="xs" tone="accent" weight="bold" mono>{currentStage.component}</Text>
+              <Heading level={3} size="xl" className="mt-1">
                 Stage {currentStage.id}: {currentStage.title}
-              </h3>
-              <p className="text-sm text-ink-muted">{currentStage.subtitle}</p>
+              </Heading>
+              <Text size="sm" tone="muted">{currentStage.subtitle}</Text>
             </div>
           </div>
 
@@ -328,8 +328,10 @@ export function FactoryStepper() {
 
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(260px,100%),1fr))] gap-6 border-t border-border pt-6">
           <div className="flex min-w-0 flex-col gap-3" data-testid="stage-what-happens">
-            <h4 className="text-sm font-bold uppercase tracking-wider text-ink-muted">
-              What Happens
+            <h4>
+              <Text as="span" size="sm" tone="muted" weight="bold" uppercase>
+                What Happens
+              </Text>
             </h4>
             <ul className="flex list-none flex-col gap-2 text-sm leading-normal text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {currentStage.whatHappens.map((item) => (
@@ -343,8 +345,10 @@ export function FactoryStepper() {
             className="min-w-0"
             data-testid="stage-guardrails"
           >
-            <h4 className="text-sm font-bold uppercase tracking-wider text-ink-muted">
-              Guardrails
+            <h4>
+              <Text as="span" size="sm" tone="muted" weight="bold" uppercase>
+                Guardrails
+              </Text>
             </h4>
             <ul className="flex list-none flex-col gap-2 text-sm leading-normal text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {currentStage.guardrails.map((item) => (
