@@ -88,9 +88,9 @@
     --ae-light-ink: #4c4f69;
     /* Deepened light text and status primitives meet WCAG AA 4.5:1 on canvas, surface, elevated, and 10% -soft layers. */
     --ae-light-ink-muted: #5c5f77;
-    --ae-light-cobalt: #424ec9;
-    --ae-light-accent-solid: #424ec9;
-    --ae-light-accent-solid-hover: #3a46bf;
+    --ae-light-cobalt: #6544c6;
+    --ae-light-accent-solid: #6544c6;
+    --ae-light-accent-solid-hover: #5638b3;
     --ae-light-accent-fg: #ffffff;
     --ae-light-emerald: #236d19;
     --ae-light-info: #145fa4;
@@ -103,9 +103,9 @@
     --ae-light-border-rgb: 204 208 218;
     --ae-light-ink-rgb: 76 79 105;
     --ae-light-ink-muted-rgb: 92 95 119;
-    --ae-light-cobalt-rgb: 66 78 201;
-    --ae-light-accent-solid-rgb: 66 78 201;
-    --ae-light-accent-solid-hover-rgb: 58 70 191;
+    --ae-light-cobalt-rgb: 101 68 198;
+    --ae-light-accent-solid-rgb: 101 68 198;
+    --ae-light-accent-solid-hover-rgb: 86 56 179;
     --ae-light-accent-fg-rgb: 255 255 255;
     --ae-light-emerald-rgb: 35 109 25;
     --ae-light-info-rgb: 20 95 164;
