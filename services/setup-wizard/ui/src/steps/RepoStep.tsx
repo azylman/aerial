@@ -1,61 +1,19 @@
-import { Badge, Banner, Button, Card, Combobox, Field } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Combobox, Field, Icon, IconBadge, Link } from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { BootstrapRequest, GitHubInstallationsResponse } from '../api/schemas';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
 
-const GITHUB_HERO_ICON = (
-  <svg
-    width="30"
-    height="30"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
-    <path d="M9 18c-4.51 2-5-2-7-2" />
-  </svg>
-);
+const GITHUB_HERO_ICON = <Icon name="code" size={30} strokeWidth={1.75} />;
 
 const CONNECTED_CHECK_ICON = (
-  <svg
-    width="20"
-    height="20"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    className="mt-0.5 shrink-0 text-ok"
-  >
-    <circle cx="12" cy="12" r="9.5" />
-    <path d="M8 12.3L10.8 15.1L16.5 9" />
-  </svg>
+  <span className="mt-0.5 inline-flex shrink-0 text-ok">
+    <Icon name="check-circle" size={20} strokeWidth={1.75} />
+  </span>
 );
 
-const MINI_CHECK_ICON = (
-  <svg
-    width="15"
-    height="15"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    className="shrink-0"
-  >
-    <path d="M20 6L9 17l-5-5" />
-  </svg>
-);
+const MINI_CHECK_ICON = <Icon name="check" size={15} strokeWidth={1.75} />;
 
 const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
@@ -201,12 +159,9 @@ export default function RepoStep() {
       <section aria-labelledby="step-repo-heading">
         <Card padding="lg" className={CARD_SHELL_CLASS}>
           <div className="my-2 mb-[22px] text-center">
-            <div
-              className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-ok-soft text-ok"
-              aria-hidden="true"
-            >
+            <IconBadge size="xl" tone="ok" className="mx-auto mb-[18px] flex" aria-hidden="true">
               {GITHUB_HERO_ICON}
-            </div>
+            </IconBadge>
             <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
               Connect GitHub
             </h1>
@@ -354,24 +309,17 @@ export default function RepoStep() {
     <section aria-labelledby="step-repo-heading">
       <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
-          <div
-            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent-soft text-accent"
-            aria-hidden="true"
-          >
+          <IconBadge size="xl" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
             {GITHUB_HERO_ICON}
-          </div>
+          </IconBadge>
           <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
             Connect GitHub
           </h1>
           <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
             Create a private repository from{' '}
-            <a
-              href="https://github.com/azylman/aerial-config-example"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <Link href="https://github.com/azylman/aerial-config-example" external>
               azylman/aerial-config-example
-            </a>
+            </Link>
             , connect a GitHub App, and select your repository.
           </p>
         </div>
@@ -440,14 +388,11 @@ export default function RepoStep() {
               {...(installationsData?.install_url
                 ? {
                     action: (
-                      <a
-                        href={installationsData.install_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="whitespace-nowrap text-sm font-semibold text-ink-muted no-underline hover:text-ink hover:underline"
-                      >
-                        Manage ↗
-                      </a>
+                      <span className="whitespace-nowrap text-sm font-semibold">
+                        <Link href={installationsData.install_url} variant="subtle" external>
+                          Manage ↗
+                        </Link>
+                      </span>
                     ),
                   }
                 : {})}
@@ -564,9 +509,11 @@ export default function RepoStep() {
 
               {reposReady && installationsData ? (
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="repo-select" className="text-sm font-semibold text-ink">
-                    Select Repository
-                  </label>
+                  <Field.Root className="gap-0">
+                    <Field.Label htmlFor="repo-select">
+                      Select Repository
+                    </Field.Label>
+                  </Field.Root>
                   <Combobox.Root
                     items={installationsData.repos.map((repo) => ({
                       value: repo.clone_url ?? `https://github.com/${repo.full_name}.git`,

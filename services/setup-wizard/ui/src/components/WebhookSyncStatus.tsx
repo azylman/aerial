@@ -1,4 +1,4 @@
-import { Banner, Button, Spinner } from '@aerial/ui';
+import { Banner, Button, InlineCode, Link, Spinner } from '@aerial/ui';
 import type { WebhookSyncViewState } from '../hooks/useWebhookSync';
 
 export interface WebhookSyncStatusProps {
@@ -47,9 +47,9 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         <div className="flex min-w-0 flex-col gap-1.5">
           <p className="m-0 min-w-0">
             GitHub webhooks wired to{' '}
-            <code className="inline-block max-w-full min-w-0 break-words text-ink [overflow-wrap:anywhere]">
-              {state.webhookUrl}
-            </code>
+            <span className="inline-block max-w-full min-w-0 break-words [overflow-wrap:anywhere]">
+              <InlineCode variant="plain">{state.webhookUrl}</InlineCode>
+            </span>
           </p>
           {state.synapseSyncPending ? (
             <p className="m-0 text-xs text-ink-muted">
@@ -77,9 +77,9 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
           </p>
           {state.settingsUrl ? (
             <p className="m-0 text-xs text-ink-muted">
-              <a href={state.settingsUrl} target="_blank" rel="noreferrer">
+              <Link href={state.settingsUrl} external>
                 Open GitHub App webhook settings ↗
-              </a>
+              </Link>
             </p>
           ) : null}
         </div>
@@ -142,19 +142,15 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
           <p className="m-0 min-w-0 text-danger">{state.message}</p>
           {state.code === 'invalid_auth_key' ? (
             <p className="m-0 text-xs text-ink-muted">
-              <a
-                href="https://login.tailscale.com/admin/settings/keys"
-                target="_blank"
-                rel="noreferrer"
-              >
+              <Link href="https://login.tailscale.com/admin/settings/keys" external>
                 Open Tailscale Keys ↗
-              </a>
+              </Link>
             </p>
           ) : state.code === 'funnel_not_enabled' ? (
             <p className="m-0 text-xs text-ink-muted">
-              <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer">
+              <Link href="https://login.tailscale.com/admin/dns" external>
                 Open Tailscale DNS ↗
-              </a>
+              </Link>
             </p>
           ) : state.code === 'funnel_policy_required' ? (
             <>
@@ -162,19 +158,15 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
                 {state.enableUrl &&
                 state.enableUrl.startsWith('https://login.tailscale.com/f/funnel') ? (
                   <>
-                    <a href={state.enableUrl} target="_blank" rel="noreferrer">
+                    <Link href={state.enableUrl} external>
                       Enable Tailscale Funnel for this node ↗
-                    </a>
+                    </Link>
                     {' · '}
                   </>
                 ) : null}
-                <a
-                  href="https://login.tailscale.com/admin/acls/file"
-                  target="_blank"
-                  rel="noreferrer"
-                >
+                <Link href="https://login.tailscale.com/admin/acls/file" external>
                   Open Tailscale Access Controls ↗
-                </a>
+                </Link>
               </p>
               <p className="m-0 text-xs text-ink-muted">
                 Approve Funnel for this device using the link above, or enable Funnel access in your
