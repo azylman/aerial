@@ -310,13 +310,13 @@ const ALLOWED_INTRINSIC_ELEMENTS = new Set([
   ...SVG_ELEMENTS,
 ]);
 const DISALLOWED_ELEMENT_SUGGESTIONS: Readonly<Record<string, string>> = {
-  button: 'use <Button>, <IconButton>, <Toggle>, or <Card render={<button />}> from @azylman/aerial-ui',
+  button: 'use <Button>, <Button iconOnly>, <Toggle>, or <Card render={<button />}> from @azylman/aerial-ui',
   input: 'use @azylman/aerial-ui form primitives (only type="hidden" is exempt)',
   select: 'use <Select> or <Combobox> from @azylman/aerial-ui',
-  textarea: 'use <Textarea> or <Field> textarea control from @azylman/aerial-ui',
+  textarea: 'use <Field.Control render={<textarea />} /> from @azylman/aerial-ui',
   label: 'use <Field.Root><Field.Label> from @azylman/aerial-ui',
-  details: 'use <Collapsible.Root> or <Accordion.Root> from @azylman/aerial-ui',
-  summary: 'use <Collapsible.Trigger> or <Accordion.Trigger> from @azylman/aerial-ui',
+  details: 'use <Accordion.Root> from @azylman/aerial-ui',
+  summary: 'use <Accordion.Trigger> from @azylman/aerial-ui',
   table: 'use <Table.Root> from @azylman/aerial-ui',
   thead: 'use <Table.Header> from @azylman/aerial-ui',
   tbody: 'use <Table.Body> from @azylman/aerial-ui',
@@ -1877,7 +1877,7 @@ export function lintTsxSource(
             file,
             line,
             rule: 'tsx-interactive-non-button',
-            message: `<${htmlTag}> with ${trigger} is forbidden in strictPrimitives mode (use <Button>, <IconButton>, <Toggle>, or <Card interactive render={<button type="button" />}> from @aerial/ui)`,
+            message: `<${htmlTag}> with ${trigger} is forbidden in strictPrimitives mode (use <Button>, <Button iconOnly>, <Toggle>, or <Card interactive render={<button type="button" />}> from @aerial/ui)`,
           });
         }
       }

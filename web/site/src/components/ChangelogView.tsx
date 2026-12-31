@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import changelogRaw from '@changelog?raw';
-import { Badge, Card, cn, EmptyState, InlineCode, Link, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Card, cn, InlineCode, Link, Toggle, ToggleGroup } from '@aerial/ui';
 import { type ChangelogEntry, parseChangelog } from '../data/changelogParser';
 
 export type ChangelogFilter = 'all' | 'day' | 'week';
@@ -133,17 +133,21 @@ export function ChangelogView({
       </div>
 
       {filteredEntries.length === 0 ? (
-        <EmptyState
-          variant="dashed"
-          size="md"
+        <div
           data-testid="changelog-empty"
-          title={entries.length === 0 ? 'No changelog entries yet' : 'No matching entries'}
-          description={
-            entries.length === 0
-              ? 'Nightly summaries will appear here automatically as changes land on main.'
-              : `No ${activeFilter === 'day' ? 'daily' : 'weekly'} entries are available yet. Switch back to All to see the full history.`
-          }
-        />
+          className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-ink"
+        >
+          <div className="max-w-md min-w-0 space-y-1">
+            <div className="text-sm font-semibold text-ink">
+              {entries.length === 0 ? 'No changelog entries yet' : 'No matching entries'}
+            </div>
+            <p className="text-sm leading-5 text-ink-muted">
+              {entries.length === 0
+                ? 'Nightly summaries will appear here automatically as changes land on main.'
+                : `No ${activeFilter === 'day' ? 'daily' : 'weekly'} entries are available yet. Switch back to All to see the full history.`}
+            </p>
+          </div>
+        </div>
       ) : (
         <div className="flex flex-col gap-6" data-testid="changelog-timeline">
           {filteredEntries.map((entry) => {

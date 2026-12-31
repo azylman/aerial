@@ -4,10 +4,9 @@ import {
   Badge,
   BrandMark,
   Button,
+  Icon,
   StatusDot,
-  Stepper,
   ThemeToggle,
-  type StepperItem,
 } from '@aerial/ui';
 import { useShallow } from 'zustand/react/shallow';
 import { canNavigateToStep, TOP_NAV_STEPS, useWizardStore } from '../store/wizardStore';
@@ -38,20 +37,6 @@ export function TopChrome() {
   const isConnected = status?.mode === 'day2';
   const showOverviewReturn = isConnected && activeView === 'step';
   const activeNav = TOP_NAV_STEPS.find((s) => s.matchSteps.includes(currentStep));
-  const stepperItems: StepperItem[] = TOP_NAV_STEPS.map((step) => {
-    const done = step.matchSteps.every((id) => completedSteps[id]);
-    const active = step.matchSteps.includes(currentStep);
-    const reachable =
-      active ||
-      done ||
-      canNavigateToStep(step.targetStep, completedSteps, status?.mode, currentStep);
-    return {
-      id: String(step.targetStep),
-      label: step.shortLabel,
-      status: active ? 'active' : done ? 'done' : 'pending',
-      reachable,
-    };
-  });
 
   return (
     <AppHeader
@@ -98,19 +83,37 @@ export function TopChrome() {
 
         {activeView === 'step' ? (
           <div className="chrome-progress col-span-full flex w-full min-w-0 flex-col items-center justify-center gap-1.5">
-            <Stepper
-              variant="pills"
-              size="sm"
-              orientation="horizontal"
-              aria-label="Setup progress"
-              steps={stepperItems}
-              onStepSelect={(stepId) => {
-                const target = TOP_NAV_STEPS.find((s) => String(s.targetStep) === stepId);
-                if (target) {
-                  setStep(target.targetStep);
-                }
-              }}
-            />
+            <nav aria-label="Setup progress" className="min-w-0">
+              <ol className="m-0 flex list-none flex-wrap items-center justify-center gap-1.5 p-0">
+                {TOP_NAV_STEPS.map((step, index) => {
+                  const done = step.matchSteps.every((id) => completedSteps[id]);
+                  const active = step.matchSteps.includes(currentStep);
+                  const reachable =
+                    active ||
+                    done ||
+                    canNavigateToStep(step.targetStep, completedSteps, status?.mode, currentStep);
+                  return (
+                    <li key={step.targetStep} data-step-id={step.targetStep} className="min-w-0">
+                      <Button
+                        type="button"
+                        variant={active ? 'primary' : done ? 'secondary' : 'ghost'}
+                        size="xs"
+                        disabled={!reachable}
+                        aria-current={active ? 'step' : undefined}
+                        onClick={() => setStep(step.targetStep)}
+                      >
+                        <span aria-hidden="true" className="inline-flex shrink-0 items-center font-mono tabular-nums">
+                          {done && !active ? <Icon name="check" size={12} strokeWidth={2.25} /> : index + 1}
+                        </span>
+                        <span>{step.shortLabel}</span>
+                        {done && !active ? <span className="sr-only"> (completed)</span> : null}
+                        {!done && !active ? <span className="sr-only"> (pending)</span> : null}
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </nav>
             {activeNav ? (
               <span className="whitespace-nowrap text-xs font-semibold text-ink-muted tabular-nums">
                 {activeNav.displayIndex} / {TOP_NAV_STEPS.length} · {activeNav.shortLabel}

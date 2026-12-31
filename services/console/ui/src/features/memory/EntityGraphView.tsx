@@ -1,4 +1,4 @@
-import { Banner, Button, Card, cn, EmptyState, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Banner, Button, Card, cn, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { EntityGraphAPIResponse, EntityGraphEdge, EntityGraphNode } from '../../api/types';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
@@ -225,23 +225,18 @@ export default function EntityGraphView() {
       ) : null}
 
       {phase === 'empty' ? (
-        <EmptyState
-          variant="dashed"
-          size="md"
-          title={
-            <span className="font-bold text-ink">
+        <div className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm">
+          <div className="max-w-md min-w-0 space-y-1">
+            <div className="text-sm font-bold text-ink">
               {allEntities.length === 0 ? 'No entities in memory graph yet' : 'No entities match your filters'}
-            </span>
-          }
-          description={
-            <span className="mt-1.5 block text-xs text-ink-muted">
+            </div>
+            <p className="mt-1.5 text-xs leading-5 text-ink-muted">
               {allEntities.length === 0
                 ? 'Entities and relationships will appear here as memory extracts them.'
                 : 'Try clearing your search query or selecting ALL entity kinds.'}
-            </span>
-          }
-          className="col-span-full"
-        />
+            </p>
+          </div>
+        </div>
       ) : null}
 
       {phase === 'ready' ? (

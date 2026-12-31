@@ -1,6 +1,6 @@
 import type { ComponentPropsWithRef, ReactNode } from 'react';
 import { cn } from '../../lib/cn';
-import { IconButton } from '../IconButton/IconButton';
+import { Button } from '../Button/Button';
 
 export type BannerTone = 'accent' | 'info' | 'ok' | 'warn' | 'danger';
 export type BannerSize = 'sm' | 'md';
@@ -164,7 +164,8 @@ export function Banner({
         <div className="flex shrink-0 items-center gap-1.5">
           {action}
           {onDismiss !== undefined ? (
-            <IconButton
+            <Button
+              iconOnly
               variant="ghost"
               size="sm"
               aria-label={dismissLabel}
@@ -172,7 +173,7 @@ export function Banner({
               className="-my-1 -mr-1.5"
             >
               <CloseIcon />
-            </IconButton>
+            </Button>
           ) : null}
         </div>
       ) : null}

@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Button, Card, type CardProps, cn, Collapsible, Icon, Link, StatusDot, type StatusDotTone } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Button, Card, type CardProps, cn, Icon, Link, StatusDot, type StatusDotTone } from '@aerial/ui';
 
 type CardTone = NonNullable<CardProps['tone']>;
 import { memo, useMemo } from 'react';
@@ -313,30 +313,35 @@ export const ChunkCard = memo(function ChunkCard({
       </div>
       <div className="chunk-body mt-1 flex flex-col gap-2">
         {chunk.instructions ? (
-          <Card variant="inset" padding="xs" className="chunk-section">
-            <Collapsible.Root defaultOpen={Boolean(defaultOpen)} className="chunk-instructions-details gap-1">
-              <Collapsible.Trigger className="chunk-section-label chunk-instructions-toggle flex w-full cursor-pointer items-center justify-start gap-1.5 select-none">
-                <span className="chunk-instructions-chevron inline-block transition-transform duration-200 group-data-[panel-open]:rotate-90 motion-reduce:transition-none">
-                  <Icon name="chevron-right" size={11} />
-                </span>
-                <span className="font-mono text-xs font-bold tracking-wide text-info">
-                  INSTRUCTIONS
-                </span>
-                <span className="ml-auto font-mono text-xs text-ink-muted group-data-[panel-open]:hidden">
-                  EXPAND
-                </span>
-                <span className="ml-auto hidden font-mono text-xs text-ink-muted group-data-[panel-open]:inline">
-                  COLLAPSE
-                </span>
-              </Collapsible.Trigger>
-              <Collapsible.Panel className="overflow-visible transition-none">
-                <Card padding="sm" className="chunk-instructions-box mt-1.5">
-                  <div className="markdown-body font-sans text-sm leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
-                    <Markdown source={chunk.instructions} />
-                  </div>
-                </Card>
-              </Collapsible.Panel>
-            </Collapsible.Root>
+          <Card variant="inset" padding="none" className="chunk-section">
+            <Accordion.Root
+              defaultValue={defaultOpen ? ['instructions'] : []}
+            >
+              <Accordion.Item value="instructions" className="chunk-instructions-details">
+                <Accordion.Header>
+                  <Accordion.Trigger className="chunk-section-label chunk-instructions-toggle">
+                    <span className="flex w-full items-center gap-1.5">
+                      <span className="font-mono text-xs font-bold tracking-wide text-info">
+                        INSTRUCTIONS
+                      </span>
+                      <span className="ml-auto font-mono text-xs text-ink-muted group-data-[panel-open]:hidden">
+                        EXPAND
+                      </span>
+                      <span className="ml-auto hidden font-mono text-xs text-ink-muted group-data-[panel-open]:inline">
+                        COLLAPSE
+                      </span>
+                    </span>
+                  </Accordion.Trigger>
+                </Accordion.Header>
+                <Accordion.Panel className="overflow-visible transition-none">
+                  <Card padding="sm" className="chunk-instructions-box mt-1.5">
+                    <div className="markdown-body font-sans text-sm leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
+                      <Markdown source={chunk.instructions} />
+                    </div>
+                  </Card>
+                </Accordion.Panel>
+              </Accordion.Item>
+            </Accordion.Root>
           </Card>
         ) : null}
         {files.length > 0 ? <TagSection label="TARGET FILES" tags={files} className="chunk-tag file-tag" /> : null}

@@ -10,14 +10,11 @@ import {
   CardBody,
   CardFooter,
   CardHeader,
-  Collapsible,
   Combobox,
   CopyButton,
   Dialog,
   Drawer,
-  EmptyState,
   Field,
-  IconButton,
   PasswordField,
   Progress,
   Radio,
@@ -28,7 +25,6 @@ import {
   Spinner,
   Switch,
   Tabs,
-  Textarea,
   Toggle,
   ToggleGroup,
   Toolbar,
@@ -87,7 +83,6 @@ function SectionHeader({ title, subtitle }: { title: string; subtitle: string })
 
 function KitchenSinkPreview() {
   const tokenId = useId();
-  const notesId = useId();
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-8">
@@ -109,9 +104,9 @@ function KitchenSinkPreview() {
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
-                  <IconButton aria-label="Refresh preview" variant="secondary" size="sm">
+                  <Button iconOnly aria-label="Refresh preview" variant="secondary" size="sm">
                     {REFRESH_ICON}
-                  </IconButton>
+                  </Button>
                 }
               />
               <Tooltip.Portal>
@@ -231,13 +226,17 @@ function KitchenSinkPreview() {
                   <Skeleton variant="line" className="w-4/5" />
                 </div>
               </div>
-              <EmptyState
-                variant="dashed"
-                size="sm"
-                icon={EMPTY_ICON}
-                title="No active alerts"
-                description="Everything is operating within configured thresholds."
-              />
+              <div className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-ink">
+                <span aria-hidden="true" className="inline-flex shrink-0 text-ink-muted">
+                  {EMPTY_ICON}
+                </span>
+                <div className="max-w-md min-w-0 space-y-1">
+                  <div className="text-xs font-semibold text-ink">No active alerts</div>
+                  <p className="text-xs leading-5 text-ink-muted">
+                    Everything is operating within configured thresholds.
+                  </p>
+                </div>
+              </div>
             </CardBody>
           </Card>
         </div>
@@ -267,12 +266,10 @@ function KitchenSinkPreview() {
                   </PasswordField.Group>
                 </PasswordField.Root>
               </div>
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor={notesId} className="text-sm font-medium text-ink">
-                  Change summary
-                </label>
-                <Textarea id={notesId} rows={2} placeholder="Describe the rollout..." />
-              </div>
+              <Field.Root>
+                <Field.Label>Change summary</Field.Label>
+                <Field.Control render={<textarea rows={2} />} placeholder="Describe the rollout..." />
+              </Field.Root>
             </div>
 
             <div className="flex flex-col gap-5">
@@ -495,14 +492,18 @@ function KitchenSinkPreview() {
                 </Accordion.Item>
               </Accordion.Root>
 
-              <Collapsible.Root>
-                <Collapsible.Trigger className="text-sm font-medium text-accent">
-                  Toggle advanced diagnostics
-                </Collapsible.Trigger>
-                <Collapsible.Panel className="mt-2 rounded-lg border border-border bg-canvas p-3 text-xs text-ink-muted">
-                  Health probes: 12/12 passing · Median latency: 14 ms · Zero restarts in 24h.
-                </Collapsible.Panel>
-              </Collapsible.Root>
+              <Accordion.Root>
+                <Accordion.Item value="diagnostics">
+                  <Accordion.Header>
+                    <Accordion.Trigger className="text-sm font-medium text-accent">
+                      Toggle advanced diagnostics
+                    </Accordion.Trigger>
+                  </Accordion.Header>
+                  <Accordion.Panel className="text-xs text-ink-muted">
+                    Health probes: 12/12 passing · Median latency: 14 ms · Zero restarts in 24h.
+                  </Accordion.Panel>
+                </Accordion.Item>
+              </Accordion.Root>
             </CardBody>
           </Card>
         </div>

@@ -10,10 +10,8 @@ import {
   CardBody,
   CardFooter,
   CardHeader,
-  Collapsible,
   Dialog,
   Drawer,
-  EmptyState,
   Field,
   PasswordField,
   Progress,
@@ -168,29 +166,33 @@ function SettingsPanelPreview() {
                   </label>
                 </div>
 
-                <Collapsible.Root>
-                  <Collapsible.Trigger className="text-xs font-medium text-accent">
-                    Advanced rollout policy
-                  </Collapsible.Trigger>
-                  <Collapsible.Panel className="mt-3">
-                    <RadioGroup aria-label="Rollout policy" variant="card" defaultValue="canary">
-                      <Radio.Root value="canary">
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-medium text-ink">Canary verification</div>
-                          <div className="text-xs text-ink-muted">Validate health probes before shifting traffic.</div>
-                        </div>
-                        <Radio.Indicator className="text-xs font-medium">Active</Radio.Indicator>
-                      </Radio.Root>
-                      <Radio.Root value="immediate">
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-medium text-ink">Immediate rollout</div>
-                          <div className="text-xs text-ink-muted">Apply changes to all replicas at once.</div>
-                        </div>
-                        <Radio.Indicator className="text-xs font-medium">Active</Radio.Indicator>
-                      </Radio.Root>
-                    </RadioGroup>
-                  </Collapsible.Panel>
-                </Collapsible.Root>
+                <Accordion.Root>
+                  <Accordion.Item value="rollout-policy">
+                    <Accordion.Header>
+                      <Accordion.Trigger className="text-xs font-medium text-accent">
+                        Advanced rollout policy
+                      </Accordion.Trigger>
+                    </Accordion.Header>
+                    <Accordion.Panel>
+                      <RadioGroup aria-label="Rollout policy" variant="card" defaultValue="canary">
+                        <Radio.Root value="canary">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-medium text-ink">Canary verification</div>
+                            <div className="text-xs text-ink-muted">Validate health probes before shifting traffic.</div>
+                          </div>
+                          <Radio.Indicator className="text-xs font-medium">Active</Radio.Indicator>
+                        </Radio.Root>
+                        <Radio.Root value="immediate">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-medium text-ink">Immediate rollout</div>
+                            <div className="text-xs text-ink-muted">Apply changes to all replicas at once.</div>
+                          </div>
+                          <Radio.Indicator className="text-xs font-medium">Active</Radio.Indicator>
+                        </Radio.Root>
+                      </RadioGroup>
+                    </Accordion.Panel>
+                  </Accordion.Item>
+                </Accordion.Root>
               </CardBody>
               <CardFooter className="justify-between">
                 <AlertDialog.Root>
@@ -230,13 +232,17 @@ function SettingsPanelPreview() {
           <Tabs.Panel value="alerts" className="mt-4">
             <Card>
               <CardBody>
-                <EmptyState
-                  variant="inline"
-                  size="sm"
-                  icon={EMPTY_ALERTS_ICON}
-                  title="No custom alert rules"
-                  description="Default cluster health alerts remain active."
-                />
+                <div className="flex min-w-0 items-center gap-2.5 px-3 py-2.5 text-left text-xs text-ink-muted">
+                  <span aria-hidden="true" className="inline-flex shrink-0">
+                    {EMPTY_ALERTS_ICON}
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="text-xs font-semibold text-ink">No custom alert rules</div>
+                    <p className="text-xs leading-5 text-ink-muted">
+                      Default cluster health alerts remain active.
+                    </p>
+                  </div>
+                </div>
               </CardBody>
             </Card>
           </Tabs.Panel>
@@ -433,13 +439,17 @@ export const OperationsDashboard: Story = {
           </Card>
 
           <div className="flex flex-col gap-4">
-            <EmptyState
-              variant="dashed"
-              size="sm"
-              icon={EMPTY_ALERTS_ICON}
-              title="Zero active incidents"
-              description="All alert monitors are green across the fleet."
-            />
+            <div className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-ink">
+              <span aria-hidden="true" className="inline-flex shrink-0 text-ink-muted">
+                {EMPTY_ALERTS_ICON}
+              </span>
+              <div className="max-w-md min-w-0 space-y-1">
+                <div className="text-xs font-semibold text-ink">Zero active incidents</div>
+                <p className="text-xs leading-5 text-ink-muted">
+                  All alert monitors are green across the fleet.
+                </p>
+              </div>
+            </div>
             <Card>
               <CardHeader>
                 <span>Live Log Stream</span>

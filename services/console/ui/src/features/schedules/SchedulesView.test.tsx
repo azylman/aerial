@@ -165,7 +165,7 @@ describe('SchedulesView list lifecycle', () => {
       texts(container, '#schedules-grid [role="alert"] p').length,
       container.querySelectorAll('[role="alert"][data-tone="warn"]').length,
       container.querySelectorAll('.schedule-card').length,
-      container.querySelectorAll('#schedules-grid [data-variant="dashed"]').length,
+      container.querySelectorAll('#schedules-grid [data-empty-state="true"]').length,
       screen.getByText(/^SHOWING/).textContent,
     ]).toEqual([wantSkeletons, wantAlert, wantBanner, wantCards, wantEmpty, wantResults]);
     if (wantAlert > 0) expect(texts(container, '#schedules-grid [role="alert"] p')).toEqual(['Brain offline']);
@@ -363,7 +363,7 @@ describe('SchedulesView content', () => {
     seed(schedules(), null);
     expect(container.querySelector('#runs-feed-container')?.childElementCount).toBe(0);
     seed(null, runs([], 0));
-    expect(texts(container, '#runs-feed-container [data-variant="dashed"]')).toEqual([
+    expect(texts(container, '#runs-feed-container [data-empty-state="true"]')).toEqual([
       'No recent execution runsSchedule execution history and outcome logs will appear here.',
     ]);
     expect(texts(container, 'button[data-variant="pill"]')[3]).toBe('RUN AUDIT LOG 0');

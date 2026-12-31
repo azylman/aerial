@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, cn, EmptyState, Link, Skeleton, Spinner } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, Link, Skeleton, Spinner } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import {
   isExternalHref,
@@ -358,22 +358,28 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
       ) : null}
 
       {isEmpty ? (
-        <EmptyState
-          variant="dashed"
-          title="No startpage services configured"
-          description="Add service groups or bookmarks in your startpage configuration to display them here."
-          action={
+        <div className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-ink">
+          <div className="max-w-md min-w-0 space-y-1">
+            <div className="text-sm font-semibold text-ink">No startpage services configured</div>
+            <p className="text-sm leading-5 text-ink-muted">
+              Add service groups or bookmarks in your startpage configuration to display them here.
+            </p>
+          </div>
+          <div className="mt-1 flex shrink-0 items-center gap-2">
             <Button variant="secondary" size="sm" loading={refreshing} onClick={handleRetry}>
               Retry
             </Button>
-          }
-        />
+          </div>
+        </div>
       ) : noMatches ? (
-        <EmptyState
-          variant="dashed"
-          title={`No matches for "${trimmedQuery}"`}
-          description="Try a different service name, group, or bookmark keyword."
-        />
+        <div className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-ink">
+          <div className="max-w-md min-w-0 space-y-1">
+            <div className="text-sm font-semibold text-ink">{`No matches for "${trimmedQuery}"`}</div>
+            <p className="text-sm leading-5 text-ink-muted">
+              Try a different service name, group, or bookmark keyword.
+            </p>
+          </div>
+        </div>
       ) : (
         <>
           <ServicesSection widgets={partitioned.widgets} tiles={partitioned.tiles} />

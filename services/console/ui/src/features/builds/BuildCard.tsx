@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Card, cn, Collapsible, Progress, StatusDot } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Card, cn, Progress, StatusDot } from '@aerial/ui';
 import { type MouseEvent, memo, useCallback, useMemo, useState } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -178,48 +178,55 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
       data-build-id={build.id || ''}
       onClick={onCardClick}
     >
-      <Collapsible.Root
-        open={expanded}
-        onOpenChange={(open) => {
+      <Accordion.Root
+        value={expanded ? ['dag'] : []}
+        onValueChange={(next) => {
+          const open = next.includes('dag');
           if (build.id && open !== expanded) onToggle(build.id);
         }}
         className="gap-[0.9rem]"
       >
-        <Collapsible.Trigger
-          nativeButton={false}
-          render={<div />}
-          className="build-card-summary flex w-full min-w-0 cursor-pointer flex-col items-stretch justify-between gap-[0.9rem] text-left"
-        >
-          <div className="build-card-header flex items-center justify-between gap-2 max-md:flex-col max-md:items-start max-md:gap-1.5">
-            <div className="build-badge-group flex flex-wrap items-center gap-1.5">
-              <BuildStatusBadge build={build} />
-              <AgentBadge agent={build.agent} />
-            </div>
-            {running ? <LiveDuration build={build} /> : <DurationBadge text={timing.durationText} />}
-          </div>
-          <div className="build-card-body flex min-w-0 flex-col gap-[0.45rem]">
-            <h3 className="build-title min-w-0 text-base font-bold leading-tight text-ink">
-              {build.title || build.id || 'Untitled Build'}
-            </h3>
-            <div className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5 font-mono text-xs text-ink-muted tabular-nums">
-              <span className="build-time-item">
-                <strong className="font-bold tracking-wide text-ink-muted">START:</strong> {timing.startText}
-              </span>
-              {timing.endText ? (
-                <span className="build-time-item">
-                  <strong className="font-bold tracking-wide text-ink-muted">END:</strong> {timing.endText}
-                </span>
-              ) : null}
-            </div>
-          </div>
-          <div className="build-chunk-progress-wrap mt-1 flex flex-col gap-[5px]">
-            <ChunkProgress stats={stats} suffix="CHUNKS" active={running} />
-          </div>
-        </Collapsible.Trigger>
-        <Collapsible.Panel className="overflow-visible transition-none">
-          {expanded ? <BuildCardInlineDag build={build} /> : null}
-        </Collapsible.Panel>
-      </Collapsible.Root>
+        <Accordion.Item value="dag">
+          <Accordion.Header>
+            <Accordion.Trigger
+              nativeButton={false}
+              render={<div />}
+              className="build-card-summary flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 text-left"
+            >
+              <div className="flex w-full min-w-0 flex-col items-stretch justify-between gap-[0.9rem]">
+                <div className="build-card-header flex items-center justify-between gap-2 max-md:flex-col max-md:items-start max-md:gap-1.5">
+                  <div className="build-badge-group flex flex-wrap items-center gap-1.5">
+                    <BuildStatusBadge build={build} />
+                    <AgentBadge agent={build.agent} />
+                  </div>
+                  {running ? <LiveDuration build={build} /> : <DurationBadge text={timing.durationText} />}
+                </div>
+                <div className="build-card-body flex min-w-0 flex-col gap-[0.45rem]">
+                  <h3 className="build-title min-w-0 text-base font-bold leading-tight text-ink">
+                    {build.title || build.id || 'Untitled Build'}
+                  </h3>
+                  <div className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5 font-mono text-xs text-ink-muted tabular-nums">
+                    <span className="build-time-item">
+                      <strong className="font-bold tracking-wide text-ink-muted">START:</strong> {timing.startText}
+                    </span>
+                    {timing.endText ? (
+                      <span className="build-time-item">
+                        <strong className="font-bold tracking-wide text-ink-muted">END:</strong> {timing.endText}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="build-chunk-progress-wrap mt-1 flex flex-col gap-[5px]">
+                  <ChunkProgress stats={stats} suffix="CHUNKS" active={running} />
+                </div>
+              </div>
+            </Accordion.Trigger>
+          </Accordion.Header>
+          <Accordion.Panel className="overflow-visible transition-none">
+            {expanded ? <BuildCardInlineDag build={build} /> : null}
+          </Accordion.Panel>
+        </Accordion.Item>
+      </Accordion.Root>
     </Card>
   );
 });

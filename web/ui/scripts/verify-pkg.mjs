@@ -346,7 +346,7 @@ function verifyConsumerTypeResolution() {
       [
         "import { Button, Card, Popover, cn } from '@azylman/aerial-ui';",
         "import { Button as SubpathButton } from '@azylman/aerial-ui/button';",
-        "import { IconButton } from '@azylman/aerial-ui/icon-button';",
+        "import { Badge } from '@azylman/aerial-ui/badge';",
         "import { Select } from '@azylman/aerial-ui/select';",
         "import { Slider } from '@azylman/aerial-ui/slider';",
         "import { Tabs } from '@azylman/aerial-ui/tabs';",
@@ -359,7 +359,6 @@ function verifyConsumerTypeResolution() {
         "import { Kbd } from '@azylman/aerial-ui/kbd';",
         "import { SearchInput } from '@azylman/aerial-ui/search-input';",
         "import { StatusDot } from '@azylman/aerial-ui/status-dot';",
-        "import { Stepper } from '@azylman/aerial-ui/stepper';",
         "import { ThemeToggle } from '@azylman/aerial-ui/theme-toggle';",
         "import { AERIAL_THEME_COLORS, useAerialTheme } from '@azylman/aerial-ui/use-aerial-theme';",
         'export { AERIAL_THEME_COLORS, useAerialTheme };',
@@ -368,7 +367,8 @@ function verifyConsumerTypeResolution() {
         '    <Card className={cn("p-2", subpathCn("gap-2"))}>',
         '      <Button size="touch">Hi</Button>',
         '      <SubpathButton variant="secondary">Subpath</SubpathButton>',
-        '      <IconButton aria-label="Menu"><span /></IconButton>',
+        '      <Button iconOnly variant="ghost" aria-label="Menu"><span /></Button>',
+        '      <Badge tone="ok">OK</Badge>',
         '      <Popover.Root />',
         '      <Select.Root><Select.Trigger><Select.Value /></Select.Trigger></Select.Root>',
         '      <Slider.Root defaultValue={50}><Slider.Control><Slider.Track><Slider.Indicator /><Slider.Thumb /></Slider.Track></Slider.Control></Slider.Root>',
@@ -380,7 +380,6 @@ function verifyConsumerTypeResolution() {
         '      <SearchInput placeholder="Search" shortcut="⌘K" shape="pill" />',
         '      <CodeBlock language="sh" code="echo hi" />',
         '      <InlineCode>inline</InlineCode>',
-        '      <Stepper steps={[{ id: "a", label: "A", status: "done" }]} />',
         '      <ThemeToggle variant="segmented" includeAuto />',
         '    </Card>',
         '  </PortalContainerProvider>',
@@ -418,7 +417,7 @@ function verifyConsumerTypeResolution() {
 }
 verifyConsumerTypeResolution();
 
-// 5b. Verify Button + IconButton imports tree-shake out heavy overlays
+// 5b. Verify Button + Badge imports tree-shake out heavy overlays
 // Note: @base-ui/react/button legitimately pulls tiny DOM helpers from @floating-ui/utils;
 // forbid positioning packages (@floating-ui/core, /dom, /react) and overlay components instead.
 const FORBIDDEN_TREE_SHAKE_MARKERS = [
@@ -451,15 +450,15 @@ async function verifyTreeShaking() {
         name: 'subpath',
         source: [
           "import { Button } from '@azylman/aerial-ui/button';",
-          "import { IconButton } from '@azylman/aerial-ui/icon-button';",
-          'export const render = () => [Button, IconButton];',
+          "import { Badge } from '@azylman/aerial-ui/badge';",
+          'export const render = () => [Button, Badge];',
         ].join('\n'),
       },
       {
         name: 'barrel',
         source: [
-          "import { Button, IconButton } from '@azylman/aerial-ui';",
-          'export const render = () => [Button, IconButton];',
+          "import { Button, Badge } from '@azylman/aerial-ui';",
+          'export const render = () => [Button, Badge];',
         ].join('\n'),
       },
     ];
@@ -491,8 +490,8 @@ async function verifyTreeShaking() {
         `tree-shake ${testCase.name} bundle.js`,
       );
       assert.ok(
-        bundle.includes('Button') && bundle.includes('IconButton'),
-        `tree-shake ${testCase.name} bundle must retain Button and IconButton`,
+        bundle.includes('Button') && bundle.includes('Badge'),
+        `tree-shake ${testCase.name} bundle must retain Button and Badge`,
       );
       for (const marker of FORBIDDEN_TREE_SHAKE_MARKERS) {
         assert.ok(

@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, cn, EmptyState, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, ScheduleRun, ScheduleSummaryMetrics } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -285,18 +285,20 @@ const ScheduleGrid = memo(function ScheduleGrid({ phase, crons, oneShots, onRetr
   else if (phase === 'error') body = <SchedulesError message={error ?? ''} onRetry={onRetry} />;
   else if (crons.length + oneShots.length === 0) {
     body = (
-      <EmptyState
-        variant="dashed"
-        size="md"
-        icon={<span className="mb-[0.6rem] inline-flex text-2xl"><Glyph name="timer" /></span>}
-        title={<span className="font-bold text-ink">No scheduled routines match your filters</span>}
-        description={
-          <span className="mt-1.5 block text-xs text-ink-muted">
+      <div
+        data-empty-state="true"
+        className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm"
+      >
+        <span aria-hidden="true" className="mb-[0.6rem] inline-flex shrink-0 text-2xl text-ink-muted">
+          <Glyph name="timer" />
+        </span>
+        <div className="max-w-md min-w-0 space-y-1">
+          <div className="text-sm font-bold text-ink">No scheduled routines match your filters</div>
+          <p className="mt-1.5 text-xs leading-5 text-ink-muted">
             Try adjusting your keyword filter or switching category pills.
-          </span>
-        }
-        className="col-span-full"
-      />
+          </p>
+        </div>
+      </div>
     );
   } else {
     body = (
@@ -327,18 +329,20 @@ const RunsList = memo(function RunsList({ runs }: { readonly runs: readonly Sche
   return (
     <div className="runs-feed-container flex flex-col gap-[0.85rem]" id="runs-feed-container" aria-live="polite">
       {!loaded ? null : runs.length === 0 ? (
-        <EmptyState
-          variant="dashed"
-          size="md"
-          icon={<span className="mb-[0.6rem] inline-flex text-2xl"><Glyph name="clipboard" /></span>}
-          title={<span className="font-bold text-ink">No recent execution runs</span>}
-          description={
-            <span className="mt-1.5 block text-xs text-ink-muted">
+        <div
+          data-empty-state="true"
+          className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm"
+        >
+          <span aria-hidden="true" className="mb-[0.6rem] inline-flex shrink-0 text-2xl text-ink-muted">
+            <Glyph name="clipboard" />
+          </span>
+          <div className="max-w-md min-w-0 space-y-1">
+            <div className="text-sm font-bold text-ink">No recent execution runs</div>
+            <p className="mt-1.5 text-xs leading-5 text-ink-muted">
               Schedule execution history and outcome logs will appear here.
-            </span>
-          }
-          className="col-span-full"
-        />
+            </p>
+          </div>
+        </div>
       ) : (
         runs.slice(0, shown).map((run) => <RunCard key={run.id} run={run} />)
       )}

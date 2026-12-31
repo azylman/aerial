@@ -7,7 +7,6 @@ import {
   Button,
   cn,
   Icon,
-  IconButton,
   Kbd,
   Link,
   MaskIcon,
@@ -428,7 +427,8 @@ export function App() {
             </nav>
 
             <div className="flex shrink-0 items-center gap-1.5 max-[380px]:gap-1 sm:gap-2">
-              <IconButton
+              <Button
+                iconOnly
                 variant="secondary"
                 size="sm"
                 className="sm:hidden"
@@ -436,7 +436,7 @@ export function App() {
                 aria-label="Search docs"
               >
                 <Icon name="search" size={15} />
-              </IconButton>
+              </Button>
               <Button
                 variant="secondary"
                 size="sm"
@@ -451,7 +451,8 @@ export function App() {
                   {isMac ? '⌘K' : 'Ctrl K'}
                 </Kbd>
               </Button>
-              <IconButton
+              <Button
+                iconOnly
                 variant="secondary"
                 size="sm"
                 className="sm:hidden"
@@ -467,7 +468,7 @@ export function App() {
                 }
               >
                 <MaskIcon src={githubLogoSvg} size={15} />
-              </IconButton>
+              </Button>
               <Button
                 variant="secondary"
                 size="sm"

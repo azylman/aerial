@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Button, Card, EmptyState } from '@aerial/ui';
+import { Badge, type BadgeTone, Button, Card } from '@aerial/ui';
 import { memo } from 'react';
 import type { EntityGraphNode } from '../../api/types';
 import { type EntityNeighborhood, normalizeEntityKind } from './graphLayout';
@@ -39,18 +39,14 @@ export const EntityInspector = memo(function EntityInspector({
         padding="sm"
         className={INSPECTOR_CLASS}
       >
-        <EmptyState
-          variant="inline"
-          layout="vertical"
-          size="md"
-          title={<span className="entity-inspector-empty-title text-base font-bold text-ink">Entity Inspector</span>}
-          description={
-            <span className="entity-inspector-empty-hint text-sm leading-normal text-ink-muted">
+        <div className="entity-inspector-empty flex h-full min-w-0 flex-col items-start justify-center gap-3 px-4 py-3.5 text-left text-sm">
+          <div className="min-w-0 space-y-1">
+            <div className="entity-inspector-empty-title text-base font-bold text-ink">Entity Inspector</div>
+            <p className="entity-inspector-empty-hint text-sm leading-normal text-ink-muted">
               Select an entity node in the graph to inspect its aliases, relationships, and linked facts.
-            </span>
-          }
-          className="entity-inspector-empty h-full items-start justify-center text-left"
-        />
+            </p>
+          </div>
+        </div>
       </Card>
     );
   }

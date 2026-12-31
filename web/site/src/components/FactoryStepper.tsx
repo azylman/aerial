@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, Card, Icon, IconBadge, Stepper, type StepperItem } from '@aerial/ui';
+import { Badge, Button, Card, Icon, IconBadge, cn } from '@aerial/ui';
 
 export interface FactoryStage {
   id: number;
@@ -122,17 +122,6 @@ export function FactoryStepper() {
   }, [activeStageId]);
 
   const currentStage = FACTORY_STAGES.find((s) => s.id === activeStageId) ?? FACTORY_STAGES[0]!;
-  const stepperItems: readonly StepperItem[] = FACTORY_STAGES.map((stage) => {
-    const status: StepperItem['status'] =
-      stage.id === activeStageId ? 'active' : stage.id < activeStageId ? 'done' : 'pending';
-    return {
-      id: String(stage.id),
-      label: stage.title,
-      description: `Stage ${stage.id}`,
-      status,
-      reachable: true,
-    };
-  });
 
   const handleNext = () => {
     setActiveStageId((prev) => Math.min(prev + 1, FACTORY_STAGES.length));
@@ -229,12 +218,61 @@ export function FactoryStepper() {
         className="w-full overflow-x-auto pb-1"
         data-testid="factory-stepper-scroll"
       >
-        <Stepper
-          aria-label="Software Factory Stages"
-          steps={stepperItems}
-          onStepSelect={(stepId) => setActiveStageId(Number(stepId))}
-          className="min-w-[640px]"
-        />
+        <nav aria-label="Software Factory Stages" className="min-w-[640px]">
+          <ol className="m-0 flex w-full list-none items-stretch gap-2 p-0">
+            {FACTORY_STAGES.map((stage) => {
+              const isActive = stage.id === activeStageId;
+              const isDone = stage.id < activeStageId;
+              const status = isActive ? 'active' : isDone ? 'done' : 'pending';
+              return (
+                <li
+                  key={stage.id}
+                  data-step-id={stage.id}
+                  data-status={status}
+                  className="flex min-w-0 flex-1"
+                >
+                  <Card
+                    interactive
+                    selected={isActive}
+                    padding="xs"
+                    tone={isDone ? 'ok' : isActive ? 'accent' : 'default'}
+                    surface={isDone || isActive ? 'soft' : 'default'}
+                    className="w-full gap-1.5 text-left"
+                    render={
+                      <button
+                        type="button"
+                        aria-current={isActive ? 'step' : undefined}
+                        onClick={() => setActiveStageId(stage.id)}
+                      />
+                    }
+                  >
+                    <div className="flex w-full items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'inline-flex size-6 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-semibold tabular-nums',
+                          isDone
+                            ? 'border-ok-border bg-ok-soft text-ok'
+                            : isActive
+                              ? 'border-transparent bg-accent-solid text-accent-fg'
+                              : 'border-border bg-surface-elevated text-ink-muted',
+                        )}
+                      >
+                        {isDone ? <Icon name="check" size={12} strokeWidth={2.25} /> : stage.id}
+                      </span>
+                      <span className="text-xs font-medium text-ink-muted">Stage {stage.id}</span>
+                      {isDone ? <span className="sr-only"> (completed)</span> : null}
+                      {!isDone && !isActive ? <span className="sr-only"> (pending)</span> : null}
+                    </div>
+                    <span className={cn('text-xs leading-4', isActive ? 'font-semibold text-ink' : 'font-medium text-ink')}>
+                      {stage.title}
+                    </span>
+                  </Card>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
       </div>
 
       {/* Stage Inspection Details Card */}

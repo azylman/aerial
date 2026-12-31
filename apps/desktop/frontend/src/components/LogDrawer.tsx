@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Banner, Button, CodeBlock, CopyButton, Drawer, EmptyState, Spinner, Toolbar } from '@aerial/ui';
+import { Banner, Button, CodeBlock, CopyButton, Drawer, Spinner, Toolbar } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 24;
@@ -168,11 +168,9 @@ export default function LogDrawer({
                 }}
               />
             ) : (
-              <EmptyState
-                variant="inline"
-                size="sm"
-                title="No log entries yet."
-              />
+              <div className="flex min-w-0 items-center px-3 py-2.5 text-xs font-semibold text-ink-muted">
+                No log entries yet.
+              </div>
             )}
           </Drawer.Body>
         </Drawer.Popup>

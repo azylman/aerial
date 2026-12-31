@@ -1,4 +1,4 @@
-import { Banner, Card, CardBody, CardHeader, cn, EmptyState, Link, Skeleton, Spinner, StatusDot } from '@aerial/ui';
+import { Banner, Card, CardBody, CardHeader, cn, Link, Skeleton, Spinner, StatusDot } from '@aerial/ui';
 import { memo } from 'react';
 import {
   isExternalHref,
@@ -113,7 +113,11 @@ function NativeWidgetBody({
     return <Skeleton variant="line" count={2} label="Loading widget data" />;
   }
   if (widget === null) {
-    return <EmptyState variant="inline" size="sm" title="No widget data" />;
+    return (
+      <div className="flex min-w-0 items-center px-3 py-2.5 text-xs font-semibold text-ink-muted">
+        No widget data
+      </div>
+    );
   }
   if (widget.status !== 'ok') {
     return (
@@ -124,7 +128,11 @@ function NativeWidgetBody({
   }
   const rows = widget.rows ?? [];
   if (rows.length === 0) {
-    return <EmptyState variant="inline" size="sm" title="No metrics reported" />;
+    return (
+      <div className="flex min-w-0 items-center px-3 py-2.5 text-xs font-semibold text-ink-muted">
+        No metrics reported
+      </div>
+    );
   }
   return (
     <dl

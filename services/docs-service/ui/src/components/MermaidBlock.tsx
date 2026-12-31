@@ -1,9 +1,9 @@
 import {
+  Accordion,
   Banner,
   Button,
   Card,
   CodeBlock,
-  Collapsible,
   CopyButton,
   Dialog,
   Icon,
@@ -103,21 +103,16 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
             <Banner tone="danger" size="sm" title="Diagram render failure">
               {state.message}
             </Banner>
-            <Card variant="recessed" padding="xs">
-              <Collapsible.Root>
-                <Collapsible.Trigger>
-                  <span>View Mermaid source</span>
-                  <span className="inline-flex text-ink-muted transition-transform duration-150 group-data-[panel-open]:rotate-180 motion-reduce:transition-none">
-                    <Icon name="chevron-down" size={14} />
-                  </span>
-                </Collapsible.Trigger>
-                <Collapsible.Panel keepMounted>
-                  <div className="pt-2">
-                    <CodeBlock code={code} language="mermaid" copyable={false} />
-                  </div>
-                </Collapsible.Panel>
-              </Collapsible.Root>
-            </Card>
+            <Accordion.Root>
+              <Accordion.Item value="mermaid-source">
+                <Accordion.Header>
+                  <Accordion.Trigger>View Mermaid source</Accordion.Trigger>
+                </Accordion.Header>
+                <Accordion.Panel keepMounted>
+                  <CodeBlock code={code} language="mermaid" copyable={false} />
+                </Accordion.Panel>
+              </Accordion.Item>
+            </Accordion.Root>
           </div>
         ) : (
           <div

@@ -20,6 +20,7 @@ export interface ButtonProps extends BaseButton.Props {
   size?: ButtonSize;
   loading?: boolean;
   touchTarget?: boolean;
+  iconOnly?: boolean;
 }
 
 const BASE_CLASSES = cn(
@@ -51,6 +52,13 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
   sm: 'h-8 px-3 text-xs',
   md: 'h-9 px-4 text-sm',
   touch: cn('h-12 px-5 text-base', CONTROL_TOUCH_MANIPULATION_CLASSES),
+};
+
+const ICON_ONLY_SIZE_CLASSES: Record<ButtonSize, string> = {
+  xs: 'size-6 p-0',
+  sm: 'size-8 p-0',
+  md: 'size-9 p-0',
+  touch: cn('size-12 p-0', CONTROL_TOUCH_MANIPULATION_CLASSES),
 };
 
 const SPINNER_SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -90,6 +98,7 @@ export function Button({
   size = 'md',
   loading = false,
   touchTarget = false,
+  iconOnly = false,
   disabled = false,
   focusableWhenDisabled,
   className,
@@ -102,7 +111,7 @@ export function Button({
   const useSpecular = SPECULAR_VARIANTS.has(variant) && !touchTarget;
   const composedClasses = cn(
     BASE_CLASSES,
-    SIZE_CLASSES[size],
+    iconOnly ? ICON_ONLY_SIZE_CLASSES[size] : SIZE_CLASSES[size],
     VARIANT_CLASSES[variant],
     useSpecular && CONTROL_SPECULAR_CLASS,
     touchTarget && TOUCH_TARGET_CLASSES,
@@ -118,6 +127,7 @@ export function Button({
       data-size={size}
       data-loading={loading ? 'true' : undefined}
       data-touch-target={touchTarget ? 'true' : undefined}
+      data-icon-only={iconOnly ? 'true' : undefined}
       onPointerMove={(event) => {
         if (trackSpecular) {
           handleSpecularPointerMove(event);

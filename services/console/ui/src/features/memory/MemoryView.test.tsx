@@ -98,7 +98,7 @@ describe('MemoryView filters', () => {
     expect(text('#memory-results-count')).toBe(results);
     expect([...document.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(marks);
     expect(screen.getByRole('button', { name: new RegExp(`^${pill} `) }).getAttribute('aria-pressed')).toBe('true');
-    expect(document.querySelectorAll('[data-variant="dashed"]')).toHaveLength(want.length === 0 ? 1 : 0);
+    expect(document.querySelectorAll('[data-empty-state="true"]')).toHaveLength(want.length === 0 ? 1 : 0);
   });
 
   it.each([

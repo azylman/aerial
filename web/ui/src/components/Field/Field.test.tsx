@@ -1,11 +1,11 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Field, Textarea } from './Field';
+import { Field } from './Field';
 
 afterEach(cleanup);
 
-describe('Field and Textarea', () => {
+describe('Field', () => {
   it('connects label, control, description, and inherits size from Field.Root', () => {
     render(
       <Field.Root size="sm" className="custom-root">
@@ -29,32 +29,32 @@ describe('Field and Textarea', () => {
     expect(screen.getByText('Required field').className).toContain('custom-error');
   });
 
-  it('wires Textarea into Field.Root context and supports standalone usage with size defaults and overrides', () => {
+  it('supports Field.Control with render={<textarea />} inside Field.Root with size defaults and overrides', () => {
     const fieldTextareaRef = createRef<HTMLTextAreaElement>();
-    const standaloneRef = createRef<HTMLTextAreaElement>();
+    const defaultTextareaRef = createRef<HTMLTextAreaElement>();
     render(
       <>
         <Field.Root size="sm" disabled>
           <Field.Label>Summary</Field.Label>
-          <Textarea
+          <Field.Control
             id="summary-notes"
             disabled={false}
-            ref={fieldTextareaRef}
             placeholder="Describe change..."
+            render={<textarea ref={fieldTextareaRef} />}
           />
         </Field.Root>
         <Field.Root invalid>
           <Field.Label size="sm">Token</Field.Label>
           <Field.Control size="sm" defaultValue="bad" />
         </Field.Root>
-        <Textarea
-          ref={standaloneRef}
-          size="sm"
-          aria-label="Notes"
-          className="custom-textarea"
-          placeholder="Add notes..."
-        />
-        <Textarea aria-label="Default notes" />
+        <Field.Root>
+          <Field.Label>Notes</Field.Label>
+          <Field.Control
+            className="custom-textarea"
+            placeholder="Add notes..."
+            render={<textarea ref={defaultTextareaRef} rows={4} />}
+          />
+        </Field.Root>
       </>,
     );
 
@@ -63,14 +63,17 @@ describe('Field and Textarea', () => {
     expect(fieldTextarea.id).toBe('summary-notes');
     expect(fieldTextareaRef.current).toBe(fieldTextarea);
     expect(fieldTextarea.getAttribute('data-size')).toBe('sm');
+    expect(fieldTextarea.className).toContain('min-h-20');
+    expect(fieldTextarea.className).toContain('resize-y');
     expect(fieldTextarea.hasAttribute('disabled')).toBe(true);
 
     expect(screen.getByLabelText('Token').getAttribute('data-size')).toBe('sm');
 
-    const standalone = screen.getByLabelText('Notes');
-    expect(standaloneRef.current).toBe(standalone);
-    expect(standalone.getAttribute('data-size')).toBe('sm');
-    expect(standalone.className).toContain('custom-textarea');
-    expect(screen.getByLabelText('Default notes').getAttribute('data-size')).toBe('md');
+    const defaultTextarea = screen.getByLabelText('Notes');
+    expect(defaultTextarea.tagName).toBe('TEXTAREA');
+    expect(defaultTextareaRef.current).toBe(defaultTextarea);
+    expect(defaultTextarea.getAttribute('data-size')).toBe('md');
+    expect(defaultTextarea.className).toContain('min-h-24');
+    expect(defaultTextarea.className).toContain('custom-textarea');
   });
 });

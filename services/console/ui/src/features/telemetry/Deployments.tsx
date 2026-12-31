@@ -1,4 +1,4 @@
-import { Card, type CardProps, cn, EmptyState, Link, Progress, StatusDot } from '@aerial/ui';
+import { Card, type CardProps, cn, Link, Progress, StatusDot } from '@aerial/ui';
 
 type CardTone = NonNullable<CardProps['tone']>;
 import { type MouseEvent, memo } from 'react';
@@ -317,15 +317,17 @@ export const Deployments = memo(function Deployments() {
   return (
     <div className="deployments-container flex flex-col gap-4">
       {deploys.length === 0 ? (
-        <EmptyState
-          variant="dashed"
-          layout="horizontal"
-          size="md"
-          icon={<StatusDot tone="ok" size="sm" />}
-          title={<span className="font-normal text-ok">ALL SERVICES IN SYNC // NO PENDING DEPLOYS</span>}
-          action={<div className="text-ink-muted">FLUX RECONCILING</div>}
-          className="deploy-idle-card"
-        />
+        <div className="deploy-idle-card flex min-w-0 flex-row items-center justify-between gap-3.5 rounded-xl border border-dashed border-border px-4 py-3.5 text-left text-sm">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <span aria-hidden="true" className="inline-flex shrink-0 items-center text-ink-muted">
+              <StatusDot tone="ok" size="sm" />
+            </span>
+            <div className="min-w-0 flex-1 text-sm font-normal text-ok">
+              ALL SERVICES IN SYNC // NO PENDING DEPLOYS
+            </div>
+          </div>
+          <div className="shrink-0 text-ink-muted">FLUX RECONCILING</div>
+        </div>
       ) : (
         deploys.map((dep, i) =>
           isCompactDeploy(dep.stage, i, deploys.length) ? (

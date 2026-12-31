@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Banner, Button, Card, cn, EmptyState, Icon, type IconName, StatusDot } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Banner, Button, Card, cn, Icon, type IconName, StatusDot } from '@aerial/ui';
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import {
@@ -254,12 +254,14 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
             <span className="font-mono text-sm text-ink-muted">Loading builds...</span>
           </Card>
         ) : panel === 'idle' ? (
-          <EmptyState
-            variant="dashed"
-            size="sm"
-            description={<span className="text-sm text-ink-muted">No active or queued builds</span>}
-            className={OVERVIEW_IDLE_CLASS}
-          />
+          <div
+            className={cn(
+              OVERVIEW_IDLE_CLASS,
+              'flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs',
+            )}
+          >
+            <p className="text-sm leading-5 text-ink-muted">No active or queued builds</p>
+          </div>
         ) : (
           <Accordion.Root
             variant="separated"
@@ -328,12 +330,14 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                           Failed to load build chunks: {failed.error}
                         </Banner>
                       ) : (
-                        <EmptyState
-                          variant="dashed"
-                          size="sm"
-                          description={<span className="text-sm text-ink-muted">No chunks registered</span>}
-                          className={OVERVIEW_EMPTY_CLASS}
-                        />
+                        <div
+                          className={cn(
+                            OVERVIEW_EMPTY_CLASS,
+                            'flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs',
+                          )}
+                        >
+                          <p className="text-sm leading-5 text-ink-muted">No chunks registered</p>
+                        </div>
                       )}
                     </div>
                   </Accordion.Panel>
@@ -418,12 +422,14 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
       </div>
       <div className="overview-bento-body flex flex-col gap-[0.6rem]">
         {upcoming.length === 0 ? (
-          <EmptyState
-            variant="dashed"
-            size="sm"
-            description={<span className="text-sm text-ink-muted">No upcoming schedules</span>}
-            className={OVERVIEW_IDLE_CLASS}
-          />
+          <div
+            className={cn(
+              OVERVIEW_IDLE_CLASS,
+              'flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs',
+            )}
+          >
+            <p className="text-sm leading-5 text-ink-muted">No upcoming schedules</p>
+          </div>
         ) : (
           <Accordion.Root
             variant="separated"
