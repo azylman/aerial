@@ -3,14 +3,17 @@ import { Slider as BaseSlider } from '@base-ui/react/slider';
 import { cn } from '../../lib/cn';
 
 export type SliderSize = 'sm' | 'md' | 'touch';
+export type SliderTone = 'accent' | 'danger';
 export type SliderTrackVariant = 'default' | 'transparent';
 
 const SliderSizeContext = createContext<SliderSize>('md');
+const SliderToneContext = createContext<SliderTone>('accent');
 
 export interface SliderRootProps<
   Value extends number | readonly number[] = number | readonly number[],
 > extends BaseSlider.Root.Props<Value> {
   size?: SliderSize;
+  tone?: SliderTone;
 }
 export type SliderLabelProps = BaseSlider.Label.Props;
 export type SliderValueProps = BaseSlider.Value.Props;
@@ -21,7 +24,9 @@ export interface SliderTrackProps extends BaseSlider.Track.Props {
   size?: SliderSize;
   variant?: SliderTrackVariant;
 }
-export type SliderIndicatorProps = BaseSlider.Indicator.Props;
+export interface SliderIndicatorProps extends BaseSlider.Indicator.Props {
+  tone?: SliderTone;
+}
 export interface SliderThumbProps extends BaseSlider.Thumb.Props {
   size?: SliderSize;
 }
@@ -58,11 +63,23 @@ const TRACK_SIZE_CLASSES: Record<SliderSize, string> = {
   touch: 'h-3 data-[orientation=vertical]:w-3',
 };
 
-const INDICATOR_CLASSES =
-  'rounded-full bg-accent bg-[image:var(--ae-control-fill-sheen)] shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-alpha))] data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full data-[disabled]:bg-ink-subtle data-[disabled]:bg-none data-[disabled]:shadow-none';
+const INDICATOR_BASE_CLASSES =
+  'rounded-full bg-[image:var(--ae-control-fill-sheen)] data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full data-[disabled]:bg-ink-subtle data-[disabled]:bg-none data-[disabled]:shadow-none';
+
+const INDICATOR_TONE_CLASSES: Record<SliderTone, string> = {
+  accent:
+    'bg-accent shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-alpha))]',
+  danger:
+    'bg-danger shadow-[var(--ae-control-fill-rim),0_0_12px_-1px_rgb(var(--ae-danger-rgb)/var(--ae-control-fill-glow-alpha))]',
+};
 
 const THUMB_BASE_CLASSES =
-  'rounded-full border border-[var(--ae-control-slider-thumb-border)] bg-[var(--ae-control-slider-thumb-bg)] shadow-[var(--ae-control-slider-thumb-shadow)] backdrop-blur-[8px] backdrop-saturate-[180%] backdrop-brightness-110 outline-none transition-[scale,background-color,box-shadow,border-color] duration-250 ease-[var(--ae-ease-spring)] hover:scale-[1.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[dragging]:scale-[1.22] data-[dragging]:bg-[var(--ae-control-slider-thumb-bg-drag)] data-[dragging]:shadow-[var(--ae-control-slider-thumb-shadow-drag)] data-[disabled]:pointer-events-none data-[disabled]:border-ink-muted data-[disabled]:bg-surface-elevated data-[disabled]:shadow-none motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:data-[dragging]:scale-100';
+  'rounded-full border border-[var(--ae-control-slider-thumb-border)] bg-[var(--ae-control-slider-thumb-bg)] shadow-[var(--ae-control-slider-thumb-shadow)] backdrop-blur-[8px] backdrop-saturate-[180%] backdrop-brightness-110 outline-none transition-[scale,background-color,box-shadow,border-color] duration-250 ease-[var(--ae-ease-spring)] hover:scale-[1.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[dragging]:scale-[1.22] data-[dragging]:bg-[var(--ae-control-slider-thumb-bg-drag)] data-[dragging]:shadow-[var(--ae-control-slider-thumb-shadow-drag)] data-[disabled]:pointer-events-none data-[disabled]:border-ink-muted data-[disabled]:bg-surface-elevated data-[disabled]:shadow-none motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:data-[dragging]:scale-100';
+
+const THUMB_TONE_CLASSES: Record<SliderTone, string> = {
+  accent: 'focus-visible:ring-accent',
+  danger: 'focus-visible:ring-danger',
+};
 
 const THUMB_SIZE_CLASSES: Record<SliderSize, string> = {
   sm: 'h-3.5 w-5',
@@ -79,14 +96,17 @@ function mergeClassName<S>(
 
 function SliderRoot<
   Value extends number | readonly number[] = number | readonly number[],
->({ size = 'md', className, ...props }: SliderRootProps<Value>) {
+>({ size = 'md', tone = 'accent', className, ...props }: SliderRootProps<Value>) {
   return (
     <SliderSizeContext.Provider value={size}>
-      <BaseSlider.Root
-        data-size={size}
-        className={mergeClassName(ROOT_CLASSES, className)}
-        {...props}
-      />
+      <SliderToneContext.Provider value={tone}>
+        <BaseSlider.Root
+          data-size={size}
+          data-tone={tone}
+          className={mergeClassName(ROOT_CLASSES, className)}
+          {...props}
+        />
+      </SliderToneContext.Provider>
     </SliderSizeContext.Provider>
   );
 }
@@ -130,19 +150,32 @@ function SliderTrack({ size, variant = 'default', className, ...props }: SliderT
   );
 }
 
-function SliderIndicator({ className, ...props }: SliderIndicatorProps) {
+function SliderIndicator({ tone, className, ...props }: SliderIndicatorProps) {
+  const inheritedTone = useContext(SliderToneContext);
+  const resolvedTone = tone ?? inheritedTone;
+  const baseClasses = cn(INDICATOR_BASE_CLASSES, INDICATOR_TONE_CLASSES[resolvedTone]);
   return (
-    <BaseSlider.Indicator className={mergeClassName(INDICATOR_CLASSES, className)} {...props} />
+    <BaseSlider.Indicator
+      data-tone={resolvedTone}
+      className={mergeClassName(baseClasses, className)}
+      {...props}
+    />
   );
 }
 
 function SliderThumb({ size, className, ...props }: SliderThumbProps) {
   const inheritedSize = useContext(SliderSizeContext);
   const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(THUMB_BASE_CLASSES, THUMB_SIZE_CLASSES[resolvedSize]);
+  const tone = useContext(SliderToneContext);
+  const baseClasses = cn(
+    THUMB_BASE_CLASSES,
+    THUMB_SIZE_CLASSES[resolvedSize],
+    THUMB_TONE_CLASSES[tone],
+  );
   return (
     <BaseSlider.Thumb
       data-size={resolvedSize}
+      data-tone={tone}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
