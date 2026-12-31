@@ -11,7 +11,7 @@ export type TableHeadProps = ComponentPropsWithRef<'th'>;
 export type TableCellProps = ComponentPropsWithRef<'td'>;
 
 const CONTAINER_CLASSES =
-  'relative w-full overflow-x-auto overscroll-contain rounded-xl border border-border bg-surface';
+  'relative w-full overflow-x-auto overscroll-x-contain rounded-xl border border-border bg-surface';
 
 const TABLE_CLASSES =
   'w-full border-collapse text-left text-sm leading-normal text-ink tabular-nums [&_caption]:border-b [&_caption]:border-border [&_caption]:bg-surface-elevated [&_caption]:px-4 [&_caption]:py-2.5 [&_caption]:text-left [&_caption]:font-mono [&_caption]:text-xs [&_caption]:font-semibold [&_caption]:uppercase [&_caption]:tracking-wider [&_caption]:text-ink-muted [&_caption]:[caption-side:top]';

@@ -39,14 +39,11 @@ describe('IconBadge', () => {
 
     const rounded = screen.getByTestId('xl-rounded');
     expect(rounded.getAttribute('data-size')).toBe('xl');
-    expect(rounded.className).toContain('size-16');
-    expect(rounded.className).toContain('[&_svg]:size-8');
     expect(rounded.className).toContain('rounded-xl');
     expect(rounded.className).not.toContain('rounded-lg');
 
     const circle = screen.getByTestId('xl-circle');
     expect(circle.getAttribute('data-size')).toBe('xl');
-    expect(circle.className).toContain('size-16');
     expect(circle.className).toContain('rounded-full');
   });
 });

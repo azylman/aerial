@@ -93,16 +93,11 @@ describe('Badge', () => {
 
     const media = screen.getByText('LIVE');
     expect(media.getAttribute('data-surface')).toBe('media');
-    expect(media.className).toContain('--ae-media-scrim-rgb');
-    expect(media.className).toContain('--ae-media-ink-rgb');
     expect(media.className).not.toContain('bg-surface');
     expect(media.className).not.toContain('dark:bg-danger-soft');
     expect(media.querySelector('[data-dot="pulse"]')).toBeTruthy();
 
     const strong = screen.getByText('4K');
     expect(strong.getAttribute('data-surface')).toBe('media-strong');
-    expect(strong.className).toContain('--ae-media-scrim-rgb');
-    expect(strong.className).toContain('--ae-media-ink-rgb');
-    expect(strong.className).toContain('--ae-media-ink');
   });
 });

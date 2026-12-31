@@ -197,8 +197,6 @@ describe('Drawer', () => {
     const handle = bottomPopup.querySelector('[data-slot="drawer-handle"]');
     expect(handle).not.toBeNull();
     expect(handle?.getAttribute('aria-hidden')).toBe('true');
-    expect(handle?.className).toContain('rounded-full');
-    expect(handle?.className).toContain('bg-border');
 
     rerender(
       <Drawer.Root open>

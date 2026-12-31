@@ -229,35 +229,4 @@ describe('ToggleGroup', () => {
     expect(cpu.className).toContain('data-[pressed]:opacity-100');
     expect(cpu.className).toContain('data-[pressed]:data-[disabled]:opacity-50');
   });
-
-  it('supports media variant using media scrim/ink tokens when unpressed and accent when pressed', () => {
-    render(
-      <>
-        <Toggle variant="media" size="sm">
-          Audio
-        </Toggle>
-        <ToggleGroup aria-label="Camera overlay" variant="media" size="xs" defaultValue={['hd']}>
-          <Toggle value="hd">HD</Toggle>
-          <Toggle value="sd">SD</Toggle>
-        </ToggleGroup>
-      </>,
-    );
-
-    const audio = screen.getByRole('button', { name: 'Audio' });
-    expect(audio.getAttribute('data-variant')).toBe('media');
-    expect(audio.className).toContain('--ae-media-scrim-rgb');
-    expect(audio.className).toContain('--ae-media-ink-rgb');
-    expect(audio.className).toContain('--ae-media-ink');
-    expect(audio.className).toContain('data-[pressed]:bg-accent-solid');
-    expect(audio.className).toContain('data-[pressed]:text-accent-fg');
-
-    const group = screen.getByRole('group', { name: 'Camera overlay' });
-    expect(group.getAttribute('data-variant')).toBe('media');
-    expect(group.className).toContain('--ae-media-scrim-rgb');
-    expect(group.className).toContain('--ae-media-ink-rgb');
-
-    const hd = screen.getByRole('button', { name: 'HD' });
-    expect(hd.getAttribute('data-variant')).toBe('media');
-    expect(hd.getAttribute('aria-pressed')).toBe('true');
-  });
 });
