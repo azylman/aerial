@@ -298,7 +298,7 @@ assert.ok(
 );
 assert.ok(
   /\[data-glass=["']?off["']?\]/.test(stylesCss) &&
-    /backdrop-filter:\s*none/.test(stylesCss) &&
+    /(?<![-\w])backdrop-filter:\s*none/.test(stylesCss) &&
     stylesCss.includes('--ae-glass-card') &&
     /linear-gradient\(\s*var\(--ae-surface-elevated\)\s*,\s*var\(--ae-surface-elevated\)\s*\)/.test(
       stylesCss,

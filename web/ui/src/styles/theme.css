@@ -370,6 +370,6 @@
 [data-glass="off"] *,
 [data-glass="off"] *::before,
 [data-glass="off"] *::after {
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
 }
