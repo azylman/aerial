@@ -346,7 +346,7 @@ describe('App', () => {
       await waitFor(() => {
         expect(screen.getByRole('heading', { name: 'Finish Discord Setup' })).toBeTruthy();
       });
-      expect(container.querySelector('.step-transition-stage')?.getAttribute('data-direction')).toBe(
+      expect(container.querySelector('main > div[data-direction]')?.getAttribute('data-direction')).toBe(
         'backward',
       );
 
@@ -354,7 +354,7 @@ describe('App', () => {
       await waitFor(() => {
         expect(screen.getByRole('heading', { name: 'Connect GitHub' })).toBeTruthy();
       });
-      expect(container.querySelector('.step-transition-stage')?.getAttribute('data-direction')).toBe(
+      expect(container.querySelector('main > div[data-direction]')?.getAttribute('data-direction')).toBe(
         'forward',
       );
 

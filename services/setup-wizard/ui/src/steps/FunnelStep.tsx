@@ -1,4 +1,4 @@
-import { Button, Card, Field, PasswordField, Toggle, ToggleGroup } from '@aerial/ui';
+import { Banner, Button, Card, Field, PasswordField, Toggle, ToggleGroup } from '@aerial/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import type { ConfigureAddonRequest, ConfigureAddonResponse } from '../api/schemas';
@@ -486,70 +486,60 @@ export default function FunnelStep() {
         <form className="flex flex-col gap-3.5" onSubmit={(e) => void handleSubmit(e)}>
           {isCollapsedSaved ? (
             <>
-              <div
-                className="flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-4 border-l-ok bg-ok-soft px-3.5 py-2.5"
+              <Banner
+                tone="ok"
+                size="sm"
                 role="status"
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span
-                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-sm font-bold text-ok tabular-nums"
-                    aria-hidden="true"
+                icon={CHECK_ICON}
+                action={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      webhookSync.cancel();
+                      setAuthKey('');
+                      setTunnelToken('');
+                      setHostname(savedHostname);
+                      setCloudflaredHostname(savedCloudflaredHostname);
+                      setEditing(true);
+                      if (submitState.kind === 'error' || submitState.kind === 'success') {
+                        setSubmitState({ kind: 'idle' });
+                      }
+                    }}
                   >
-                    {CHECK_ICON}
+                    Change
+                  </Button>
+                }
+              >
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-ok">
+                    {provider === 'cloudflared'
+                      ? 'Cloudflare Tunnel enabled'
+                      : 'Tailscale Funnel enabled'}
                   </span>
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-ok">
-                      {provider === 'cloudflared'
-                        ? 'Cloudflare Tunnel enabled'
-                        : 'Tailscale Funnel enabled'}
-                    </span>
-                    {provider === 'cloudflared' ? (
-                      savedCloudflaredHostname ? (
-                        <span className="font-mono text-sm font-medium text-ink-muted">
-                          {savedCloudflaredHostname}
-                        </span>
-                      ) : null
-                    ) : savedHostname !== DEFAULT_HOSTNAME ? (
+                  {provider === 'cloudflared' ? (
+                    savedCloudflaredHostname ? (
                       <span className="font-mono text-sm font-medium text-ink-muted">
-                        {savedHostname}
+                        {savedCloudflaredHostname}
                       </span>
-                    ) : null}
-                  </div>
+                    ) : null
+                  ) : savedHostname !== DEFAULT_HOSTNAME ? (
+                    <span className="font-mono text-sm font-medium text-ink-muted">
+                      {savedHostname}
+                    </span>
+                  ) : null}
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    webhookSync.cancel();
-                    setAuthKey('');
-                    setTunnelToken('');
-                    setHostname(savedHostname);
-                    setCloudflaredHostname(savedCloudflaredHostname);
-                    setEditing(true);
-                    if (submitState.kind === 'error' || submitState.kind === 'success') {
-                      setSubmitState({ kind: 'idle' });
-                    }
-                  }}
-                >
-                  Change
-                </Button>
-              </div>
+              </Banner>
 
               {submitState.kind === 'success' ? (
                 submitState.response.pr_skipped ? (
-                  <div
-                    className="mt-2 flex items-start gap-2.5 rounded-xl border-0 border-l-4 border-l-warn bg-warn-soft px-3.5 py-[11px] text-sm leading-normal text-ink"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                      <p className="m-0 min-w-0">
-                        {provider === 'cloudflared'
-                          ? 'Tunnel token saved, though automatic repository setup was skipped. Finish applying the Cloudflare Tunnel settings in your repository to bring the public address online.'
-                          : 'Auth key saved, though automatic repository setup was skipped. Finish applying the Tailscale Funnel settings in your repository to bring the public address online.'}
-                      </p>
-                    </div>
-                  </div>
+                  <Banner tone="warn" size="sm" role="status" aria-live="polite" className="mt-2">
+                    <p className="m-0 min-w-0">
+                      {provider === 'cloudflared'
+                        ? 'Tunnel token saved, though automatic repository setup was skipped. Finish applying the Cloudflare Tunnel settings in your repository to bring the public address online.'
+                        : 'Auth key saved, though automatic repository setup was skipped. Finish applying the Tailscale Funnel settings in your repository to bring the public address online.'}
+                    </p>
+                  </Banner>
                 ) : !submitState.response.pr?.direct_commit &&
                   Boolean(submitState.response.pr?.html_url ?? submitState.response.pr?.url) ? (
                   <div className="mt-1.5 flex items-center gap-2 text-sm leading-snug font-medium text-ok" role="status">
@@ -574,11 +564,7 @@ export default function FunnelStep() {
                   onRetry={() => webhookSync.triggerSync()}
                 />
               ) : provider === 'cloudflared' && !prSkipped ? (
-                <div
-                  className="mt-2 flex items-start gap-2.5 rounded-xl border-0 border-l-4 border-l-info bg-info-soft px-3.5 py-[11px] text-sm leading-normal text-ink"
-                  role="status"
-                  aria-live="polite"
-                >
+                <Banner tone="info" size="sm" role="status" aria-live="polite" className="mt-2">
                   <p className="m-0 min-w-0">
                     Cloudflare Tunnel does not auto-update GitHub webhooks. Set your GitHub App
                     webhook URL to{' '}
@@ -588,7 +574,7 @@ export default function FunnelStep() {
                     using the same webhook secret configured in your cluster (
                     <code className="font-mono text-xs">GITHUB_WEBHOOK_SECRET</code>).
                   </p>
-                </div>
+                </Banner>
               ) : null}
             </>
           ) : provider === 'cloudflared' ? (
@@ -650,9 +636,9 @@ export default function FunnelStep() {
                   aria-invalid={cloudflaredHostnameValidation.kind === 'invalid'}
                 />
                 {cloudflaredHostnameValidation.kind === 'invalid' ? (
-                  <p className="mt-1 mb-0 text-sm leading-snug font-medium text-danger" role="alert">
+                  <Banner tone="danger" size="sm" role="alert" className="mt-1">
                     {cloudflaredHostnameValidation.message}
-                  </p>
+                  </Banner>
                 ) : null}
               </Field.Root>
 
@@ -718,9 +704,9 @@ export default function FunnelStep() {
                   </PasswordField.Group>
                 </PasswordField.Root>
                 {keyValidation.kind === 'invalid' ? (
-                  <p className="mt-1 mb-0 text-sm leading-snug font-medium text-danger" role="alert">
+                  <Banner tone="danger" size="sm" role="alert" className="mt-1">
                     {keyValidation.message}
-                  </p>
+                  </Banner>
                 ) : keyValidation.kind === 'valid' ? (
                   <div className="mt-1.5 flex items-center gap-2 text-sm leading-snug font-medium text-ok" role="status">
                     <span className="shrink-0">{CHECK_ICON}</span>
