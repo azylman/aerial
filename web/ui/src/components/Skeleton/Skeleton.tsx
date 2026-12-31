@@ -1,7 +1,7 @@
 import type { ComponentPropsWithRef } from 'react';
 import { cn } from '../../lib/cn';
 
-export type SkeletonVariant = 'line' | 'block' | 'circle';
+export type SkeletonVariant = 'line' | 'block';
 
 export interface SkeletonProps extends ComponentPropsWithRef<'div'> {
   variant?: SkeletonVariant;
@@ -14,13 +14,11 @@ const PLACEHOLDER_CLASSES = 'animate-pulse bg-border motion-reduce:animate-none'
 const VARIANT_CLASSES: Record<SkeletonVariant, string> = {
   line: 'h-3.5 w-full rounded',
   block: 'h-20 w-full rounded-lg',
-  circle: 'size-10 shrink-0 rounded-full',
 };
 
 const WRAPPER_CLASSES: Record<SkeletonVariant, string> = {
   line: 'flex flex-col gap-2',
   block: 'flex flex-col gap-3',
-  circle: 'flex flex-row flex-wrap items-center gap-2',
 };
 
 export function Skeleton({

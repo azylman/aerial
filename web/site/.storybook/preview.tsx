@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 import type { Preview } from '@storybook/react-vite';
 import { themes } from 'storybook/theming';
-import { PortalContainerProvider } from '@aerial/ui';
+import { PortalContainerProvider } from '@aerial/ui/portal-container';
 import '../src/index.css';
 
 type ThemeMode = 'dark' | 'light' | 'both';

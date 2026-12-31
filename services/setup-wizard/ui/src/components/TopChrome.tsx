@@ -1,13 +1,14 @@
 import {
   AppHeader,
-  Avatar,
   Badge,
   BrandMark,
   Button,
   Icon,
+  IconBadge,
   StatusDot,
   ThemeToggle,
 } from '@aerial/ui';
+import { useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { canNavigateToStep, TOP_NAV_STEPS, useWizardStore } from '../store/wizardStore';
 
@@ -37,6 +38,8 @@ export function TopChrome() {
   const isConnected = status?.mode === 'day2';
   const showOverviewReturn = isConnected && activeView === 'step';
   const activeNav = TOP_NAV_STEPS.find((s) => s.matchSteps.includes(currentStep));
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const showAvatarImg = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
 
   return (
     <AppHeader
@@ -46,12 +49,17 @@ export function TopChrome() {
     >
       <div className="grid w-full grid-cols-[1fr_auto] items-center gap-x-2 gap-y-2.5 py-1 sm:gap-3 sm:py-1.5">
         <div className="chrome-brand flex min-w-0 items-center gap-2.5">
-          {avatarUrl ? (
-            <Avatar src={avatarUrl} alt={`${assistantName} avatar`} size="sm" />
+          {showAvatarImg ? (
+            <img
+              src={avatarUrl ?? undefined}
+              alt={`${assistantName} avatar`}
+              className="size-8 shrink-0 rounded-full border border-border object-cover"
+              onError={() => setFailedAvatarUrl(avatarUrl)}
+            />
           ) : (
-            <div className="grid size-[30px] shrink-0 place-items-center overflow-hidden rounded-lg bg-transparent text-accent">
+            <IconBadge size="sm" tone="accent" aria-hidden="true">
               <BrandMark variant="monochrome" size="sm" />
-            </div>
+            </IconBadge>
           )}
           {showOverviewReturn ? (
             <Button variant="secondary" size="sm" onClick={openHub}>

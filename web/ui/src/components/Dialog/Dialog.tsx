@@ -17,8 +17,7 @@ import {
   MODAL_TITLE_CLASSES,
 } from '../../lib/styles/modalStyles';
 
-export type DialogSize = 'sm' | 'md' | 'lg' | 'fullscreen';
-export type DialogPlacement = 'center' | 'top';
+export type DialogSize = 'md' | 'lg' | 'fullscreen';
 
 export type DialogRootProps = BaseDialog.Root.Props;
 export type DialogTriggerProps = BaseDialog.Trigger.Props;
@@ -26,7 +25,6 @@ export type DialogPortalProps = BaseDialog.Portal.Props;
 export type DialogBackdropProps = BaseDialog.Backdrop.Props;
 export interface DialogPopupProps extends BaseDialog.Popup.Props {
   size?: DialogSize;
-  placement?: DialogPlacement;
   flush?: boolean;
 }
 export type DialogHeaderProps = ComponentPropsWithRef<'div'>;
@@ -47,13 +45,7 @@ const POPUP_BASE_SURFACE_CLASSES = cn(
   'rounded-dialog border-[var(--ae-glass-dialog-border)] bg-[image:var(--ae-glass-dialog-bg)] shadow-[var(--ae-glass-dialog-shadow)] backdrop-blur-[26px] backdrop-saturate-[185%] backdrop-brightness-105 transition-[opacity,scale] duration-250 ease-[var(--ae-ease-spring)] data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none',
 );
 
-const POPUP_PLACEMENT_CLASSES: Record<DialogPlacement, string> = {
-  center: MODAL_CENTERED_POPUP_CLASSES,
-  top: 'top-4 left-1/2 z-[var(--ae-z-dialog)] max-h-[85vh] -translate-x-1/2 overflow-y-auto sm:top-18 sm:max-h-[min(76vh,640px)] data-[open]:scale-100 data-[closed]:scale-95',
-};
-
 const POPUP_SIZE_CLASSES: Record<DialogSize, string> = {
-  sm: 'w-[min(420px,calc(100vw-2rem))]',
   md: 'w-[min(520px,calc(100vw-2rem))]',
   lg: 'w-[min(760px,calc(100vw-2rem))]',
   fullscreen: 'h-[100dvh] max-h-[100dvh] w-screen max-w-none rounded-none border-0',
@@ -106,14 +98,13 @@ function DialogBackdrop({ className, ...props }: DialogBackdropProps) {
 
 function DialogPopup({
   size = 'md',
-  placement = 'center',
   flush = false,
   className,
   ...props
 }: DialogPopupProps) {
   const baseClasses = cn(
     POPUP_BASE_SURFACE_CLASSES,
-    POPUP_PLACEMENT_CLASSES[placement],
+    MODAL_CENTERED_POPUP_CLASSES,
     POPUP_SIZE_CLASSES[size],
     flush && 'overflow-hidden p-0',
   );
@@ -121,7 +112,6 @@ function DialogPopup({
     <BaseDialog.Popup
       data-prevent-screen-swipe="true"
       data-size={size}
-      data-placement={placement}
       data-flush={flush ? 'true' : undefined}
       className={mergeClassName(baseClasses, className)}
       {...props}

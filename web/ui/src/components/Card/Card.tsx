@@ -15,10 +15,6 @@ export interface CardProps extends ComponentPropsWithRef<'div'> {
   render?: ReactElement;
 }
 
-export type CardHeaderProps = ComponentPropsWithRef<'div'>;
-export type CardBodyProps = ComponentPropsWithRef<'div'>;
-export type CardFooterProps = ComponentPropsWithRef<'div'>;
-
 const VARIANT_CLASSES: Record<CardVariant, string> = {
   default:
     'rounded-xl border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[14px]',
@@ -103,40 +99,4 @@ export function Card({
       ...props,
     },
   });
-}
-
-export function CardHeader({ className, children, ...props }: CardHeaderProps) {
-  return (
-    <div
-      className={cn(
-        'flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink',
-        className,
-      )}
-      {...props}
-    >
-      {children}
-    </div>
-  );
-}
-
-export function CardBody({ className, children, ...props }: CardBodyProps) {
-  return (
-    <div className={cn('min-w-0 flex-1', className)} {...props}>
-      {children}
-    </div>
-  );
-}
-
-export function CardFooter({ className, children, ...props }: CardFooterProps) {
-  return (
-    <div
-      className={cn(
-        'flex min-w-0 items-center justify-end gap-2 border-t border-border pt-3',
-        className,
-      )}
-      {...props}
-    >
-      {children}
-    </div>
-  );
 }

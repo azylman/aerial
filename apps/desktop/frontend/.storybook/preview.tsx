@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { PortalContainerProvider } from '@aerial/ui';
+import { PortalContainerProvider } from '@aerial/ui/portal-container';
 import type { Preview } from '@storybook/react-vite';
 import { themes } from 'storybook/theming';
 import '../src/index.css';

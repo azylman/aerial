@@ -7,9 +7,6 @@ import {
   Banner,
   Button,
   Card,
-  CardBody,
-  CardFooter,
-  CardHeader,
   Combobox,
   CopyButton,
   Dialog,
@@ -125,7 +122,7 @@ function KitchenSinkPreview() {
           subtitle="Buttons, icon actions, segmented toggles, and binary switches."
         />
         <Card variant="default">
-          <CardBody className="flex flex-col gap-5">
+          <div className="flex min-w-0 flex-1 flex-col gap-5">
             <div className="flex flex-wrap items-center gap-3">
               <Button variant="primary">Primary</Button>
               <Button variant="secondary">Secondary</Button>
@@ -150,7 +147,7 @@ function KitchenSinkPreview() {
                 Auto-reconcile
               </label>
             </div>
-          </CardBody>
+          </div>
         </Card>
       </section>
 
@@ -161,11 +158,11 @@ function KitchenSinkPreview() {
         />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Card variant="default">
-            <CardHeader>
+            <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
               <span>Badges &amp; Banners</span>
               <Spinner size="sm" />
-            </CardHeader>
-            <CardBody className="flex flex-col gap-4">
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="neutral">Neutral</Badge>
                 <Badge tone="accent">Accent</Badge>
@@ -185,14 +182,14 @@ function KitchenSinkPreview() {
                   Worker pool utilization is above 80% on one node.
                 </Banner>
               </div>
-            </CardBody>
+            </div>
           </Card>
 
           <Card variant="default">
-            <CardHeader>
+            <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
               <span>Progress, Skeletons &amp; Empty States</span>
-            </CardHeader>
-            <CardBody className="flex flex-col gap-5">
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-5">
               <div className="flex flex-col gap-3">
                 <Progress.Root value={76} tone="accent">
                   <div className="flex items-center justify-between text-xs">
@@ -219,12 +216,9 @@ function KitchenSinkPreview() {
                   </Progress.Track>
                 </Progress.Root>
               </div>
-              <div className="flex items-center gap-3 rounded-lg border border-border bg-canvas p-3">
-                <Skeleton variant="circle" className="size-9 shrink-0" />
-                <div className="flex flex-1 flex-col gap-2">
-                  <Skeleton variant="line" className="w-1/2" />
-                  <Skeleton variant="line" className="w-4/5" />
-                </div>
+              <div className="flex flex-col gap-2 rounded-lg border border-border bg-canvas p-3">
+                <Skeleton variant="line" className="w-1/2" />
+                <Skeleton variant="line" className="w-4/5" />
               </div>
               <div className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-ink">
                 <span aria-hidden="true" className="inline-flex shrink-0 text-ink-muted">
@@ -237,7 +231,7 @@ function KitchenSinkPreview() {
                   </p>
                 </div>
               </div>
-            </CardBody>
+            </div>
           </Card>
         </div>
       </section>
@@ -248,7 +242,7 @@ function KitchenSinkPreview() {
           subtitle="Fields, password inputs, selects, comboboxes, sliders, and radio cards."
         />
         <Card variant="default">
-          <CardBody className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div className="grid min-w-0 flex-1 grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="flex flex-col gap-4">
               <Field.Root>
                 <Field.Label>Service endpoint</Field.Label>
@@ -347,7 +341,7 @@ function KitchenSinkPreview() {
                 </Radio.Root>
               </RadioGroup>
             </div>
-          </CardBody>
+          </div>
         </Card>
       </section>
 
@@ -358,22 +352,22 @@ function KitchenSinkPreview() {
         />
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Card variant="default">
-            <CardHeader>Default Card</CardHeader>
-            <CardBody className="text-sm text-ink-muted">
+            <div className="border-b border-border pb-3 font-semibold text-ink">Default Card</div>
+            <div className="min-w-0 flex-1 text-sm text-ink-muted">
               Translucent container surface with hairline highlight and no backdrop blur.
-            </CardBody>
+            </div>
           </Card>
           <Card variant="recessed">
-            <CardHeader>Recessed Card</CardHeader>
-            <CardBody className="text-sm text-ink-muted">
+            <div className="border-b border-border pb-3 font-semibold text-ink">Recessed Card</div>
+            <div className="min-w-0 flex-1 text-sm text-ink-muted">
               Flat inset canvas surface for nested panels and grouped controls.
-            </CardBody>
+            </div>
           </Card>
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Card variant="default">
-            <CardBody className="flex flex-col gap-4">
+            <div className="flex min-w-0 flex-1 flex-col gap-4">
               <Toolbar.Root aria-label="Quick actions">
                 <Toolbar.Group aria-label="Execution">
                   <Toolbar.Button>Sync</Toolbar.Button>
@@ -409,8 +403,8 @@ function KitchenSinkPreview() {
                   Declarative YAML settings loaded from config repo.
                 </Tabs.Panel>
               </Tabs.Root>
-            </CardBody>
-            <CardFooter className="flex-wrap">
+            </div>
+            <footer className="flex min-w-0 flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
               <Dialog.Root>
                 <Dialog.Trigger render={<Button size="sm" variant="secondary">Open Dialog</Button>} />
                 <Dialog.Portal>
@@ -468,11 +462,11 @@ function KitchenSinkPreview() {
                   </AlertDialog.Popup>
                 </AlertDialog.Portal>
               </AlertDialog.Root>
-            </CardFooter>
+            </footer>
           </Card>
 
           <Card variant="default">
-            <CardBody className="flex flex-col gap-4">
+            <div className="flex min-w-0 flex-1 flex-col gap-4">
               <Accordion.Root defaultValue={['runtime']}>
                 <Accordion.Item value="runtime">
                   <Accordion.Header>
@@ -504,7 +498,7 @@ function KitchenSinkPreview() {
                   </Accordion.Panel>
                 </Accordion.Item>
               </Accordion.Root>
-            </CardBody>
+            </div>
           </Card>
         </div>
       </section>
@@ -655,7 +649,7 @@ function BentoSnapshotPreview() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
         <Card variant="default" className="lg:col-span-3">
-          <CardHeader className="flex-wrap border-b-0 pb-0">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 font-semibold text-ink">
             <span className="text-sm font-semibold text-ink">Service Fleet</span>
             <ToggleGroup
               aria-label="Fleet time window"
@@ -668,9 +662,9 @@ function BentoSnapshotPreview() {
               <Toggle value="24h">24h</Toggle>
               <Toggle value="7d">7d</Toggle>
             </ToggleGroup>
-          </CardHeader>
+          </div>
 
-          <CardBody className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
             {BENTO_SERVICES.map((service) => (
               <Card key={service.id} variant="recessed" className="gap-2">
                 <div className="flex items-center justify-between gap-2">
@@ -682,9 +676,9 @@ function BentoSnapshotPreview() {
                 <p className="text-xs leading-relaxed text-ink-muted">{service.description}</p>
               </Card>
             ))}
-          </CardBody>
+          </div>
 
-          <CardFooter className="border-t-0 pt-1">
+          <footer className="flex min-w-0 items-center justify-end gap-2 pt-1">
             <Button variant="ghost" size="sm">
               Inspect Logs
             </Button>
@@ -694,18 +688,18 @@ function BentoSnapshotPreview() {
             <Button variant="primary" size="sm">
               Deploy Latest
             </Button>
-          </CardFooter>
+          </footer>
         </Card>
 
         <Card variant="default" className="lg:col-span-2">
-          <CardHeader className="border-b-0 pb-0">
+          <div className="flex min-w-0 items-center justify-between gap-2 font-semibold text-ink">
             <span className="text-sm font-semibold text-ink">Scheduled Routines</span>
             <Badge tone="accent" size="sm">
               {activeCount} Active
             </Badge>
-          </CardHeader>
+          </div>
 
-          <CardBody className="flex flex-col gap-2.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-2.5">
             {INITIAL_ROUTINES.map((routine) => {
               const checked = enabledRoutines[routine.id] ?? false;
               return (
@@ -732,7 +726,7 @@ function BentoSnapshotPreview() {
                 </Card>
               );
             })}
-          </CardBody>
+          </div>
         </Card>
       </div>
     </div>
@@ -787,13 +781,13 @@ export const TokensAndSurfaces: Story = {
       </div>
 
       <Card variant="default">
-        <CardHeader>
+        <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
           <span>Typography &amp; Tabular Numerals</span>
           <Badge tone="info" size="sm">
             tabular-nums
           </Badge>
-        </CardHeader>
-        <CardBody className="flex flex-col gap-4">
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-4">
           <div className="text-2xl font-semibold tracking-tight text-ink">
             Page Heading — 24px Semibold
           </div>
@@ -817,7 +811,7 @@ export const TokensAndSurfaces: Story = {
               <div className="text-xl font-semibold text-ok">18 ms</div>
             </div>
           </div>
-        </CardBody>
+        </div>
       </Card>
     </div>
   ),
