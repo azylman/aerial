@@ -139,7 +139,7 @@ function TaskCards({
         size="sm"
         role="alert"
         description={
-          <span className="text-[0.78rem] text-danger [overflow-wrap:anywhere]">Unable to reach Docket: {error}</span>
+          <span className="text-xs text-danger [overflow-wrap:anywhere]">Unable to reach Docket: {error}</span>
         }
         className="docket-empty docket-error"
       />
@@ -150,7 +150,7 @@ function TaskCards({
         variant="dashed"
         size="sm"
         description={
-          <span className="text-[0.78rem] text-ink-muted">{searching ? 'No matching tasks' : 'No tasks'}</span>
+          <span className="text-xs text-ink-muted">{searching ? 'No matching tasks' : 'No tasks'}</span>
         }
         className="docket-empty"
       />
@@ -160,7 +160,7 @@ function TaskCards({
   }
   return (
     <>
-      <div className="mb-3 flex items-center justify-between px-1 font-mono text-[0.72rem] text-ink-muted">
+      <div className="mb-3 flex items-center justify-between px-1 font-mono text-xs text-ink-muted">
         <span id="docket-results-count">{resultsLabel(tasks.length, searching)}</span>
         {loaded && error !== null ? (
           <span className="docket-error text-danger [overflow-wrap:anywhere]">Showing cached data — {error}</span>

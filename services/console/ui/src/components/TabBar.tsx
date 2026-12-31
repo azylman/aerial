@@ -74,10 +74,10 @@ const TabButton = memo(function TabButton({
       className={cn(
         TAB_BUTTON_BASE_CLASS,
         mobile
-          ? 'min-h-12 min-w-0 flex-col gap-[3px] rounded-md px-0.5 py-1 text-[0.65rem]'
+          ? 'min-h-12 min-w-0 flex-col gap-[3px] rounded-md px-0.5 py-1 text-xs'
           : collapsed
-            ? 'h-10 w-full gap-0 rounded-lg px-0 py-0 text-[0.8125rem]'
-            : 'h-auto min-h-9 w-full justify-start gap-2.5 rounded-lg px-2.5 py-2 text-[0.8125rem]',
+            ? 'h-10 w-full gap-0 rounded-lg px-0 py-0 text-sm'
+            : 'h-auto min-h-9 w-full justify-start gap-2.5 rounded-lg px-2.5 py-2 text-sm',
         active
           ? mobile
             ? 'active bg-surface-elevated text-ink'
@@ -96,7 +96,7 @@ const TabButton = memo(function TabButton({
               <span
                 title={count >= 1000 ? String(count) : undefined}
                 className={cn(
-                  'tab-badge rounded-sm px-[3px] py-px font-mono text-[0.5625rem] font-semibold leading-[1.1] whitespace-nowrap tabular-nums',
+                  'tab-badge rounded-sm px-[3px] py-px font-mono text-xs font-semibold leading-none whitespace-nowrap tabular-nums',
                   active
                     ? 'bg-surface text-ink'
                     : 'bg-glass-inset text-ink-muted',
@@ -120,7 +120,7 @@ const TabButton = memo(function TabButton({
                 'tab-badge',
                 collapsed
                   ? 'sr-only'
-                  : 'ml-auto shrink-0 rounded-sm px-[5px] py-[1px] font-mono text-[0.7rem] font-semibold tabular-nums',
+                  : 'ml-auto shrink-0 rounded-sm px-[5px] py-[1px] font-mono text-xs font-semibold tabular-nums',
                 !collapsed &&
                   (active
                     ? 'bg-surface text-ink'
@@ -187,7 +187,7 @@ export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }
         onKeyDown={handleKeyDown}
         className={
           mobile
-            ? 'hud-view-tabs hud-view-tabs-mobile fixed inset-x-0 bottom-0 z-[150] grid min-h-16 w-full grid-cols-6 border-0 border-t-[0.5px] border-solid border-t-glass-hairline bg-glass-card px-1.5 pt-1 pb-[calc(4px+env(safe-area-inset-bottom,0px))] shadow-glass-sm backdrop-blur-[16px] md:hidden'
+            ? 'hud-view-tabs hud-view-tabs-mobile fixed inset-x-0 bottom-0 z-[150] grid min-h-16 w-full grid-cols-6 border-0 border-t border-solid border-t-glass-hairline bg-glass-card px-1.5 pt-1 pb-[calc(4px+env(safe-area-inset-bottom,0px))] shadow-glass-sm backdrop-blur-lg md:hidden'
             : 'hud-view-tabs relative flex w-full flex-col items-stretch gap-1'
         }
         aria-label={mobile ? 'Command Center Views (Mobile)' : 'Command Center Views'}
