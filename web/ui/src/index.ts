@@ -267,6 +267,12 @@ export {
   type AlertDialogTriggerProps,
 } from './components/AlertDialog/AlertDialog';
 export {
+  AppHeader,
+  type AppHeaderMaxWidth,
+  type AppHeaderProps,
+  type AppHeaderVariant,
+} from './components/AppHeader/AppHeader';
+export {
   PasswordField,
   type PasswordFieldGroupProps,
   type PasswordFieldInputProps,
@@ -334,6 +340,12 @@ export {
   type SeparatorProps,
 } from './components/Separator/Separator';
 export {
+  Sidebar,
+  type SidebarProps,
+  type SidebarSide,
+  type SidebarWidth,
+} from './components/Sidebar/Sidebar';
+export {
   BrandMark,
   type BrandMarkProps,
   type BrandMarkSize,
@@ -347,6 +359,12 @@ export {
   type InlineCodeTone,
   type InlineCodeVariant,
 } from './components/CodeBlock/CodeBlock';
+export {
+  Icon,
+  ICON_NAMES,
+  type IconName,
+  type IconProps,
+} from './components/Icon/Icon';
 export {
   IconBadge,
   type IconBadgeProps,
