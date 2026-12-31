@@ -22,10 +22,10 @@ const ALLOWED_FAVICON_HEXES = new Set([
   '#ccd0da',
   '#4c4f69',
   '#5c5f77',
-  '#1655d6',
-  '#1145b3',
+  '#424ec9',
+  '#3a46bf',
   '#236d19',
-  '#7a2ede',
+  '#145fa4',
   '#895300',
   '#ba0d32',
 ]);
