@@ -10,15 +10,19 @@ import {
   Dialog,
   Drawer,
   Field,
+  Heading,
   PasswordField,
   Progress,
   Radio,
   RadioGroup,
   Select,
+  Separator,
   Skeleton,
   Slider,
+  StatusDot,
   Switch,
   Tabs,
+  Text,
   Toggle,
   ToggleGroup,
   Toolbar,
@@ -465,4 +469,220 @@ export const OperationsDashboard: Story = {
       </main>
     </div>
   ),
+};
+
+const MIRRORMERE_AGENDA = [
+  { id: 'standup', time: '08:30', title: 'Morning standup', detail: 'Calendar · 30m' },
+  { id: 'groceries', time: '11:00', title: 'Grocery pickup', detail: 'Errands · Market' },
+  { id: 'hvac-filter', time: '15:30', title: 'Replace HVAC filter', detail: 'Household · Utility' },
+  { id: 'dinner', time: '19:00', title: 'Family dinner', detail: 'Home · Kitchen' },
+] as const;
+
+const MIRRORMERE_DEVICES = [
+  { id: 'front-door', name: 'Front Door', status: 'Locked', healthy: true },
+  { id: 'thermostat', name: 'Thermostat', status: '71°F', healthy: true },
+  { id: 'living-lights', name: 'Living Lights', status: 'Dimmed', healthy: true },
+  { id: 'patio-camera', name: 'Patio Camera', status: 'Offline', healthy: false },
+] as const;
+
+const MIRRORMERE_ROUTINES = [
+  { id: 'morning-scene', name: 'Morning Scene', detail: 'Lights 80% · blinds open', enabled: true },
+  { id: 'quiet-hours', name: 'Quiet Hours', detail: 'Mute chimes after 9:00 PM', enabled: true },
+  { id: 'away-mode', name: 'Away Mode', detail: 'Lock doors · eco climate', enabled: false },
+] as const;
+
+function MirrormereDisplayPreview() {
+  const [enabledRoutines, setEnabledRoutines] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(MIRRORMERE_ROUTINES.map((routine) => [routine.id, routine.enabled])),
+  );
+
+  const activeRoutineCount = MIRRORMERE_ROUTINES.filter((routine) => enabledRoutines[routine.id]).length;
+  const offlineCount = MIRRORMERE_DEVICES.filter((device) => !device.healthy).length;
+
+  return (
+    <div className="min-h-screen px-4 py-6 text-ink">
+      <main className="mx-auto flex w-full max-w-md flex-col gap-4">
+        <Card>
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 space-y-1">
+              <Text as="div" size="xs" tone="muted" uppercase>
+                Home Display
+              </Text>
+              <Heading level={1} size="lg">
+                Thursday, May 14
+              </Heading>
+              <Text size="xs" tone="muted">
+                Living room kiosk · Portrait view
+              </Text>
+            </div>
+            <div className="shrink-0 text-right">
+              <Heading as="div" size="2xl" className="tabular-nums">
+                68°F
+              </Heading>
+              <Text as="div" size="xs" tone="muted">
+                Partly cloudy
+              </Text>
+              <Text as="div" size="xs" tone="muted" tabular>
+                H 72° · L 54°
+              </Text>
+            </div>
+          </div>
+
+          <Separator />
+
+          <div className="flex items-center justify-between gap-2">
+            <Badge tone="neutral">Updated 2m ago</Badge>
+            <Button variant="ghost" size="sm">
+              Refresh
+            </Button>
+          </div>
+        </Card>
+
+        <Card>
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <Heading level={2} size="sm">
+              Home Status
+            </Heading>
+            {offlineCount > 0 ? (
+              <Badge tone="danger" dot>
+                {offlineCount} Offline
+              </Badge>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
+                <StatusDot tone="ok" aria-label="All online" />
+                <span aria-hidden="true">All online</span>
+              </span>
+            )}
+          </div>
+
+          <div className="flex min-w-0 flex-col">
+            {MIRRORMERE_DEVICES.map((device, index) => {
+              const isFirst = index === 0;
+              const isLast = index === MIRRORMERE_DEVICES.length - 1;
+              return (
+                <div key={device.id}>
+                  {isFirst ? null : <Separator />}
+                  <div
+                    className={`flex items-center justify-between gap-3 py-2.5 ${isFirst ? 'pt-0' : ''} ${isLast ? 'pb-0' : ''}`}
+                  >
+                    <Text as="span" size="sm" weight="medium" truncate>
+                      {device.name}
+                    </Text>
+                    {device.healthy ? (
+                      <span className="inline-flex shrink-0 items-center gap-1.5">
+                        <StatusDot tone="ok" aria-label={device.status} />
+                        <Text as="span" size="xs" tone="muted" aria-hidden="true">
+                          {device.status}
+                        </Text>
+                      </span>
+                    ) : (
+                      <Badge tone="danger" dot>
+                        {device.status}
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+
+        <Card>
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <Heading level={2} size="sm">
+              Today&apos;s Agenda
+            </Heading>
+            <Badge tone="neutral">{MIRRORMERE_AGENDA.length} Events</Badge>
+          </div>
+
+          <div className="flex min-w-0 flex-col">
+            {MIRRORMERE_AGENDA.map((item, index) => {
+              const isFirst = index === 0;
+              const isLast = index === MIRRORMERE_AGENDA.length - 1;
+              return (
+                <div key={item.id}>
+                  {isFirst ? null : <Separator />}
+                  <div
+                    className={`flex items-start gap-3 py-2.5 ${isFirst ? 'pt-0' : ''} ${isLast ? 'pb-0' : ''}`}
+                  >
+                    <Text as="span" size="xs" tone="muted" mono tabular className="w-12 shrink-0 pt-0.5">
+                      {item.time}
+                    </Text>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <Text as="div" size="sm" weight="medium" truncate>
+                        {item.title}
+                      </Text>
+                      <Text as="div" size="xs" tone="muted" truncate>
+                        {item.detail}
+                      </Text>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+
+        <Card>
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <Heading level={2} size="sm">
+              Quick Routines
+            </Heading>
+            <Badge tone="neutral">{activeRoutineCount} Active</Badge>
+          </div>
+
+          <div className="flex min-w-0 flex-col">
+            {MIRRORMERE_ROUTINES.map((routine, index) => {
+              const checked = enabledRoutines[routine.id] ?? false;
+              const isFirst = index === 0;
+              const isLast = index === MIRRORMERE_ROUTINES.length - 1;
+              return (
+                <div key={routine.id}>
+                  {isFirst ? null : <Separator />}
+                  <div
+                    className={`flex items-center justify-between gap-3 py-2.5 ${isFirst ? 'pt-0' : ''} ${isLast ? 'pb-0' : ''}`}
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <Text as="div" size="sm" weight="medium" truncate>
+                        {routine.name}
+                      </Text>
+                      <Text as="div" size="xs" tone="muted" truncate>
+                        {routine.detail}
+                      </Text>
+                    </div>
+                    <Switch
+                      size="sm"
+                      checked={checked}
+                      aria-label={routine.name}
+                      onCheckedChange={(next) =>
+                        setEnabledRoutines((prev) => ({
+                          ...prev,
+                          [routine.id]: next,
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <Separator />
+
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="secondary" size="sm">
+              All Scenes
+            </Button>
+            <Button variant="primary" size="sm">
+              Good Night
+            </Button>
+          </div>
+        </Card>
+      </main>
+    </div>
+  );
+}
+
+export const MirrormereDisplay: Story = {
+  render: () => <MirrormereDisplayPreview />,
 };

@@ -17,9 +17,11 @@ import {
   Radio,
   RadioGroup,
   Select,
+  Separator,
   Skeleton,
   Slider,
   Spinner,
+  StatusDot,
   Switch,
   Tabs,
   Toggle,
@@ -44,7 +46,7 @@ type Story = StoryObj;
 
 const THEME_ITEMS: Record<string, string> = {
   dark: 'Dark (Catppuccin Mocha)',
-  light: 'Light (Polar Slate)',
+  light: 'Light (Catppuccin Latte)',
   auto: 'Follow system',
 };
 
@@ -278,7 +280,7 @@ function KitchenSinkPreview() {
                       <Select.Positioner>
                         <Select.Popup>
                           <Select.Item value="dark">Dark (Catppuccin Mocha)</Select.Item>
-                          <Select.Item value="light">Light (Polar Slate)</Select.Item>
+                          <Select.Item value="light">Light (Catppuccin Latte)</Select.Item>
                           <Select.Item value="auto">Follow system</Select.Item>
                         </Select.Popup>
                       </Select.Positioner>
@@ -585,7 +587,7 @@ function BentoSnapshotPreview() {
         <div className="flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-lg font-semibold tracking-tight text-ink">Core Component Bento</h1>
-            <Badge tone="accent">
+            <Badge tone="neutral">
               @aerial/ui
             </Badge>
           </div>
@@ -599,23 +601,21 @@ function BentoSnapshotPreview() {
             <Badge tone="neutral">
               kpi selection
             </Badge>
-            <Badge tone="ok">
+            <Badge tone="neutral">
               semantic tones
-            </Badge>
-            <Badge tone="info">
-              interactive controls
             </Badge>
           </div>
         </div>
       </Card>
 
       <Banner
-        tone="accent"
+        tone="ok"
         icon={null}
         action={
-          <Badge tone="ok" dot>
-            Healthy
-          </Badge>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
+            <StatusDot tone="ok" aria-label="Healthy" />
+            <span aria-hidden="true">Healthy</span>
+          </span>
         }
       >
         <span className="font-semibold text-ink">Cluster Reconciled</span> — All 3 nodes healthy. Inspect card separation from the ambient glow.
@@ -669,9 +669,16 @@ function BentoSnapshotPreview() {
               <Card key={service.id} variant="recessed" className="gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-semibold text-ink">{service.name}</span>
-                  <Badge tone={service.tone} dot>
-                    {service.badge}
-                  </Badge>
+                  {service.tone === 'ok' ? (
+                    <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-ink-muted">
+                      <StatusDot tone="ok" aria-label={service.badge} />
+                      <span aria-hidden="true">{service.badge}</span>
+                    </span>
+                  ) : (
+                    <Badge tone={service.tone} dot>
+                      {service.badge}
+                    </Badge>
+                  )}
                 </div>
                 <p className="text-xs leading-relaxed text-ink-muted">{service.description}</p>
               </Card>
@@ -694,36 +701,39 @@ function BentoSnapshotPreview() {
         <Card variant="default" className="lg:col-span-2">
           <div className="flex min-w-0 items-center justify-between gap-2 font-semibold text-ink">
             <span className="text-sm font-semibold text-ink">Scheduled Routines</span>
-            <Badge tone="accent">
+            <Badge tone="neutral">
               {activeCount} Active
             </Badge>
           </div>
 
-          <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-            {INITIAL_ROUTINES.map((routine) => {
+          <div className="flex min-w-0 flex-1 flex-col">
+            {INITIAL_ROUTINES.map((routine, index) => {
               const checked = enabledRoutines[routine.id] ?? false;
+              const isFirst = index === 0;
+              const isLast = index === INITIAL_ROUTINES.length - 1;
               return (
-                <Card
-                  key={routine.id}
-                  variant="recessed"
-                  className="flex-row items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium text-ink">{routine.name}</div>
-                    <div className="text-xs text-ink-muted">{routine.schedule}</div>
+                <div key={routine.id}>
+                  {isFirst ? null : <Separator />}
+                  <div
+                    className={`flex items-center justify-between gap-3 py-3 ${isFirst ? 'pt-0' : ''} ${isLast ? 'pb-0' : ''}`}
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium text-ink">{routine.name}</div>
+                      <div className="text-xs text-ink-muted">{routine.schedule}</div>
+                    </div>
+                    <Switch
+                      size="sm"
+                      checked={checked}
+                      aria-label={routine.name}
+                      onCheckedChange={(next) =>
+                        setEnabledRoutines((prev) => ({
+                          ...prev,
+                          [routine.id]: next,
+                        }))
+                      }
+                    />
                   </div>
-                  <Switch
-                    size="sm"
-                    checked={checked}
-                    aria-label={routine.name}
-                    onCheckedChange={(next) =>
-                      setEnabledRoutines((prev) => ({
-                        ...prev,
-                        [routine.id]: next,
-                      }))
-                    }
-                  />
-                </Card>
+                </div>
               );
             })}
           </div>
@@ -761,7 +771,7 @@ export const TokensAndSurfaces: Story = {
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight text-ink">Tokens &amp; Surfaces</h1>
         <p className="text-sm text-ink-muted">
-          Semantic color roles mapped automatically between Catppuccin Mocha (Dark) and Polar Slate &amp; Cobalt (Light).
+          Semantic color roles mapped automatically between Catppuccin Mocha (Dark) and Catppuccin Latte (Light).
         </p>
       </div>
 
