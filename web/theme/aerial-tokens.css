@@ -37,36 +37,36 @@
     /* Catppuccin Mocha (Mauve) (dark) */
     --ae-dark-canvas: #181825;
     --ae-dark-surface: #313244;
-    --ae-dark-surface-elevated: #363749;
+    --ae-dark-surface-elevated: #45475a;
     /* Translucent hairline blends over canvas/surface/elevated layers; -rgb twin is the opaque Surface1 fallback. */
     --ae-dark-border: rgba(205, 214, 244, 0.13);
     --ae-dark-ink: #cdd6f4;
     /* Mocha Subtext0 kept distinct from --ae-dark-mauve so muted/hover states remain visible. */
-    --ae-dark-ink-muted: #a6adc8;
-    --ae-dark-mauve: #cba6f7;
+    --ae-dark-ink-muted: #bac2de;
+    --ae-dark-mauve: #e2cdfb;
     --ae-dark-accent-solid: #cba6f7;
     --ae-dark-accent-solid-hover: #d8bdfa;
     --ae-dark-accent-fg: #181825;
-    --ae-dark-green: #a6e3a1;
-    --ae-dark-sapphire: #74c7ec;
+    --ae-dark-green: #a8e4a3;
+    --ae-dark-sapphire: #acddf4;
     --ae-dark-yellow: #f9e2af;
-    --ae-dark-red: #f38ba8;
+    --ae-dark-red: #f9cad7;
 
     --ae-dark-canvas-rgb: 24 24 37;
     --ae-dark-surface-rgb: 49 50 68;
-    --ae-dark-surface-elevated-rgb: 54 55 73;
+    --ae-dark-surface-elevated-rgb: 69 71 90;
     /* Opaque Surface1 twin keeps rgb(var(--ae-border-rgb) / a) symmetric with light mode (not 255 255 255). */
     --ae-dark-border-rgb: 69 71 90;
     --ae-dark-ink-rgb: 205 214 244;
-    --ae-dark-ink-muted-rgb: 166 173 200;
-    --ae-dark-mauve-rgb: 203 166 247;
+    --ae-dark-ink-muted-rgb: 186 194 222;
+    --ae-dark-mauve-rgb: 226 205 251;
     --ae-dark-accent-solid-rgb: 203 166 247;
     --ae-dark-accent-solid-hover-rgb: 216 189 250;
     --ae-dark-accent-fg-rgb: 24 24 37;
-    --ae-dark-green-rgb: 166 227 161;
-    --ae-dark-sapphire-rgb: 116 199 236;
+    --ae-dark-green-rgb: 168 228 163;
+    --ae-dark-sapphire-rgb: 172 221 244;
     --ae-dark-yellow-rgb: 249 226 175;
-    --ae-dark-red-rgb: 243 139 168;
+    --ae-dark-red-rgb: 249 202 215;
 
     /* Dark roles */
     --ae-dark-accent: var(--ae-dark-mauve);
@@ -157,11 +157,11 @@ html.dark,
     --ae-warn-rgb: var(--ae-dark-warn-rgb);
     --ae-danger-rgb: var(--ae-dark-danger-rgb);
 
-    --ae-accent-soft: rgb(var(--ae-accent-rgb) / 0.06);
-    --ae-ok-soft: rgb(var(--ae-ok-rgb) / 0.06);
-    --ae-info-soft: rgb(var(--ae-info-rgb) / 0.06);
-    --ae-warn-soft: rgb(var(--ae-warn-rgb) / 0.06);
-    --ae-danger-soft: rgb(var(--ae-danger-rgb) / 0.06);
+    --ae-accent-soft: rgb(var(--ae-accent-rgb) / 0.14);
+    --ae-ok-soft: rgb(var(--ae-ok-rgb) / 0.14);
+    --ae-info-soft: rgb(var(--ae-info-rgb) / 0.14);
+    --ae-warn-soft: rgb(var(--ae-warn-rgb) / 0.14);
+    --ae-danger-soft: rgb(var(--ae-danger-rgb) / 0.14);
 
     --ae-accent-border: rgb(var(--ae-accent-rgb) / 0.45);
     --ae-ok-border: rgb(var(--ae-ok-rgb) / 0.40);
