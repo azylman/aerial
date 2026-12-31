@@ -1,5 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Badge, Banner, type BannerTone, cn, CopyButton } from '@aerial/ui';
+import {
+  Badge,
+  Banner,
+  type BannerTone,
+  Card,
+  cn,
+  CodeBlock,
+  Link,
+  Sidebar,
+  Table,
+} from '@aerial/ui';
 import {
   type ChapterCallout,
   type CodeSnippet,
@@ -18,7 +28,7 @@ import {
   resolveHandbookRoute,
 } from '../data/chapters';
 import { HandbookDiagramView } from './HandbookDiagrams';
-import { HighlightedCode, RichInlineText } from './HandbookRichText';
+import { HighlightedTokens, RichInlineText } from './HandbookRichText';
 
 export { filterCategories, flattenHandbookPages, HANDBOOK_CATEGORIES, resolveHandbookRoute };
 export type {
@@ -140,10 +150,14 @@ export function HandbookView({
         )}
       >
         {/* Sticky 2-Level Sidebar Navigation */}
-        <aside
-          className="static max-h-none overflow-y-visible py-1 [scrollbar-width:thin] min-[901px]:sticky min-[901px]:top-[7.25rem] min-[901px]:max-h-[calc(100vh-8.5rem)] min-[901px]:overflow-y-auto min-[901px]:pr-3 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5"
+        <Sidebar
+          side="left"
+          width="md"
+          sticky={false}
           aria-label="Docs navigation"
+          className="w-full min-[901px]:sticky min-[901px]:top-[7.25rem] min-[901px]:max-h-[calc(100vh-8.5rem)] min-[901px]:w-full"
         >
+          <div className="py-1 [scrollbar-width:thin] min-[901px]:pr-3">
           <div className="mb-4 border-b border-border pb-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
             Deep-Dive Docs
           </div>
@@ -165,19 +179,15 @@ export function HandbookView({
                       cat.id === displayCategory.id && page.id === displayPage.id;
                     return (
                       <li key={page.id}>
-                        <a
+                        <Link
+                          variant="nav"
+                          active={isActive}
                           href={`#/docs/${cat.id}/${page.id}`}
-                          className={cn(
-                            'handbook-nav-link flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm no-underline transition-[color,background-color] duration-150 ease-out hover:no-underline',
-                            isActive
-                              ? 'active bg-accent-soft font-semibold text-accent hover:bg-accent-soft hover:text-accent'
-                              : 'font-medium text-ink-muted hover:bg-surface-muted hover:text-ink'
-                          )}
-                          aria-current={isActive ? 'page' : undefined}
+                          className={cn('handbook-nav-link w-full', isActive && 'active')}
                           data-testid={`handbook-nav-link-${cat.id}-${page.id}`}
                         >
                           {page.title}
-                        </a>
+                        </Link>
                       </li>
                     );
                   })}
@@ -185,7 +195,8 @@ export function HandbookView({
               </div>
             ))}
           </div>
-        </aside>
+          </div>
+        </Sidebar>
 
         {/* Main Article Content */}
         <article
@@ -210,32 +221,31 @@ export function HandbookView({
 
             {/* Optional Inline Section Table of Contents (shown below 1280px) */}
             {showToc && (
-              <nav
-                className="my-6 mb-10 rounded-xl border border-border bg-surface px-5 py-4 xl:hidden"
-                aria-label="Section table of contents"
+              <Card
+                padding="md"
+                render={<nav aria-label="Section table of contents" />}
+                className="my-6 mb-10 gap-3 xl:hidden"
               >
-                <div className="mb-3 font-mono text-xs font-semibold uppercase tracking-wider text-accent">
+                <div className="font-mono text-xs font-semibold uppercase tracking-wider text-accent">
                   On This Page
                 </div>
-                <ul className="m-0 flex list-none flex-col gap-[0.4rem] p-0">
+                <ul className="m-0 flex list-none flex-col gap-[0.4rem] p-0 text-sm">
                   {displayPage.sections.map((sec) => (
                     <li key={sec.id}>
-                      <a
+                      <Link
+                        variant={currentActiveSection === sec.id ? 'default' : 'subtle'}
                         href={`#/docs/${displayCategory.id}/${displayPage.id}#section-${sec.id}`}
-                        className={cn(
-                          'text-sm no-underline transition-[color] duration-150 ease-out hover:text-ink hover:underline',
-                          currentActiveSection === sec.id
-                            ? 'active font-semibold text-accent'
-                            : 'text-ink-muted'
-                        )}
+                        className={cn(currentActiveSection === sec.id && 'active')}
                         onClick={(e) => handleTocClick(e, sec.id)}
                       >
-                        {sec.title}
-                      </a>
+                        <span className={cn(currentActiveSection === sec.id && 'font-semibold')}>
+                          {sec.title}
+                        </span>
+                      </Link>
                     </li>
                   ))}
                 </ul>
-              </nav>
+              </Card>
             )}
 
             {/* Render Page Subsections */}
@@ -298,36 +308,36 @@ export function HandbookView({
                     sec.tables.map((table, tIdx) => (
                       <div
                         key={tIdx}
-                        className="my-6 overflow-x-auto rounded-xl border border-border bg-surface"
+                        className="my-6"
                         data-testid={`table-${sec.id}-${tIdx}`}
                       >
-                        <table className="w-full border-collapse text-left text-sm leading-normal tabular-nums [&_caption]:border-b [&_caption]:border-border [&_caption]:bg-surface-elevated [&_caption]:px-4 [&_caption]:py-2.5 [&_caption]:text-left [&_caption]:font-mono [&_caption]:text-xs [&_caption]:font-semibold [&_caption]:uppercase [&_caption]:tracking-wider [&_caption]:text-ink-muted [&_caption]:[caption-side:top] [&_tbody_tr:hover]:bg-surface-muted [&_tbody_tr:last-child_td]:border-b-0 [&_td]:border-b [&_td]:border-border [&_td]:px-4 [&_td]:py-2.5 [&_td]:align-top [&_th]:border-b [&_th]:border-border [&_th]:px-4 [&_th]:py-2.5 [&_th]:align-top [&_thead_th]:whitespace-nowrap [&_thead_th]:bg-surface-elevated [&_thead_th]:font-semibold [&_thead_th]:text-ink">
+                        <Table.Root>
                           {table.caption && (
                             <caption>
                               <RichInlineText text={table.caption} />
                             </caption>
                           )}
-                          <thead>
-                            <tr>
+                          <Table.Header>
+                            <Table.Row>
                               {table.headers.map((header, hIdx) => (
-                                <th key={hIdx} scope="col">
+                                <Table.Head key={hIdx}>
                                   <RichInlineText text={header} />
-                                </th>
+                                </Table.Head>
                               ))}
-                            </tr>
-                          </thead>
-                          <tbody>
+                            </Table.Row>
+                          </Table.Header>
+                          <Table.Body>
                             {table.rows.map((row, rIdx) => (
-                              <tr key={rIdx}>
+                              <Table.Row key={rIdx}>
                                 {row.map((cell, cIdx) => (
-                                  <td key={cIdx}>
+                                  <Table.Cell key={cIdx}>
                                     <RichInlineText text={cell} />
-                                  </td>
+                                  </Table.Cell>
                                 ))}
-                              </tr>
+                              </Table.Row>
                             ))}
-                          </tbody>
-                        </table>
+                          </Table.Body>
+                        </Table.Root>
                       </div>
                     ))}
 
@@ -337,29 +347,20 @@ export function HandbookView({
                         const snippetKey = `${sec.id}-${idx}`;
 
                         return (
-                          <div
-                            key={idx}
-                            className="overflow-hidden rounded-xl border border-border bg-surface"
+                          <CodeBlock
+                            key={`${displayCategory.id}-${displayPage.id}-${snippetKey}`}
+                            label={snippet.caption || snippet.language || 'bash'}
+                            language={snippet.language || 'bash'}
+                            copyText={snippet.code}
+                            copyLabel="Copy Code"
+                            copyAriaLabel={`Copy code for ${sec.title}`}
+                            copiedLabel="Copied to Clipboard!"
+                            copyFailedLabel="Copy failed, select manually"
+                            copyTestId={`copy-btn-${snippetKey}`}
                             data-testid={`code-block-${snippetKey}`}
                           >
-                            <div className="flex items-center justify-between border-b border-border bg-surface-elevated px-4 py-2 font-mono text-xs text-ink-muted">
-                              <span>{snippet.caption || snippet.language || 'bash'}</span>
-                              <CopyButton
-                                key={`${displayCategory.id}-${displayPage.id}-${snippetKey}`}
-                                value={snippet.code}
-                                variant="secondary"
-                                size="sm"
-                                label="Copy Code"
-                                copiedLabel="Copied to Clipboard!"
-                                failedLabel="Copy failed, select manually"
-                                aria-label={`Copy code for ${sec.title}`}
-                                data-testid={`copy-btn-${snippetKey}`}
-                              />
-                            </div>
-                            <pre className="overflow-x-auto p-5 font-mono text-sm leading-relaxed text-ink">
-                              <HighlightedCode code={snippet.code} language={snippet.language} />
-                            </pre>
-                          </div>
+                            <HighlightedTokens code={snippet.code} language={snippet.language} />
+                          </CodeBlock>
                         );
                       })}
                     </div>
@@ -392,33 +393,42 @@ export function HandbookView({
           </div>
 
           {displayPage.relatedPages && displayPage.relatedPages.length > 0 && (
-            <nav
-              className="mt-10 rounded-xl border border-border bg-surface px-5 py-5"
-              aria-label="Related docs pages"
+            <Card
+              padding="md"
+              render={<nav aria-label="Related docs pages" />}
+              className="mt-10 gap-3"
               data-testid="handbook-related"
             >
-              <div className="mb-3 font-mono text-xs font-semibold uppercase tracking-wider text-accent">
+              <div className="font-mono text-xs font-semibold uppercase tracking-wider text-accent">
                 Related Pages
               </div>
               <ul className="m-0 flex list-none flex-wrap gap-2.5 p-0">
                 {displayPage.relatedPages.map((link) => (
                   <li key={`${link.categoryId}/${link.pageId}`}>
-                    <a
-                      href={`#/docs/${link.categoryId}/${link.pageId}`}
-                      className="inline-flex items-center gap-2 rounded-full border border-border bg-surface-elevated px-3.5 py-1.5 text-sm font-medium text-ink no-underline transition-[border-color,color,background-color] duration-150 ease-out hover:border-accent hover:text-accent hover:no-underline"
-                      data-testid={`related-link-${link.categoryId}-${link.pageId}`}
+                    <Card
+                      variant="recessed"
+                      padding="xs"
+                      interactive
+                      render={
+                        <a
+                          href={`#/docs/${link.categoryId}/${link.pageId}`}
+                          data-testid={`related-link-${link.categoryId}-${link.pageId}`}
+                          className="no-underline"
+                        />
+                      }
+                      className="flex-row items-center gap-2"
                     >
-                      <span>{link.label}</span>
+                      <span className="font-medium">{link.label}</span>
                       {link.relation && (
                         <Badge tone="neutral" size="sm" className="handbook-relation-badge">
                           {link.relation}
                         </Badge>
                       )}
-                    </a>
+                    </Card>
                   </li>
                 ))}
               </ul>
-            </nav>
+            </Card>
           )}
 
           {/* Linear Prev/Next Page Pagination */}
@@ -427,26 +437,40 @@ export function HandbookView({
             aria-label="Page pagination"
           >
             {prevEntry ? (
-              <a
-                href={`#/docs/${prevEntry.category.id}/${prevEntry.page.id}`}
-                className="inline-flex items-center gap-2 rounded-xl border border-border bg-surface px-5 py-3.5 text-sm font-semibold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline"
-                aria-label="Previous page"
-                data-testid="prev-page-btn"
+              <Card
+                padding="sm"
+                interactive
+                render={
+                  <a
+                    href={`#/docs/${prevEntry.category.id}/${prevEntry.page.id}`}
+                    aria-label="Previous page"
+                    data-testid="prev-page-btn"
+                    className="no-underline"
+                  />
+                }
+                className="flex-row items-center gap-2"
               >
-                ← {prevEntry.page.title}
-              </a>
+                <span className="font-semibold">← {prevEntry.page.title}</span>
+              </Card>
             ) : (
               <div className="hidden sm:block" />
             )}
             {nextEntry ? (
-              <a
-                href={`#/docs/${nextEntry.category.id}/${nextEntry.page.id}`}
-                className="inline-flex items-center gap-2 rounded-xl border border-border bg-surface px-5 py-3.5 text-sm font-semibold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline"
-                aria-label="Next page"
-                data-testid="next-page-btn"
+              <Card
+                padding="sm"
+                interactive
+                render={
+                  <a
+                    href={`#/docs/${nextEntry.category.id}/${nextEntry.page.id}`}
+                    aria-label="Next page"
+                    data-testid="next-page-btn"
+                    className="no-underline"
+                  />
+                }
+                className="flex-row items-center gap-2"
               >
-                {nextEntry.page.title} →
-              </a>
+                <span className="font-semibold">{nextEntry.page.title} →</span>
+              </Card>
             ) : (
               <div className="hidden sm:block" />
             )}
@@ -455,11 +479,15 @@ export function HandbookView({
 
         {/* Sticky Right-Hand On This Page Rail (desktop >= 1280px) */}
         {showToc && (
-          <aside
-            className="hidden xl:sticky xl:top-[7.25rem] xl:block xl:max-h-[calc(100vh-8.5rem)] xl:overflow-y-auto xl:border-l xl:border-border xl:py-1 xl:pl-3.5 xl:pr-1"
+          <Sidebar
+            side="right"
+            width="sm"
+            sticky={false}
             aria-label="On this page"
             data-testid="handbook-toc-rail"
+            className="hidden xl:sticky xl:top-[7.25rem] xl:flex xl:max-h-[calc(100vh-8.5rem)] xl:w-[210px]"
           >
+            <div className="py-1 pl-3.5 pr-1">
             <div className="mb-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
               On This Page
             </div>
@@ -468,24 +496,22 @@ export function HandbookView({
                 const isActive = currentActiveSection === sec.id;
                 return (
                   <li key={sec.id}>
-                    <a
+                    <Link
+                      variant="nav"
+                      active={isActive}
                       href={`#/docs/${displayCategory.id}/${displayPage.id}#section-${sec.id}`}
-                      className={cn(
-                        'block border-l-2 px-2.5 py-1 text-sm leading-snug no-underline transition-[color,border-color] duration-150 ease-out hover:text-ink hover:no-underline',
-                        isActive
-                          ? 'active border-l-accent font-semibold text-accent'
-                          : 'border-l-transparent text-ink-muted'
-                      )}
+                      className={cn('w-full', isActive && 'active')}
                       aria-current={isActive ? 'location' : undefined}
                       onClick={(e) => handleTocClick(e, sec.id)}
                     >
                       {sec.title}
-                    </a>
+                    </Link>
                   </li>
                 );
               })}
             </ul>
-          </aside>
+            </div>
+          </Sidebar>
         )}
       </div>
     </section>

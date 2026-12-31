@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { InlineCode } from '@aerial/ui';
+import { InlineCode, Link } from '@aerial/ui';
 
 const ALLOWED_HREF_PREFIXES = ['#/', '#', 'https://', 'http://'] as const;
 const INLINE_TOKEN_RE = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)]+)\)/g;
@@ -38,15 +38,14 @@ function parseInlineNodes(text: string, keyPrefix: string): ReactNode[] {
       if (isAllowedHref(linkHref)) {
         const external = isExternalHref(linkHref);
         nodes.push(
-          <a
+          <Link
             key={key}
-            className="handbook-inline-link text-accent underline underline-offset-2"
+            className="handbook-inline-link"
             href={linkHref}
-            target={external ? '_blank' : undefined}
-            rel={external ? 'noopener noreferrer' : undefined}
+            external={external}
           >
             {linkLabel}
-          </a>
+          </Link>
         );
       } else {
         nodes.push(fullMatch);
@@ -227,21 +226,34 @@ export interface HighlightedCodeProps {
   readonly language?: string | undefined;
 }
 
-export function HighlightedCode({ code, language }: HighlightedCodeProps) {
+export function HighlightedTokens({ code, language }: HighlightedCodeProps) {
   const rule = selectRule(language);
   if (!rule) {
-    return <code>{code}</code>;
+    return <>{code}</>;
   }
 
   const lines = code.split('\n');
   return (
-    <code data-language={(language ?? '').trim().toLowerCase()}>
+    <>
       {lines.map((line, idx) => (
         <Fragment key={idx}>
           {tokenizeLine(line, rule, idx)}
           {idx < lines.length - 1 ? '\n' : null}
         </Fragment>
       ))}
-    </code>
+    </>
+  );
+}
+
+export function HighlightedCode({ code, language }: HighlightedCodeProps) {
+  const rule = selectRule(language);
+  if (!rule) {
+    return <InlineCode variant="plain">{code}</InlineCode>;
+  }
+
+  return (
+    <InlineCode variant="plain" data-language={(language ?? '').trim().toLowerCase()}>
+      <HighlightedTokens code={code} language={language} />
+    </InlineCode>
   );
 }

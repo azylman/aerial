@@ -202,8 +202,10 @@ describe('ShellView', () => {
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-forms');
     expect(frame.getAttribute('src')).toBe('/preview/demo/app/');
 
-    // SSE open, error, reload events.
-    expect(FakeEventSource.instances).toHaveLength(1);
+    // SSE open, error, reload events (wait for passive useEffect after commit).
+    await waitFor(() => {
+      expect(FakeEventSource.instances).toHaveLength(1);
+    });
     const source = FakeEventSource.instances[0]!;
     expect(source.url).toBe('/preview/demo/events');
 

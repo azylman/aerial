@@ -1,4 +1,16 @@
-import { Banner, Button, CopyButton, Dialog, Spinner, type ResolvedAerialTheme } from '@aerial/ui';
+import {
+  Banner,
+  Button,
+  Card,
+  CodeBlock,
+  Collapsible,
+  CopyButton,
+  Dialog,
+  Icon,
+  renderMermaidSvg,
+  Spinner,
+  type ResolvedAerialTheme,
+} from '@aerial/ui';
 import DOMPurify from 'dompurify';
 import { useEffect, useId, useRef, useState } from 'react';
 
@@ -11,30 +23,6 @@ type RenderState =
   | { readonly status: 'loading' }
   | { readonly status: 'ready'; readonly svg: string }
   | { readonly status: 'error'; readonly message: string };
-
-const MERMAID_FONT =
-  '"Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
-
-const EXPAND_ICON = (
-  <svg aria-hidden="true" className="size-3.5" viewBox="0 0 24 24" fill="none">
-    <path
-      d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
-function sanitizeSvg(svg: string): string {
-  return DOMPurify.sanitize(svg, {
-    USE_PROFILES: { svg: true, svgFilters: true, html: true },
-    ADD_TAGS: ['foreignObject', 'foreignobject'],
-    HTML_INTEGRATION_POINTS: { foreignobject: true },
-    FORBID_TAGS: ['script', 'iframe', 'object', 'embed'],
-  });
-}
 
 export function MermaidBlock({ code, theme }: MermaidBlockProps) {
   const reactId = useId();
@@ -52,19 +40,17 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
 
     void (async () => {
       try {
-        const mermaidModule = await import('mermaid');
-        const mermaid = mermaidModule.default;
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: 'strict',
-          theme: theme === 'light' ? 'default' : 'dark',
-          fontFamily: MERMAID_FONT,
-        });
-        const result = await mermaid.render(svgId, code);
+        const svg = await renderMermaidSvg(
+          svgId,
+          code,
+          theme,
+          () => import('mermaid'),
+          (raw, config) => DOMPurify.sanitize(raw, config),
+        );
         if (cancelled) {
           return;
         }
-        setState({ status: 'ready', svg: sanitizeSvg(result.svg) });
+        setState({ status: 'ready', svg });
       } catch (err) {
         if (cancelled) {
           return;
@@ -80,7 +66,7 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
   }, [code, theme, safeId]);
 
   return (
-    <figure className="my-5 overflow-hidden rounded-xl border border-border bg-surface">
+    <Card padding="none" render={<figure />} className="my-5">
       <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-elevated px-3.5 py-2">
         <span className="font-mono text-xs font-semibold tracking-wider text-ink-muted uppercase">
           mermaid
@@ -99,7 +85,7 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
               aria-label="Expand diagram"
               onClick={() => setExpanded(true)}
             >
-              {EXPAND_ICON}
+              <Icon name="expand" size={14} strokeWidth={1.75} />
               <span>Expand</span>
             </Button>
           ) : null}
@@ -117,14 +103,21 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
             <Banner tone="danger" size="sm" title="Diagram render failure">
               {state.message}
             </Banner>
-            <details className="rounded-lg border border-border bg-surface-elevated">
-              <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-ink-muted hover:text-ink">
-                View Mermaid source
-              </summary>
-              <pre className="overflow-x-auto border-t border-border p-3 font-mono text-xs leading-relaxed text-ink [tab-size:2]">
-                <code>{code}</code>
-              </pre>
-            </details>
+            <Card variant="recessed" padding="xs">
+              <Collapsible.Root>
+                <Collapsible.Trigger>
+                  <span>View Mermaid source</span>
+                  <span className="inline-flex text-ink-muted transition-transform duration-150 group-data-[panel-open]:rotate-180 motion-reduce:transition-none">
+                    <Icon name="chevron-down" size={14} />
+                  </span>
+                </Collapsible.Trigger>
+                <Collapsible.Panel keepMounted>
+                  <div className="pt-2">
+                    <CodeBlock code={code} language="mermaid" copyable={false} />
+                  </div>
+                </Collapsible.Panel>
+              </Collapsible.Root>
+            </Card>
           </div>
         ) : (
           <div
@@ -159,6 +152,6 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
           </Dialog.Portal>
         </Dialog.Root>
       ) : null}
-    </figure>
+    </Card>
   );
 }

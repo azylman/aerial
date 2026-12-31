@@ -93,10 +93,19 @@ describe('LandingView Component', () => {
       'quickstart',
       'faq',
     ]);
-    const docsLinks = Array.from(document.querySelectorAll('a[href^="#/docs"]'));
+    const docsLinks = screen.getAllByRole('link', { name: /Read the Docs/ });
     expect(docsLinks).toHaveLength(2);
     expect(docsLinks[0]).toBe(handbookCta);
     expect(docsLinks[1]).toBe(bottomHandbook);
+    expect(screen.getByRole('link', { name: /GitHub Repository/ })).toBe(
+      screen.getByTestId('hero-cta-github'),
+    );
+    expect(screen.getByRole('link', { name: /Deploy on Google Cloud/ })).toBe(
+      screen.getByTestId('hero-cta-gcp'),
+    );
+    expect(screen.getByRole('link', { name: /View on GitHub/ })).toBe(
+      screen.getByTestId('bottom-cta-github'),
+    );
   });
 });
 
@@ -181,7 +190,7 @@ describe('FactoryStepper Component', () => {
     fireEvent.click(toggleBtn);
     expect(screen.queryByTestId('remediation-banner')).toBeNull();
 
-    const skillsLink = screen.getByTestId('factory-skills-link');
+    const skillsLink = screen.getByRole('link', { name: /Explore 8 Engineering Skills/ });
     expect(skillsLink.getAttribute('href')).toBe('#skill-refinement');
   });
 
@@ -439,7 +448,7 @@ describe('QuickstartSteps Component', () => {
 
     // Verify GCP CTA link when GCP tab is active
     const gcpPanel = screen.getByTestId('quickstart-panel-gcp');
-    const gcpLink = within(gcpPanel).getByTestId('quickstart-gcp-cta');
+    const gcpLink = within(gcpPanel).getByRole('link', { name: /Open in Cloud Shell/ });
     expect(gcpLink.getAttribute('href')).toBe(CLOUD_SHELL_URL);
     expect(gcpLink.getAttribute('target')).toBe('_blank');
     expect(gcpLink.getAttribute('rel')).toBe('noopener noreferrer');
@@ -743,7 +752,7 @@ describe('UseCaseGallery Component', () => {
     }
   });
 
-  it('renders satin gradient check badges with distinct tones for tagged steps', () => {
+  it('renders check-circle icons with distinct tones for tagged steps', () => {
     render(<UseCaseGallery />);
     fireEvent.click(screen.getByTestId('usecase-tab-web-checkout'));
 
@@ -755,24 +764,11 @@ describe('UseCaseGallery Component', () => {
     expect(warnBadges.length).toBeGreaterThan(0);
 
     for (const badge of [...okBadges, ...warnBadges]) {
-      const gradient = badge.querySelector('linearGradient');
-      const gradientId = gradient?.getAttribute('id');
-      expect(gradientId).toBeTruthy();
-
-      const circle = badge.querySelector('circle');
-      expect(circle?.getAttribute('fill')).toBe(`url(#${gradientId})`);
+      const icon = badge.querySelector('[data-slot="icon"]');
+      expect(icon?.getAttribute('data-name')).toBe('check-circle');
+      expect(icon?.getAttribute('aria-hidden')).toBe('true');
     }
 
-    const getStops = (badge: Element) =>
-      Array.from(badge.querySelectorAll('stop')).map((el) => el.getAttribute('stop-color'));
-
-    const okStops = getStops(okBadges[0]!);
-    const warnStops = getStops(warnBadges[0]!);
-
-    expect(okStops.length).toBeGreaterThanOrEqual(2);
-    expect(warnStops.length).toBeGreaterThanOrEqual(2);
-    expect(okStops).toEqual(['currentColor', 'currentColor']);
-    expect(warnStops).toEqual(['currentColor', 'currentColor']);
     expect(okBadges[0]!.classList.contains('text-ok')).toBe(true);
     expect(okBadges[0]!.classList.contains('text-warn')).toBe(false);
     expect(warnBadges[0]!.classList.contains('text-warn')).toBe(true);
