@@ -115,7 +115,7 @@ describe('lintSourceCss', () => {
       '  color: var(--ae-ink);',
       '  box-shadow: 0 0 12px rgb(var(--ae-danger-rgb) / 0.4);',
       '  content: "var(--ae-glass-hairline)";',
-      '  @apply border-[var(--ae-border)] bg-surface-muted;',
+      '  @apply border-[var(--ae-border)] border-(--ae-border) bg-surface-muted;',
       '}',
     ].join('\n');
     expect(lintSourceCss('app/src/index.css', allowed)).toEqual([]);
@@ -127,6 +127,8 @@ describe('lintSourceCss', () => {
       '  background: var(--ae-control-well-bg);',
       '  box-shadow: var( --ae-progress-pulse-glow-alpha );',
       '  @apply border-[var(--ae-glass-blur)] bg-[var(--ae-control-well-border)];',
+      '  @apply border-(--ae-glass-hairline) bg-(--ae-control-well-bg) shadow-(length:--ae-progress-pulse-glow-alpha);',
+      '  @apply hover:border-(color:--ae-glass-hairline);',
       '}',
     ].join('\n');
     const hits = lintSourceCss('app/src/index.css', bad);
@@ -136,6 +138,10 @@ describe('lintSourceCss', () => {
       '5:css-private-ae-var',
       '6:css-private-ae-var',
       '6:css-private-ae-var',
+      '7:css-private-ae-var',
+      '7:css-private-ae-var',
+      '7:css-private-ae-var',
+      '8:css-private-ae-var',
     ]);
   });
 
@@ -214,13 +220,18 @@ describe('lintSourceCss', () => {
     ]);
   });
 
-  it('forbids letter-spacing inside html and body blocks while allowing it elsewhere', () => {
+  it('forbids letter-spacing and @apply tracking-* on html/body subjects while allowing descendants and other selectors', () => {
     const allowed = [
       '@import "tailwindcss";',
       'html, body { height: 100%; }',
-      '.my-body { letter-spacing: 0.02em; }',
+      '.my-body { letter-spacing: 0.02em; @apply tracking-tight; }',
       'h1 { letter-spacing: -0.02em; }',
-      'html { .label { letter-spacing: 0.05em; } }',
+      'html { .label { letter-spacing: 0.05em; @apply tracking-wide; } }',
+      'body .label { letter-spacing: 0.05em; @apply tracking-wide; }',
+      'html.motion-ready .badge { letter-spacing: 0.02em; }',
+      '.card:has(body .x) { letter-spacing: 0.01em; }',
+      'body > :is(h1, h2) { letter-spacing: -0.01em; }',
+      'body { @apply not-tracking-wide; }',
     ].join('\n');
     expect(lintSourceCss('app/src/index.css', allowed)).toEqual([]);
 
@@ -228,19 +239,32 @@ describe('lintSourceCss', () => {
       '@import "tailwindcss";',
       'html { letter-spacing: -0.01em; }',
       'body { letter-spacing: normal; }',
+      'html > body { letter-spacing: 0.01em; }',
+      'body:not(.raw) { letter-spacing: 0.01em; }',
+      'body { @apply tracking-tight md:-tracking-wide hover:tracking-(length:--ae-tracking); }',
       '@layer base {',
       '  html, body {',
       '    @media (min-width: 768px) {',
       '      letter-spacing: var(--ae-tracking);',
+      '      @apply tracking-wide! !tracking-normal;',
       '    }',
       '  }',
       '}',
     ].join('\n');
     const hits = lintSourceCss('app/src/index.css', bad);
-    expect(hits.map((v) => `${v.line}:${v.rule}`)).toEqual([
+    expect(
+      hits.filter((v) => v.rule === 'css-body-typography-override').map((v) => `${v.line}:${v.rule}`),
+    ).toEqual([
       '2:css-body-typography-override',
       '3:css-body-typography-override',
-      '7:css-body-typography-override',
+      '4:css-body-typography-override',
+      '5:css-body-typography-override',
+      '6:css-body-typography-override',
+      '6:css-body-typography-override',
+      '6:css-body-typography-override',
+      '10:css-body-typography-override',
+      '11:css-body-typography-override',
+      '11:css-body-typography-override',
     ]);
   });
 });

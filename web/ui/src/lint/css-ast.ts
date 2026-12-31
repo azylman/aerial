@@ -13,6 +13,8 @@ const IMPORTANT_RE = /!\s*important(?=[^a-z0-9_-]|$)/gi;
 const AE_SELECTOR_RE = /\.ae-[a-zA-Z0-9_-]+/g;
 const PRIVATE_AE_VAR_RE =
   /var\s*\(\s*(--ae-(?:glass|control|progress)-[a-zA-Z0-9_-]+)(?=[^a-zA-Z0-9_-]|$)/gi;
+const TW_PRIVATE_AE_VAR_RE =
+  /-\(\s*(?:[a-z-]+:\s*)?(--ae-(?:glass|control|progress)-[a-zA-Z0-9_-]+)(?=[^a-zA-Z0-9_-]|$)/gi;
 const UI_SLOT_SELECTOR_RE = /\[\s*data-slot(?=[\s=~|^$*\]])/gi;
 const THEME_BRANCH_SELECTOR_RE =
   /\[\s*data-theme\s*[~|^$*]?=|\.(?:dark|light)(?=$|[^a-zA-Z0-9_-])/i;
@@ -24,6 +26,7 @@ const REDUCED_MOTION_RE = /^@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*
 
 interface BlockContext {
   readonly isHtmlOrBody: boolean;
+  readonly isHtmlOrBodySubject: boolean;
   readonly isTokenOwnerSelector: boolean;
   readonly isThemeBranchSelector: boolean;
   readonly isReducedMotion: boolean;
@@ -90,12 +93,54 @@ function stripCommentsAndStrings(raw: string): string {
   return out.join('');
 }
 
+function splitTopLevel(input: string, isDelimiter: (ch: string) => boolean): string[] {
+  const parts: string[] = [];
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let start = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i]!;
+    if (ch === '(') parenDepth += 1;
+    else if (ch === ')' && parenDepth > 0) parenDepth -= 1;
+    else if (ch === '[') bracketDepth += 1;
+    else if (ch === ']' && bracketDepth > 0) bracketDepth -= 1;
+    else if (parenDepth === 0 && bracketDepth === 0 && isDelimiter(ch)) {
+      parts.push(input.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(input.slice(start));
+  return parts;
+}
+
 function isHtmlOrBodySelector(prelude: string): boolean {
   const lower = prelude.trim().toLowerCase();
   if (!lower || lower.startsWith('@')) return false;
   return lower.split(',').some((part) => {
     const q = part.trim();
     return /(^|[\s>+~])(html|body)(?=$|[^a-z0-9_-])/.test(q);
+  });
+}
+
+function isHtmlOrBodySubjectSelector(prelude: string): boolean {
+  const lower = prelude.trim().toLowerCase();
+  if (!lower || lower.startsWith('@')) return false;
+  return splitTopLevel(lower, (ch) => ch === ',').some((part) => {
+    const compounds = splitTopLevel(
+      part.trim(),
+      (ch) =>
+        ch === ' ' ||
+        ch === '\t' ||
+        ch === '\r' ||
+        ch === '\n' ||
+        ch === '>' ||
+        ch === '+' ||
+        ch === '~',
+    )
+      .map((c) => c.trim())
+      .filter(Boolean);
+    const subject = compounds[compounds.length - 1];
+    return Boolean(subject && /^(html|body)(?=$|[^a-z0-9_-])/.test(subject));
   });
 }
 
@@ -220,17 +265,28 @@ function checkLegacyClasses(file: string, text: string, baseLine: number, out: L
   }
 }
 
-function checkPrivateAeVars(file: string, text: string, baseLine: number, out: LintViolation[]): void {
-  PRIVATE_AE_VAR_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = PRIVATE_AE_VAR_RE.exec(text)) !== null) {
-    const token = match[1]!;
-    out.push({
-      file,
-      line: baseLine + countNewlines(text.slice(0, match.index)),
-      rule: 'css-private-ae-var',
-      message: `private @aerial/ui CSS variable "${token}" is forbidden in app CSS (use public semantic --ae-* tokens)`,
-    });
+function checkPrivateAeVars(
+  file: string,
+  text: string,
+  baseLine: number,
+  out: LintViolation[],
+  includeTwShorthand = false,
+): void {
+  const patterns = includeTwShorthand
+    ? [PRIVATE_AE_VAR_RE, TW_PRIVATE_AE_VAR_RE]
+    : [PRIVATE_AE_VAR_RE];
+  for (const re of patterns) {
+    re.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(text)) !== null) {
+      const token = match[1]!;
+      out.push({
+        file,
+        line: baseLine + countNewlines(text.slice(0, match.index)),
+        rule: 'css-private-ae-var',
+        message: `private @aerial/ui CSS variable "${token}" is forbidden in app CSS (use public semantic --ae-* tokens)`,
+      });
+    }
   }
 }
 
@@ -325,9 +381,13 @@ function nextContext(prelude: string, stack: readonly BlockContext[]): BlockCont
   const isHtmlOrBody = isAtRule
     ? Boolean(parent?.isHtmlOrBody)
     : isHtmlOrBodySelector(trimmed);
+  const isHtmlOrBodySubject = isAtRule
+    ? Boolean(parent?.isHtmlOrBodySubject)
+    : isHtmlOrBodySubjectSelector(trimmed);
 
   return {
     isHtmlOrBody,
+    isHtmlOrBodySubject,
     isTokenOwnerSelector: isTokenOwner,
     isThemeBranchSelector,
     isReducedMotion,
@@ -337,7 +397,19 @@ function nextContext(prelude: string, stack: readonly BlockContext[]): BlockCont
   };
 }
 
-function checkApply(file: string, text: string, baseLine: number, out: LintViolation[]): void {
+function stripTailwindModifiers(tok: string): string {
+  const segments = splitTopLevel(tok, (ch) => ch === ':');
+  const utility = segments[segments.length - 1] ?? tok;
+  return utility.replace(/^!+|!+$/g, '').replace(/^-/, '');
+}
+
+function checkApply(
+  file: string,
+  text: string,
+  baseLine: number,
+  inHtmlOrBodySubject: boolean,
+  out: LintViolation[],
+): void {
   const applyMatch = /^\s*@apply\s+/i.exec(text);
   if (!applyMatch) return;
   const body = text.slice(applyMatch[0].length);
@@ -345,7 +417,7 @@ function checkApply(file: string, text: string, baseLine: number, out: LintViola
   const colorBody = body.replace(/_/g, ' ');
 
   checkLegacyAliases(file, body, bodyLine, out);
-  checkPrivateAeVars(file, body, bodyLine, out);
+  checkPrivateAeVars(file, body, bodyLine, out, true);
   checkColorLiterals(file, colorBody, bodyLine, 'css-color-literal', '@apply', false, false, out);
   checkImportant(file, body, bodyLine, 'css-important', out);
 
@@ -354,13 +426,21 @@ function checkApply(file: string, text: string, baseLine: number, out: LintViola
   while ((match = tokenRe.exec(body)) !== null) {
     const tok = match[0];
     const tokLine = bodyLine + countNewlines(body.slice(0, match.index));
-    const baseTok = tok.replace(/^.*:/, '').replace(/^!+|!+$/g, '');
+    const baseTok = stripTailwindModifiers(tok);
     if (baseTok === 'cyber-input' || baseTok === 'cat-pill' || baseTok === 'summary-card') {
       out.push({
         file,
         line: tokLine,
         rule: 'css-legacy-class',
         message: `legacy CSS class "${baseTok}" is forbidden in @apply (use Tailwind utilities and @aerial/ui)`,
+      });
+    }
+    if (inHtmlOrBodySubject && baseTok.startsWith('tracking-')) {
+      out.push({
+        file,
+        line: tokLine,
+        rule: 'css-body-typography-override',
+        message: `body/html tracking utility "${tok}" in @apply is forbidden (owned globally by @aerial/ui theme.css)`,
       });
     }
     if (tok.toLowerCase() !== '!important' && tok !== '!' && (tok.endsWith('!') || /(^|:)!/.test(tok))) {
@@ -420,7 +500,7 @@ export function lintSourceCss(file: string, content: string): LintViolation[] {
             message: '@apply inside a manual theme selector ("[data-theme=...]", ".dark", ".light") is forbidden (only color-scheme is allowed; use semantic --ae-* tokens)',
           });
         }
-        checkApply(file, stmt, line, out);
+        checkApply(file, stmt, line, Boolean(top?.isHtmlOrBodySubject), out);
         return;
       }
 
@@ -458,7 +538,7 @@ export function lintSourceCss(file: string, content: string): LintViolation[] {
           });
         }
 
-        if (top?.isHtmlOrBody && prop === 'letter-spacing') {
+        if (top?.isHtmlOrBodySubject && prop === 'letter-spacing') {
           out.push({
             file,
             line,
