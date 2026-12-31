@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -16,10 +18,8 @@ import (
 )
 
 var (
-	nonceRE      = regexp.MustCompile(`script-src 'nonce-([A-Za-z0-9+/=_-]+)'`)
+	nonceRE      = regexp.MustCompile(`script-src 'self' 'nonce-([A-Za-z0-9+/=_-]+)'`)
 	oauthStateRE = regexp.MustCompile(`(?s)<script id="oauth-state" type="application/json">(.*?)</script>`)
-	styleTagRE   = regexp.MustCompile(`(?s)<style nonce="[^"]+">(.*?)</style>`)
-	moduleTagRE  = regexp.MustCompile(`(?s)<script type="module" nonce="[^"]+">(.*?)</script>`)
 )
 
 type decodedScopeRow struct {
@@ -205,28 +205,22 @@ func TestWriteStart_DefaultsAndSecurityHeaders(t *testing.T) {
 	require.Len(t, m, 2)
 	nonce := m[1]
 	assert.Contains(t, csp, "default-src 'none'")
-	assert.Contains(t, csp, "style-src 'nonce-"+nonce+"'")
+	assert.Contains(t, csp, "script-src 'self' 'nonce-"+nonce+"'")
+	assert.Contains(t, csp, "style-src 'self'")
 	assert.Contains(t, csp, "font-src 'self' data:")
 	assert.Contains(t, csp, "form-action 'self' https:")
 	assert.NotContains(t, csp, "unsafe-inline")
 
 	body := rec.Body.String()
 	lowerBody := strings.ToLower(body)
-	assert.Equal(t, 1, strings.Count(lowerBody, "</style"))
+	assert.Equal(t, 0, strings.Count(lowerBody, "</style"))
 	assert.Equal(t, 3, strings.Count(lowerBody, "</script"))
 	assert.Contains(t, body, `<div id="root"></div>`)
-	assert.Contains(t, body, `<style nonce="`+nonce+`">`)
-	assert.Contains(t, body, `<script type="module" nonce="`+nonce+`">`)
+	assert.Contains(t, body, `<link rel="stylesheet" href="/oauth/assets/oauth.css">`)
+	assert.Contains(t, body, `<script type="module" src="/oauth/assets/oauth.js" defer></script>`)
+	assert.Contains(t, body, `<script nonce="`+nonce+`">`)
+	assert.NotContains(t, body, `<style nonce=`)
 	assert.Contains(t, body, `<title>Connect Google — Aerial</title>`)
-
-	cssMatch := styleTagRE.FindStringSubmatch(body)
-	require.Len(t, cssMatch, 2)
-	assert.NotEmpty(t, cssMatch[1])
-	assert.Contains(t, cssMatch[1], "--ae-canvas")
-
-	jsMatch := moduleTagRE.FindStringSubmatch(body)
-	require.Len(t, jsMatch, 2)
-	assert.NotEmpty(t, jsMatch[1])
 
 	state := extractState(t, body)
 	assert.Equal(t, "start", state.Variant)
@@ -475,4 +469,127 @@ func TestWriteStart_UniqueNoncesPerRequest(t *testing.T) {
 	require.Len(t, m1, 2)
 	require.Len(t, m2, 2)
 	assert.NotEqual(t, m1[1], m2[1])
+}
+
+func TestAssetBasePathResolution(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		basePath string
+		wantBase string
+	}{
+		{name: "empty defaults", basePath: "", wantBase: "/oauth/assets"},
+		{name: "custom path", basePath: "/setup/oauth/assets", wantBase: "/setup/oauth/assets"},
+		{name: "trims trailing slash", basePath: "/setup/oauth/assets/", wantBase: "/setup/oauth/assets"},
+		{name: "root slash defaults", basePath: "/", wantBase: "/oauth/assets"},
+		{name: "rejects external url", basePath: "https://evil.example/assets", wantBase: "/oauth/assets"},
+		{name: "rejects protocol relative", basePath: "//evil.example/assets", wantBase: "/oauth/assets"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			oauthpage.WriteStart(rec, http.StatusOK, oauthpage.StartData{
+				Provider:      "google",
+				AssetBasePath: tc.basePath,
+			})
+			body := rec.Body.String()
+			assert.Contains(t, body, `<link rel="stylesheet" href="`+tc.wantBase+`/oauth.css">`)
+			assert.Contains(t, body, `<script type="module" src="`+tc.wantBase+`/oauth.js" defer></script>`)
+		})
+	}
+}
+
+func TestAssetHandler(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "oauth.css"), []byte(":root{--ae-canvas:#181825}"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "oauth.js"), []byte("console.log('oauth');"), 0o600))
+	handler := oauthpage.AssetHandler(dir)
+
+	serveCases := []struct {
+		name     string
+		path     string
+		wantType string
+		wantBody string
+	}{
+		{name: "serves oauth.css", path: "/oauth.css", wantType: "text/css; charset=utf-8", wantBody: ":root{--ae-canvas:#181825}"},
+		{name: "serves oauth.js", path: "/oauth.js", wantType: "text/javascript; charset=utf-8", wantBody: "console.log('oauth');"},
+	}
+	for _, tc := range serveCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, http.NoBody))
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, tc.wantType, rec.Header().Get("Content-Type"))
+			assert.Equal(t, "no-cache, must-revalidate", rec.Header().Get("Cache-Control"))
+			assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+			assert.Equal(t, tc.wantBody, rec.Body.String())
+		})
+	}
+
+	t.Run("head omits body", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/oauth.css", http.NoBody))
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "text/css; charset=utf-8", rec.Header().Get("Content-Type"))
+		assert.Empty(t, rec.Body.String())
+	})
+
+	t.Run("rejects non-get method", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/oauth.css", http.NoBody))
+		assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+		assert.Equal(t, "GET, HEAD", rec.Header().Get("Allow"))
+	})
+
+	notFoundCases := []struct {
+		name string
+		path string
+	}{
+		{name: "unknown file", path: "/index.html"},
+		{name: "path traversal", path: "/../etc/passwd"},
+		{name: "nested path", path: "/sub/oauth.css"},
+		{name: "empty path", path: "/"},
+	}
+	for _, tc := range notFoundCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, http.NoBody))
+			assert.Equal(t, http.StatusNotFound, rec.Code)
+		})
+	}
+
+	t.Run("missing file returns 404", func(t *testing.T) {
+		t.Parallel()
+		emptyHandler := oauthpage.AssetHandler(t.TempDir())
+		rec := httptest.NewRecorder()
+		emptyHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth.css", http.NoBody))
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+
+	t.Run("empty dir defaults to container path", func(t *testing.T) {
+		t.Parallel()
+		defaultHandler := oauthpage.AssetHandler("")
+		rec := httptest.NewRecorder()
+		defaultHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth.css", http.NoBody))
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+
+	t.Run("unreadable directory entry returns 500", func(t *testing.T) {
+		t.Parallel()
+		badDir := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(badDir, "oauth.css"), 0o700))
+		badHandler := oauthpage.AssetHandler(badDir)
+		rec := httptest.NewRecorder()
+		badHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth.css", http.NoBody))
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	})
 }

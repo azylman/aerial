@@ -8,7 +8,6 @@ LINT_ARGS=(--root "$REPO_ROOT")
 
 # Include compiled CSS outputs for the dist gate when present.
 for dist_path in \
-  "$REPO_ROOT/pkg/oauthpage/embed/oauth.css" \
   "$REPO_ROOT/web/ui/oauth-dist/oauth.css" \
   "$REPO_ROOT/web/site/dist"; do
   if [ -e "$dist_path" ]; then

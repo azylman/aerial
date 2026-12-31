@@ -72,6 +72,7 @@ const (
 	bootstrapHeartbeatTimeout  = 1500 * time.Millisecond
 	discordBotTokenKey         = "DISCORD_BOT_TOKEN"
 	discordDefaultChannelIDKey = "DISCORD_DEFAULT_CHANNEL_ID"
+	setupOAuthAssetBasePath    = "/setup/oauth/assets"
 	githubManifestStatesKey    = "GITHUB_MANIFEST_STATES"
 )
 
@@ -183,6 +184,7 @@ type Deps struct {
 	Twilio                  TwilioClient
 	CorePin                 CorePinFetcher
 	StaticFS                fs.FS
+	OAuthAssetsDir          string
 	EriURL                  string
 	EgressOAuthBaseURL      string
 	GoogleMCPBaseURL        string
@@ -315,8 +317,11 @@ func (s *Server) Handler() http.Handler {
 	s.registerSystemUpdateRoutes(apiMux)
 
 	root := http.NewServeMux()
+	oauthAssets := oauthpage.AssetHandler(s.deps.OAuthAssetsDir)
 	root.HandleFunc("GET /healthz", s.handleHealthz)
 	root.HandleFunc("GET /oauth2callback", s.handleGoogleOAuthCallback)
+	root.Handle("/oauth/assets/", http.StripPrefix("/oauth/assets/", oauthAssets))
+	root.Handle("/setup/oauth/assets/", http.StripPrefix("/setup/oauth/assets/", oauthAssets))
 	root.Handle("/mcp", s.mcpHTTPHandler())
 	root.Handle("/api/", s.guardMW(apiMux))
 	root.Handle("/", s.staticHandler())
@@ -438,10 +443,11 @@ func writeGitHubCallbackError(w http.ResponseWriter, r *http.Request, status int
 			msg += " Return to the Aerial Setup Wizard to try again."
 		}
 		oauthpage.WriteError(w, status, oauthpage.ErrorData{
-			Provider:    "github",
-			Heading:     "GitHub setup failed",
-			Message:     msg,
-			TryAgainURL: "/?step=3",
+			Provider:      "github",
+			Heading:       "GitHub setup failed",
+			Message:       msg,
+			TryAgainURL:   "/?step=3",
+			AssetBasePath: setupOAuthAssetBasePath,
 		})
 		return
 	}

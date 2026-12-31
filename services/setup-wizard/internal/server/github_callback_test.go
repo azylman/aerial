@@ -165,7 +165,10 @@ func TestServer_GitHubCallbacksErrorHTMLVsJSON(t *testing.T) {
 			assert.Equal(t, tc.wantContentType, rec.Header().Get("Content-Type"))
 			if tc.wantHTML {
 				assert.Empty(t, rec.Header().Get("Content-Security-Policy-Report-Only"))
-				assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'nonce-")
+				assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'self' 'nonce-")
+				assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "style-src 'self'")
+				assert.Contains(t, rec.Body.String(), `<link rel="stylesheet" href="/setup/oauth/assets/oauth.css">`)
+				assert.Contains(t, rec.Body.String(), `<script type="module" src="/setup/oauth/assets/oauth.js" defer></script>`)
 				assert.Contains(t, rec.Body.String(), "GitHub setup failed")
 				assert.Contains(t, rec.Body.String(), `"try_again_url":"/?step=3"`)
 			} else {

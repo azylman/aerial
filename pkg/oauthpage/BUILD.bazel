@@ -1,42 +1,9 @@
-load("@bazel_lib//lib:diff_test.bzl", "diff_test")
 load("//build:go_library.bzl", "go_library")
 load("//build:go_test.bzl", "go_test")
-
-genrule(
-    name = "oauth_dist_js",
-    srcs = ["//web/ui:oauth_dist"],
-    outs = ["dist_check/oauth.js"],
-    cmd = "cp $(execpath //web/ui:oauth_dist)/oauth.js $@",
-)
-
-genrule(
-    name = "oauth_dist_css",
-    srcs = ["//web/ui:oauth_dist"],
-    outs = ["dist_check/oauth.css"],
-    cmd = "cp $(execpath //web/ui:oauth_dist)/oauth.css $@",
-)
-
-diff_test(
-    name = "oauth_js_freshness_test",
-    failure_message = "pkg/oauthpage/embed/oauth.js is stale; run: bazel build //web/ui:oauth_dist && cp bazel-bin/web/ui/oauth-dist/oauth.js pkg/oauthpage/embed/oauth.js && chmod 644 pkg/oauthpage/embed/oauth.js",
-    file1 = "embed/oauth.js",
-    file2 = ":oauth_dist_js",
-)
-
-diff_test(
-    name = "oauth_css_freshness_test",
-    failure_message = "pkg/oauthpage/embed/oauth.css is stale; run: bazel build //web/ui:oauth_dist && cp bazel-bin/web/ui/oauth-dist/oauth.css pkg/oauthpage/embed/oauth.css && chmod 644 pkg/oauthpage/embed/oauth.css",
-    file1 = "embed/oauth.css",
-    file2 = ":oauth_dist_css",
-)
 
 go_library(
     name = "oauthpage",
     srcs = ["page.go"],
-    embedsrcs = [
-        "embed/oauth.css",
-        "embed/oauth.js",
-    ],
     importpath = "github.com/azylman/aerial/pkg/oauthpage",
     visibility = ["//visibility:public"],
 )

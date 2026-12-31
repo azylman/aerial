@@ -1,57 +1,62 @@
-// Package oauthpage renders self-contained, dual-theme, CSP-hardened OAuth
-// browser screens (start, success, and error) powered by Aerial's embedded
-// @aerial/ui React bundle.
+// Package oauthpage renders dual-theme, CSP-hardened OAuth browser screens
+// (start, success, and error) powered by Aerial's @aerial/ui React bundle
+// served off disk via AssetHandler.
 package oauthpage
 
 import (
 	"bytes"
 	"crypto/rand"
-	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"html/template"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
 )
 
-//go:embed embed/oauth.js
-var rawOAuthJS string
-
-//go:embed embed/oauth.css
-var rawOAuthCSS string
+const (
+	// DefaultAssetBasePath is the default URL prefix where oauth.css and oauth.js are served.
+	DefaultAssetBasePath = "/oauth/assets"
+	// DefaultAssetsDir is the default container directory containing compiled oauth.css and oauth.js.
+	DefaultAssetsDir = "/app/oauth-assets"
+)
 
 // StartData configures the OAuth authorization start screen.
 type StartData struct {
-	Provider    string
-	Account     string
-	ActionPath  string
-	Scopes      []string
-	Heading     string
-	Message     string
-	ButtonLabel string
+	Provider      string
+	Account       string
+	ActionPath    string
+	Scopes        []string
+	Heading       string
+	Message       string
+	ButtonLabel   string
+	AssetBasePath string
 }
 
 // SuccessData configures the OAuth authorization success screen.
 type SuccessData struct {
-	Provider    string
-	Account     string
-	Heading     string
-	Message     string
-	PopupMode   bool
-	ReturnURL   string
-	ReturnLabel string
+	Provider      string
+	Account       string
+	Heading       string
+	Message       string
+	PopupMode     bool
+	ReturnURL     string
+	ReturnLabel   string
+	AssetBasePath string
 }
 
 // ErrorData configures the OAuth authorization error screen.
 type ErrorData struct {
-	Provider    string
-	Account     string
-	Heading     string
-	Message     string
-	TryAgainURL string
+	Provider      string
+	Account       string
+	Heading       string
+	Message       string
+	TryAgainURL   string
+	AssetBasePath string
 }
 
 type scopeRow struct {
@@ -78,11 +83,10 @@ type pageState struct {
 }
 
 type pageShell struct {
-	Nonce     string
-	PageTitle string
-	StateJSON template.JS
-	OAuthCSS  template.CSS
-	OAuthJS   template.JS
+	Nonce         string
+	PageTitle     string
+	AssetBasePath string
+	StateJSON     template.JS
 }
 
 const (
@@ -102,10 +106,6 @@ const (
 var (
 	pageTmpl         = template.Must(template.New("oauthpage").Parse(pageHTML))
 	discordChannelRE = regexp.MustCompile(`^discord://discord\.com/channels/\d{17,20}/\d{17,20}$`)
-	closingScriptRE  = regexp.MustCompile(`(?i)</script`)
-	closingStyleRE   = regexp.MustCompile(`(?i)</style`)
-	embeddedOAuthJS  = closingScriptRE.ReplaceAllString(rawOAuthJS, `<\/script`)
-	embeddedOAuthCSS = closingStyleRE.ReplaceAllString(rawOAuthCSS, `<\/style`)
 	scopeLabels      = map[string]scopeRow{
 		"offline.access":           {Label: "Stay signed in automatically", IconKey: iconRefresh},
 		"offline_access":           {Label: "Stay signed in automatically", IconKey: iconRefresh},
@@ -172,7 +172,7 @@ func WriteStart(w http.ResponseWriter, status int, data StartData) {
 		RawScopes:     rawScopes,
 		ScrubQuery:    false,
 	}
-	writePage(w, status, heading+" — Aerial", state, "form-action 'self' https:", "same-origin")
+	writePage(w, status, heading+" — Aerial", state, data.AssetBasePath, "form-action 'self' https:", "same-origin")
 }
 
 // WriteSuccess renders the OAuth completion screen with enforcing CSP and query scrubbing.
@@ -210,7 +210,7 @@ func WriteSuccess(w http.ResponseWriter, status int, data SuccessData) {
 		ReturnLabel:   retLabel,
 		ScrubQuery:    true,
 	}
-	writePage(w, status, heading+" — Aerial", state, "form-action 'none'", "no-referrer")
+	writePage(w, status, heading+" — Aerial", state, data.AssetBasePath, "form-action 'none'", "no-referrer")
 }
 
 // WriteError renders the OAuth error screen with enforcing CSP and query scrubbing.
@@ -237,7 +237,7 @@ func WriteError(w http.ResponseWriter, status int, data ErrorData) {
 		TryAgainURL:   safeRelativeURL(data.TryAgainURL),
 		ScrubQuery:    true,
 	}
-	writePage(w, status, heading+" — Aerial", state, "form-action 'none'", "no-referrer")
+	writePage(w, status, heading+" — Aerial", state, data.AssetBasePath, "form-action 'none'", "no-referrer")
 }
 
 // FormatProviderLabel returns a human-friendly title for an OAuth provider key.
@@ -375,7 +375,71 @@ func marshalStateJSON(state pageState) (template.JS, error) {
 	return template.JS(safe), nil //nolint:gosec // G203: encoding/json escapes <, >, & for safe inline JSON script embedding
 }
 
-func writePage(w http.ResponseWriter, status int, pageTitle string, state pageState, formAction, referrerPolicy string) {
+// AssetHandler serves the compiled oauth.css and oauth.js bundles from dir
+// with nosniff and revalidation caching headers. Callers mounting under a URL
+// prefix should wrap it with http.StripPrefix.
+func AssetHandler(dir string) http.Handler {
+	root := strings.TrimSpace(dir)
+	if root == "" {
+		root = DefaultAssetsDir
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var (
+			fileName    string
+			contentType string
+		)
+		switch strings.TrimPrefix(r.URL.Path, "/") {
+		case "oauth.css":
+			fileName = "oauth.css"
+			contentType = "text/css; charset=utf-8"
+		case "oauth.js":
+			fileName = "oauth.js"
+			contentType = "text/javascript; charset=utf-8"
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		data, err := os.ReadFile(filepath.Join(root, fileName))
+		if err != nil {
+			if os.IsNotExist(err) {
+				http.NotFound(w, r)
+				return
+			}
+			http.Error(w, "failed to read asset", http.StatusInternalServerError)
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Type", contentType)
+		h.Set("Cache-Control", "no-cache, must-revalidate")
+		h.Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusOK)
+		if r.Method == http.MethodHead {
+			return
+		}
+		if _, err := w.Write(data); err != nil {
+			return
+		}
+	})
+}
+
+func resolveAssetBasePath(raw string) string {
+	safe := safeRelativeURL(raw)
+	if safe == "" {
+		return DefaultAssetBasePath
+	}
+	trimmed := strings.TrimRight(safe, "/")
+	if trimmed == "" {
+		return DefaultAssetBasePath
+	}
+	return trimmed
+}
+
+func writePage(w http.ResponseWriter, status int, pageTitle string, state pageState, assetBasePath, formAction, referrerPolicy string) {
 	stateJSON, err := marshalStateJSON(state)
 	if err != nil {
 		http.Error(w, "internal rendering error", http.StatusInternalServerError)
@@ -383,11 +447,10 @@ func writePage(w http.ResponseWriter, status int, pageTitle string, state pageSt
 	}
 	nonce := generateNonce()
 	shell := pageShell{
-		Nonce:     nonce,
-		PageTitle: pageTitle,
-		StateJSON: stateJSON,
-		OAuthCSS:  template.CSS(embeddedOAuthCSS), //nolint:gosec // G203: static embedded bundle CSS sanitized for </style
-		OAuthJS:   template.JS(embeddedOAuthJS),   //nolint:gosec // G203: static embedded bundle JS sanitized for </script
+		Nonce:         nonce,
+		PageTitle:     pageTitle,
+		AssetBasePath: resolveAssetBasePath(assetBasePath),
+		StateJSON:     stateJSON,
 	}
 
 	var buf bytes.Buffer
@@ -406,8 +469,8 @@ func writePage(w http.ResponseWriter, status int, pageTitle string, state pageSt
 	h.Del("Content-Security-Policy-Report-Only")
 	h.Set("Content-Security-Policy",
 		"default-src 'none'; "+
-			"script-src 'nonce-"+nonce+"'; "+
-			"style-src 'nonce-"+nonce+"'; "+
+			"script-src 'self' 'nonce-"+nonce+"'; "+
+			"style-src 'self'; "+
 			"img-src 'self' data:; "+
 			"font-src 'self' data:; "+
 			"base-uri 'none'; "+
@@ -503,7 +566,7 @@ const pageHTML = `<!doctype html>
   <meta name="theme-color" content="#181825">
   <meta name="color-scheme" content="dark light">
   <title>{{.PageTitle}}</title>
-  <style nonce="{{.Nonce}}">{{.OAuthCSS}}</style>
+  <link rel="stylesheet" href="{{.AssetBasePath}}/oauth.css">
   <script nonce="{{.Nonce}}">
 (function () {
   var theme = null;
@@ -536,7 +599,7 @@ const pageHTML = `<!doctype html>
 <body>
   <div id="root"></div>
   <script id="oauth-state" type="application/json">{{.StateJSON}}</script>
-  <script type="module" nonce="{{.Nonce}}">{{.OAuthJS}}</script>
+  <script type="module" src="{{.AssetBasePath}}/oauth.js" defer></script>
 </body>
 </html>
 `
