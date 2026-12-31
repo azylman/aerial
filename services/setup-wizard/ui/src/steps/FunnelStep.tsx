@@ -1,4 +1,16 @@
-import { Banner, Button, Card, Field, PasswordField, Toggle, ToggleGroup } from '@aerial/ui';
+import {
+  Banner,
+  Button,
+  Card,
+  Field,
+  Icon,
+  IconBadge,
+  InlineCode,
+  Link,
+  PasswordField,
+  Toggle,
+  ToggleGroup,
+} from '@aerial/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import type { ConfigureAddonRequest, ConfigureAddonResponse } from '../api/schemas';
@@ -65,41 +77,9 @@ export function validateTailscaleAuthKey(raw: string): KeyValidation {
   return { kind: 'valid' };
 }
 
-const FUNNEL_HERO_ICON = (
-  <svg
-    width="30"
-    height="30"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <circle cx="12" cy="12" r="9" />
-    <path d="M3.6 9h16.8" />
-    <path d="M3.6 15h16.8" />
-    <path d="M12 3a13.5 13.5 0 0 1 0 18" />
-    <path d="M12 3a13.5 13.5 0 0 0 0 18" />
-  </svg>
-);
+const FUNNEL_HERO_ICON = <Icon name="link" size={30} strokeWidth={1.75} />;
 
-const CHECK_ICON = (
-  <svg
-    width="14"
-    height="14"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M20 6L9 17l-5-5" />
-  </svg>
-);
+const CHECK_ICON = <Icon name="check" size={14} strokeWidth={1.75} />;
 
 export function validateCloudflaredHostname(raw: string): KeyValidation {
   const trimmed = raw.trim();
@@ -400,14 +380,14 @@ export default function FunnelStep() {
               Optional · Recommended
             </span>
           ) : null}
-          <div
-            className={`mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl ${
-              isConfigured ? 'bg-ok-soft text-ok' : 'mt-3 bg-info-soft text-info'
-            }`}
+          <IconBadge
+            size="xl"
+            tone={isConfigured ? 'ok' : 'info'}
+            className={isConfigured ? 'mx-auto mb-[18px] flex' : 'mx-auto mt-3 mb-[18px] flex'}
             aria-hidden="true"
           >
             {FUNNEL_HERO_ICON}
-          </div>
+          </IconBadge>
           <h1 id="step-funnel-heading" className={HERO_TITLE_CLASS}>
             Public Webhooks
           </h1>
@@ -546,13 +526,12 @@ export default function FunnelStep() {
                     <span className="shrink-0">{CHECK_ICON}</span>
                     <span>
                       {submitState.message}{' '}
-                      <a
+                      <Link
                         href={submitState.response.pr?.html_url ?? submitState.response.pr?.url}
-                        target="_blank"
-                        rel="noreferrer"
+                        external
                       >
                         View config PR ↗
-                      </a>
+                      </Link>
                     </span>
                   </div>
                 ) : null
@@ -568,11 +547,11 @@ export default function FunnelStep() {
                   <p className="m-0 min-w-0">
                     Cloudflare Tunnel does not auto-update GitHub webhooks. Set your GitHub App
                     webhook URL to{' '}
-                    <code className="font-mono text-xs">
+                    <InlineCode>
                       https://{savedCloudflaredHostname || '<your-hostname>'}/webhooks/github
-                    </code>{' '}
+                    </InlineCode>{' '}
                     using the same webhook secret configured in your cluster (
-                    <code className="font-mono text-xs">GITHUB_WEBHOOK_SECRET</code>).
+                    <InlineCode>GITHUB_WEBHOOK_SECRET</InlineCode>).
                   </p>
                 </Banner>
               ) : null}
@@ -646,9 +625,9 @@ export default function FunnelStep() {
                 <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-ink-muted">
                   <li>
                     Open{' '}
-                    <a href="https://one.dash.cloudflare.com/" target="_blank" rel="noreferrer">
+                    <Link href="https://one.dash.cloudflare.com/" external>
                       Cloudflare Zero Trust
-                    </a>{' '}
+                    </Link>{' '}
                     and go to <strong>Networks → Tunnels</strong>.
                   </li>
                   <li>
@@ -660,9 +639,9 @@ export default function FunnelStep() {
                     <strong>Cloudflare Tunnel Token</strong> above. In the tunnel&apos;s{' '}
                     <strong>Public Hostname</strong> route, match the hostname above and set the
                     service URL to{' '}
-                    <code className="font-mono text-xs">
+                    <InlineCode>
                       http://edge-gateway-nginx.default.svc.cluster.local:4021
-                    </code>
+                    </InlineCode>
                     .
                   </li>
                 </ol>
@@ -725,44 +704,36 @@ export default function FunnelStep() {
                 <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-ink-muted">
                   <li>
                     <strong>Sign in &amp; enable HTTPS:</strong> Open{' '}
-                    <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer">
+                    <Link href="https://login.tailscale.com/admin/dns" external>
                       Tailscale DNS
-                    </a>
+                    </Link>
                     , make sure <strong>MagicDNS</strong> is on, then click <strong>Enable HTTPS</strong> under{' '}
                     <strong>HTTPS Certificates</strong>. (
-                    <a
-                      href="https://tailscale.com/docs/how-to/set-up-https-certificates"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
+                    <Link href="https://tailscale.com/docs/how-to/set-up-https-certificates" external>
                       HTTPS guide
-                    </a>
+                    </Link>
                     )
                   </li>
                   <li>
                     <strong>Create an auth key:</strong> Open{' '}
-                    <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer">
+                    <Link href="https://login.tailscale.com/admin/settings/keys" external>
                       Tailscale Keys
-                    </a>
+                    </Link>
                     , click <strong>Generate auth key</strong>, turn <strong>Reusable</strong> on, leave the other toggles
                     as they are, and click <strong>Generate key</strong>. (
-                    <a
-                      href="https://tailscale.com/docs/features/access-control/auth-keys"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
+                    <Link href="https://tailscale.com/docs/features/access-control/auth-keys" external>
                       Auth keys guide
-                    </a>
+                    </Link>
                     )
                   </li>
                   <li>
                     <strong>Paste the key above &amp; approve Funnel:</strong> Copy the key starting with{' '}
-                    <code>tskey-auth-</code> (Tailscale only shows it once) and paste it into{' '}
+                    <InlineCode>tskey-auth-</InlineCode> (Tailscale only shows it once) and paste it into{' '}
                     <strong>Tailscale Auth Key</strong> above. If Funnel isn&apos;t enabled on your tailnet yet, a
                     one-click approval link will appear below after saving. (
-                    <a href="https://tailscale.com/docs/features/tailscale-funnel" target="_blank" rel="noreferrer">
+                    <Link href="https://tailscale.com/docs/features/tailscale-funnel" external>
                       Funnel guide
-                    </a>
+                    </Link>
                     )
                   </li>
                 </ol>

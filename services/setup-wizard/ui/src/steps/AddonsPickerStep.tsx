@@ -1,4 +1,4 @@
-import { Badge, Button, Card } from '@aerial/ui';
+import { Badge, Button, Card, Icon, IconBadge } from '@aerial/ui';
 import { useEffect, useState } from 'react';
 import { isRecord, type AddonCatalogEntry, type StatusResponse } from '../api/schemas';
 import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
@@ -24,20 +24,9 @@ const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 
-const APPS_HERO_ICON = (
-  <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="3" y="3" width="7" height="7" rx="1.5" />
-    <rect x="14" y="3" width="7" height="7" rx="1.5" />
-    <rect x="14" y="14" width="7" height="7" rx="1.5" />
-    <rect x="3" y="14" width="7" height="7" rx="1.5" />
-  </svg>
-);
+const APPS_HERO_ICON = <Icon name="package" size={30} strokeWidth={1.75} />;
 
-const CHECK_ICON = (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M20 6L9 17l-5-5" />
-  </svg>
-);
+const CHECK_ICON = <Icon name="check" size={12} strokeWidth={1.75} />;
 
 function hasOAuthEntry(oauthStatus: unknown, provider: string): boolean {
   if (!isRecord(oauthStatus)) return false;
@@ -162,12 +151,9 @@ export default function AddonsPickerStep() {
     <section aria-labelledby="step-addons-picker-heading">
       <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
-          <div
-            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-info-soft text-info"
-            aria-hidden="true"
-          >
+          <IconBadge size="xl" tone="info" className="mx-auto mb-[18px] flex" aria-hidden="true">
             {APPS_HERO_ICON}
-          </div>
+          </IconBadge>
           <h1 id="step-addons-picker-heading" className={HERO_TITLE_CLASS}>
             Connect Your Apps
           </h1>
