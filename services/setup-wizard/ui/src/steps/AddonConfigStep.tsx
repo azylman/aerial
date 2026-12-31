@@ -13,6 +13,7 @@ import {
   PasswordField,
   Progress,
   Spinner,
+  StatusDot,
   Switch,
   Toggle,
 } from '@aerial/ui';
@@ -41,9 +42,9 @@ const HELP_STEPS_CLASS =
   'mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-ink-muted';
 
 const CONFIGURED_STATUS_CLASS =
-  "inline-flex items-center gap-[5px] text-xs font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
+  'inline-flex items-center gap-1.5 text-xs font-semibold text-ok';
 
-const SWITCH_ROW_WRAPPER_CLASS = 'px-3.5 py-[11px]';
+const SWITCH_ROW_WRAPPER_CLASS = 'px-3.5 py-3';
 
 const SWITCH_ROW_CLASS =
   'flex cursor-pointer select-none items-center justify-between gap-3';
@@ -692,8 +693,8 @@ export default function AddonConfigStep() {
     return (
       <section aria-labelledby="step-addon-config-heading">
         <Card className={CARD_SHELL_CENTERED_CLASS}>
-          <div className="my-2 mb-[22px] text-center">
-            <IconBadge size="md" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
+          <div className="my-2 mb-5 text-center">
+            <IconBadge size="md" tone="accent" className="mx-auto mb-4 flex" aria-hidden="true">
               {DEFAULT_ADDON_LOGO}
             </IconBadge>
             <h1 id="step-addon-config-heading" className={HERO_TITLE_CLASS}>
@@ -708,7 +709,8 @@ export default function AddonConfigStep() {
               Choose Add-ons
             </Button>
             <Button variant="primary" onClick={() => setStep(8)}>
-              Continue to Finish →
+              Continue to Finish
+              <Icon name="arrow-right" size={14} />
             </Button>
           </div>
         </Card>
@@ -1043,7 +1045,7 @@ export default function AddonConfigStep() {
   return (
     <section aria-labelledby="step-addon-config-heading">
       <Card className={CARD_SHELL_CLASS}>
-        <div className="my-2 mb-[22px] text-center">
+        <div className="my-2 mb-5 text-center">
           <nav
             className="mb-1 flex max-w-full flex-wrap items-center justify-center gap-1.5"
             aria-label="Selected apps progress"
@@ -1096,7 +1098,7 @@ export default function AddonConfigStep() {
               );
             })}
           </nav>
-          <IconBadge size="md" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
+          <IconBadge size="md" tone="accent" className="mx-auto mb-4 flex" aria-hidden="true">
             {heroIcon}
           </IconBadge>
           <h1 id="step-addon-config-heading" className={HERO_TITLE_CLASS}>
@@ -1149,6 +1151,7 @@ export default function AddonConfigStep() {
                     </Field.Label>
                     {configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET'] ? (
                       <span className={CONFIGURED_STATUS_CLASS}>
+                        <StatusDot tone="ok" />
                         Configured
                       </span>
                     ) : null}
@@ -1203,7 +1206,11 @@ export default function AddonConfigStep() {
                     </Link>
                     , click <strong>Get Started</strong> (if prompted), choose <strong>External</strong>{' '}
                     under <strong>Audience</strong>, and add your email under{' '}
-                    <strong>Audience → Test users</strong> while the app is in testing mode.
+                    <strong>
+                      Audience <Icon name="arrow-right" size={12} className="inline align-middle" />{' '}
+                      Test users
+                    </strong>{' '}
+                    while the app is in testing mode.
                   </li>
                   <li>
                     Open{' '}
@@ -1308,11 +1315,13 @@ export default function AddonConfigStep() {
                       <div className="inline-flex flex-wrap items-center gap-1.5">
                         {submitState.kind === 'success' ? (
                           <span className={CONFIGURED_STATUS_CLASS}>
+                            <StatusDot tone="ok" />
                             Config saved
                           </span>
                         ) : null}
                         {googleOAuthConnected ? (
                           <span className={CONFIGURED_STATUS_CLASS}>
+                            <StatusDot tone="ok" />
                             Connected
                           </span>
                         ) : null}
@@ -1390,7 +1399,8 @@ export default function AddonConfigStep() {
                             />
                           }
                         >
-                          Continue to Google Sign-In ↗
+                          Continue to Google Sign-In
+                          <Icon name="arrow-up-right" size={14} />
                         </Button>
                       ) : (
                         <Button
@@ -1499,6 +1509,7 @@ export default function AddonConfigStep() {
                         {toEnvSegment(acct.alias) &&
                         configuredKeys[`BSKY_${toEnvSegment(acct.alias)}_APP_PASSWORD`] ? (
                           <span className={CONFIGURED_STATUS_CLASS}>
+                            <StatusDot tone="ok" />
                             Configured
                           </span>
                         ) : null}
@@ -1604,6 +1615,7 @@ export default function AddonConfigStep() {
                     </Field.Label>
                     {configuredKeys['X_OAUTH_CLIENT_SECRET'] ? (
                       <span className={CONFIGURED_STATUS_CLASS}>
+                        <StatusDot tone="ok" />
                         Configured
                       </span>
                     ) : null}
@@ -1812,6 +1824,7 @@ export default function AddonConfigStep() {
                   </Field.Label>
                   {configuredKeys['HA_TOKEN'] ? (
                     <span className={CONFIGURED_STATUS_CLASS}>
+                      <StatusDot tone="ok" />
                       Configured
                     </span>
                   ) : null}
@@ -1859,6 +1872,7 @@ export default function AddonConfigStep() {
                   </Field.Label>
                   {configuredKeys['CLOUDFLARE_MCP_TOKEN'] ? (
                     <span className={CONFIGURED_STATUS_CLASS}>
+                      <StatusDot tone="ok" />
                       Configured
                     </span>
                   ) : null}
@@ -1890,7 +1904,8 @@ export default function AddonConfigStep() {
                       />
                     }
                   >
-                    Create pre-filled Cloudflare Token ↗
+                    Create pre-filled Cloudflare Token
+                    <Icon name="arrow-up-right" size={14} />
                   </Button>
                 </div>
               </Field.Root>
@@ -1904,7 +1919,13 @@ export default function AddonConfigStep() {
                     and click <strong>Create Token</strong>.
                   </li>
                   <li>
-                    Grant the permissions you want (such as <strong>Zone → DNS → Edit</strong> or{' '}
+                    Grant the permissions you want (such as{' '}
+                    <strong>
+                      Zone <Icon name="arrow-right" size={12} className="inline align-middle" />{' '}
+                      DNS <Icon name="arrow-right" size={12} className="inline align-middle" />{' '}
+                      Edit
+                    </strong>{' '}
+                    or{' '}
                     <strong>Workers</strong>), create the token, and paste it above.
                   </li>
                 </ol>
@@ -1939,6 +1960,7 @@ export default function AddonConfigStep() {
                     </Field.Label>
                     {configuredKeys['TWILIO_AUTH_TOKEN'] ? (
                       <span className={CONFIGURED_STATUS_CLASS}>
+                        <StatusDot tone="ok" />
                         Configured
                       </span>
                     ) : null}
@@ -2005,6 +2027,7 @@ export default function AddonConfigStep() {
                     </Field.Label>
                     {configuredKeys['GEMINI_HARNESS_API_KEY'] ? (
                       <span className={CONFIGURED_STATUS_CLASS}>
+                        <StatusDot tone="ok" />
                         Configured
                       </span>
                     ) : null}
@@ -2132,6 +2155,7 @@ export default function AddonConfigStep() {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <strong className="text-ink-muted">Authorize X Accounts</strong>
                     <span className={CONFIGURED_STATUS_CLASS}>
+                      <StatusDot tone="ok" />
                       Config saved
                     </span>
                   </div>
@@ -2180,10 +2204,12 @@ export default function AddonConfigStep() {
                                 />
                               }
                             >
-                              Authorize @{alias} on X ↗
+                              Authorize @{alias} on X
+                              <Icon name="arrow-up-right" size={14} />
                             </Button>
                             {connected ? (
                               <span className={CONFIGURED_STATUS_CLASS}>
+                                <StatusDot tone="ok" />
                                 Connected
                               </span>
                             ) : null}
@@ -2219,13 +2245,15 @@ export default function AddonConfigStep() {
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
             <div>
               <Button variant="ghost" onClick={handleBack}>
-                ← Back
+                <Icon name="arrow-left" size={14} />
+                Back
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {currentAddon === 'custom' ? (
                 <Button variant="primary" onClick={moveNext}>
-                  {isLastInQueue ? 'Finish Setup →' : 'Continue →'}
+                  {isLastInQueue ? 'Finish Setup' : 'Continue'}
+                  <Icon name="arrow-right" size={14} />
                 </Button>
               ) : submitState.kind === 'success' ? (
                 <>
@@ -2244,7 +2272,8 @@ export default function AddonConfigStep() {
                     disabled={progressionBlocker !== null}
                     onClick={moveNext}
                   >
-                    {isLastInQueue ? 'Finish Setup →' : 'Next App →'}
+                    {isLastInQueue ? 'Finish Setup' : 'Next App'}
+                    <Icon name="arrow-right" size={14} />
                   </Button>
                 </>
               ) : (
@@ -2257,11 +2286,14 @@ export default function AddonConfigStep() {
                     variant="primary"
                     disabled={submitState.kind === 'submitting' || progressionBlocker !== null}
                   >
-                    {submitState.kind === 'submitting'
-                      ? 'Saving...'
-                      : isLastInQueue
-                        ? 'Save & Finish →'
-                        : 'Save & Continue →'}
+                    {submitState.kind === 'submitting' ? (
+                      'Saving...'
+                    ) : (
+                      <>
+                        {isLastInQueue ? 'Save & Finish' : 'Save & Continue'}
+                        <Icon name="arrow-right" size={14} />
+                      </>
+                    )}
                   </Button>
                 </>
               )}

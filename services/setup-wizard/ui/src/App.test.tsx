@@ -394,7 +394,7 @@ describe('App', () => {
       expect(screen.getByRole('heading', { name: 'Settings & Connections' })).toBeTruthy();
     });
     expect(window.location.search).toBe('');
-    expect(screen.queryByRole('button', { name: '← Overview' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Overview' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /Assistant & Discord/i }));
     await waitFor(() => {
@@ -402,7 +402,7 @@ describe('App', () => {
     });
     expect(window.location.search).toBe('?step=2');
 
-    const backBtn = screen.getByRole('button', { name: '← Overview' });
+    const backBtn = screen.getByRole('button', { name: 'Overview' });
     fireEvent.click(backBtn);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Settings & Connections' })).toBeTruthy();
@@ -711,7 +711,7 @@ describe('App', () => {
     expect(useWizardStore.getState().webhookProvider).toBe('tailscale');
 
     // Advancing to Step 6 while waiting_for_funnel keeps webhook sync running via App.tsx.
-    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Connect Your Apps' })).toBeTruthy();
       expect(syncWebhooks).toHaveBeenCalledTimes(2);

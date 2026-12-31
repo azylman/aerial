@@ -150,8 +150,8 @@ export default function AddonsPickerStep() {
   return (
     <section aria-labelledby="step-addons-picker-heading">
       <Card className={CARD_SHELL_CLASS}>
-        <div className="my-2 mb-[22px] text-center">
-          <IconBadge size="md" tone="info" className="mx-auto mb-[18px] flex" aria-hidden="true">
+        <div className="my-2 mb-5 text-center">
+          <IconBadge size="md" tone="info" className="mx-auto mb-4 flex" aria-hidden="true">
             {APPS_HERO_ICON}
           </IconBadge>
           <h1 id="step-addons-picker-heading" className={HERO_TITLE_CLASS}>
@@ -203,12 +203,14 @@ export default function AddonsPickerStep() {
                     }
                   >
                     <span
-                      className={`absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-accent text-canvas transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
+                      className={`absolute top-2 right-2 transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
                         selected ? 'scale-100 opacity-100' : 'scale-80 opacity-0'
                       }`}
                       aria-hidden="true"
                     >
-                      {CHECK_ICON}
+                      <IconBadge size="sm" tone="accent">
+                        {CHECK_ICON}
+                      </IconBadge>
                     </span>
                     <span
                       className="mb-0.5 grid size-[42px] shrink-0 place-items-center rounded-xl bg-transparent text-accent"
@@ -244,12 +246,14 @@ export default function AddonsPickerStep() {
               }
             >
               <span
-                className={`absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-accent text-canvas transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
+                className={`absolute top-2 right-2 transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
                   customSelected ? 'scale-100 opacity-100' : 'scale-80 opacity-0'
                 }`}
                 aria-hidden="true"
               >
-                {CHECK_ICON}
+                <IconBadge size="sm" tone="accent">
+                  {CHECK_ICON}
+                </IconBadge>
               </span>
               <span
                 className="grid size-[42px] shrink-0 place-items-center rounded-xl bg-transparent text-accent"
@@ -274,7 +278,8 @@ export default function AddonsPickerStep() {
             variant="ghost"
             onClick={() => setStep(5)}
           >
-            ← Back
+            <Icon name="arrow-left" size={14} />
+            Back
           </Button>
           <div className="flex flex-wrap items-center gap-2">
             <Button

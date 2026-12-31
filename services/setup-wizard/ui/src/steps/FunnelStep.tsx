@@ -8,6 +8,7 @@ import {
   InlineCode,
   Link,
   PasswordField,
+  StatusDot,
   Toggle,
   ToggleGroup,
 } from '@aerial/ui';
@@ -49,7 +50,7 @@ const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 
 const COMPARE_LIST_CLASS =
-  'm-0 flex list-disc flex-col gap-[5px] pl-[18px] text-sm leading-snug text-ink-muted';
+  'm-0 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-snug text-ink-muted';
 
 export function validateTailscaleAuthKey(raw: string): KeyValidation {
   const trimmed = raw.trim();
@@ -374,7 +375,7 @@ export default function FunnelStep() {
   return (
     <section aria-labelledby="step-funnel-heading">
       <Card className={CARD_SHELL_CLASS}>
-        <div className="my-2 mb-[22px] text-center">
+        <div className="my-2 mb-5 text-center">
           {!isConfigured ? (
             <span className="text-xs font-semibold text-info">
               Optional · Recommended
@@ -383,7 +384,7 @@ export default function FunnelStep() {
           <IconBadge
             size="md"
             tone={isConfigured ? 'ok' : 'info'}
-            className={isConfigured ? 'mx-auto mb-[18px] flex' : 'mx-auto mt-3 mb-[18px] flex'}
+            className={isConfigured ? 'mx-auto mb-4 flex' : 'mx-auto mt-3 mb-4 flex'}
             aria-hidden="true"
           >
             {FUNNEL_HERO_ICON}
@@ -528,8 +529,10 @@ export default function FunnelStep() {
                       <Link
                         href={submitState.response.pr?.html_url ?? submitState.response.pr?.url}
                         external
+                        className="inline-flex items-center gap-1"
                       >
-                        View config PR ↗
+                        View config PR
+                        <Icon name="arrow-up-right" size={14} />
                       </Link>
                     </span>
                   </div>
@@ -586,8 +589,8 @@ export default function FunnelStep() {
                     Public Webhook Hostname
                   </Field.Label>
                   {cloudflaredHostnameValidation.kind === 'valid' ? (
-                    <span className="inline-flex items-center gap-[5px] text-xs font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']">
-                      {CHECK_ICON}
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ok">
+                      <StatusDot tone="ok" />
                       Valid hostname
                     </span>
                   ) : null}
@@ -627,7 +630,12 @@ export default function FunnelStep() {
                     <Link href="https://one.dash.cloudflare.com/" external>
                       Cloudflare Zero Trust
                     </Link>{' '}
-                    and go to <strong>Networks → Tunnels</strong>.
+                    and go to{' '}
+                    <strong>
+                      Networks <Icon name="arrow-right" size={12} className="inline align-middle" />{' '}
+                      Tunnels
+                    </strong>
+                    .
                   </li>
                   <li>
                     Click <strong>Create Tunnel</strong>, choose <strong>Cloudflared</strong>, and
@@ -654,8 +662,8 @@ export default function FunnelStep() {
                     Tailscale Auth Key
                   </Field.Label>
                   {keyValidation.kind === 'valid' ? (
-                    <span className="inline-flex items-center gap-[5px] text-xs font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']">
-                      {CHECK_ICON}
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ok">
+                      <StatusDot tone="ok" />
                       Valid format
                     </span>
                   ) : null}
@@ -777,7 +785,8 @@ export default function FunnelStep() {
               variant="ghost"
               onClick={() => setStep(4)}
             >
-              ← Back
+              <Icon name="arrow-left" size={14} />
+              Back
             </Button>
             <div className="flex flex-wrap items-center gap-2">
               {isCollapsedSaved ? (
@@ -785,7 +794,8 @@ export default function FunnelStep() {
                   variant="primary"
                   onClick={() => setStep(6)}
                 >
-                  Continue →
+                  Continue
+                  <Icon name="arrow-right" size={14} />
                 </Button>
               ) : !isConfigured ? (
                 (provider === 'cloudflared'
@@ -795,7 +805,8 @@ export default function FunnelStep() {
                     variant="secondary"
                     onClick={handleSkip}
                   >
-                    Skip for now →
+                    Skip for now
+                    <Icon name="arrow-right" size={14} />
                   </Button>
                 ) : (
                   <Button

@@ -1,4 +1,4 @@
-import { Button, Card } from '@aerial/ui';
+import { Button, Card, Tooltip } from '@aerial/ui';
 import { type ComponentType, lazy, startTransition, Suspense, useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from './components/StatusBanner';
@@ -184,6 +184,7 @@ export function App() {
   }, []);
 
   return (
+    <Tooltip.Provider>
     <div className="flex min-h-dvh flex-col px-[max(16px,env(safe-area-inset-right))] pt-[max(12px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))] pl-[max(16px,env(safe-area-inset-left))]">
       <TopChrome />
       <main className="mx-auto flex w-full max-w-[680px] min-w-0 flex-1 flex-col items-center justify-center gap-4 [&>*]:w-full">
@@ -227,6 +228,7 @@ export function App() {
         )}
       </main>
     </div>
+    </Tooltip.Provider>
   );
 }
 

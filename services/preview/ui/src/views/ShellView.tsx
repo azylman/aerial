@@ -213,7 +213,7 @@ export function ShellView({ slug }: ShellViewProps) {
       ) : null}
 
       {state.status === 'error' ? (
-        <div className="mx-auto flex w-full max-w-[640px] flex-1 items-center justify-center p-6">
+        <div className="mx-auto flex w-full max-w-2xl flex-1 items-center justify-center p-6">
           <Banner
             tone="danger"
             title="Unable to open preview"

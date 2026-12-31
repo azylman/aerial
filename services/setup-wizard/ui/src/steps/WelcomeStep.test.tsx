@@ -64,7 +64,7 @@ describe('WelcomeStep', () => {
     fireEvent.change(input, { target: { value: '  Athena  ' } });
     expect(screen.queryByRole('button', { name: 'Save Name' })).toBeNull();
 
-    const submitBtn = screen.getByRole('button', { name: 'Get Started →' }) as HTMLButtonElement;
+    const submitBtn = screen.getByRole('button', { name: 'Get Started' }) as HTMLButtonElement;
     expect(submitBtn.type).toBe('submit');
     fireEvent.click(submitBtn);
 
@@ -92,14 +92,14 @@ describe('WelcomeStep', () => {
 
     const input = screen.getByLabelText('Assistant Name');
     fireEvent.change(input, { target: { value: '   ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Get Started →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Get Started' }));
 
     expect(screen.getByText('Please enter an assistant name.')).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(useWizardStore.getState().currentStep).toBe(1);
 
     fireEvent.change(input, { target: { value: 'Aerial' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Get Started →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Get Started' }));
 
     await waitFor(() => {
       expect(screen.getByText('identity write failed')).toBeTruthy();
@@ -111,7 +111,7 @@ describe('WelcomeStep', () => {
 
     // Also handles non-Error rejections gracefully.
     vi.spyOn(useWizardStore.getState().apiClient, 'saveIdentity').mockRejectedValueOnce('network down');
-    fireEvent.click(screen.getByRole('button', { name: 'Get Started →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Get Started' }));
     await waitFor(() => {
       expect(screen.getByText('Failed to save assistant name.')).toBeTruthy();
     });
@@ -126,7 +126,7 @@ describe('WelcomeStep', () => {
     useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
 
     render(<WelcomeStep />);
-    fireEvent.click(screen.getByRole('button', { name: 'Get Started →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Get Started' }));
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(useWizardStore.getState().currentStep).toBe(2);
