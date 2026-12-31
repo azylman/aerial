@@ -1119,4 +1119,172 @@ describe('lintTsxSource', () => {
     });
     expect(libHits).toEqual([]);
   });
+
+  it('catches tsx-ui-component-override on relative component and barrel imports when isAerialUiPackageRepo is true', () => {
+    const src = `
+      import { IconBadge } from '../../src/components/IconBadge/IconBadge';
+      import { Badge } from '../../src';
+      import { Card } from '../../src/index';
+      import { Banner } from '../../src/index.ts';
+      import { LocalCard } from './LocalCard';
+      export const OAuth = () => (
+        <div>
+          <IconBadge className="mb-1 size-14 rounded-2xl" />
+          <Badge className="p-2" />
+          <Card className="bg-canvas" />
+          <Banner className="rounded-lg" />
+          <LocalCard className="bg-surface p-4 rounded-xl" />
+        </div>
+      );
+    `;
+    const repoHits = lintTsxSource(session, 'web/ui/oauth/src/OAuthApp.tsx', src, {
+      isAerialUiPackageRepo: true,
+    });
+    expect(
+      repoHits.filter((v) => v.rule === 'tsx-ui-component-override').map((v) => v.message.match(/"([^"]+)"/)?.[1]),
+    ).toEqual(['size-14', 'rounded-2xl', 'p-2', 'bg-canvas', 'rounded-lg']);
+
+    // Ignored when not an @aerial/ui package repo or when inside web/ui/src/
+    expect(lintTsxSource(session, 'web/ui/oauth/src/OAuthApp.tsx', src)).toEqual([]);
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
+        isAerialUiPackageRepo: true,
+        isUiLibraryFile: true,
+      }),
+    ).toEqual([]);
+  });
+
+  it('enforces strictPrimitives rules with zero inline ignore comments or unapproved exemptions', () => {
+    const allowed = `
+      import { Banner, Card } from '@aerial/ui';
+      const SPLIT_VARIANTS = { a: 'bg-surface p-3', b: 'border rounded-lg' };
+      export const Clean = ({ onClick, tone }: { onClick: () => void; tone: string }) => (
+        <div className="flex flex-col gap-2">
+          <input type="hidden" name="csrf" value="abc" />
+          <input type={'HIDDEN'} name="mode" value="x" />
+          <Card interactive padding="sm" render={<button type="button" onClick={onClick} />}>
+            <span>Row</span>
+          </Card>
+          <Card interactive render={<button type="button"><span>Open</span></button>} />
+          <Banner tone="danger" role="alert">Oops</Banner>
+          <svg onClick={onClick}><g onClick={onClick} /></svg>
+          <canvas onClick={onClick} />
+          <video onClick={onClick} />
+          <div className="border-t border-border bg-surface p-3 hover:bg-surface-elevated" />
+          <div className="flex items-center gap-2 rounded-lg hover:bg-surface p-3 border" />
+          <span className="rounded-full w-10 h-10 bg-surface" />
+          <span className="rounded-full size-2" />
+          <span className="px-2 py-0.5 bg-surface-muted" />
+          <span className="before:rounded-full before:bg-ok before:size-2" />
+          <div className={onClick ? 'bg-surface p-3' : 'border rounded-lg'} />
+          <div className={SPLIT_VARIANTS[tone]} />
+          <div role="region" />
+        </div>
+      );
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/Clean.tsx', allowed, { strictPrimitives: true }),
+    ).toEqual([]);
+
+    const branchSrc = `
+      import * as UI from '@aerial/ui';
+      import { cn } from '@aerial/ui';
+      const cardCls = 'rounded-lg border bg-surface p-3';
+      const sharedBg = 'bg-surface p-3';
+      const dynCardKey = 'rounded-lg border p-3';
+      const styles = { card: 'rounded-lg border bg-surface p-3', plain: 'text-sm' };
+      const VARIANTS: Record<string, string> = {
+        plain: 'text-sm',
+        card: 'rounded-lg border bg-surface p-3',
+      };
+      const cardHelper = () => 'rounded-lg border bg-surface p-3';
+      const selfLoop: string = selfLoop ? selfLoop : 'p-1';
+      export const Branches = ({ a, b, c, d, e, f, g, tone }: Record<string, any>) => {
+        const memoCls = useMemo(() => (a ? 'bg-surface p-3' : 'bg-transparent'), [a]);
+        return (
+          <div>
+            <div className={cn('rounded-lg border', a && 'bg-surface p-3')} />
+            <div className={cn('bg-surface', { 'rounded-lg border p-3': a })} />
+            <div className={\`rounded-lg border \${a ? 'bg-surface p-3' : 'bg-transparent'}\`} />
+            <div className={[cardCls, a ? 'gap-2' : 'gap-1']} />
+            <div className={a || 'rounded-lg border bg-surface p-3'} />
+            <div className={\`rounded-lg border \${memoCls}\`} />
+            <div className={cn(a && 'x1', b && 'x2', c && 'x3', d && 'x4', e && 'x5', f && 'x6', g && 'rounded-lg border bg-surface p-3')} />
+            <div className={a ? 'rounded-lg border' + ' bg-surface p-3' : 'p-1'} />
+            <div className={styles.card} />
+            <div className={VARIANTS[tone]} />
+            <div className={cardHelper()} />
+            <div className={['rounded-lg border', 'bg-surface p-3'].filter(Boolean).join(' ')} />
+            <div className={UI.cn('rounded-lg border', a && 'bg-surface p-3')} />
+            <div className={cn('bg-surface', { [dynCardKey]: a })} />
+            <div className={a ? cn(sharedBg, 'x') : cn(sharedBg, 'rounded-lg border')} />
+            <div className={selfLoop} />
+          </div>
+        );
+      };
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/Branches.tsx', branchSrc, { strictPrimitives: true }).filter(
+        (v) => v.rule === 'tsx-raw-surface-primitive',
+      ),
+    ).toHaveLength(15);
+
+    const bad = `
+      import { Card } from '@aerial/ui';
+      // aerial-ui-lint-ignore
+      export const Bad = ({ onClick, kind }: { onClick: () => void; kind: string }) => (
+        <div>
+          <button type="button">Raw</button>
+          <div render={<button type="button" />} />
+          <Card render={<button type="button"><button type="button" /></button>} />
+          <input type="text" />
+          <input type="file" />
+          <input />
+          <input type={kind} />
+          <select><option>a</option></select>
+          <textarea />
+          <dialog open />
+          <hr />
+          <div onClick={onClick} aria-hidden="true" />
+          <div onClick={(e) => e.stopPropagation()} role="presentation" />
+          <span onClick={onClick}>Click</span>
+          <div role="button" tabIndex={0} />
+          <span role="button" onClick={onClick} />
+          <div role="tablist" />
+          <div role="dialog" />
+          <div role="alert" className="sr-only" />
+          <div role="progressbar" />
+          <div role="switch" />
+          <div role="checkbox" />
+          <div className="rounded-xl border border-border bg-surface p-3"><table><tbody /></table></div>
+          <section className="rounded-lg border border-border bg-surface-elevated shadow-sm"><svg /></section>
+          <article className="rounded border border-border bg-canvas sm:p-4" />
+          <div className="rounded-lg border border-danger-border bg-danger-soft p-3" />
+          <span className="inline-flex rounded-full bg-surface-muted px-2 py-0.5 text-xs">Tag</span>
+          <span className="inline-flex rounded-full border border-border px-2 py-0.5 text-xs">Outline</span>
+          <span className="inline-block size-2 rounded-full bg-ok" />
+          <span className="inline-block w-2 h-2 rounded-full bg-danger" />
+          <span className="inline-block w-[6px] h-[6px] rounded-full bg-warn" />
+        </div>
+      );
+    `;
+
+    // Inactive when strictPrimitives is false
+    expect(lintTsxSource(session, 'app/src/Bad.tsx', bad)).toEqual([]);
+
+    const hits = lintTsxSource(session, 'app/src/Bad.tsx', bad, { strictPrimitives: true });
+    const count = (rule: string) => hits.filter((v) => v.rule === rule).length;
+    expect(count('tsx-raw-html-control')).toBe(11);
+    expect(count('tsx-interactive-non-button')).toBe(5);
+    expect(count('tsx-raw-aria-primitive')).toBe(6);
+    expect(count('tsx-raw-surface-primitive')).toBe(9);
+
+    // Library internals remain exempt
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', bad, {
+        strictPrimitives: true,
+        isUiLibraryFile: true,
+      }),
+    ).toEqual([]);
+  });
 });

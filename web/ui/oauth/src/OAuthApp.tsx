@@ -496,7 +496,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
                 </IconBadge>
               </div>
             ) : state.variant === 'success' ? (
-              <IconBadge tone="ok" size="lg" className="mb-1 size-14 rounded-2xl">
+              <IconBadge tone="ok" size="lg" className="mb-1">
                 <svg
                   className="size-6"
                   viewBox="0 0 24 24"
@@ -511,7 +511,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
                 </svg>
               </IconBadge>
             ) : (
-              <IconBadge tone="danger" size="lg" className="mb-1 size-14 rounded-2xl">
+              <IconBadge tone="danger" size="lg" className="mb-1">
                 <svg
                   className="size-6"
                   viewBox="0 0 24 24"

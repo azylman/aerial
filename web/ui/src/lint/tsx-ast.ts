@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { posix, resolve } from 'node:path';
 import type { LintViolation } from './css-ast';
 
 /**
@@ -34,6 +34,7 @@ interface AstNode {
   readonly propertyName?: AstNode;
   readonly tagName?: AstNode;
   readonly attributes?: AstNode;
+  readonly openingElement?: AstNode;
   readonly parameters?: readonly AstNode[];
   readonly getStart?: (sourceFile?: AstSourceFile) => number;
   readonly forEachChild?: (visitor: (node: AstNode) => void) => void;
@@ -198,6 +199,160 @@ const PROSE_REF_RE =
 const DEFAULT_CANONICAL_HEX_FILES = new Set(['web/ui/src/lib/useAerialTheme.ts']);
 const CANONICAL_THEME_HEXES = new Set(['#181825', '#eff1f5']);
 const AERIAL_UI_IMPORT_RE = /^@(?:aerial\/ui|azylman\/aerial-ui)(?:\/|$)/;
+const RAW_HTML_CONTROLS: Readonly<Record<string, string>> = {
+  button: 'use <Button>, <IconButton>, <Toggle>, or <Card render={<button />}> from @aerial/ui',
+  select: 'use <Select> or <Combobox> from @aerial/ui',
+  textarea: 'use <Field> textarea control from @aerial/ui',
+  dialog: 'use <Dialog>, <AlertDialog>, or <Drawer> from @aerial/ui',
+  hr: 'use <Separator> from @aerial/ui',
+};
+const RAW_ARIA_ROLES: Readonly<Record<string, string>> = {
+  tablist: 'use <Tabs> from @aerial/ui',
+  dialog: 'use <Dialog>, <AlertDialog>, or <Drawer> from @aerial/ui',
+  alert: 'use <Banner role="alert"> or <Toast> from @aerial/ui',
+  progressbar: 'use <Progress> from @aerial/ui',
+  switch: 'use <Switch> from @aerial/ui',
+  checkbox: 'use <Checkbox> from @aerial/ui',
+};
+const SURFACE_BG_CLASSES = new Set([
+  'bg-surface',
+  'bg-surface-elevated',
+  'bg-surface-muted',
+  'bg-canvas',
+]);
+const NON_COLOR_BG_RE =
+  /^bg-(?:transparent|none|inherit|current|fixed|local|scroll|auto|cover|contain|center|top|bottom|left|right|repeat|no-repeat|clip-|origin-|size-|position-|blend-|linear-|radial-|conic-|gradient-)/;
+const SOFT_BG_RE = /^bg-[a-z-]+-soft$/;
+const TONED_BORDER_RE = /^border-[a-z-]+-border$/;
+const BORDER_WIDTH_RE = /^border(?:-(?:x|y|t|r|b|l|s|e))?(?:-(?:2|4|8))?$/;
+const PADDING_UTILITY_RE = /^p[xytrblse]?-(?!0$)/;
+const SHADOW_UTILITY_RE = /^shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|inner|\[))?$/;
+
+const UI_BARREL_TARGETS = new Set([
+  'web/ui/src',
+  'web/ui/src/index',
+  'web/ui/src/index.ts',
+]);
+
+function isRelativeUiComponentImport(file: string, spec: string): boolean {
+  if (!spec.startsWith('.')) return false;
+  const normFile = file.replace(/\\/g, '/');
+  const normSpec = spec.replace(/\\/g, '/');
+  const resolved = posix.normalize(posix.join(posix.dirname(normFile), normSpec)).replace(/\/+$/, '');
+  return (
+    resolved.startsWith('web/ui/src/components/') ||
+    resolved === 'web/ui/src/components' ||
+    UI_BARREL_TARGETS.has(resolved)
+  );
+}
+
+const MAX_CLASS_BRANCHES = 64;
+
+function combineClassBranches(a: string[][], b: string[][]): string[][] {
+  if (a.length === 0) return b;
+  if (b.length === 0) return a;
+  if (a.length * b.length <= MAX_CLASS_BRANCHES) {
+    const out: string[][] = [];
+    for (const left of a) {
+      for (const right of b) {
+        out.push([...left, ...right]);
+      }
+    }
+    return out;
+  }
+  const mergedRight = b.flat();
+  return a.map((left) => [...left, ...mergedRight]);
+}
+
+function splitClassTokens(text: string | undefined): string[] {
+  return text ? text.split(/\s+/).filter(Boolean) : [];
+}
+
+function evaluateSurfaceClassSet(htmlTag: string, tokens: readonly string[]): string | null {
+  let hasSurfaceBg = false;
+  let hasAnyBg = false;
+  let hasSoftBg = false;
+  let hasTonedBorder = false;
+  let hasBorder = false;
+  let hasRounded = false;
+  let hasRoundedFull = false;
+  let hasPadding = false;
+  let hasShadow = false;
+  let hasSmallSize = false;
+  let hasSmallW = false;
+  let hasSmallH = false;
+
+  for (const tok of tokens) {
+    const { variants, base } = splitTailwindVariants(tok);
+    if (isInteractiveStateOrPseudoVariant(variants)) continue;
+    if (SURFACE_BG_CLASSES.has(base)) hasSurfaceBg = true;
+    if (base.startsWith('bg-') && !NON_COLOR_BG_RE.test(base)) hasAnyBg = true;
+    if (SOFT_BG_RE.test(base)) hasSoftBg = true;
+    if (TONED_BORDER_RE.test(base)) hasTonedBorder = true;
+    if (BORDER_WIDTH_RE.test(base)) hasBorder = true;
+    if (base === 'rounded' || (base.startsWith('rounded-') && base !== 'rounded-none')) {
+      hasRounded = true;
+    }
+    if (base === 'rounded-full') hasRoundedFull = true;
+    if (PADDING_UTILITY_RE.test(base)) hasPadding = true;
+    if (SHADOW_UTILITY_RE.test(base)) hasShadow = true;
+    if (base.startsWith('size-') && isSmallDotLength(base.slice(5))) hasSmallSize = true;
+    if (base.startsWith('w-') && isSmallDotLength(base.slice(2))) hasSmallW = true;
+    if (base.startsWith('h-') && isSmallDotLength(base.slice(2))) hasSmallH = true;
+  }
+
+  if (htmlTag === 'div' && hasSoftBg && hasTonedBorder) {
+    return 'banner-like <div> (bg-*-soft + border-*-border) is forbidden in strictPrimitives mode (use <Banner> from @aerial/ui)';
+  }
+  if (
+    (htmlTag === 'div' || htmlTag === 'section' || htmlTag === 'article') &&
+    hasSurfaceBg &&
+    hasBorder &&
+    hasRounded &&
+    (hasPadding || hasShadow)
+  ) {
+    return `card-like <${htmlTag}> is forbidden in strictPrimitives mode (use <Card> from @aerial/ui)`;
+  }
+  if (htmlTag === 'span') {
+    if (hasRoundedFull && hasAnyBg && (hasSmallSize || (hasSmallW && hasSmallH))) {
+      return 'dot-like <span> is forbidden in strictPrimitives mode (use <StatusDot> from @aerial/ui)';
+    }
+    if (hasRoundedFull && (hasAnyBg || hasBorder) && hasPadding) {
+      return 'pill-like <span> is forbidden in strictPrimitives mode (use <Badge> from @aerial/ui)';
+    }
+  }
+  return null;
+}
+
+function isInteractiveStateOrPseudoVariant(variants: readonly string[]): boolean {
+  return variants.some(
+    (v) =>
+      v === 'hover' ||
+      v === 'focus' ||
+      v === 'focus-visible' ||
+      v === 'focus-within' ||
+      v === 'active' ||
+      v === 'disabled' ||
+      v === 'visited' ||
+      v === 'checked' ||
+      v === 'selected' ||
+      v.startsWith('group-') ||
+      v.startsWith('peer-') ||
+      v.startsWith('aria-') ||
+      v.startsWith('data-') ||
+      v.startsWith('before') ||
+      v.startsWith('after') ||
+      v.startsWith('placeholder'),
+  );
+}
+
+function isSmallDotLength(value: string): boolean {
+  if (/^(?:1|1\.5|2|2\.5|3|3\.5|4)$/.test(value)) return true;
+  const pxMatch = /^\[(\d+(?:\.\d+)?)px\]$/.exec(value);
+  if (!pxMatch) return false;
+  const px = Number(pxMatch[1]);
+  return px > 0 && px <= 16;
+}
 const CLASS_HELPER_CALLS = new Set(['cn', 'clsx', 'classNames', 'twMerge', 'cx']);
 const ALLOWED_TEXT_ALIGN_CLASSES = new Set([
   'text-left',
@@ -787,6 +942,8 @@ function collectReturnExprs(
 export interface TsxLintOptions {
   readonly canonicalThemeHexFiles?: ReadonlySet<string>;
   readonly isUiLibraryFile?: boolean;
+  readonly isAerialUiPackageRepo?: boolean;
+  readonly strictPrimitives?: boolean;
 }
 
 export function lintTsxSource(
@@ -798,6 +955,8 @@ export function lintTsxSource(
   const canonicalFiles = options.canonicalThemeHexFiles ?? DEFAULT_CANONICAL_HEX_FILES;
   const isCanonicalThemeFile = canonicalFiles.has(file);
   const isUiLibraryInternal = options.isUiLibraryFile === true;
+  const isAerialUiRepo = options.isAerialUiPackageRepo === true;
+  const strictPrimitives = options.strictPrimitives === true;
   const k = session.syntaxKind;
   const out: LintViolation[] = [];
   const { sourceFile, release } = session.parse(file, content);
@@ -822,6 +981,7 @@ export function lintTsxSource(
     const uiNamespaces = new Set<string>();
     const checkedStyleNodes = new WeakSet<AstNode>();
     const fragmentNodes = new WeakSet<AstNode>();
+    const uiRenderRootNodes = new WeakSet<AstNode>();
 
     const recordBinding = (
       scope: LexicalScope,
@@ -872,7 +1032,8 @@ export function lintTsxSource(
         node.kind === k.ImportDeclaration &&
         node.moduleSpecifier?.kind === k.StringLiteral &&
         node.moduleSpecifier.text &&
-        AERIAL_UI_IMPORT_RE.test(node.moduleSpecifier.text) &&
+        (AERIAL_UI_IMPORT_RE.test(node.moduleSpecifier.text) ||
+          (isAerialUiRepo && isRelativeUiComponentImport(file, node.moduleSpecifier.text))) &&
         node.importClause &&
         !node.importClause.isTypeOnly
       ) {
@@ -1383,9 +1544,368 @@ export function lintTsxSource(
       }
     };
 
+    const getJsxAttr = (node: AstNode, attrName: string): AstNode | undefined => {
+      const props = node.attributes?.properties;
+      if (!props) return undefined;
+      for (const attr of props) {
+        if (
+          attr.kind === k.JsxAttribute &&
+          attr.name?.kind === k.Identifier &&
+          attr.name.text === attrName
+        ) {
+          return attr;
+        }
+      }
+      return undefined;
+    };
+
+    const getStaticStringAttr = (attr: AstNode | undefined): string | undefined => {
+      if (!attr?.initializer) return undefined;
+      const valNode =
+        attr.initializer.kind === k.JsxExpression
+          ? unwrapExpr(attr.initializer.expression, k)
+          : attr.initializer;
+      if (
+        valNode &&
+        (valNode.kind === k.StringLiteral || valNode.kind === k.NoSubstitutionTemplateLiteral) &&
+        typeof valNode.text === 'string'
+      ) {
+        return valNode.text;
+      }
+      return undefined;
+    };
+
+    const checkStrictPrimitives = (node: AstNode) => {
+      if (!strictPrimitives || isUiLibraryInternal) return;
+      if (node.tagName?.kind !== k.Identifier || !node.tagName.text) return;
+      const htmlTag = node.tagName.text;
+      if (!/^[a-z]/.test(htmlTag)) return;
+
+      const line = nodeLine(sourceFile, node);
+
+      // 1. tsx-raw-html-control
+      if (htmlTag === 'input') {
+        const inputType = getStaticStringAttr(getJsxAttr(node, 'type'))?.trim().toLowerCase();
+        if (inputType !== 'hidden') {
+          out.push({
+            file,
+            line,
+            rule: 'tsx-raw-html-control',
+            message: `raw <input${inputType ? ` type="${inputType}"` : ''}> is forbidden in strictPrimitives mode (use @aerial/ui form primitives; only type="hidden" is exempt)`,
+          });
+        }
+      } else if (Object.hasOwn(RAW_HTML_CONTROLS, htmlTag)) {
+        if (!(htmlTag === 'button' && uiRenderRootNodes.has(node))) {
+          out.push({
+            file,
+            line,
+            rule: 'tsx-raw-html-control',
+            message: `raw <${htmlTag}> is forbidden in strictPrimitives mode (${RAW_HTML_CONTROLS[htmlTag]})`,
+          });
+        }
+      }
+
+      const roleVal = getStaticStringAttr(getJsxAttr(node, 'role'))?.trim().toLowerCase();
+
+      // 2. tsx-interactive-non-button (targets <div> and <span> only; native <svg>/<g>/<canvas>/<video> untouched)
+      if (htmlTag === 'div' || htmlTag === 'span') {
+        const hasOnClick = Boolean(getJsxAttr(node, 'onClick'));
+        if (hasOnClick || roleVal === 'button') {
+          const trigger =
+            hasOnClick && roleVal === 'button'
+              ? 'onClick and role="button"'
+              : hasOnClick
+                ? 'onClick'
+                : 'role="button"';
+          out.push({
+            file,
+            line,
+            rule: 'tsx-interactive-non-button',
+            message: `<${htmlTag}> with ${trigger} is forbidden in strictPrimitives mode (use <Button>, <IconButton>, <Toggle>, or <Card interactive render={<button type="button" />}> from @aerial/ui)`,
+          });
+        }
+      }
+
+      // 3. tsx-raw-aria-primitive
+      if (roleVal && Object.hasOwn(RAW_ARIA_ROLES, roleVal)) {
+        out.push({
+          file,
+          line,
+          rule: 'tsx-raw-aria-primitive',
+          message: `hand-rolled role="${roleVal}" on <${htmlTag}> is forbidden in strictPrimitives mode (${RAW_ARIA_ROLES[roleVal]})`,
+        });
+      }
+
+      // 4. tsx-raw-surface-primitive (evaluated per reachable class branch)
+      if (
+        htmlTag === 'div' ||
+        htmlTag === 'section' ||
+        htmlTag === 'article' ||
+        htmlTag === 'span'
+      ) {
+        const classAttr = getJsxAttr(node, 'className');
+        if (!classAttr?.initializer) return;
+        const init =
+          classAttr.initializer.kind === k.JsxExpression
+            ? classAttr.initializer.expression
+            : classAttr.initializer;
+
+        const collectObjectPropBranches = (
+          objExpr: AstNode,
+          objScope: LexicalScope,
+          propKey: string | undefined,
+          visited: Set<AstNode | BindingEntry>,
+          seenTargets: Set<AstNode> = new Set(),
+        ): string[][] => {
+          const outBranches: string[][] = [];
+          for (const target of collectStyleTargets(objExpr, objScope, new Set())) {
+            if (seenTargets.has(target.node) || !target.node.properties) continue;
+            seenTargets.add(target.node);
+            for (const prop of target.node.properties) {
+              if (prop.kind === k.SpreadAssignment && prop.expression) {
+                outBranches.push(
+                  ...collectObjectPropBranches(
+                    prop.expression,
+                    target.scope,
+                    propKey,
+                    visited,
+                    seenTargets,
+                  ),
+                );
+                continue;
+              }
+              if (propKey !== undefined && getPropertyNameText(prop.name, k) !== propKey) continue;
+              if (prop.kind === k.PropertyAssignment) {
+                outBranches.push(
+                  ...collectClassBranches(prop.initializer, target.scope, visited, false),
+                );
+              } else if (prop.kind === k.ShorthandPropertyAssignment) {
+                outBranches.push(
+                  ...collectClassBranches(prop.name, target.scope, visited, false),
+                );
+              }
+            }
+          }
+          return outBranches;
+        };
+
+        const collectClassBranches = (
+          rawNode: AstNode | undefined,
+          scope: LexicalScope,
+          visited: Set<AstNode | BindingEntry>,
+          inClassHelper: boolean,
+        ): string[][] => {
+          const cur = unwrapExpr(rawNode, k);
+          if (!cur || visited.has(cur)) return [];
+          visited.add(cur);
+          try {
+            if (cur.kind === k.StringLiteral || cur.kind === k.NoSubstitutionTemplateLiteral) {
+              return [splitClassTokens(cur.text)];
+            }
+            if (cur.kind === k.TemplateExpression) {
+              let acc = [splitClassTokens(cur.head?.text)];
+              for (const span of cur.templateSpans ?? []) {
+                acc = combineClassBranches(
+                  acc,
+                  collectClassBranches(span.expression, scope, visited, false),
+                );
+                acc = combineClassBranches(acc, [splitClassTokens(span.literal?.text)]);
+              }
+              return acc;
+            }
+            if (cur.kind === k.ConditionalExpression) {
+              return [
+                ...collectClassBranches(cur.whenTrue, scope, visited, inClassHelper),
+                ...collectClassBranches(cur.whenFalse, scope, visited, inClassHelper),
+              ];
+            }
+            if (cur.kind === k.BinaryExpression) {
+              const op = cur.operatorToken?.kind;
+              if (op === k.AmpersandAmpersandToken) {
+                return [[], ...collectClassBranches(cur.right, scope, visited, inClassHelper)];
+              }
+              if (op === k.BarBarToken || op === k.QuestionQuestionToken) {
+                return [
+                  ...collectClassBranches(cur.left, scope, visited, inClassHelper),
+                  ...collectClassBranches(cur.right, scope, visited, inClassHelper),
+                ];
+              }
+              if (op === k.PlusToken) {
+                return combineClassBranches(
+                  collectClassBranches(cur.left, scope, visited, inClassHelper),
+                  collectClassBranches(cur.right, scope, visited, inClassHelper),
+                );
+              }
+              return [];
+            }
+            if (cur.kind === k.ArrayLiteralExpression && cur.elements) {
+              let acc: string[][] = [[]];
+              for (const el of cur.elements) {
+                acc = combineClassBranches(
+                  acc,
+                  collectClassBranches(el, scope, visited, inClassHelper),
+                );
+              }
+              return acc;
+            }
+            if (cur.kind === k.ObjectLiteralExpression && cur.properties) {
+              if (!inClassHelper) return [];
+              let acc: string[][] = [[]];
+              for (const prop of cur.properties) {
+                if (prop.kind === k.PropertyAssignment || prop.kind === k.ShorthandPropertyAssignment) {
+                  if (prop.name?.kind === k.ComputedPropertyName) {
+                    const keyBranches = collectClassBranches(
+                      prop.name.expression,
+                      scope,
+                      visited,
+                      false,
+                    );
+                    if (keyBranches.length > 0) {
+                      acc = combineClassBranches(acc, [[], ...keyBranches]);
+                    }
+                  } else {
+                    const key = getPropertyNameText(prop.name, k);
+                    if (key) {
+                      acc = combineClassBranches(acc, [[], splitClassTokens(key)]);
+                    }
+                  }
+                } else if (prop.kind === k.SpreadAssignment) {
+                  acc = combineClassBranches(
+                    acc,
+                    collectClassBranches(prop.expression, scope, visited, true),
+                  );
+                }
+              }
+              return acc;
+            }
+            if (
+              cur.kind === k.PropertyAccessExpression &&
+              cur.expression &&
+              cur.name?.kind === k.Identifier
+            ) {
+              return collectObjectPropBranches(cur.expression, scope, cur.name.text, visited);
+            }
+            if (cur.kind === k.ElementAccessExpression && cur.expression) {
+              const keyNode = unwrapExpr(cur.argumentExpression, k);
+              const staticKey =
+                keyNode &&
+                (keyNode.kind === k.StringLiteral ||
+                  keyNode.kind === k.NoSubstitutionTemplateLiteral)
+                  ? keyNode.text
+                  : undefined;
+              return collectObjectPropBranches(cur.expression, scope, staticKey, visited);
+            }
+            if (cur.kind === k.CallExpression) {
+              const callee = unwrapExpr(cur.expression, k);
+              if (callee?.kind === k.Identifier && callee.text && CLASS_HELPER_CALLS.has(callee.text)) {
+                let acc: string[][] = [[]];
+                for (const arg of cur.arguments ?? []) {
+                  acc = combineClassBranches(acc, collectClassBranches(arg, scope, visited, true));
+                }
+                return acc;
+              }
+              if (
+                callee?.kind === k.PropertyAccessExpression &&
+                callee.name?.kind === k.Identifier &&
+                callee.name.text
+              ) {
+                const receiver = unwrapExpr(callee.expression, k);
+                if (
+                  receiver?.kind === k.Identifier &&
+                  receiver.text &&
+                  uiNamespaces.has(receiver.text) &&
+                  CLASS_HELPER_CALLS.has(callee.name.text)
+                ) {
+                  let acc: string[][] = [[]];
+                  for (const arg of cur.arguments ?? []) {
+                    acc = combineClassBranches(
+                      acc,
+                      collectClassBranches(arg, scope, visited, true),
+                    );
+                  }
+                  return acc;
+                }
+                if (callee.name.text === 'join' || callee.name.text === 'filter') {
+                  return collectClassBranches(callee.expression, scope, visited, false);
+                }
+              }
+              const memoReturns = extractUseMemoBody(cur);
+              if (memoReturns.length > 0) {
+                return memoReturns.flatMap((ret) =>
+                  collectClassBranches(ret, nodeScopes.get(ret)!, visited, inClassHelper),
+                );
+              }
+              if (callee?.kind === k.Identifier && callee.text) {
+                const outBranches: string[][] = [];
+                for (const entry of lookupBindings(scope, callee.text) ?? []) {
+                  if (entry.expr && !visited.has(entry)) {
+                    visited.add(entry);
+                    try {
+                      outBranches.push(
+                        ...collectClassBranches(entry.expr, entry.scope, visited, false),
+                      );
+                    } finally {
+                      visited.delete(entry);
+                    }
+                  }
+                }
+                return outBranches;
+              }
+              return [];
+            }
+            if (cur.kind === k.Identifier && cur.text) {
+              const outBranches: string[][] = [];
+              for (const entry of lookupBindings(scope, cur.text) ?? []) {
+                if (entry.expr && !visited.has(entry)) {
+                  visited.add(entry);
+                  try {
+                    outBranches.push(
+                      ...collectClassBranches(entry.expr, entry.scope, visited, inClassHelper),
+                    );
+                  } finally {
+                    visited.delete(entry);
+                  }
+                }
+              }
+              return outBranches;
+            }
+            return [];
+          } finally {
+            visited.delete(cur);
+          }
+        };
+
+        const branches = collectClassBranches(init, nodeScopes.get(classAttr)!, new Set(), false);
+        for (const tokens of branches) {
+          const message = evaluateSurfaceClassSet(htmlTag, tokens);
+          if (message) {
+            out.push({
+              file,
+              line,
+              rule: 'tsx-raw-surface-primitive',
+              message,
+            });
+            break;
+          }
+        }
+      }
+    };
+
     const walk = (node: AstNode) => {
       if (node.kind === k.JsxOpeningElement || node.kind === k.JsxSelfClosingElement) {
+        if (strictPrimitives && !isUiLibraryInternal && resolveUiComponent(node.tagName)) {
+          const renderAttr = getJsxAttr(node, 'render');
+          if (renderAttr?.initializer?.kind === k.JsxExpression) {
+            const renderExpr = unwrapExpr(renderAttr.initializer.expression, k);
+            if (renderExpr?.kind === k.JsxSelfClosingElement) {
+              uiRenderRootNodes.add(renderExpr);
+            } else if (renderExpr?.openingElement?.kind === k.JsxOpeningElement) {
+              uiRenderRootNodes.add(renderExpr.openingElement);
+            }
+          }
+        }
         checkUiComponentClassName(node);
+        checkStrictPrimitives(node);
       }
 
       if (
