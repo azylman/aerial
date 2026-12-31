@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Card, Field, IconBadge, Slider, Spinner, Toggle, ToggleGroup, cn } from '@aerial/ui';
+import { Card, Field, Icon, IconBadge, Slider, Spinner, Toggle, ToggleGroup, cn } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 import type { BuildConcurrencySettings, ResourceLimits } from '../types';
 
@@ -113,29 +113,9 @@ function ResourceZoneTrack({ widths }: { readonly widths: ZoneTrackWidths }) {
   );
 }
 
-const PERFORMANCE_ICON = (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path
-      d="M12 14L16 10M4.93 19.07A10 10 0 1 1 19.07 19.07"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+const PERFORMANCE_ICON = <Icon name="gauge" size={13} strokeWidth={1.75} />;
 
-const CONCURRENCY_ICON = (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path
-      d="M4 6H20M4 12H20M4 18H20"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+const CONCURRENCY_ICON = <Icon name="menu" size={13} strokeWidth={1.75} />;
 
 type ConcurrencyViewState =
   | { readonly kind: 'loading' }
