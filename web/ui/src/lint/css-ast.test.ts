@@ -353,6 +353,7 @@ describe('lintSourceCss', () => {
       '@layer base { .base-class { margin: 0; } }',
       '.exact-ok, .blocked-sibling { display: flex; }',
       '.prefix-item { display: flex; }',
+      '.a[data-k="("], .b[data-k="a\\"x,y"] { display: flex; }',
     ].join('\n');
 
     expect(lintSourceCss('app/src/index.css', badCss)).toEqual([]);
@@ -376,6 +377,8 @@ describe('lintSourceCss', () => {
       '11:css-app-component-class:.base-class',
       '12:css-app-component-class:.blocked-sibling',
       '13:css-app-component-class:.prefix-item',
+      '14:css-app-component-class:.a[data-k="("]',
+      '14:css-app-component-class:.b[data-k="a\\"x,y"]',
     ]);
   });
 });

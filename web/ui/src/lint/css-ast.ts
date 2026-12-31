@@ -137,10 +137,17 @@ function splitTopLevel(input: string, isDelimiter: (ch: string) => boolean): str
   const parts: string[] = [];
   let parenDepth = 0;
   let bracketDepth = 0;
+  let quote: string | undefined;
   let start = 0;
   for (let i = 0; i < input.length; i += 1) {
     const ch = input[i]!;
-    if (ch === '(') parenDepth += 1;
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = undefined;
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === '(') parenDepth += 1;
     else if (ch === ')' && parenDepth > 0) parenDepth -= 1;
     else if (ch === '[') bracketDepth += 1;
     else if (ch === ']' && bracketDepth > 0) bracketDepth -= 1;

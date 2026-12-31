@@ -280,7 +280,9 @@ describe('runLint', () => {
     const root = makeRepo();
     mkdirSync(join(root, 'app-a/src'), { recursive: true });
     mkdirSync(join(root, 'app-b/src'), { recursive: true });
+    mkdirSync(join(root, 'services/demo'), { recursive: true });
     writeFileSync(join(root, 'go.mod'), 'module example.com/demo\n\ngo 1.24\n');
+    writeFileSync(join(root, 'services/demo/bad.go'), 'package demo\nconst v = `--mm-bg`\n');
     writeFileSync(
       join(root, '.aerial-ui-lint.json'),
       JSON.stringify({
@@ -343,13 +345,29 @@ describe('runLint', () => {
     const resOff = await runLint(['--root', root, '--include', 'app-b'], { stderr: () => {} });
     expect(resOff.exitCode).toBe(0);
 
-    // --include . scans entire repo
-    const resDot = await runLint(['--root', root, '--include', '.', '--strict-primitives', '--skip-go'], {
-      stderr: () => {},
-    });
+    // --include . scans entire repo (even when combined with a narrower --include)
+    const resDot = await runLint(
+      ['--root', root, '--include', '.', '--include', 'app-a', '--strict-primitives', '--skip-go'],
+      { stderr: () => {} },
+    );
     expect(resDot.exitCode).toBe(1);
     expect(resDot.violations.some((v) => v.file === 'app-a/src/index.css')).toBe(true);
     expect(resDot.violations.some((v) => v.file === 'app-b/src/index.css')).toBe(true);
+
+    // Absolute --include inside --root is accepted
+    const resAbs = await runLint(['--root', root, '--include', join(root, 'app-a')], {
+      stderr: () => {},
+    });
+    expect(resAbs.exitCode).toBe(0);
+    expect(resAbs.violations).toEqual([]);
+
+    // Nonexistent or out-of-root --include throws
+    await expect(runLint(['--root', root, '--include', 'app-missing'])).rejects.toThrow(
+      '--include path does not exist',
+    );
+    await expect(runLint(['--root', root, '--include', '..'])).rejects.toThrow(
+      '--include path is outside --root',
+    );
   });
 
   it('catches relative component imports from web/ui/oauth in @aerial/ui repos', async () => {

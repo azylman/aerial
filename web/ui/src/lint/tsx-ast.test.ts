@@ -1120,13 +1120,19 @@ describe('lintTsxSource', () => {
     expect(libHits).toEqual([]);
   });
 
-  it('catches tsx-ui-component-override on relative web/ui/src/components/ imports when isAerialUiPackageRepo is true', () => {
+  it('catches tsx-ui-component-override on relative component and barrel imports when isAerialUiPackageRepo is true', () => {
     const src = `
       import { IconBadge } from '../../src/components/IconBadge/IconBadge';
+      import { Badge } from '../../src';
+      import { Card } from '../../src/index';
+      import { Banner } from '../../src/index.ts';
       import { LocalCard } from './LocalCard';
       export const OAuth = () => (
         <div>
           <IconBadge className="mb-1 size-14 rounded-2xl" />
+          <Badge className="p-2" />
+          <Card className="bg-canvas" />
+          <Banner className="rounded-lg" />
           <LocalCard className="bg-surface p-4 rounded-xl" />
         </div>
       );
@@ -1136,7 +1142,7 @@ describe('lintTsxSource', () => {
     });
     expect(
       repoHits.filter((v) => v.rule === 'tsx-ui-component-override').map((v) => v.message.match(/"([^"]+)"/)?.[1]),
-    ).toEqual(['size-14', 'rounded-2xl']);
+    ).toEqual(['size-14', 'rounded-2xl', 'p-2', 'bg-canvas', 'rounded-lg']);
 
     // Ignored when not an @aerial/ui package repo or when inside web/ui/src/
     expect(lintTsxSource(session, 'web/ui/oauth/src/OAuthApp.tsx', src)).toEqual([]);
@@ -1169,6 +1175,7 @@ describe('lintTsxSource', () => {
           <span className="rounded-full size-2" />
           <span className="px-2 py-0.5 bg-surface-muted" />
           <span className="before:rounded-full before:bg-ok before:size-2" />
+          <div className={onClick ? 'bg-surface p-3' : 'border rounded-lg'} />
           <div role="region" />
         </div>
       );
@@ -1176,6 +1183,32 @@ describe('lintTsxSource', () => {
     expect(
       lintTsxSource(session, 'app/src/Clean.tsx', allowed, { strictPrimitives: true }),
     ).toEqual([]);
+
+    const branchSrc = `
+      import { cn } from '@aerial/ui';
+      const cardCls = 'rounded-lg border bg-surface p-3';
+      export const Branches = ({ a, b, c, d, e, f, g }: Record<string, boolean>) => {
+        const memoCls = useMemo(() => (a ? 'bg-surface p-3' : 'bg-transparent'), [a]);
+        return (
+          <div>
+            <div className={cn('rounded-lg border', a && 'bg-surface p-3')} />
+            <div className={cn('bg-surface', { 'rounded-lg border p-3': a })} />
+            <div className={\`rounded-lg border \${a ? 'bg-surface p-3' : 'bg-transparent'}\`} />
+            <div className={[cardCls, a ? 'gap-2' : 'gap-1']} />
+            <div className={a ? 'rounded-lg border' : 'bg-surface p-3'} />
+            <div className={a || 'rounded-lg border bg-surface p-3'} />
+            <div className={\`rounded-lg border \${memoCls}\`} />
+            <div className={cn(a && 'x1', b && 'x2', c && 'x3', d && 'x4', e && 'x5', f && 'x6', g && 'rounded-lg border bg-surface p-3')} />
+            <div className={a ? 'rounded-lg border' + ' bg-surface p-3' : 'p-1'} />
+          </div>
+        );
+      };
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/Branches.tsx', branchSrc, { strictPrimitives: true }).filter(
+        (v) => v.rule === 'tsx-raw-surface-primitive',
+      ),
+    ).toHaveLength(8);
 
     const bad = `
       import { Card } from '@aerial/ui';

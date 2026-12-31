@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lintCompiledCss, lintSourceCss, type LintViolation } from './css-ast';
 import { lintHtml } from './html-ast';
@@ -259,6 +259,29 @@ export interface RunLintResult {
   readonly violations: readonly LintViolation[];
 }
 
+function resolveIncludePrefixes(absRoot: string, rawIncludes: readonly string[]): string[] {
+  if (rawIncludes.length === 0) return [];
+  const rootWithSep = absRoot.endsWith(sep) ? absRoot : `${absRoot}${sep}`;
+  const out: string[] = [];
+  let wholeRepo = false;
+  for (const raw of rawIncludes) {
+    const absInclude = resolve(absRoot, raw);
+    if (absInclude !== absRoot && !absInclude.startsWith(rootWithSep)) {
+      throw new Error(`--include path is outside --root: ${raw}`);
+    }
+    if (!existsSync(absInclude)) {
+      throw new Error(`--include path does not exist: ${raw}`);
+    }
+    const rel = normalizeRel(relative(absRoot, absInclude));
+    if (rel === '' || rel === '.') {
+      wholeRepo = true;
+    } else {
+      out.push(rel);
+    }
+  }
+  return wholeRepo ? [] : out;
+}
+
 export async function runLint(
   argv: readonly string[],
   io: {
@@ -281,9 +304,7 @@ export async function runLint(
   const discovered = discoverRepo(absRoot, config);
   const strictPrimitives = args.strictPrimitives || config.strictPrimitives;
   const allowedCssSelectors = new Set(config.allowedCssSelectors);
-  const includePrefixes = args.includePaths
-    .map(normalizeRel)
-    .filter((p) => Boolean(p) && p !== '.');
+  const includePrefixes = resolveIncludePrefixes(absRoot, args.includePaths);
   const isIncluded = (rel: string): boolean =>
     includePrefixes.length === 0 || isUnderAnyPrefix(rel, includePrefixes);
   const violations: LintViolation[] = [];

@@ -228,12 +228,100 @@ const BORDER_WIDTH_RE = /^border(?:-(?:x|y|t|r|b|l|s|e))?(?:-(?:2|4|8))?$/;
 const PADDING_UTILITY_RE = /^p[xytrblse]?-(?!0$)/;
 const SHADOW_UTILITY_RE = /^shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|inner|\[))?$/;
 
+const UI_BARREL_TARGETS = new Set([
+  'web/ui/src',
+  'web/ui/src/index',
+  'web/ui/src/index.ts',
+]);
+
 function isRelativeUiComponentImport(file: string, spec: string): boolean {
   if (!spec.startsWith('.')) return false;
   const normFile = file.replace(/\\/g, '/');
   const normSpec = spec.replace(/\\/g, '/');
-  const resolved = posix.normalize(posix.join(posix.dirname(normFile), normSpec));
-  return resolved.startsWith('web/ui/src/components/') || resolved === 'web/ui/src/components';
+  const resolved = posix.normalize(posix.join(posix.dirname(normFile), normSpec)).replace(/\/+$/, '');
+  return (
+    resolved.startsWith('web/ui/src/components/') ||
+    resolved === 'web/ui/src/components' ||
+    UI_BARREL_TARGETS.has(resolved)
+  );
+}
+
+const MAX_CLASS_BRANCHES = 64;
+
+function combineClassBranches(a: string[][], b: string[][]): string[][] {
+  if (a.length === 0) return b;
+  if (b.length === 0) return a;
+  if (a.length * b.length <= MAX_CLASS_BRANCHES) {
+    const out: string[][] = [];
+    for (const left of a) {
+      for (const right of b) {
+        out.push([...left, ...right]);
+      }
+    }
+    return out;
+  }
+  const mergedRight = b.flat();
+  return a.map((left) => [...left, ...mergedRight]);
+}
+
+function splitClassTokens(text: string | undefined): string[] {
+  return text ? text.split(/\s+/).filter(Boolean) : [];
+}
+
+function evaluateSurfaceClassSet(htmlTag: string, tokens: readonly string[]): string | null {
+  let hasSurfaceBg = false;
+  let hasAnyBg = false;
+  let hasSoftBg = false;
+  let hasTonedBorder = false;
+  let hasBorder = false;
+  let hasRounded = false;
+  let hasRoundedFull = false;
+  let hasPadding = false;
+  let hasShadow = false;
+  let hasSmallSize = false;
+  let hasSmallW = false;
+  let hasSmallH = false;
+
+  for (const tok of tokens) {
+    const { variants, base } = splitTailwindVariants(tok);
+    if (isInteractiveStateOrPseudoVariant(variants)) continue;
+    if (SURFACE_BG_CLASSES.has(base)) hasSurfaceBg = true;
+    if (base.startsWith('bg-') && !NON_COLOR_BG_RE.test(base)) hasAnyBg = true;
+    if (SOFT_BG_RE.test(base)) hasSoftBg = true;
+    if (TONED_BORDER_RE.test(base)) hasTonedBorder = true;
+    if (BORDER_WIDTH_RE.test(base)) hasBorder = true;
+    if (base === 'rounded' || (base.startsWith('rounded-') && base !== 'rounded-none')) {
+      hasRounded = true;
+    }
+    if (base === 'rounded-full') hasRoundedFull = true;
+    if (PADDING_UTILITY_RE.test(base)) hasPadding = true;
+    if (SHADOW_UTILITY_RE.test(base)) hasShadow = true;
+    if (base.startsWith('size-') && isSmallDotLength(base.slice(5))) hasSmallSize = true;
+    if (base.startsWith('w-') && isSmallDotLength(base.slice(2))) hasSmallW = true;
+    if (base.startsWith('h-') && isSmallDotLength(base.slice(2))) hasSmallH = true;
+  }
+
+  if (htmlTag === 'div' && hasSoftBg && hasTonedBorder) {
+    return 'banner-like <div> (bg-*-soft + border-*-border) is forbidden in strictPrimitives mode (use <Banner> from @aerial/ui)';
+  }
+  if (
+    (htmlTag === 'div' || htmlTag === 'section' || htmlTag === 'article') &&
+    hasSurfaceBg &&
+    hasBorder &&
+    hasRounded &&
+    (hasPadding || hasShadow)
+  ) {
+    return `card-like <${htmlTag}> is forbidden in strictPrimitives mode (use <Card> from @aerial/ui)`;
+  }
+  if (htmlTag === 'span') {
+    if (hasRoundedFull && hasAnyBg && (hasSmallSize || (hasSmallW && hasSmallH))) {
+      return 'dot-like <span> is forbidden in strictPrimitives mode (use <StatusDot> from @aerial/ui)';
+    }
+    if (hasRoundedFull && (hasAnyBg || hasBorder) && hasPadding) {
+      return 'pill-like <span> is forbidden in strictPrimitives mode (use <Badge> from @aerial/ui)';
+    }
+  }
+  return null;
 }
 
 function isInteractiveStateOrPseudoVariant(variants: readonly string[]): boolean {
@@ -1548,7 +1636,7 @@ export function lintTsxSource(
         });
       }
 
-      // 4. tsx-raw-surface-primitive
+      // 4. tsx-raw-surface-primitive (evaluated per reachable class branch)
       if (
         htmlTag === 'div' ||
         htmlTag === 'section' ||
@@ -1561,79 +1649,130 @@ export function lintTsxSource(
           classAttr.initializer.kind === k.JsxExpression
             ? classAttr.initializer.expression
             : classAttr.initializer;
-        const fragments: Array<{ text: string; line: number }> = [];
-        collectClassFragments(init, nodeScopes.get(classAttr)!, new Set(), false, fragments);
 
-        let hasSurfaceBg = false;
-        let hasAnyBg = false;
-        let hasSoftBg = false;
-        let hasTonedBorder = false;
-        let hasBorder = false;
-        let hasRounded = false;
-        let hasRoundedFull = false;
-        let hasPadding = false;
-        let hasShadow = false;
-        let hasSmallSize = false;
-        let hasSmallW = false;
-        let hasSmallH = false;
-
-        for (const frag of fragments) {
-          for (const tok of frag.text.split(/\s+/)) {
-            if (!tok) continue;
-            const { variants, base } = splitTailwindVariants(tok);
-            if (isInteractiveStateOrPseudoVariant(variants)) continue;
-            if (SURFACE_BG_CLASSES.has(base)) hasSurfaceBg = true;
-            if (base.startsWith('bg-') && !NON_COLOR_BG_RE.test(base)) hasAnyBg = true;
-            if (SOFT_BG_RE.test(base)) hasSoftBg = true;
-            if (TONED_BORDER_RE.test(base)) hasTonedBorder = true;
-            if (BORDER_WIDTH_RE.test(base)) hasBorder = true;
-            if (base === 'rounded' || (base.startsWith('rounded-') && base !== 'rounded-none')) {
-              hasRounded = true;
+        const collectClassBranches = (
+          rawNode: AstNode | undefined,
+          scope: LexicalScope,
+          visited: Set<AstNode | BindingEntry>,
+          inClassHelper: boolean,
+        ): string[][] => {
+          const cur = unwrapExpr(rawNode, k);
+          if (!cur || visited.has(cur)) return [];
+          visited.add(cur);
+          try {
+            if (cur.kind === k.StringLiteral || cur.kind === k.NoSubstitutionTemplateLiteral) {
+              return [splitClassTokens(cur.text)];
             }
-            if (base === 'rounded-full') hasRoundedFull = true;
-            if (PADDING_UTILITY_RE.test(base)) hasPadding = true;
-            if (SHADOW_UTILITY_RE.test(base)) hasShadow = true;
-            if (base.startsWith('size-') && isSmallDotLength(base.slice(5))) hasSmallSize = true;
-            if (base.startsWith('w-') && isSmallDotLength(base.slice(2))) hasSmallW = true;
-            if (base.startsWith('h-') && isSmallDotLength(base.slice(2))) hasSmallH = true;
+            if (cur.kind === k.TemplateExpression) {
+              let acc = [splitClassTokens(cur.head?.text)];
+              for (const span of cur.templateSpans ?? []) {
+                acc = combineClassBranches(
+                  acc,
+                  collectClassBranches(span.expression, scope, visited, false),
+                );
+                acc = combineClassBranches(acc, [splitClassTokens(span.literal?.text)]);
+              }
+              return acc;
+            }
+            if (cur.kind === k.ConditionalExpression) {
+              return [
+                ...collectClassBranches(cur.whenTrue, scope, visited, inClassHelper),
+                ...collectClassBranches(cur.whenFalse, scope, visited, inClassHelper),
+              ];
+            }
+            if (cur.kind === k.BinaryExpression) {
+              const op = cur.operatorToken?.kind;
+              if (op === k.AmpersandAmpersandToken) {
+                return [[], ...collectClassBranches(cur.right, scope, visited, inClassHelper)];
+              }
+              if (op === k.BarBarToken || op === k.QuestionQuestionToken) {
+                return [
+                  ...collectClassBranches(cur.left, scope, visited, inClassHelper),
+                  ...collectClassBranches(cur.right, scope, visited, inClassHelper),
+                ];
+              }
+              if (op === k.PlusToken) {
+                return combineClassBranches(
+                  collectClassBranches(cur.left, scope, visited, inClassHelper),
+                  collectClassBranches(cur.right, scope, visited, inClassHelper),
+                );
+              }
+              return [];
+            }
+            if (cur.kind === k.ArrayLiteralExpression && cur.elements) {
+              let acc: string[][] = [[]];
+              for (const el of cur.elements) {
+                acc = combineClassBranches(
+                  acc,
+                  collectClassBranches(el, scope, visited, inClassHelper),
+                );
+              }
+              return acc;
+            }
+            if (cur.kind === k.ObjectLiteralExpression && cur.properties) {
+              if (!inClassHelper) return [];
+              let acc: string[][] = [[]];
+              for (const prop of cur.properties) {
+                if (prop.kind === k.PropertyAssignment || prop.kind === k.ShorthandPropertyAssignment) {
+                  const key = getPropertyNameText(prop.name, k);
+                  if (key) {
+                    acc = combineClassBranches(acc, [[], splitClassTokens(key)]);
+                  }
+                } else if (prop.kind === k.SpreadAssignment) {
+                  acc = combineClassBranches(
+                    acc,
+                    collectClassBranches(prop.expression, scope, visited, true),
+                  );
+                }
+              }
+              return acc;
+            }
+            if (cur.kind === k.CallExpression) {
+              const callee = unwrapExpr(cur.expression, k);
+              if (callee?.kind === k.Identifier && callee.text && CLASS_HELPER_CALLS.has(callee.text)) {
+                let acc: string[][] = [[]];
+                for (const arg of cur.arguments ?? []) {
+                  acc = combineClassBranches(acc, collectClassBranches(arg, scope, visited, true));
+                }
+                return acc;
+              }
+              const memoReturns = extractUseMemoBody(cur);
+              if (memoReturns.length > 0) {
+                return memoReturns.flatMap((ret) =>
+                  collectClassBranches(ret, nodeScopes.get(ret)!, visited, inClassHelper),
+                );
+              }
+              return [];
+            }
+            if (cur.kind === k.Identifier && cur.text) {
+              const outBranches: string[][] = [];
+              for (const entry of lookupBindings(scope, cur.text) ?? []) {
+                if (entry.expr && !visited.has(entry)) {
+                  visited.add(entry);
+                  outBranches.push(
+                    ...collectClassBranches(entry.expr, entry.scope, visited, inClassHelper),
+                  );
+                }
+              }
+              return outBranches;
+            }
+            return [];
+          } finally {
+            visited.delete(cur);
           }
-        }
+        };
 
-        if (htmlTag === 'div' && hasSoftBg && hasTonedBorder) {
-          out.push({
-            file,
-            line,
-            rule: 'tsx-raw-surface-primitive',
-            message: 'banner-like <div> (bg-*-soft + border-*-border) is forbidden in strictPrimitives mode (use <Banner> from @aerial/ui)',
-          });
-        } else if (
-          (htmlTag === 'div' || htmlTag === 'section' || htmlTag === 'article') &&
-          hasSurfaceBg &&
-          hasBorder &&
-          hasRounded &&
-          (hasPadding || hasShadow)
-        ) {
-          out.push({
-            file,
-            line,
-            rule: 'tsx-raw-surface-primitive',
-            message: `card-like <${htmlTag}> is forbidden in strictPrimitives mode (use <Card> from @aerial/ui)`,
-          });
-        } else if (htmlTag === 'span') {
-          if (hasRoundedFull && hasAnyBg && (hasSmallSize || (hasSmallW && hasSmallH))) {
+        const branches = collectClassBranches(init, nodeScopes.get(classAttr)!, new Set(), false);
+        for (const tokens of branches) {
+          const message = evaluateSurfaceClassSet(htmlTag, tokens);
+          if (message) {
             out.push({
               file,
               line,
               rule: 'tsx-raw-surface-primitive',
-              message: 'dot-like <span> is forbidden in strictPrimitives mode (use <StatusDot> from @aerial/ui)',
+              message,
             });
-          } else if (hasRoundedFull && (hasAnyBg || hasBorder) && hasPadding) {
-            out.push({
-              file,
-              line,
-              rule: 'tsx-raw-surface-primitive',
-              message: 'pill-like <span> is forbidden in strictPrimitives mode (use <Badge> from @aerial/ui)',
-            });
+            break;
           }
         }
       }
