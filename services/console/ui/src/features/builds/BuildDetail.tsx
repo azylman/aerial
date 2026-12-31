@@ -113,7 +113,7 @@ export function BuildDagGraph({
   if (dag.ranks.length === 0) return null;
 
   return (
-    <div className="build-dag-viewport mt-2 mb-3 w-full overflow-auto rounded-lg border border-glass-hairline bg-canvas py-[0.35rem] [-webkit-overflow-scrolling:touch]">
+    <div className="build-dag-viewport mt-2 mb-3 w-full overflow-auto rounded-lg border border-border bg-canvas py-[0.35rem] [-webkit-overflow-scrolling:touch]">
       <div
         className="build-dag-graph relative mx-auto w-full shrink-0"
         style={{
@@ -182,11 +182,11 @@ export function BuildDagGraph({
                     'build-dag-node',
                     `node-status-${statusRaw}`,
                     isActive && 'active',
-                    'absolute z-[2] flex cursor-pointer flex-col items-stretch justify-center rounded-lg border border-l-4 px-2.5 py-1.5 text-left font-sans transition-[border-color,box-shadow,transform,background-color] duration-[180ms] ease-out hover:-translate-y-px hover:border-accent hover:shadow-glass motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    'absolute z-[2] flex cursor-pointer flex-col items-stretch justify-center rounded-lg border border-l-4 px-2.5 py-1.5 text-left font-sans transition-[border-color,box-shadow,transform,background-color] duration-[180ms] ease-out hover:-translate-y-px hover:border-accent hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0',
                     nodeColors.card,
                     isActive
                       ? 'border-accent ring-2 ring-accent-ring'
-                      : 'shadow-glass-sm',
+                      : 'shadow-sm',
                   )}
                   data-chunk-id={node.chunk.id}
                   data-chunk-index={node.number}
@@ -306,9 +306,11 @@ export const ChunkCard = memo(function ChunkCard({
                 </span>
               </Collapsible.Trigger>
               <Collapsible.Panel className="overflow-visible transition-none">
-                <div className="chunk-instructions-box markdown-body mt-1.5 rounded-sm border border-glass-hairline bg-glass-card px-3 py-2.5 font-sans text-sm text-ink-muted">
-                  <Markdown source={chunk.instructions} />
-                </div>
+                <Card padding="sm" className="chunk-instructions-box mt-1.5">
+                  <div className="markdown-body font-sans text-sm text-ink-muted">
+                    <Markdown source={chunk.instructions} />
+                  </div>
+                </Card>
               </Collapsible.Panel>
             </Collapsible.Root>
           </div>
@@ -358,7 +360,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
           <Badge tone="info" size="sm" className="build-tier-badge">
             TIER {String(build.tier || 0)}
           </Badge>
-          <span className="build-id-pill rounded-sm border border-glass-hairline bg-surface-elevated px-2 py-0.5 font-mono text-xs text-ink-muted">
+          <span className="build-id-pill rounded-sm border border-border bg-surface-elevated px-2 py-0.5 font-mono text-xs text-ink-muted">
             {build.id || ''}
           </span>
         </div>
@@ -376,7 +378,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
             <span className="build-drawer-section-label mb-[0.35rem] block font-mono text-xs font-bold tracking-wide text-info">
               SHARED BUILD CONTEXT
             </span>
-            <div className="build-context-box markdown-body max-h-[240px] overflow-y-auto rounded-md border border-glass-hairline bg-surface-elevated px-3 py-2.5 font-sans text-sm text-ink-muted">
+            <div className="build-context-box markdown-body max-h-[240px] overflow-y-auto rounded-md border border-border bg-surface-elevated px-3 py-2.5 font-sans text-sm text-ink-muted">
               <Markdown source={build.shared_context} />
             </div>
           </div>

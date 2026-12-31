@@ -210,7 +210,7 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
             data-slot="pill-count"
             className={cn(
               'rounded-lg px-1.5 py-px text-xs tabular-nums',
-              cat === category ? 'bg-glass-inset text-inherit' : 'bg-surface-muted text-inherit',
+              cat === category ? 'bg-transparent text-inherit' : 'bg-surface-muted text-inherit',
             )}
           >
             {counts[cat]}
@@ -229,7 +229,7 @@ function FactsSkeleton() {
           key={i}
           aria-busy="true"
           data-slot="fact-skeleton"
-          className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-glass-hairline bg-glass-card p-5 backdrop-blur-md"
+          className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-border bg-surface p-5 backdrop-blur-md"
         >
           <Skeleton variant="line" className="h-[18px] w-[32%]" />
           <Skeleton variant="block" className="my-3 h-[50px] w-full" />

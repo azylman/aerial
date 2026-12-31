@@ -34,7 +34,7 @@ export const ServiceDiagnostics = memo(function ServiceDiagnostics({ target }: {
           <span className="val text-base font-bold text-ink">aerial-net:internal (Docker Bridge)</span>
         </Card>
       </div>
-      <div className="console-box rounded-lg border border-glass-hairline bg-canvas p-4 font-mono text-sm leading-normal text-ink">
+      <div className="console-box rounded-lg border border-border bg-canvas p-4 font-mono text-sm leading-normal text-ink">
         <div>[TELEMETRY LOG STREAM]</div>
         <div>&gt; Service node {svc.name} initialized via Docker Supervisor.</div>
         <div>&gt; Healthcheck ping: 200 OK (latency &lt; 2ms)</div>
