@@ -108,7 +108,7 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
             }
             className={cn(
               chip.className,
-              'relative inline-flex flex-row items-center overflow-visible touch-manipulation select-none after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\']',
+              'relative inline-flex flex-row items-center overflow-visible touch-manipulation select-none after:absolute after:-inset-x-1 after:-inset-y-2.5 after:content-[\'\']',
             )}
           >
             <span

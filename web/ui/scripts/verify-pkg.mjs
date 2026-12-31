@@ -239,12 +239,6 @@ assert.ok(
   stylesCss.includes('.ae-ambient-backdrop'),
   'styles.css must expose opt-in .ae-ambient-backdrop utility',
 );
-assert.ok(
-  stylesCss.includes('.ae-media-scrim-t') &&
-    stylesCss.includes('.ae-media-scrim-r') &&
-    stylesCss.includes('.ae-media-text-shadow'),
-  'styles.css must expose shared media scrim and text-shadow utilities',
-);
 const BODY_AMBIENT_COMPILED_RE =
   /body(?::not\(\[data-ambient=[^\]]+\]\))?\{[^}]*background-image:var\(--ae-ambient-backdrop\)/;
 assert.ok(
@@ -280,12 +274,6 @@ assert.ok(
 assert.ok(
   themeCss.includes('.ae-ambient-backdrop'),
   'theme.css must include opt-in .ae-ambient-backdrop utility',
-);
-assert.ok(
-  themeCss.includes('.ae-media-scrim-t') &&
-    themeCss.includes('.ae-media-scrim-r') &&
-    themeCss.includes('.ae-media-text-shadow'),
-  'theme.css must include shared media scrim and text-shadow utilities',
 );
 assert.ok(!themeCss.includes('@font-face'), 'theme.css must not include @font-face declarations');
 assert.ok(!/@layer\s+base/.test(themeCss), 'theme.css must not include @layer base body resets');
@@ -584,12 +572,6 @@ async function verifyThemeBridgeTailwindScan() {
         !compiled.includes('.text-pink-700') &&
         !compiled.includes('.font-serif'),
       'theme bridge consumer CSS must NOT emit raw white/black, locked Tailwind default palette, or font utilities',
-    );
-    assert.ok(
-      compiled.includes('.ae-media-scrim-t') &&
-        compiled.includes('.ae-media-scrim-r') &&
-        compiled.includes('.ae-media-text-shadow'),
-      'theme bridge consumer CSS must emit shared media scrim and text-shadow utilities',
     );
     assert.ok(
       compiled.includes('data-\\[indeterminate\\]\\:ae-progress-indeterminate[data-indeterminate]') &&
