@@ -38,28 +38,19 @@ const CONFIGURED_STATUS_CLASS =
   "inline-flex items-center gap-[5px] text-xs font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
 
 const LINK_PRIMARY_SM_CLASS =
-  'btn-primary inline-flex items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-3.5 py-1.5 text-sm font-semibold text-canvas no-underline shadow-glass-sm transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+  'btn-primary inline-flex items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-3.5 py-1.5 text-sm font-semibold text-canvas no-underline shadow-sm transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const LINK_SECONDARY_SM_CLASS =
-  'inline-flex items-center justify-center gap-1.5 rounded-full border border-glass-hairline bg-surface-elevated px-3.5 py-1.5 text-sm font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 py-1.5 text-sm font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const SUBSTEP_BASE_CLASS =
   'inline-flex min-w-0 cursor-pointer appearance-none items-center gap-1.5 rounded-full border px-2.5 py-[5px] text-xs leading-tight font-semibold transition-[background-color,border-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:text-ink active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
-
-const OAUTH_PANEL_CLASS =
-  'flex flex-col gap-3 rounded-xl border border-glass-hairline bg-glass-inset px-4 py-3 text-sm text-ink-muted';
-
-const SWITCH_GROUP_CLASS =
-  'flex flex-col overflow-hidden rounded-xl border border-glass-hairline bg-glass-inset';
 
 const SWITCH_ROW_CLASS =
   'flex cursor-pointer select-none items-center justify-between gap-3 px-3.5 py-[11px] font-normal';
 
 const CALLBACK_PREVIEW_CLASS =
-  'mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-glass-hairline bg-glass-inset px-2.5 py-2';
-
-const ACCOUNT_CARD_CLASS =
-  'flex flex-col gap-3 rounded-xl border border-glass-hairline bg-glass-inset p-4';
+  'mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-muted px-2.5 py-2';
 
 interface BlueskyAccountDraft {
   id: number;
@@ -1087,7 +1078,7 @@ export default function AddonConfigStep() {
                 ? 'border-accent-border bg-accent-soft text-ink'
                 : isDone
                   ? 'border-ok-border bg-ok-soft text-ink'
-                  : 'border-glass-hairline bg-glass-inset text-ink-muted';
+                  : 'border-border bg-surface-muted text-ink-muted';
               return (
                 <button
                   key={addon}
@@ -1143,9 +1134,9 @@ export default function AddonConfigStep() {
         {status?.oauth_status_error &&
         currentAddon === 'x' &&
         (submitState.kind === 'success' || Boolean(configuredKeys['X_OAUTH_CLIENT_SECRET'])) ? (
-          <div className={OAUTH_PANEL_CLASS}>
-            OAuth status check note: {status.oauth_status_error}
-          </div>
+          <Card variant="inset" padding="sm">
+            <span className="text-ink-muted">OAuth status check note: {status.oauth_status_error}</span>
+          </Card>
         ) : null}
 
         <form className="flex flex-col gap-3.5" onSubmit={(e) => void handleSubmit(e)}>
@@ -1317,7 +1308,7 @@ export default function AddonConfigStep() {
                   />
                 </Field.Root>
               </div>
-              <div className={SWITCH_GROUP_CLASS}>
+              <Card variant="inset" padding="none">
                 <label className={SWITCH_ROW_CLASS}>
                   <span className="text-sm text-ink">Enable Gmail</span>
                   <Switch
@@ -1329,7 +1320,7 @@ export default function AddonConfigStep() {
                   />
                 </label>
                 <label
-                  className={`${SWITCH_ROW_CLASS} border-t border-glass-hairline`}
+                  className={`${SWITCH_ROW_CLASS} border-t border-border`}
                 >
                   <span className="text-sm text-ink">Enable Calendar</span>
                   <Switch
@@ -1340,11 +1331,11 @@ export default function AddonConfigStep() {
                     }}
                   />
                 </label>
-              </div>
+              </Card>
               {showGoogleAuthPanel ? (
-                <div className={OAUTH_PANEL_CLASS}>
+                <Card variant="inset" padding="sm">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <strong>Authorize Google Account</strong>
+                    <strong className="text-ink-muted">Authorize Google Account</strong>
                     {submitState.kind === 'success' || googleOAuthConnected ? (
                       <div className="inline-flex flex-wrap items-center gap-1.5">
                         {submitState.kind === 'success' ? (
@@ -1447,7 +1438,7 @@ export default function AddonConfigStep() {
                   {googleAuthState.kind === 'error' ? (
                     <StatusBanner variant="error" message={googleAuthState.message} />
                   ) : null}
-                </div>
+                </Card>
               ) : null}
             </>
           ) : null}
@@ -1465,7 +1456,7 @@ export default function AddonConfigStep() {
                 </Button>
               </div>
               {bskyAccounts.map((acct, idx) => (
-                <div key={acct.id} className={ACCOUNT_CARD_CLASS}>
+                <Card key={acct.id} variant="inset" padding="sm">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold tracking-tight text-ink tabular-nums">
                       Bluesky Account {idx + 1}
@@ -1577,7 +1568,7 @@ export default function AddonConfigStep() {
                       </li>
                     </ol>
                   </Disclosure>
-                  <div className={SWITCH_GROUP_CLASS}>
+                  <Card variant="inset" padding="none">
                     <label className={SWITCH_ROW_CLASS}>
                       <span className="text-sm text-ink">
                         Require approval before posting
@@ -1592,7 +1583,7 @@ export default function AddonConfigStep() {
                       />
                     </label>
                     <label
-                      className={`${SWITCH_ROW_CLASS} border-t border-glass-hairline`}
+                      className={`${SWITCH_ROW_CLASS} border-t border-border`}
                     >
                       <span className="text-sm text-ink">Watch mentions</span>
                       <Switch
@@ -1604,8 +1595,8 @@ export default function AddonConfigStep() {
                         }
                       />
                     </label>
-                  </div>
-                </div>
+                  </Card>
+                </Card>
               ))}
             </div>
           ) : null}
@@ -1757,7 +1748,7 @@ export default function AddonConfigStep() {
                   </Button>
                 </div>
                 {xAccounts.map((acct, idx) => (
-                  <div key={acct.id} className={ACCOUNT_CARD_CLASS}>
+                  <Card key={acct.id} variant="inset" padding="sm">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-semibold tracking-tight text-ink tabular-nums">
                         X Account {idx + 1}
@@ -1837,7 +1828,7 @@ export default function AddonConfigStep() {
                         </CheckboxGroup>
                       </div>
                     </div>
-                  </div>
+                  </Card>
                 ))}
               </div>
             </>
@@ -2124,7 +2115,7 @@ export default function AddonConfigStep() {
           ) : null}
 
           {currentAddon === 'custom' ? (
-            <div className="flex flex-col gap-2.5 rounded-xl border border-glass-hairline bg-glass-inset px-4 py-3.5 text-left">
+            <Card variant="inset" padding="sm" className="gap-2.5 text-left">
               <div className="flex items-center justify-between gap-2 text-sm">
                 <strong>Ask {assistantName} to add it</strong>
                 <span className="text-xs font-semibold text-info">
@@ -2135,7 +2126,7 @@ export default function AddonConfigStep() {
                 Once setup finishes, send a message like this in Discord and {assistantName} will
                 walk you through the process.
               </p>
-              <pre className="my-3 rounded-xl border border-glass-hairline bg-glass-inset p-[18px] text-left text-base leading-normal whitespace-pre-wrap [overflow-wrap:anywhere]">
+              <pre className="my-3 rounded-xl border border-border bg-surface-muted p-[18px] text-left text-base leading-normal whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {customPrompt}
               </pre>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -2151,7 +2142,7 @@ export default function AddonConfigStep() {
                       : 'Copy Prompt'}
                 </Button>
               </div>
-            </div>
+            </Card>
           ) : null}
 
           {submitState.kind === 'error' ? (
@@ -2181,9 +2172,9 @@ export default function AddonConfigStep() {
                 />
               ) : null}
               {currentAddon === 'x' && validXCallbackBase && activeXAccounts.length > 0 ? (
-                <div className={OAUTH_PANEL_CLASS}>
+                <Card variant="inset" padding="sm">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <strong>Authorize X Accounts</strong>
+                    <strong className="text-ink-muted">Authorize X Accounts</strong>
                     <span className={CONFIGURED_STATUS_CLASS}>
                       Config saved
                     </span>
@@ -2239,17 +2230,17 @@ export default function AddonConfigStep() {
                       })}
                     </div>
                   ) : null}
-                </div>
+                </Card>
               ) : null}
               {submitState.response.pr?.url ? (
-                <div className="flex flex-col gap-1.5 rounded-xl border border-glass-hairline bg-glass-inset px-4 py-3.5 text-sm break-words text-ink">
+                <Card variant="inset" padding="sm" className="gap-1.5 break-words">
                   <div>
                     <strong>Config Pull Request:</strong>{' '}
                     <a href={submitState.response.pr.url} target="_blank" rel="noreferrer">
                       {submitState.response.pr.url}
                     </a>
                   </div>
-                </div>
+                </Card>
               ) : null}
             </>
           ) : null}

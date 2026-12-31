@@ -36,9 +36,6 @@ const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 
-const COMPARE_CARD_CLASS =
-  'flex min-w-0 flex-col gap-2 rounded-xl border border-glass-hairline bg-glass-inset px-4 py-3.5';
-
 const COMPARE_LIST_CLASS =
   'm-0 flex list-disc flex-col gap-[5px] pl-[18px] text-sm leading-snug text-ink-muted';
 
@@ -447,7 +444,7 @@ export default function FunnelStep() {
 
         {!isConfigured && provider === 'tailscale' ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className={COMPARE_CARD_CLASS}>
+            <Card variant="inset" padding="sm" className="gap-2">
               <h2 className="m-0 text-sm font-semibold tracking-tight text-ink">
                 Works without Funnel
               </h2>
@@ -457,8 +454,8 @@ export default function FunnelStep() {
                 <li>Automatic configuration and update syncing</li>
                 <li>Private web dashboards on your local network</li>
               </ul>
-            </div>
-            <div className={`${COMPARE_CARD_CLASS} border-info-border bg-info-soft`}>
+            </Card>
+            <Card variant="inset" padding="sm" tone="info" className="gap-2">
               <h2 className="m-0 text-sm font-semibold tracking-tight text-ink">
                 Unlocks with Funnel
               </h2>
@@ -467,7 +464,7 @@ export default function FunnelStep() {
                 <li>Account sign-ins requiring a public callback URL (such as X)</li>
                 <li>Inbound phone calls and SMS text messages</li>
               </ul>
-            </div>
+            </Card>
           </div>
         ) : null}
 

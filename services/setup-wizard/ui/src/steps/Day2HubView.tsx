@@ -242,13 +242,13 @@ export function Day2HubView() {
           </p>
         </div>
 
-        <div className="flex flex-col overflow-hidden rounded-2xl border border-glass-hairline bg-glass-inset">
+        <Card variant="inset" padding="none">
           {cards.map((card, index) => (
             <button
               key={card.id}
               type="button"
               className={`group flex w-full cursor-pointer appearance-none items-center gap-3.5 rounded-none border-0 bg-transparent px-4 py-3.5 text-left text-ink transition-[background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-accent-soft active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100 ${
-                index > 0 ? 'border-t border-glass-hairline' : ''
+                index > 0 ? 'border-t border-border' : ''
               }`}
               data-configured={card.configured ? 'true' : 'false'}
               onClick={() => openStepFromHub(card.targetStep)}
@@ -281,7 +281,7 @@ export function Day2HubView() {
               </span>
             </button>
           ))}
-        </div>
+        </Card>
       </Card>
     </section>
   );
