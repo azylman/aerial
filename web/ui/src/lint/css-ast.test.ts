@@ -14,9 +14,9 @@ describe('lintSourceCss', () => {
       '    color: var(--ae-ink);',
       '    content: "#ff0000 --foo: bar";',
       '  }',
+      '  .my-body { background-image: radial-gradient(circle, var(--ae-accent), transparent); }',
       '}',
       '@layer components {',
-      '  .my-body { background-image: radial-gradient(circle, var(--ae-accent), transparent); }',
       '  .valid-apply { @apply flex items-center text-[var(--ae-ink)] cat-pillar; }',
       '}',
       '@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }',
@@ -121,7 +121,7 @@ describe('lintSourceCss', () => {
     const allowed = [
       '@import "tailwindcss";',
       '/* var(--ae-glass-hairline) var(--ae-control-well-bg) var(--ae-progress-pulse-sheen) */',
-      '@layer components {',
+      '@layer base {',
       '  .ok {',
       '    border-color: var(--ae-border);',
       '    background-color: var(--ae-surface);',
@@ -136,7 +136,7 @@ describe('lintSourceCss', () => {
 
     const bad = [
       '@import "tailwindcss";',
-      '@layer components {',
+      '@layer base {',
       '  .panel {',
       '    border-color: var(--ae-glass-hairline);',
       '    background: var(--ae-control-well-bg);',
@@ -165,7 +165,7 @@ describe('lintSourceCss', () => {
     const allowed = [
       '@import "tailwindcss";',
       '/* var(--ae-dark-canvas) var(--ae-light-surface) bg-(--ae-dark-ink) */',
-      '@layer components {',
+      '@layer base {',
       '  .overlay {',
       '    background-color: var(--ae-media-stage);',
       '    background-image: linear-gradient(transparent, rgb(var(--ae-media-scrim-rgb) / 0.8));',
@@ -464,6 +464,44 @@ describe('lintSourceCss', () => {
       11,
     ]);
     expect(hits.find((v) => v.line === 11)?.message).toContain('".app-mixed"');
+  });
+
+  it('flags radial-gradient, text-shadow, and box-shadow in @layer components even when allowlisted while exempting .docs-prose*, .hljs-*, and .glance-shim', () => {
+    const css = [
+      '@import "tailwindcss";',
+      '@layer components {',
+      '  .docs-prose { text-shadow: 0 1px 2px var(--ae-scrim); box-shadow: 0 2px 4px var(--ae-scrim); background: radial-gradient(circle, var(--ae-accent), transparent); }',
+      '  .docs-prose-note { box-shadow: 0 1px 2px var(--ae-scrim); }',
+      '  .hljs-keyword { text-shadow: 0 1px 1px var(--ae-scrim); }',
+      '  .glance-shim .card { box-shadow: 0 1px 2px var(--ae-scrim); }',
+      '  .allowed-scrim { background-image: radial-gradient(circle, var(--ae-accent), transparent); }',
+      '  .allowed-caption { text-shadow: 0 1px 4px rgb(var(--ae-media-scrim-rgb) / 0.85); }',
+      '  .allowed-frame { box-shadow: 0 0 0 1px var(--ae-border); }',
+      '  .allowed-frame { @media (min-width: 768px) { &:hover { box-shadow: 0 2px 8px var(--ae-scrim); } } }',
+      '  .docs-prose p, .mixed-scrim { text-shadow: 0 1px 2px var(--ae-scrim); }',
+      '  .glance-shim-fake { box-shadow: 0 1px 2px var(--ae-scrim); }',
+      '  .allowed-frame { .glance-shim { box-shadow: 0 1px 2px var(--ae-scrim); } }',
+      '  .docs-prose { p { text-shadow: 0 1px 2px var(--ae-scrim); } }',
+      '}',
+      '@layer base {',
+      '  .allowed-frame { box-shadow: 0 0 0 1px var(--ae-border); }',
+      '}',
+    ].join('\n');
+    const hits = lintSourceCss('app/src/index.css', css, {
+      strictPrimitives: true,
+      allowedCssSelectors: ['.allowed-scrim', '.allowed-caption', '.allowed-frame', '.mixed-scrim'],
+    });
+    const surfaceHacks = hits.filter((v) => v.rule === 'css-allowlisted-surface-hack');
+    expect(surfaceHacks.map((v) => `${v.line}:${v.message.match(/ on "([^"]+)"/)?.[1]}`)).toEqual([
+      '7:.allowed-scrim',
+      '8:.allowed-caption',
+      '9:.allowed-frame',
+      '10:.allowed-frame',
+      '11:.mixed-scrim',
+      '12:.glance-shim-fake',
+    ]);
+    expect(surfaceHacks[0]?.message).toContain('bg-linear-to-* from-media-scrim to-transparent');
+    expect(surfaceHacks[0]?.message).toContain('text-shadow-sm');
   });
 });
 

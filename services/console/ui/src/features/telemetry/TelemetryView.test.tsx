@@ -331,7 +331,7 @@ describe('Deployments', () => {
     expect(badge?.getAttribute('data-tone')).toBe('danger');
     expect(chips.map((el) => el.getAttribute('data-tone'))).toEqual(['ok', 'warn', 'default', 'danger']);
     expect(chips[3]?.className).toContain('overflow-visible');
-    expect(chips[3]?.className).toContain('after:-inset-y-[10px]');
+    expect(chips[3]?.className).toContain('after:-inset-y-2.5');
   });
 
   it('renders run log link and commit time badge', () => {

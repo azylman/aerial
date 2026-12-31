@@ -98,26 +98,6 @@
     background-attachment: fixed;
   }
 
-  .ae-media-scrim-t {
-    background-image: linear-gradient(
-      to top,
-      rgb(var(--ae-media-scrim-rgb) / 0.85),
-      transparent
-    );
-  }
-
-  .ae-media-scrim-r {
-    background-image: linear-gradient(
-      to right,
-      rgb(var(--ae-media-scrim-rgb) / 0.88),
-      transparent 65%
-    );
-  }
-
-  .ae-media-text-shadow {
-    text-shadow: 0 1px 4px rgb(var(--ae-media-scrim-rgb) / 0.85);
-  }
-
   .safe-pb {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }

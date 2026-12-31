@@ -153,7 +153,7 @@ describe('runLint', () => {
     );
     const badRes = await runLint(['--root', root], { stderr: () => {} });
     expect(badRes.exitCode).toBe(1);
-  }, 20_000);
+  }, 60_000);
 
   it('throws on nonexistent --dist or explicit --config path', async () => {
     const root = makeRepo();

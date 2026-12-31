@@ -8,6 +8,7 @@ import {
   isArbitraryBackdrop,
   isArbitraryBorderWidth,
   isArbitraryFilter,
+  isArbitraryInset,
   isArbitraryMotion,
   isArbitraryOpacity,
   isArbitraryOutline,
@@ -1405,6 +1406,43 @@ describe('lintTsxSource', () => {
     expect(isArbitrarySpacing('mb-[0.65rem]')).toBe(true);
     expect(isArbitrarySpacing('gap-2')).toBe(false);
     expect(isArbitrarySpacing('px-4')).toBe(false);
+    for (const bad of [
+      'top-[12px]',
+      '-top-[12px]',
+      'bottom-[0.5rem]',
+      'left-[1.25em]',
+      'right-[-4px]',
+      'inset-[8px]',
+      'inset-[8px_12px]',
+      'inset-x-[10px]',
+      '-inset-y-[10px]',
+      'start-[6px]',
+      'end-[1rem]',
+      'after:-inset-y-[10px]',
+      'sm:top-[4px]',
+      '!left-[.5rem]',
+      'right-[2px]!',
+    ]) {
+      expect(isArbitraryInset(bad), bad).toBe(true);
+    }
+    for (const ok of [
+      'top-0',
+      'top-2',
+      '-inset-y-2.5',
+      'inset-0',
+      'inset-x-3',
+      'start-0',
+      'end-1/2',
+      'top-[calc(100%+8px)]',
+      'bottom-[env(safe-area-inset-bottom)]',
+      'top-[max(1rem,env(safe-area-inset-top))]',
+      'top-[50%]',
+      'left-[33.3%]',
+      'top-[0]',
+      'top-auto',
+    ]) {
+      expect(isArbitraryInset(ok), ok).toBe(false);
+    }
     expect(isArbitraryZIndex('z-[1]')).toBe(true);
     expect(isArbitraryZIndex('-z-[5]')).toBe(true);
     expect(isArbitraryZIndex('z-10')).toBe(false);
@@ -1468,6 +1506,7 @@ describe('lintTsxSource', () => {
           <svg viewBox="0 0 48 48" className="w-5 h-5"><path d="M0 0" /></svg>
           <svg viewBox="0 0 48 48" className="size-12"><path d="M0 0" /></svg>
           <div className="gap-[0.4rem] px-[10px] -mt-[3px] z-[200] duration-[160ms] animate-[foo_1s] ease-[linear]" />
+          <div className="top-[12px] -inset-y-[10px] after:left-[0.5rem] top-[calc(100%+8px)] bottom-[env(safe-area-inset-bottom)] left-[50%] top-0" />
           <div className="transition-colors" />
           <div className="animate-pulse" />
           <div className="transition-colors motion-reduce:transition-none" />
@@ -1492,6 +1531,7 @@ describe('lintTsxSource', () => {
     expect(count('tsx-raw-icon-svg')).toBe(2);
     expect(count('tsx-inline-style-prop')).toBe(5);
     expect(count('tsx-arbitrary-spacing')).toBe(3);
+    expect(count('tsx-arbitrary-inset')).toBe(3);
     expect(count('tsx-arbitrary-z-index')).toBe(1);
     expect(count('tsx-arbitrary-motion')).toBe(3);
     expect(count('tsx-missing-motion-reduce')).toBe(2);

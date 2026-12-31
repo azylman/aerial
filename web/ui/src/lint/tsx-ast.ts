@@ -194,6 +194,9 @@ const ARBITRARY_FILTER_RE =
   /^-?(?:blur|brightness|contrast|grayscale|hue-rotate|invert|saturate|sepia)-\[[^\]]+\]$/;
 const ARBITRARY_SPACING_RE =
   /^-?(?:gap(?:-[xy])?|p[xytrblse]?|m[xytrblse]?)-\[[^\]]+\]$/;
+const ARBITRARY_INSET_RE =
+  /^-?(?:top|bottom|left|right|inset(?:-[xy])?|start|end)-\[([^\]]+)\]$/;
+const FIXED_INSET_LENGTH_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em)$/i;
 const ARBITRARY_Z_INDEX_RE = /^-?z-\[[^\]]+\]$/;
 const ARBITRARY_MOTION_RE = /^(?:duration|animate|ease)-\[[^\]]+\]$/;
 const MOTION_UTILITY_RE = /^(?:transition(?:-[a-z0-9-]+)?|animate-[a-z0-9-]+)$/;
@@ -815,6 +818,14 @@ export function isArbitrarySpacing(rawToken: string): boolean {
   return ARBITRARY_SPACING_RE.test(base);
 }
 
+export function isArbitraryInset(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  const match = ARBITRARY_INSET_RE.exec(base);
+  if (!match) return false;
+  const parts = match[1]!.trim().split('_');
+  return parts.length > 0 && parts.every((part) => FIXED_INSET_LENGTH_RE.test(part));
+}
+
 export function isArbitraryZIndex(rawToken: string): boolean {
   const { base } = splitTailwindVariants(rawToken.trim());
   return ARBITRARY_Z_INDEX_RE.test(base);
@@ -1278,6 +1289,14 @@ function checkTextValue(
             line: baseLine + li,
             rule: 'tsx-arbitrary-spacing',
             message: `arbitrary spacing utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind spacing scale tokens)`,
+          });
+        }
+        if (isArbitraryInset(tok)) {
+          out.push({
+            file,
+            line: baseLine + li,
+            rule: 'tsx-arbitrary-inset',
+            message: `arbitrary fixed-length inset utility "${tok}" is forbidden outside @aerial/ui (use standard Tailwind scale utilities or CSS Grid/flex layout)`,
           });
         }
         if (isArbitraryZIndex(tok)) {

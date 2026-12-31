@@ -42,6 +42,8 @@ interface BlockContext {
   readonly layerName: string | undefined;
   readonly isGlanceShimScope: boolean;
   readonly overrideClassSelector: string | undefined;
+  readonly isSurfaceHackExempt: boolean;
+  readonly componentSurfaceHackSelector: string | undefined;
 }
 
 export interface SourceCssLintOptions {
@@ -52,6 +54,8 @@ export interface SourceCssLintOptions {
 
 const LAYER_BLOCK_RE = /^@layer\s+([a-zA-Z0-9_-]+)\s*$/i;
 const CLASS_SELECTOR_RE = /\.[a-zA-Z_-][a-zA-Z0-9_-]*/;
+const RADIAL_GRADIENT_RE = /(^|[^a-z0-9_-])radial-gradient\s*\(/i;
+const SURFACE_HACK_EXEMPT_SELECTOR_RE = /^(?:\.docs-prose(?:$|[ >+~.:[#_-])|\.hljs-[a-zA-Z0-9_-])/;
 const CSS_SURFACE_COLOR_BORDER_PROP_RE =
   /^(?:background(?:-(?:color|image|clip|origin|size|position|repeat|attachment))?|color|border(?:-(?:top|right|bottom|left|inline|block|start|end|width|style|color|radius|spacing))?(?:-(?:width|style|color|radius))?|border-(?:top|bottom)-(?:left|right)-radius|border-(?:start|end)-(?:start|end)-radius|outline(?:-(?:color|width|style|offset))?|box-shadow|text-shadow|backdrop-filter|fill|stroke)$/;
 const CSS_APPLY_SURFACE_COLOR_BORDER_RE =
@@ -59,6 +63,12 @@ const CSS_APPLY_SURFACE_COLOR_BORDER_RE =
 
 function isGlanceShimSelector(selector: string): boolean {
   return /^\.glance-shim(?:$|[ >+~.:[#])/.test(selector.trim());
+}
+
+function isExemptSurfaceHackSelector(selector: string): boolean {
+  const trimmed = selector.trim();
+  if (!trimmed) return false;
+  return SURFACE_HACK_EXEMPT_SELECTOR_RE.test(trimmed) || isGlanceShimSelector(trimmed);
 }
 
 function isUnlayeredOrUtilitiesLayer(layerName: string | undefined): boolean {
@@ -504,6 +514,8 @@ function nextContext(
   isGlanceShimScope = false,
   overrideClassSelector?: string,
   rawPrelude?: string,
+  isSurfaceHackExempt = false,
+  componentSurfaceHackSelector?: string,
 ): BlockContext {
   const trimmed = prelude.trim();
   const parent = stack[stack.length - 1];
@@ -545,6 +557,12 @@ function nextContext(
     overrideClassSelector: isAtRule
       ? parent?.overrideClassSelector
       : overrideClassSelector,
+    isSurfaceHackExempt: isAtRule
+      ? Boolean(parent?.isSurfaceHackExempt)
+      : isSurfaceHackExempt,
+    componentSurfaceHackSelector: isAtRule
+      ? parent?.componentSurfaceHackSelector
+      : componentSurfaceHackSelector,
   };
 }
 
@@ -633,6 +651,8 @@ export function lintSourceCss(
       const parent = stack[stack.length - 1];
       let isGlanceShimScope = Boolean(parent?.isGlanceShimScope);
       let overrideClassSelector: string | undefined;
+      let isSurfaceHackExempt = Boolean(parent?.isSurfaceHackExempt);
+      let componentSurfaceHackSelector: string | undefined;
       if (trimmed && !trimmed.startsWith('@')) {
         AE_SELECTOR_RE.lastIndex = 0;
         let match: RegExpExecArray | null;
@@ -672,6 +692,16 @@ export function lintSourceCss(
           }
         }
 
+        if (!parent?.isKeyframes && parent?.layerName === 'components') {
+          const nonEmptyRaw = rawParts.map((p) => p.trim()).filter(Boolean);
+          if (nonEmptyRaw.length > 0 && nonEmptyRaw.every((p) => isExemptSurfaceHackSelector(p))) {
+            isSurfaceHackExempt = true;
+          } else if (!isSurfaceHackExempt) {
+            const firstNonExempt = nonEmptyRaw.find((p) => !isExemptSurfaceHackSelector(p));
+            componentSurfaceHackSelector = parent?.componentSurfaceHackSelector ?? firstNonExempt;
+          }
+        }
+
         if (strictPrimitives && !parent?.isKeyframes && parent?.layerName !== 'theme') {
           let offset = 0;
           for (let i = 0; i < cleanParts.length; i += 1) {
@@ -696,7 +726,15 @@ export function lintSourceCss(
       }
       checkLegacyAliases(file, prelude, line, out);
       checkImportant(file, prelude, line, 'css-important', out);
-      return nextContext(prelude, stack, isGlanceShimScope, overrideClassSelector);
+      return nextContext(
+        prelude,
+        stack,
+        isGlanceShimScope,
+        overrideClassSelector,
+        undefined,
+        isSurfaceHackExempt,
+        componentSurfaceHackSelector,
+      );
     },
     (stmt, line, stack) => {
       const trimmed = stmt.trim();
@@ -787,6 +825,26 @@ export function lintSourceCss(
           });
         }
 
+        if (top?.componentSurfaceHackSelector) {
+          if (prop === 'text-shadow' || prop === 'box-shadow') {
+            out.push({
+              file,
+              line,
+              rule: 'css-allowlisted-surface-hack',
+              message: `@layer components declaration "${prop}" on "${top.componentSurfaceHackSelector}" is forbidden even if allowlisted (use standard Tailwind utilities such as bg-linear-to-* from-media-scrim to-transparent, text-shadow-sm, ring-*, shadow-*, or @azylman/aerial-ui components)`,
+            });
+          }
+          const gradMatch = RADIAL_GRADIENT_RE.exec(val);
+          if (gradMatch) {
+            out.push({
+              file,
+              line: valLine + countNewlines(val.slice(0, gradMatch.index + gradMatch[1]!.length)),
+              rule: 'css-allowlisted-surface-hack',
+              message: `@layer components "radial-gradient(...)" on "${top.componentSurfaceHackSelector}" is forbidden even if allowlisted (use standard Tailwind utilities such as bg-linear-to-* from-media-scrim to-transparent, text-shadow-sm, ring-*, shadow-*, or @azylman/aerial-ui components)`,
+            });
+          }
+        }
+
         if (top?.isHtmlOrBody && (prop === 'background-image' || prop === 'background')) {
           const ambMatch = /var\s*\(\s*--ae-ambient-backdrop(?=[^a-z0-9_-]|$)/i.exec(val);
           if (ambMatch) {
@@ -797,7 +855,7 @@ export function lintSourceCss(
               message: 'redundant body/html "var(--ae-ambient-backdrop)" override is forbidden (owned by @aerial/ui)',
             });
           }
-          const gradMatch = /(^|[^a-z0-9_-])radial-gradient\s*\(/i.exec(val);
+          const gradMatch = RADIAL_GRADIENT_RE.exec(val);
           if (gradMatch) {
             out.push({
               file,
