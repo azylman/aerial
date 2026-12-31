@@ -1,4 +1,4 @@
-import { BrandMark, Button, Card, Combobox, Field } from '@aerial/ui';
+import { BrandMark, Button, Card, Combobox, Field, IconBadge } from '@aerial/ui';
 import { useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from '../components/StatusBanner';
@@ -57,12 +57,9 @@ export default function WelcomeStep() {
   return (
     <section aria-labelledby="step-welcome-heading">
       <Card padding="lg" className="w-full text-center">
-        <div
-          className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent-soft text-accent"
-          aria-hidden="true"
-        >
+        <IconBadge size="xl" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
           <BrandMark variant="monochrome" size="lg" />
-        </div>
+        </IconBadge>
 
         <h1
           id="step-welcome-heading"
@@ -99,9 +96,11 @@ export default function WelcomeStep() {
             {editingTimezone ? (
               <div className="inline-flex max-w-full items-center gap-2">
                 <div className="relative flex w-[220px] max-w-full min-w-0 items-center">
-                  <label htmlFor="welcome-timezone-input" className="sr-only">
-                    Timezone
-                  </label>
+                  <Field.Root className="gap-0">
+                    <Field.Label htmlFor="welcome-timezone-input" className="sr-only">
+                      Timezone
+                    </Field.Label>
+                  </Field.Root>
                   <Combobox.Root
                     items={TIMEZONE_OPTIONS}
                     inputValue={timezone}

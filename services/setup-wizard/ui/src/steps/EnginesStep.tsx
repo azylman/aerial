@@ -5,6 +5,8 @@ import {
   Card,
   CopyButton,
   Field,
+  Icon,
+  IconBadge,
   PasswordField,
   Radio,
   RadioGroup,
@@ -48,40 +50,12 @@ function readStoredModels(): Record<string, string> {
   }
 }
 
-const BRAIN_HERO_ICON = (
-  <svg
-    width="30"
-    height="30"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <rect x="4" y="4" width="16" height="16" rx="3" />
-    <rect x="9" y="9" width="6" height="6" rx="1" />
-    <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
-  </svg>
-);
+const BRAIN_HERO_ICON = <Icon name="brain" size={30} strokeWidth={1.75} />;
 
 const CHECK_CIRCLE_ICON = (
-  <svg
-    className="shrink-0 text-ok"
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-    <polyline points="22 4 12 14.01 9 11.01" />
-  </svg>
+  <span className="inline-flex shrink-0 text-ok">
+    <Icon name="check-circle" size={18} strokeWidth={1.75} />
+  </span>
 );
 
 const CARD_SHELL_CLASS = 'w-full';
@@ -563,12 +537,9 @@ export default function EnginesStep() {
     <section aria-labelledby="step-engines-heading">
       <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
-          <div
-            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-2xl bg-accent-soft text-accent"
-            aria-hidden="true"
-          >
+          <IconBadge size="xl" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
             {BRAIN_HERO_ICON}
-          </div>
+          </IconBadge>
           <h1 id="step-engines-heading" className={HERO_TITLE_CLASS}>
             Choose Your AI Brain
           </h1>
@@ -1049,13 +1020,10 @@ export default function EnginesStep() {
                 ) : null}
 
                 {selectedEngine.models.length > 0 ? (
-                  <div className="flex flex-col gap-1.5">
-                    <label
-                      htmlFor={`model-${selectedEngine.id}`}
-                      className="text-sm font-semibold text-ink"
-                    >
+                  <Field.Root className="gap-1.5">
+                    <Field.Label htmlFor={`model-${selectedEngine.id}`}>
                       Default Model
-                    </label>
+                    </Field.Label>
                     <Select.Root
                       items={selectedEngine.models.map((m) => ({
                         value: m.id,
@@ -1090,7 +1058,7 @@ export default function EnginesStep() {
                         </Select.Positioner>
                       </Select.Portal>
                     </Select.Root>
-                  </div>
+                  </Field.Root>
                 ) : null}
               </div>
             ) : null}

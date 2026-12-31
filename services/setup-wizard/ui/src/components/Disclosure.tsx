@@ -1,4 +1,4 @@
-import { Card, Collapsible, cn } from '@aerial/ui';
+import { Card, Collapsible, Icon, cn } from '@aerial/ui';
 import type { ReactNode } from 'react';
 
 export interface DisclosureProps {
@@ -12,18 +12,9 @@ export interface DisclosureProps {
 }
 
 const CHEVRON_ICON = (
-  <svg
-    aria-hidden="true"
-    className="size-4 shrink-0 text-ink-muted transition-transform duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[panel-open]:rotate-90 motion-reduce:transition-none"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="m9 18 6-6-6-6" />
-  </svg>
+  <span className="inline-flex shrink-0 text-ink-muted transition-transform duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[panel-open]:rotate-90 motion-reduce:transition-none">
+    <Icon name="chevron-right" size={16} strokeWidth={1.75} />
+  </span>
 );
 
 export function Disclosure({
