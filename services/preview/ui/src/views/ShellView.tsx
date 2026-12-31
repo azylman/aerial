@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, ThemeToggle } from '@aerial/ui';
+import { AppHeader, Badge, Banner, Button, Icon, ThemeToggle } from '@aerial/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
@@ -21,22 +21,7 @@ type PickBannerState =
 
 type LiveState = 'connecting' | 'connected' | 'reconnecting';
 
-const BACK_ICON = (
-  <svg
-    width="15"
-    height="15"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M19 12H5" />
-    <path d="m12 19-7-7 7-7" />
-  </svg>
-);
+const BACK_ICON = <Icon name="arrow-left" size={15} strokeWidth={1.75} />;
 
 function describeLoadError(err: unknown): { code: number; message: string } {
   if (err instanceof ApiError) {
@@ -171,45 +156,47 @@ export function ShellView({ slug }: ShellViewProps) {
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden">
-      <header className="flex min-h-[48px] shrink-0 items-center gap-2.5 border-b border-border bg-surface px-3 py-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          nativeButton={false}
-          role="link"
-          render={<a href="/preview/" />}
-          className="shrink-0"
-        >
-          {BACK_ICON}
-          <span>Previews</span>
-        </Button>
+      <AppHeader variant="bar" sticky={false} maxWidth="full">
+        <div className="flex w-full min-w-0 items-center gap-2.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            nativeButton={false}
+            role="link"
+            render={<a href="/preview/" />}
+            className="shrink-0"
+          >
+            {BACK_ICON}
+            <span>Previews</span>
+          </Button>
 
-        {detail ? (
-          <>
-            <h1 className="min-w-0 truncate text-sm font-semibold text-ink">{detail.title}</h1>
-            <Badge tone="info" size="sm" className="hidden sm:inline-flex">
-              {detail.slug}
-            </Badge>
-          </>
-        ) : (
-          <h1 className="min-w-0 truncate text-sm font-semibold text-ink">{slug}</h1>
-        )}
+          {detail ? (
+            <>
+              <h1 className="min-w-0 truncate text-sm font-semibold text-ink">{detail.title}</h1>
+              <Badge tone="info" size="sm" className="hidden sm:inline-flex">
+                {detail.slug}
+              </Badge>
+            </>
+          ) : (
+            <h1 className="min-w-0 truncate text-sm font-semibold text-ink">{slug}</h1>
+          )}
 
-        <div className="flex-1" />
+          <div className="flex-1" />
 
-        {detail && remaining ? (
-          <>
-            <Badge tone={liveTone} size="sm" className="hidden sm:inline-flex">
-              {liveLabel}
-            </Badge>
-            <Badge tone={remaining.expired ? 'danger' : 'neutral'} size="sm">
-              {remaining.label || 'active'}
-            </Badge>
-          </>
-        ) : null}
+          {detail && remaining ? (
+            <>
+              <Badge tone={liveTone} size="sm" className="hidden sm:inline-flex">
+                {liveLabel}
+              </Badge>
+              <Badge tone={remaining.expired ? 'danger' : 'neutral'} size="sm">
+                {remaining.label || 'active'}
+              </Badge>
+            </>
+          ) : null}
 
-        <ThemeToggle size="sm" title="Toggle color theme" />
-      </header>
+          <ThemeToggle size="sm" title="Toggle color theme" />
+        </div>
+      </AppHeader>
 
       {pickBanner ? (
         <div className="shrink-0 border-b border-border bg-surface px-3 py-2">

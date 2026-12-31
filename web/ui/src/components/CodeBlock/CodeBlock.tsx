@@ -1,4 +1,10 @@
-import { isValidElement, type ComponentPropsWithRef, type ReactNode } from 'react';
+import {
+  isValidElement,
+  type ComponentPropsWithoutRef,
+  type ComponentPropsWithRef,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { cn } from '../../lib/cn';
 import { CopyButton } from '../CopyButton/CopyButton';
 
@@ -41,6 +47,8 @@ export interface CodeBlockProps extends Omit<ComponentPropsWithRef<'div'>, 'chil
   onCopy?: (success: boolean) => void;
   wrap?: boolean;
   maxHeight?: number | string;
+  preRef?: Ref<HTMLPreElement>;
+  preProps?: Omit<ComponentPropsWithoutRef<'pre'>, 'children' | 'ref' | 'className' | 'style'>;
 }
 
 function extractNodeText(node: ReactNode): string {
@@ -96,6 +104,8 @@ export function CodeBlock({
   onCopy,
   wrap = false,
   maxHeight,
+  preRef,
+  preProps,
   className,
   ...props
 }: CodeBlockProps) {
@@ -163,6 +173,8 @@ export function CodeBlock({
         </div>
       ) : null}
       <pre
+        {...preProps}
+        {...(preRef !== undefined ? { ref: preRef } : {})}
         style={preStyle}
         className={cn(
           'm-0 overflow-x-auto overscroll-contain p-3.5 font-mono text-[13px] leading-6 text-ink',

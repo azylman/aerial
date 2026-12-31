@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState } from 'react';
-import { AlertDialog, Banner, Button, Card, IconBadge, Spinner, Switch } from '@aerial/ui';
+import { AlertDialog, AppHeader, Banner, Button, Card, Icon, IconBadge, Spinner, Switch } from '@aerial/ui';
 import { ProgressBanner } from '../components/ProgressBanner';
 import { ResourceSettingsSection } from '../components/ResourceSettingsSection';
 import { useDesktopStore } from '../store/desktopStore';
@@ -12,103 +12,14 @@ import type {
 const LogDrawer = lazy(() => import('../components/LogDrawer'));
 
 const SETTINGS_ICONS = {
-  launch: (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M15 3H19A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H15M10 17L15 12L10 7M15 12H3"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  ),
-  autostart: (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M13 2L4 14H12L11 22L20 10H12L13 2Z"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  ),
-  keepAwake: (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M18 8H19A3 3 0 0 1 19 14H18M2 8H18V15A4 4 0 0 1 14 19H6A4 4 0 0 1 2 15V8ZM6 2V5M10 2V5M14 2V5"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  ),
-  version: (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle
-        cx="12"
-        cy="12"
-        r="9"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 16V12M12 8H12.01"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  ),
-  refresh: (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M21 12A9 9 0 0 0 6 5.3L3 8M3 3V8H8M3 12A9 9 0 0 0 18 18.7L21 16M21 21V16H16"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  ),
-  logs: (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M4 17L10 11L4 5M12 19H20"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  ),
-  reset: (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M3 12A9 9 0 1 0 6 5.3L3 8M3 3V8H8"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  ),
-  repo: (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M6 3V15M18 9A3 3 0 1 0 18 3A3 3 0 0 0 18 9ZM6 21A3 3 0 1 0 6 15A3 3 0 0 0 6 21ZM18 9A9 9 0 0 1 9 18"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  ),
+  launch: <Icon name="log-in" size={13} strokeWidth={1.75} />,
+  autostart: <Icon name="bolt" size={13} strokeWidth={1.75} />,
+  keepAwake: <Icon name="coffee" size={13} strokeWidth={1.75} />,
+  version: <Icon name="info" size={13} strokeWidth={1.75} />,
+  refresh: <Icon name="sync" size={13} strokeWidth={1.75} />,
+  logs: <Icon name="terminal" size={13} strokeWidth={1.75} />,
+  reset: <Icon name="rotate-ccw" size={13} strokeWidth={1.75} />,
+  repo: <Icon name="git-branch" size={13} strokeWidth={1.75} />,
 } as const;
 
 const ROW_CLASSES = 'flex min-w-0 items-center justify-between gap-3 px-3.5 py-2.5';
@@ -252,11 +163,15 @@ export default function SettingsView({
 
   return (
     <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 pb-6">
-      <header className="sticky top-0 z-10 -mx-5 flex min-h-[52px] select-none items-center justify-center border-b border-border bg-scrim px-[88px] [-webkit-app-region:drag] [--wails-draggable:drag]">
-        <h1 className="m-0 truncate text-sm font-semibold leading-tight tracking-tight">
-          Aerial Settings
-        </h1>
-      </header>
+      <div className="sticky top-0 z-10 -mx-5 [-webkit-app-region:drag] [--wails-draggable:drag]">
+        <AppHeader variant="bar" sticky={false} maxWidth="full">
+          <div className="flex w-full min-w-0 select-none items-center justify-center px-16">
+            <h1 className="m-0 truncate text-sm font-semibold leading-tight tracking-tight">
+              Aerial Settings
+            </h1>
+          </div>
+        </AppHeader>
+      </div>
 
       {activeSelfUpdateError ? (
         <Banner
