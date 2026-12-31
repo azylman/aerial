@@ -42,7 +42,7 @@ export function TopChrome() {
     <AppHeader
       sticky={false}
       maxWidth="full"
-      className="top-chrome mx-auto mb-[18px] w-full max-w-[680px] sm:mb-6"
+      className="top-chrome mx-auto mb-4 w-full max-w-[680px] sm:mb-6"
     >
       <div className="grid w-full grid-cols-[1fr_auto] items-center gap-x-2 gap-y-2.5 py-1 sm:gap-3 sm:py-1.5">
         <div className="chrome-brand flex min-w-0 items-center gap-2.5">
@@ -55,7 +55,8 @@ export function TopChrome() {
           )}
           {showOverviewReturn ? (
             <Button variant="secondary" size="sm" onClick={openHub}>
-              ← Overview
+              <Icon name="arrow-left" size={14} />
+              Overview
             </Button>
           ) : (
             <span className="hidden min-w-0 truncate text-base font-bold tracking-tight text-ink sm:inline">

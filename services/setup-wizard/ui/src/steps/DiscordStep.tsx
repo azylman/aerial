@@ -10,6 +10,7 @@ import {
   IconBadge,
   Link,
   PasswordField,
+  Tooltip,
 } from '@aerial/ui';
 import {
   useCallback,
@@ -50,8 +51,6 @@ const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 const STEP_SECTION_CLASS =
   'flex flex-col gap-2.5 border-t border-border first:border-t-0 first:pt-0';
-const STEP_NUM_CLASS =
-  'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-xs font-bold text-accent tabular-nums';
 const STEP_INPUT_CLASS = 'flex-1 min-w-0';
 const SECRET_GROUP_CLASS = 'flex-1 min-w-0';
 const READINESS_ITEM_CLASS =
@@ -571,8 +570,9 @@ export default function DiscordStep() {
         {isIntentDisabled ? (
           <>
             <div className="ml-auto inline-flex flex-wrap items-center gap-2">
-              <Link href={intentPortalUrl} external className="whitespace-nowrap">
-                Enable in Developer Portal ↗
+              <Link href={intentPortalUrl} external className="inline-flex items-center gap-1 whitespace-nowrap">
+                Enable in Developer Portal
+                <Icon name="arrow-up-right" size={14} />
               </Link>
               <Button
                 variant="secondary"
@@ -583,7 +583,7 @@ export default function DiscordStep() {
                 {intentChecking ? 'Checking…' : 'Recheck'}
               </Button>
             </div>
-            <p className="mt-0.5 mr-0 mb-0 ml-[23px] basis-full text-xs leading-snug text-ink-muted">
+            <p className="mt-0.5 mr-0 mb-0 ml-6 basis-full text-xs leading-snug text-ink-muted">
               Toggle Message Content Intent on, click <strong>Save Changes</strong>, then return here.
             </p>
           </>
@@ -683,41 +683,44 @@ export default function DiscordStep() {
           Loading Discord servers and channels…
         </div>
       ) : isConfigured && channelsLoaded && !hasChannelId && activeBot?.invite_url ? (
-        <Card variant="recessed" tone="warn" className="mt-2 gap-2.5" role="status">
-          <div className="flex min-w-0 flex-col gap-1">
-            <p className="m-0 text-sm leading-snug font-semibold text-ink">
-              {botName} isn&apos;t in any Discord server yet.
-            </p>
+        <Banner
+          tone="warn"
+          role="status"
+          title={`${botName} isn't in any Discord server yet.`}
+          className="mt-2"
+        >
+          <div className="flex min-w-0 flex-col gap-2.5">
             <p className="m-0 text-sm leading-snug text-ink-muted">
               Invite the bot to your server and return here—channels will appear automatically.
             </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                nativeButton={false}
+                role="link"
+                render={
+                  <a
+                    href={activeBot.invite_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  />
+                }
+              >
+                Invite to Server
+                <Icon name="arrow-up-right" size={14} />
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={channelsLoading}
+                onClick={() => setChannelsNonce((n) => n + 1)}
+              >
+                {channelsLoading ? 'Refreshing…' : 'Refresh'}
+              </Button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              nativeButton={false}
-              role="link"
-              render={
-                <a
-                  href={activeBot.invite_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                />
-              }
-            >
-              Invite to Server ↗
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={channelsLoading}
-              onClick={() => setChannelsNonce((n) => n + 1)}
-            >
-              {channelsLoading ? 'Refreshing…' : 'Refresh'}
-            </Button>
-          </div>
-        </Card>
+        </Banner>
       ) : null}
       {channelLookup.kind === 'loading' ? (
         <div
@@ -734,44 +737,47 @@ export default function DiscordStep() {
           </span>
         </Banner>
       ) : channelLookup.kind === 'error' ? (
-        <Card variant="recessed" tone="warn" className="mt-2 gap-2.5" role="status">
-          <div className="flex min-w-0 flex-col gap-1">
-            <p className="m-0 text-sm leading-snug font-semibold text-ink">
-              {botName} isn&apos;t in that server or can&apos;t access this channel yet.
-            </p>
+        <Banner
+          tone="warn"
+          role="status"
+          title={`${botName} isn't in that server or can't access this channel yet.`}
+          className="mt-2"
+        >
+          <div className="flex min-w-0 flex-col gap-2.5">
             <p className="m-0 text-sm leading-snug text-ink-muted">
               {activeBot?.invite_url
                 ? 'Open the invite link to add the bot to your server (and grant channel access if it is a private channel), then check again.'
                 : 'Add the bot to your server (and grant channel access if it is a private channel), then check again.'}
             </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {activeBot?.invite_url ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {activeBot?.invite_url ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  nativeButton={false}
+                  role="link"
+                  render={
+                    <a
+                      href={activeBot.invite_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    />
+                  }
+                >
+                  Invite to Server
+                  <Icon name="arrow-up-right" size={14} />
+                </Button>
+              ) : null}
               <Button
                 variant="secondary"
                 size="sm"
-                nativeButton={false}
-                role="link"
-                render={
-                  <a
-                    href={activeBot.invite_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  />
-                }
+                onClick={() => setLookupNonce((n) => n + 1)}
               >
-                Invite to Server ↗
+                Check again
               </Button>
-            ) : null}
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setLookupNonce((n) => n + 1)}
-            >
-              Check again
-            </Button>
+            </div>
           </div>
-        </Card>
+        </Banner>
       ) : null}
       <p className="m-0 text-sm text-ink-muted">
         Used for system alerts, test messages, starter routines, and app notifications.
@@ -785,11 +791,11 @@ export default function DiscordStep() {
   return (
     <section aria-labelledby="step-discord-heading">
       <Card className={CARD_SHELL_CLASS}>
-        <div className="my-2 mb-[22px] text-center">
+        <div className="my-2 mb-5 text-center">
           <IconBadge
             size="md"
             tone={isDiscordReady ? 'ok' : 'info'}
-            className="mx-auto mb-[18px] flex"
+            className="mx-auto mb-4 flex"
             aria-hidden="true"
           >
             {isDiscordReady ? CHECK_HERO_ICON : CHAT_HERO_ICON}
@@ -873,9 +879,9 @@ export default function DiscordStep() {
                   <div className={`${STEP_SECTION_CLASS} py-4`}>
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
                       <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                        <span className={STEP_NUM_CLASS} aria-hidden="true">
-                          2
-                        </span>
+                        <IconBadge size="sm" tone="accent" aria-hidden="true">
+                          <span className="text-xs font-bold tabular-nums">2</span>
+                        </IconBadge>
                         <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                           Choose your default channel
                         </h2>
@@ -930,9 +936,9 @@ export default function DiscordStep() {
                     <div className={`${STEP_SECTION_CLASS} py-4`}>
                       <div className="flex flex-wrap items-center justify-between gap-2.5">
                         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                          <span className={STEP_NUM_CLASS} aria-hidden="true">
-                            2
-                          </span>
+                          <IconBadge size="sm" tone="accent" aria-hidden="true">
+                            <span className="text-xs font-bold tabular-nums">2</span>
+                          </IconBadge>
                           <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                             Choose your default channel
                           </h2>
@@ -961,9 +967,9 @@ export default function DiscordStep() {
               <div className={`${STEP_SECTION_CLASS} py-4`}>
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                    <span className={STEP_NUM_CLASS} aria-hidden="true">
-                      1
-                    </span>
+                    <IconBadge size="sm" tone="accent" aria-hidden="true">
+                      <span className="text-xs font-bold tabular-nums">1</span>
+                    </IconBadge>
                     <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                       Connect your Discord bot
                     </h2>
@@ -995,12 +1001,9 @@ export default function DiscordStep() {
               <div className={`${STEP_SECTION_CLASS} px-4 py-3 opacity-72`}>
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                    <span
-                      className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-xs font-bold text-ink-muted tabular-nums"
-                      aria-hidden="true"
-                    >
-                      2
-                    </span>
+                    <IconBadge size="sm" tone="neutral" aria-hidden="true">
+                      <span className="text-xs font-bold tabular-nums">2</span>
+                    </IconBadge>
                     <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                       Choose your default channel
                     </h2>
@@ -1020,16 +1023,32 @@ export default function DiscordStep() {
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
             <Button variant="ghost" onClick={() => setStep(1)}>
-              ← Back
+              <Icon name="arrow-left" size={14} />
+              Back
             </Button>
-            <Button
-              variant="primary"
-              disabled={!canContinue}
-              title={continueTitle}
-              onClick={() => setStep(3)}
-            >
-              Continue →
-            </Button>
+            <Tooltip.Root disabled={!continueTitle}>
+              <Tooltip.Trigger
+                render={
+                  <span className="inline-flex" tabIndex={continueTitle ? 0 : undefined} />
+                }
+              >
+                <Button
+                  variant="primary"
+                  disabled={!canContinue}
+                  onClick={() => setStep(3)}
+                >
+                  Continue
+                  <Icon name="arrow-right" size={14} />
+                </Button>
+              </Tooltip.Trigger>
+              {continueTitle ? (
+                <Tooltip.Portal>
+                  <Tooltip.Positioner>
+                    <Tooltip.Popup>{continueTitle}</Tooltip.Popup>
+                  </Tooltip.Positioner>
+                </Tooltip.Portal>
+              ) : null}
+            </Tooltip.Root>
           </div>
         </div>
       </Card>

@@ -42,9 +42,6 @@ const CARD_SHELL_CLASS = 'w-full text-center';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 
-const ITEM_ICON_BASE =
-  'mt-px inline-flex size-[22px] shrink-0 items-center justify-center rounded-full';
-
 type IntroState =
   | { kind: 'idle' }
   | { kind: 'pending' }
@@ -357,8 +354,8 @@ export default function ReadyStep() {
   return (
     <section aria-labelledby="step-ready-heading">
       <Card className={CARD_SHELL_CLASS}>
-        <div className="my-2 mb-[22px] text-center">
-          <IconBadge size="md" tone="ok" className="mx-auto mb-[18px] flex" aria-hidden="true">
+        <div className="my-2 mb-5 text-center">
+          <IconBadge size="md" tone="ok" className="mx-auto mb-4 flex" aria-hidden="true">
             {READY_HERO_ICON}
           </IconBadge>
           <h1 id="step-ready-heading" className={HERO_TITLE_CLASS}>
@@ -466,17 +463,14 @@ export default function ReadyStep() {
 
           <ul className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-3 p-0 sm:grid-cols-2">
             <li className="flex min-w-0 items-start gap-2.5">
-              <span
-                className={
-                  introState.kind === 'error'
-                    ? `${ITEM_ICON_BASE} bg-danger-soft text-danger`
-                    : `${ITEM_ICON_BASE} bg-ok-soft text-ok`
-                }
+              <IconBadge
+                size="sm"
+                tone={introState.kind === 'error' ? 'danger' : 'ok'}
                 data-state={introState.kind === 'error' ? 'error' : 'ok'}
                 aria-hidden="true"
               >
                 {introState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-sm leading-tight font-semibold text-ink">Discord Bot</span>
                 <span className="break-words text-xs leading-snug text-ink-muted">
@@ -486,9 +480,9 @@ export default function ReadyStep() {
             </li>
 
             <li className="flex min-w-0 items-start gap-2.5">
-              <span className={`${ITEM_ICON_BASE} bg-ok-soft text-ok`} aria-hidden="true">
+              <IconBadge size="sm" tone="ok" aria-hidden="true">
                 {ITEM_CHECK_ICON}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-sm leading-tight font-semibold text-ink">AI Engine</span>
                 <span className="break-words text-xs leading-snug text-ink-muted">
@@ -498,9 +492,9 @@ export default function ReadyStep() {
             </li>
 
             <li className="flex min-w-0 items-start gap-2.5">
-              <span className={`${ITEM_ICON_BASE} bg-ok-soft text-ok`} aria-hidden="true">
+              <IconBadge size="sm" tone="ok" aria-hidden="true">
                 {ITEM_CHECK_ICON}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-sm leading-tight font-semibold text-ink">
                   Settings Repository
@@ -512,16 +506,13 @@ export default function ReadyStep() {
             </li>
 
             <li className="flex min-w-0 items-start gap-2.5">
-              <span
-                className={
-                  connectedApps.length > 0
-                    ? `${ITEM_ICON_BASE} bg-ok-soft text-ok`
-                    : `${ITEM_ICON_BASE} bg-surface-muted text-ink-muted`
-                }
+              <IconBadge
+                size="sm"
+                tone={connectedApps.length > 0 ? 'ok' : 'neutral'}
                 aria-hidden="true"
               >
                 {connectedApps.length > 0 ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-sm leading-tight font-semibold text-ink">
                   Connected Apps
@@ -533,16 +524,13 @@ export default function ReadyStep() {
             </li>
 
             <li className="flex min-w-0 items-start gap-2.5">
-              <span
-                className={
-                  isFunnelActive
-                    ? `${ITEM_ICON_BASE} bg-ok-soft text-ok`
-                    : `${ITEM_ICON_BASE} bg-surface-muted text-ink-muted`
-                }
+              <IconBadge
+                size="sm"
+                tone={isFunnelActive ? 'ok' : 'neutral'}
                 aria-hidden="true"
               >
                 {isFunnelActive ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-sm leading-tight font-semibold text-ink">
                   {publicWebhookLabel}
@@ -554,17 +542,14 @@ export default function ReadyStep() {
             </li>
 
             <li className="flex min-w-0 items-start gap-2.5">
-              <span
-                className={
-                  routinesState.kind === 'error'
-                    ? `${ITEM_ICON_BASE} bg-danger-soft text-danger`
-                    : `${ITEM_ICON_BASE} bg-ok-soft text-ok`
-                }
+              <IconBadge
+                size="sm"
+                tone={routinesState.kind === 'error' ? 'danger' : 'ok'}
                 data-state={routinesState.kind === 'error' ? 'error' : 'ok'}
                 aria-hidden="true"
               >
                 {routinesState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
-              </span>
+              </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-sm leading-tight font-semibold text-ink">
                   Starter Routines

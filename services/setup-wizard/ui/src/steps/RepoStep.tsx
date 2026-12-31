@@ -158,8 +158,8 @@ export default function RepoStep() {
     return (
       <section aria-labelledby="step-repo-heading">
         <Card className={CARD_SHELL_CLASS}>
-          <div className="my-2 mb-[22px] text-center">
-            <IconBadge size="md" tone="ok" className="mx-auto mb-[18px] flex" aria-hidden="true">
+          <div className="my-2 mb-5 text-center">
+            <IconBadge size="md" tone="ok" className="mx-auto mb-4 flex" aria-hidden="true">
               {GITHUB_HERO_ICON}
             </IconBadge>
             <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
@@ -189,10 +189,12 @@ export default function RepoStep() {
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
             <Button variant="ghost" onClick={() => setStep(2)}>
-              ← Back
+              <Icon name="arrow-left" size={14} />
+              Back
             </Button>
             <Button variant="primary" onClick={() => setStep(4)}>
-              Continue →
+              Continue
+              <Icon name="arrow-right" size={14} />
             </Button>
           </div>
         </Card>
@@ -308,8 +310,8 @@ export default function RepoStep() {
   return (
     <section aria-labelledby="step-repo-heading">
       <Card className={CARD_SHELL_CLASS}>
-        <div className="my-2 mb-[22px] text-center">
-          <IconBadge size="md" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
+        <div className="my-2 mb-5 text-center">
+          <IconBadge size="md" tone="accent" className="mx-auto mb-4 flex" aria-hidden="true">
             {GITHUB_HERO_ICON}
           </IconBadge>
           <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
@@ -344,12 +346,9 @@ export default function RepoStep() {
             <div className={`${STEP_SECTION_CLASS} py-4`}>
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                  <span
-                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-xs font-bold text-accent tabular-nums"
-                    aria-hidden="true"
-                  >
-                    1
-                  </span>
+                  <IconBadge size="sm" tone="accent" aria-hidden="true">
+                    <span className="text-xs font-bold tabular-nums">1</span>
+                  </IconBadge>
                   <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                     Create your private repository
                   </h2>
@@ -373,7 +372,8 @@ export default function RepoStep() {
                     />
                   }
                 >
-                  Create Repo from Template ↗
+                  Create Repo from Template
+                  <Icon name="arrow-up-right" size={14} />
                 </Button>
               </div>
             </div>
@@ -388,8 +388,14 @@ export default function RepoStep() {
                 ? {
                     action: (
                       <span className="whitespace-nowrap text-sm font-semibold">
-                        <Link href={installationsData.install_url} variant="subtle" external>
-                          Manage ↗
+                        <Link
+                          href={installationsData.install_url}
+                          variant="subtle"
+                          external
+                          className="inline-flex items-center gap-1"
+                        >
+                          Manage
+                          <Icon name="arrow-up-right" size={14} />
                         </Link>
                       </span>
                     ),
@@ -404,16 +410,9 @@ export default function RepoStep() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                  <span
-                    className={
-                      appConfigured
-                        ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-sm font-bold text-ok tabular-nums'
-                        : 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-xs font-bold text-accent tabular-nums'
-                    }
-                    aria-hidden="true"
-                  >
-                    2
-                  </span>
+                  <IconBadge size="sm" tone={appConfigured ? 'ok' : 'accent'} aria-hidden="true">
+                    <span className="text-xs font-bold tabular-nums">2</span>
+                  </IconBadge>
                   <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                     {appConfigured ? 'Install GitHub App on your repo' : 'Connect GitHub App'}
                   </h2>
@@ -439,7 +438,8 @@ export default function RepoStep() {
                       />
                     }
                   >
-                    Install App on Repo ↗
+                    Install App on Repo
+                    <Icon name="arrow-up-right" size={14} />
                   </Button>
                 ) : (
                   <Button
@@ -469,16 +469,17 @@ export default function RepoStep() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                  <span
-                    className={
-                      bootstrapState.kind === 'done'
-                        ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-sm font-bold text-ok tabular-nums'
-                        : 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-xs font-bold text-accent tabular-nums'
-                    }
+                  <IconBadge
+                    size="sm"
+                    tone={bootstrapState.kind === 'done' ? 'ok' : 'accent'}
                     aria-hidden="true"
                   >
-                    {bootstrapState.kind === 'done' ? MINI_CHECK_ICON : '3'}
-                  </span>
+                    {bootstrapState.kind === 'done' ? (
+                      MINI_CHECK_ICON
+                    ) : (
+                      <span className="text-xs font-bold tabular-nums">3</span>
+                    )}
+                  </IconBadge>
                   <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                     Select your repository
                   </h2>
@@ -614,12 +615,9 @@ export default function RepoStep() {
             <div className={`${STEP_SECTION_CLASS} px-4 py-3 opacity-72`}>
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                  <span
-                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-xs font-bold text-ink-muted tabular-nums"
-                    aria-hidden="true"
-                  >
-                    3
-                  </span>
+                  <IconBadge size="sm" tone="neutral" aria-hidden="true">
+                    <span className="text-xs font-bold tabular-nums">3</span>
+                  </IconBadge>
                   <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
                     Select your repository
                   </h2>
@@ -651,7 +649,8 @@ export default function RepoStep() {
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
             <Button variant="ghost" onClick={() => setStep(2)}>
-              ← Back
+              <Icon name="arrow-left" size={14} />
+              Back
             </Button>
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -659,11 +658,19 @@ export default function RepoStep() {
                 variant="primary"
                 disabled={bootstrapState.kind !== 'idle'}
               >
-                {bootstrapState.kind === 'running'
-                  ? 'Connecting…'
-                  : bootstrapState.kind === 'done'
-                    ? 'Connected ✓'
-                    : 'Connect & Continue →'}
+                {bootstrapState.kind === 'running' ? (
+                  'Connecting…'
+                ) : bootstrapState.kind === 'done' ? (
+                  <>
+                    Connected
+                    <Icon name="check" size={14} />
+                  </>
+                ) : (
+                  <>
+                    Connect &amp; Continue
+                    <Icon name="arrow-right" size={14} />
+                  </>
+                )}
               </Button>
             </div>
           </div>

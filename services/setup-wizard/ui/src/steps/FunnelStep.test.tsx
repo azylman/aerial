@@ -156,8 +156,8 @@ describe('FunnelStep', () => {
       'https://tailscale.com/docs/features/tailscale-funnel',
     );
 
-    // Unconfigured and empty shows only Skip for now → (no Enable Tailscale Funnel)
-    expect(screen.getByRole('button', { name: 'Skip for now →' })).toBeTruthy();
+    // Unconfigured and empty shows only Skip for now (no Enable Tailscale Funnel)
+    expect(screen.getByRole('button', { name: 'Skip for now' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Enable Tailscale Funnel' })).toBeNull();
 
     const keyInput = screen.getByLabelText('Tailscale Auth Key') as HTMLInputElement;
@@ -171,7 +171,7 @@ describe('FunnelStep', () => {
     fireEvent.change(keyInput, { target: { value: API_TEST_KEY } });
     expect(screen.getByRole('alert').textContent).toContain('Tailscale API key');
     expect(keyInput.className).toContain('form-input-danger');
-    expect(screen.queryByRole('button', { name: 'Skip for now →' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Enable Tailscale Funnel' }) as HTMLButtonElement).disabled).toBe(true);
     // Direct form submit while invalid is also rejected
     fireEvent.submit(keyInput.closest('form')!);
@@ -208,17 +208,17 @@ describe('FunnelStep', () => {
     });
     const prLink = screen.getByRole('link', { name: /View config PR/ });
     expect(prLink.getAttribute('href')).toBe('https://github.com/acme/aerial-config/pull/88');
-    expect(screen.getByRole('button', { name: 'Continue →' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeTruthy();
   });
 
   it('marks funnel skipped and navigates to Step 6 on Skip for now, and Step 4 on Back', () => {
     render(<FunnelStep />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Skip for now →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
     expect(window.localStorage.getItem('aerial-setup-funnel-skipped')).toBe('1');
     expect(useWizardStore.getState().currentStep).toBe(6);
 
-    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(useWizardStore.getState().currentStep).toBe(4);
   });
 
@@ -268,7 +268,7 @@ describe('FunnelStep', () => {
     expect(screen.queryByText('Need help getting a Tailscale auth key?')).toBeNull();
     expect(screen.queryByText('Optional · Recommended')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(useWizardStore.getState().currentStep).toBe(6);
 
     // Clicking Change opens the auth key editor with Save Auth Key + Cancel
@@ -278,7 +278,7 @@ describe('FunnelStep', () => {
     expect(screen.queryByText('Works without Funnel')).toBeNull();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save Auth Key' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Skip for now →' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
 
     fireEvent.change(keyInput, { target: { value: VALID_TEST_KEY } });
     expect(screen.getByText(/click Save Auth Key to save/)).toBeTruthy();
@@ -287,9 +287,9 @@ describe('FunnelStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByText('Tailscale Funnel enabled')).toBeTruthy();
     expect(screen.queryByLabelText('Tailscale Auth Key')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Continue →' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(useWizardStore.getState().currentStep).toBe(4);
   });
 

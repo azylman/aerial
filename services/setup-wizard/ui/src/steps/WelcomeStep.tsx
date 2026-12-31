@@ -1,4 +1,4 @@
-import { BrandMark, Button, Card, Combobox, Field, IconBadge } from '@aerial/ui';
+import { BrandMark, Button, Card, Combobox, Field, Icon, IconBadge } from '@aerial/ui';
 import { useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from '../components/StatusBanner';
@@ -57,7 +57,7 @@ export default function WelcomeStep() {
   return (
     <section aria-labelledby="step-welcome-heading">
       <Card className="w-full text-center">
-        <IconBadge size="md" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
+        <IconBadge size="md" tone="accent" className="mx-auto mb-4 flex" aria-hidden="true">
           <BrandMark variant="monochrome" size="lg" />
         </IconBadge>
 
@@ -180,7 +180,14 @@ export default function WelcomeStep() {
               size="md" touchTarget
               disabled={saving}
             >
-              {saving ? 'Saving…' : 'Get Started →'}
+              {saving ? (
+                'Saving…'
+              ) : (
+                <>
+                  Get Started
+                  <Icon name="arrow-right" size={14} />
+                </>
+              )}
             </Button>
           </div>
         </form>
