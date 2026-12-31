@@ -1,4 +1,4 @@
-import { Button, Card, cn } from '@aerial/ui';
+import { Badge, Button, Card } from '@aerial/ui';
 import { useEffect, useState } from 'react';
 import { isRecord, type AddonCatalogEntry, type StatusResponse } from '../api/schemas';
 import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
@@ -23,11 +23,6 @@ const CARD_SHELL_CLASS = 'w-full';
 
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
-
-const TILE_BASE_CLASS =
-  'group relative flex cursor-pointer appearance-none rounded-2xl border border-border bg-surface-muted text-ink transition-[border-color,background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
-
-const TILE_SELECTED_CLASS = 'border-accent bg-accent-soft';
 
 const APPS_HERO_ICON = (
   <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -206,16 +201,22 @@ export default function AddonsPickerStep() {
                 const icon = ADDON_LOGOS[addon.name] ?? DEFAULT_ADDON_LOGO;
 
                 return (
-                  <button
+                  <Card
                     key={addon.name}
-                    type="button"
-                    className={cn(
-                      TILE_BASE_CLASS,
-                      'flex-col items-center gap-1.5 px-3 py-4 text-center',
-                      selected && TILE_SELECTED_CLASS,
-                    )}
-                    aria-pressed={selected}
-                    onClick={() => handleToggle(addon.name)}
+                    interactive
+                    variant="inset"
+                    padding="sm"
+                    selected={selected}
+                    tone={selected ? 'accent' : 'default'}
+                    surface={selected ? 'soft' : 'default'}
+                    className="group items-center gap-1.5 text-center"
+                    render={
+                      <button
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => handleToggle(addon.name)}
+                      />
+                    }
                   >
                     <span
                       className={`absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-accent text-canvas transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
@@ -236,23 +237,29 @@ export default function AddonsPickerStep() {
                     </span>
                     <span className="text-xs text-ink-muted">{sub}</span>
                     {configured ? (
-                      <span className="inline-flex items-center gap-[5px] text-xs font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']">
+                      <Badge tone="ok" size="xs" dot>
                         Configured
-                      </span>
+                      </Badge>
                     ) : null}
-                  </button>
+                  </Card>
                 );
               })}
             </div>
-            <button
-              type="button"
-              className={cn(
-                TILE_BASE_CLASS,
-                'flex-row justify-start gap-3 px-4 py-3 text-left',
-                customSelected && TILE_SELECTED_CLASS,
-              )}
-              aria-pressed={customSelected}
-              onClick={() => handleToggle('custom')}
+            <Card
+              interactive
+              variant="inset"
+              padding="sm"
+              selected={customSelected}
+              tone={customSelected ? 'accent' : 'default'}
+              surface={customSelected ? 'soft' : 'default'}
+              className="group flex-row items-center justify-start gap-3 text-left"
+              render={
+                <button
+                  type="button"
+                  aria-pressed={customSelected}
+                  onClick={() => handleToggle('custom')}
+                />
+              }
             >
               <span
                 className={`absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-accent text-canvas transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
@@ -276,7 +283,7 @@ export default function AddonsPickerStep() {
                   Custom app or integration
                 </span>
               </span>
-            </button>
+            </Card>
           </div>
         ) : null}
 

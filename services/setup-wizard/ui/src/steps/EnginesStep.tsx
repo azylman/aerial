@@ -657,12 +657,12 @@ export default function EnginesStep() {
             {selectedEngine ? (
               <div className="flex flex-col gap-3.5">
                 {supportsBrowserLogin ? (
-                  <div
-                    className={`flex flex-col gap-3 rounded-xl border-0 border-l-4 p-4 ${
-                      isSelectedSignedIn
-                        ? 'border-l-ok bg-ok-soft'
-                        : 'border-l-accent bg-accent-soft'
-                    }`}
+                  <Card
+                    variant="inset"
+                    padding="sm"
+                    tone={isSelectedSignedIn ? 'ok' : 'accent'}
+                    surface="soft"
+                    className="gap-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
                       <span className="flex items-center gap-2 text-sm font-semibold tracking-tight text-ink">
@@ -727,34 +727,36 @@ export default function EnginesStep() {
                           agySecondsLeft !== null && agySecondsLeft <= 0,
                         );
                         return (
-                          <div
-                            className="flex flex-col gap-2 rounded-xl border-0 border-l-4 border-l-warn bg-warn-soft px-3.5 py-3"
+                          <Banner
+                            key="login-failed"
+                            tone="warn"
+                            size="sm"
                             role="alert"
+                            title={expired ? 'Sign-in link expired' : 'Sign-in could not be completed'}
                           >
-                            <p className="m-0 text-sm leading-snug font-bold text-ink">
-                              {expired ? 'Sign-in link expired' : 'Sign-in could not be completed'}
-                            </p>
-                            <p className="m-0 text-sm leading-normal text-ink-muted">
-                              {expired
-                                ? selectedEngine.id === 'agy'
-                                  ? 'Antigravity sign-in links expire after 60 seconds. Start a fresh sign-in link to continue.'
-                                  : 'This sign-in session expired before it was completed. Start a fresh sign-in link to continue.'
-                                : activeLogin.error ||
-                                  'The sign-in process ended unexpectedly. Please try again.'}
-                            </p>
-                            <div className="flex flex-wrap items-center gap-2.5">
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                disabled={startingLoginId === selectedEngine.id}
-                                onClick={() => void handleStartCLILogin(selectedEngine)}
-                              >
-                                {startingLoginId === selectedEngine.id
-                                  ? 'Starting Sign-In…'
-                                  : 'Try Again'}
-                              </Button>
+                            <div className="flex flex-col gap-2">
+                              <p className="m-0 text-sm leading-normal text-ink-muted">
+                                {expired
+                                  ? selectedEngine.id === 'agy'
+                                    ? 'Antigravity sign-in links expire after 60 seconds. Start a fresh sign-in link to continue.'
+                                    : 'This sign-in session expired before it was completed. Start a fresh sign-in link to continue.'
+                                  : activeLogin.error ||
+                                    'The sign-in process ended unexpectedly. Please try again.'}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  disabled={startingLoginId === selectedEngine.id}
+                                  onClick={() => void handleStartCLILogin(selectedEngine)}
+                                >
+                                  {startingLoginId === selectedEngine.id
+                                    ? 'Starting Sign-In…'
+                                    : 'Try Again'}
+                                </Button>
+                              </div>
                             </div>
-                          </div>
+                          </Banner>
                         );
                       })()
                     ) : isLoginInProgress && activeLogin ? (
@@ -799,19 +801,22 @@ export default function EnginesStep() {
                                   Open the sign-in page and approve access in the new tab.
                                 </p>
                                 <div className="flex flex-wrap items-center gap-2.5">
-                                  <a
-                                    href={activeLogin.auth_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className={
-                                      openedAuthPage
-                                        ? 'btn-secondary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 text-xs font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-150 ease-out hover:border-accent-border hover:no-underline active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
-                                        : 'btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-sm transition-[opacity,box-shadow,transform] duration-150 ease-out hover:opacity-95 hover:no-underline active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
+                                  <Button
+                                    size="sm"
+                                    variant={openedAuthPage ? 'secondary' : 'primary'}
+                                    nativeButton={false}
+                                    role="link"
+                                    render={
+                                      <a
+                                        href={activeLogin.auth_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={() => setOpenedAuthPage(true)}
+                                      />
                                     }
-                                    onClick={() => setOpenedAuthPage(true)}
                                   >
                                     Open Sign-In Page ↗
-                                  </a>
+                                  </Button>
                                 </div>
                               </div>
                             </li>
@@ -853,11 +858,6 @@ export default function EnginesStep() {
                                     <Button
                                       type="submit"
                                       variant={openedAuthPage || !activeLogin.auth_url ? 'primary' : 'secondary'}
-                                      className={
-                                        openedAuthPage || !activeLogin.auth_url
-                                          ? 'btn-primary'
-                                          : 'btn-secondary'
-                                      }
                                       disabled={submittingCode || !loginCode.trim()}
                                     >
                                       {submittingCode ? 'Submitting…' : 'Submit Code'}
@@ -915,14 +915,21 @@ export default function EnginesStep() {
                               </p>
                               {activeLogin.auth_url ? (
                                 <div className="flex flex-wrap items-center gap-2.5">
-                                  <a
-                                    href={activeLogin.auth_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-sm hover:opacity-95 hover:no-underline"
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    nativeButton={false}
+                                    role="link"
+                                    render={
+                                      <a
+                                        href={activeLogin.auth_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                      />
+                                    }
                                   >
                                     Open Sign-In Page ↗
-                                  </a>
+                                  </Button>
                                 </div>
                               ) : null}
                               <Banner
@@ -949,14 +956,21 @@ export default function EnginesStep() {
                               </p>
                               {activeLogin.auth_url ? (
                                 <div className="flex flex-wrap items-center gap-2.5">
-                                  <a
-                                    href={activeLogin.auth_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-3.5 text-xs font-semibold text-canvas no-underline shadow-sm hover:opacity-95 hover:no-underline"
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    nativeButton={false}
+                                    role="link"
+                                    render={
+                                      <a
+                                        href={activeLogin.auth_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                      />
+                                    }
                                   >
                                     Open Sign-In Page ↗
-                                  </a>
+                                  </Button>
                                 </div>
                               ) : null}
                               <Banner
@@ -991,7 +1005,7 @@ export default function EnginesStep() {
                         </div>
                       </>
                     )}
-                  </div>
+                  </Card>
                 ) : null}
 
                 {selectedEngine.secret_keys.length > 0 ? (

@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Combobox, Field, PasswordField } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Combobox, Field, PasswordField } from '@aerial/ui';
 import {
   useCallback,
   useEffect,
@@ -111,16 +111,10 @@ const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 const STEP_SECTION_CLASS =
   'flex flex-col gap-2.5 border-t border-border first:border-t-0 first:pt-0';
-const STEP_DONE_ROW_CLASS =
-  'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-4 border-l-ok bg-ok-soft px-3.5 py-2.5';
-const STEP_DONE_BADGE_CLASS =
-  'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok-border bg-ok-soft text-sm font-bold text-ok tabular-nums';
 const STEP_NUM_CLASS =
   'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-xs font-bold text-accent tabular-nums';
 const STEP_INPUT_CLASS = 'flex-1 min-w-0';
 const SECRET_GROUP_CLASS = 'flex-1 min-w-0';
-const LINK_BTN_SM_OK =
-  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok-border bg-ok-soft px-3.5 text-xs font-semibold text-ok no-underline transition-[background-color,border-color] duration-150 ease-out hover:border-ok hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const READINESS_ITEM_CLASS =
   'flex min-w-0 flex-wrap items-center gap-2 px-3.5 py-2.5 text-sm leading-snug text-ink';
 
@@ -765,14 +759,21 @@ export default function DiscordStep() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={activeBot.invite_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={LINK_BTN_SM_OK}
+            <Button
+              variant="secondary"
+              size="sm"
+              nativeButton={false}
+              role="link"
+              render={
+                <a
+                  href={activeBot.invite_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              }
             >
               Invite to Server ↗
-            </a>
+            </Button>
             <Button
               variant="secondary"
               size="sm"
@@ -792,16 +793,12 @@ export default function DiscordStep() {
           Checking channel…
         </div>
       ) : channelLookup.kind === 'resolved' && isFirstBoot && !hasChannelOptions ? (
-        <div
-          className="mt-2 flex items-center gap-2 rounded-xl border-0 border-l-4 border-l-ok bg-ok-soft px-3.5 py-2.5 text-sm leading-snug font-semibold text-ok"
-          role="status"
-        >
-          {STRIP_CHECK_ICON}
-          <span>
+        <Banner tone="ok" size="sm" role="status" icon={STRIP_CHECK_ICON} className="mt-2">
+          <span className="font-semibold text-ok">
             #{channelLookup.name}
             {channelLookup.guildName ? ` in ${channelLookup.guildName}` : ''}
           </span>
-        </div>
+        </Banner>
       ) : channelLookup.kind === 'error' ? (
         <Card variant="inset" padding="sm" tone="warn" className="mt-2 gap-2.5" role="status">
           <div className="flex min-w-0 flex-col gap-1">
@@ -816,14 +813,21 @@ export default function DiscordStep() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {activeBot?.invite_url ? (
-              <a
-                href={activeBot.invite_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={LINK_BTN_SM_OK}
+              <Button
+                variant="secondary"
+                size="sm"
+                nativeButton={false}
+                role="link"
+                render={
+                  <a
+                    href={activeBot.invite_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  />
+                }
               >
                 Invite to Server ↗
-              </a>
+              </Button>
             ) : null}
             <Button
               variant="secondary"
@@ -868,7 +872,7 @@ export default function DiscordStep() {
           {isConfigured ? (
             <>
               {activeBot ? (
-                <div className={STEP_DONE_ROW_CLASS}>
+                <Banner tone="ok" size="sm" role="status" icon={null}>
                   <div className="flex min-w-0 items-center gap-2.5">
                     {activeBot.avatar_url ? (
                       <img
@@ -879,7 +883,7 @@ export default function DiscordStep() {
                         height={28}
                       />
                     ) : (
-                      <span className={STEP_DONE_BADGE_CLASS} aria-hidden="true">
+                      <span className="inline-flex shrink-0 items-center text-ok" aria-hidden="true">
                         {STRIP_CHECK_ICON}
                       </span>
                     )}
@@ -892,45 +896,49 @@ export default function DiscordStep() {
                       </span>
                     </div>
                   </div>
-                </div>
+                </Banner>
               ) : (
-                <div className={STEP_DONE_ROW_CLASS}>
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className={STEP_DONE_BADGE_CLASS} aria-hidden="true">
-                      {STRIP_CHECK_ICON}
-                    </span>
-                    <span className="text-sm font-semibold text-ok">
-                      Discord bot token configured
-                    </span>
-                  </div>
-                  <Badge tone="ok" size="sm">
-                    Configured
-                  </Badge>
-                </div>
+                <Banner
+                  tone="ok"
+                  size="sm"
+                  role="status"
+                  icon={STRIP_CHECK_ICON}
+                  action={
+                    <Badge tone="ok" size="sm">
+                      Configured
+                    </Badge>
+                  }
+                >
+                  <span className="font-semibold text-ok">
+                    Discord bot token configured
+                  </span>
+                </Banner>
               )}
 
               {readinessChecklist}
 
               {isFirstBoot ? (
                 resolvedChannel !== null && !channelEditorOpen ? (
-                  <div className={STEP_DONE_ROW_CLASS} role="status">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className={STEP_DONE_BADGE_CLASS} aria-hidden="true">
-                        {STRIP_CHECK_ICON}
-                      </span>
-                      <span className="text-sm font-semibold text-ok">
-                        #{resolvedChannel.name}
-                        {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
-                      </span>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setChannelEditorOpen(true)}
-                    >
-                      Change
-                    </Button>
-                  </div>
+                  <Banner
+                    tone="ok"
+                    size="sm"
+                    role="status"
+                    icon={STRIP_CHECK_ICON}
+                    action={
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setChannelEditorOpen(true)}
+                      >
+                        Change
+                      </Button>
+                    }
+                  >
+                    <span className="font-semibold text-ok">
+                      #{resolvedChannel.name}
+                      {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
+                    </span>
+                  </Banner>
                 ) : (
                   <div className={`${STEP_SECTION_CLASS} py-4`}>
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -958,25 +966,27 @@ export default function DiscordStep() {
               ) : (
                 <>
                   {resolvedChannel !== null ? (
-                    <div className={STEP_DONE_ROW_CLASS} role="status">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span className={STEP_DONE_BADGE_CLASS} aria-hidden="true">
-                          {STRIP_CHECK_ICON}
+                    <Banner
+                      tone="ok"
+                      size="sm"
+                      role="status"
+                      icon={STRIP_CHECK_ICON}
+                      action={
+                        <Badge tone="ok" size="sm">
+                          Default channel
+                        </Badge>
+                      }
+                    >
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <span className="font-semibold text-ok">
+                          #{resolvedChannel.name}
+                          {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
                         </span>
-                        <div className="flex min-w-0 flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-ok">
-                            #{resolvedChannel.name}
-                            {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
-                          </span>
-                          <span className="font-mono text-sm font-medium text-ink-muted">
-                            {trimmedChannelId}
-                          </span>
-                        </div>
+                        <span className="font-mono text-sm font-medium text-ink-muted">
+                          {trimmedChannelId}
+                        </span>
                       </div>
-                      <Badge tone="ok" size="sm">
-                        Default channel
-                      </Badge>
-                    </div>
+                    </Banner>
                   ) : null}
 
                   {resolvedChannel !== null || channelEditorOpen ? (

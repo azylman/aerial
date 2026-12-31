@@ -9,6 +9,7 @@ import {
   Progress,
   Spinner,
   Switch,
+  Toggle,
 } from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
@@ -37,20 +38,8 @@ const HELP_STEPS_CLASS =
 const CONFIGURED_STATUS_CLASS =
   "inline-flex items-center gap-[5px] text-xs font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
 
-const LINK_PRIMARY_SM_CLASS =
-  'btn-primary inline-flex items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-3.5 py-1.5 text-sm font-semibold text-canvas no-underline shadow-sm transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
-
-const LINK_SECONDARY_SM_CLASS =
-  'inline-flex items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 py-1.5 text-sm font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
-
-const SUBSTEP_BASE_CLASS =
-  'inline-flex min-w-0 cursor-pointer appearance-none items-center gap-1.5 rounded-full border px-2.5 py-[5px] text-xs leading-tight font-semibold transition-[background-color,border-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:text-ink active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
-
 const SWITCH_ROW_CLASS =
   'flex cursor-pointer select-none items-center justify-between gap-3 px-3.5 py-[11px] font-normal';
-
-const CALLBACK_PREVIEW_CLASS =
-  'mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-muted px-2.5 py-2';
 
 interface BlueskyAccountDraft {
   id: number;
@@ -1074,21 +1063,17 @@ export default function AddonConfigStep() {
               const isDone = isAddonConfigured(addon, status, savedAddons);
               const shortTitle = ADDON_SHORT_TITLES[addon] ?? ADDON_TITLES[addon] ?? addon;
               const icon = ADDON_LOGOS[addon] ?? DEFAULT_ADDON_LOGO;
-              const stateClass = isActive
-                ? 'border-accent-border bg-accent-soft text-ink'
-                : isDone
-                  ? 'border-ok-border bg-ok-soft text-ink'
-                  : 'border-border bg-surface-muted text-ink-muted';
               return (
-                <button
+                <Toggle
                   key={addon}
-                  type="button"
-                  className={`${SUBSTEP_BASE_CLASS} ${stateClass}`}
+                  variant="pill"
+                  size="sm"
+                  pressed={isActive}
                   aria-current={isActive ? 'step' : undefined}
                   aria-label={`${shortTitle}${isDone ? ' (configured)' : ''}`}
                   data-active={isActive ? 'true' : 'false'}
                   data-completed={isDone ? 'true' : 'false'}
-                  onClick={() => {
+                  onPressedChange={() => {
                     setQueueIndex(idx);
                     setSubmitState({ kind: 'idle' });
                     setCopyState('idle');
@@ -1107,13 +1092,17 @@ export default function AddonConfigStep() {
                   <span className="whitespace-nowrap">{shortTitle}</span>
                   {isDone ? (
                     <span
-                      className="inline-flex size-[15px] shrink-0 items-center justify-center rounded-full bg-ok text-canvas"
+                      className={
+                        isActive
+                          ? 'inline-flex shrink-0 items-center justify-center'
+                          : 'inline-flex shrink-0 items-center justify-center text-ok'
+                      }
                       aria-hidden="true"
                     >
                       {SUBSTEP_CHECK_ICON}
                     </span>
                   ) : null}
-                </button>
+                </Toggle>
               );
             })}
           </nav>
@@ -1251,7 +1240,7 @@ export default function AddonConfigStep() {
                     , click <strong>Create client</strong>, choose <strong>Web application</strong>, add
                     the redirect URI below under <strong>Authorized redirect URIs</strong>, and copy the{' '}
                     <strong>Client ID</strong> and <strong>Client Secret</strong> above.
-                    <div className={CALLBACK_PREVIEW_CLASS}>
+                    <Card variant="inset" padding="xs" className="mt-2 flex-row flex-wrap items-center justify-between gap-2">
                       <code className="min-w-0 break-all font-mono text-xs text-ink">
                         {googleRedirectUri}
                       </code>
@@ -1266,7 +1255,7 @@ export default function AddonConfigStep() {
                             ? 'Copy failed'
                             : 'Copy Redirect URI'}
                       </Button>
-                    </div>
+                    </Card>
                   </li>
                 </ol>
               </Disclosure>
@@ -1410,14 +1399,21 @@ export default function AddonConfigStep() {
                   ) : (
                     <div className="flex flex-wrap items-center gap-2.5">
                       {googleAuthState.kind === 'ready' ? (
-                        <a
-                          href={googleAuthState.authUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={LINK_PRIMARY_SM_CLASS}
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          nativeButton={false}
+                          role="link"
+                          render={
+                            <a
+                              href={googleAuthState.authUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            />
+                          }
                         >
                           Continue to Google Sign-In ↗
-                        </a>
+                        </Button>
                       ) : (
                         <Button
                           variant="secondary"
@@ -1693,7 +1689,7 @@ export default function AddonConfigStep() {
                 )}
                 {xCallbackFullUrl ? (
                   <>
-                    <div className={CALLBACK_PREVIEW_CLASS}>
+                    <Card variant="inset" padding="xs" className="mt-2 flex-row flex-wrap items-center justify-between gap-2">
                       <code className="min-w-0 break-all font-mono text-xs text-ink">
                         {xCallbackFullUrl}
                       </code>
@@ -1708,7 +1704,7 @@ export default function AddonConfigStep() {
                             ? 'Copy failed'
                             : 'Copy Callback URL'}
                       </Button>
-                    </div>
+                    </Card>
                     <span className="mt-1 text-sm text-ink-muted">
                       Must be registered under Callback URI / Redirect URL in the X Developer Portal before authorizing.
                     </span>
@@ -1914,14 +1910,21 @@ export default function AddonConfigStep() {
                   </PasswordField.Group>
                 </PasswordField.Root>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <a
-                    href={cloudflareTokenUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={LINK_SECONDARY_SM_CLASS}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    nativeButton={false}
+                    role="link"
+                    render={
+                      <a
+                        href={cloudflareTokenUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      />
+                    }
                   >
                     Create pre-filled Cloudflare Token ↗
-                  </a>
+                  </Button>
                 </div>
               </Field.Root>
               <Disclosure summary="Need help getting a Cloudflare API Token?">
@@ -2212,14 +2215,21 @@ export default function AddonConfigStep() {
                         const connected = isXOAuthAccountConnected(status?.oauth_status, alias);
                         return (
                           <div key={alias} className="mt-2 flex flex-wrap items-center gap-2">
-                            <a
-                              href={buildXAuthorizeUrl(validXCallbackBase, alias)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className={LINK_PRIMARY_SM_CLASS}
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              nativeButton={false}
+                              role="link"
+                              render={
+                                <a
+                                  href={buildXAuthorizeUrl(validXCallbackBase, alias)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                />
+                              }
                             >
                               Authorize @{alias} on X ↗
-                            </a>
+                            </Button>
                             {connected ? (
                               <span className={CONFIGURED_STATUS_CLASS}>
                                 Connected

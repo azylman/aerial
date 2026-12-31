@@ -168,7 +168,7 @@ describe('ReadyStep', () => {
     expect(
       screen.getByText(/You can customize Nova's personality and routines anytime—just ask directly in Discord\./),
     ).toBeTruthy();
-    expect(container.querySelectorAll('.ready-tip-bar')).toHaveLength(1);
+    expect(container.querySelectorAll('[role="note"]')).toHaveLength(1);
     expect(screen.queryByText(/\(queued\)/)).toBeNull();
     expect(screen.queryByText(/\(accepted\)/)).toBeNull();
 
@@ -340,13 +340,13 @@ describe('ReadyStep', () => {
     expect(screen.getByText('#general · Intro failed')).toBeTruthy();
     expect(screen.getByText('Activation failed')).toBeTruthy();
     const badge = screen.getByText('Needs attention');
-    expect(badge.className).toContain('badge-warn');
+    expect(badge.getAttribute('data-tone')).toBe('warn');
     expect(screen.queryByText('All systems ready')).toBeNull();
 
     const discordItem = screen.getByText('Discord Bot').closest('li');
     const routinesItem = screen.getByText('Starter Routines').closest('li');
-    expect(discordItem?.querySelector('.ready-item-check-error')).not.toBeNull();
-    expect(routinesItem?.querySelector('.ready-item-check-error')).not.toBeNull();
+    expect(discordItem?.querySelector('[data-state="error"]')).not.toBeNull();
+    expect(routinesItem?.querySelector('[data-state="error"]')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
@@ -355,9 +355,9 @@ describe('ReadyStep', () => {
       expect(screen.getByText('#general · Intro sent')).toBeTruthy();
       expect(screen.getByText('Health alerts, briefs & proactive routines')).toBeTruthy();
     });
-    expect(screen.getByText('All systems ready').className).toContain('badge-ok');
-    expect(discordItem?.querySelector('.ready-item-check-error')).toBeNull();
-    expect(routinesItem?.querySelector('.ready-item-check-error')).toBeNull();
+    expect(screen.getByText('All systems ready').getAttribute('data-tone')).toBe('ok');
+    expect(discordItem?.querySelector('[data-state="error"]')).toBeNull();
+    expect(routinesItem?.querySelector('[data-state="error"]')).toBeNull();
     expect(runTestTurn).toHaveBeenCalledTimes(2);
     expect(provisionClusterHeartbeat).toHaveBeenCalledTimes(2);
   });
@@ -378,13 +378,13 @@ describe('ReadyStep', () => {
       expect(screen.getByRole('alert').textContent).toContain('Morning brief: Haro RBAC denied');
     });
 
-    expect(screen.getByText('Needs attention').className).toContain('badge-warn');
+    expect(screen.getByText('Needs attention').getAttribute('data-tone')).toBe('warn');
     expect(screen.queryByText('All systems ready')).toBeNull();
 
     const discordItem = screen.getByText('Discord Bot').closest('li');
     const routinesItem = screen.getByText('Starter Routines').closest('li');
-    expect(discordItem?.querySelector('.ready-item-check-error')).toBeNull();
-    expect(routinesItem?.querySelector('.ready-item-check-error')).not.toBeNull();
+    expect(discordItem?.querySelector('[data-state="error"]')).toBeNull();
+    expect(routinesItem?.querySelector('[data-state="error"]')).not.toBeNull();
   });
 
   it('shows Needs attention and Week ahead error when week ahead provisioning fails', async () => {
@@ -403,9 +403,9 @@ describe('ReadyStep', () => {
       expect(screen.getByRole('alert').textContent).toContain('Week ahead: Haro timeout');
     });
 
-    expect(screen.getByText('Needs attention').className).toContain('badge-warn');
+    expect(screen.getByText('Needs attention').getAttribute('data-tone')).toBe('warn');
     const routinesItem = screen.getByText('Starter Routines').closest('li');
-    expect(routinesItem?.querySelector('.ready-item-check-error')).not.toBeNull();
+    expect(routinesItem?.querySelector('[data-state="error"]')).not.toBeNull();
   });
 
   it('shows Needs attention and Proactive routines error when proactive routines provisioning fails', async () => {
@@ -424,9 +424,9 @@ describe('ReadyStep', () => {
       expect(screen.getByRole('alert').textContent).toContain('Proactive routines: Haro unavailable');
     });
 
-    expect(screen.getByText('Needs attention').className).toContain('badge-warn');
+    expect(screen.getByText('Needs attention').getAttribute('data-tone')).toBe('warn');
     const routinesItem = screen.getByText('Starter Routines').closest('li');
-    expect(routinesItem?.querySelector('.ready-item-check-error')).not.toBeNull();
+    expect(routinesItem?.querySelector('[data-state="error"]')).not.toBeNull();
   });
 
   it('shows Needs attention and error icon only on Discord Bot when intro activation fails', async () => {
@@ -445,13 +445,13 @@ describe('ReadyStep', () => {
       expect(screen.getByRole('alert').textContent).toContain('Intro message: Eri offline');
     });
 
-    expect(screen.getByText('Needs attention').className).toContain('badge-warn');
+    expect(screen.getByText('Needs attention').getAttribute('data-tone')).toBe('warn');
     expect(screen.queryByText('All systems ready')).toBeNull();
 
     const discordItem = screen.getByText('Discord Bot').closest('li');
     const routinesItem = screen.getByText('Starter Routines').closest('li');
-    expect(discordItem?.querySelector('.ready-item-check-error')).not.toBeNull();
-    expect(routinesItem?.querySelector('.ready-item-check-error')).toBeNull();
+    expect(discordItem?.querySelector('[data-state="error"]')).not.toBeNull();
+    expect(routinesItem?.querySelector('[data-state="error"]')).toBeNull();
   });
 
   it('supports Resend intro and footer navigation links', async () => {
