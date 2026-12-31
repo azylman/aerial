@@ -154,7 +154,7 @@ export default function WelcomeStep() {
             ) : (
               <button
                 type="button"
-                className="inline-flex cursor-pointer appearance-none items-center gap-2 rounded-full border border-glass-hairline bg-glass-inset px-3 py-1.5 text-sm text-ink transition-[border-color,background-color] duration-150 ease-out hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
+                className="inline-flex cursor-pointer appearance-none items-center gap-2 rounded-full border border-border bg-surface-muted px-3 py-1.5 text-sm text-ink transition-[border-color,background-color] duration-150 ease-out hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
                 onClick={() => setEditingTimezone(true)}
               >
                 <span className="font-medium text-ink-muted">Timezone</span>
