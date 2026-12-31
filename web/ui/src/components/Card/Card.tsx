@@ -64,6 +64,15 @@ const TONE_CLASSES: Record<CardTone, string> = {
   danger: 'border-danger-border',
 };
 
+const INTERACTIVE_HOVER_BORDER_CLASSES: Record<CardTone, string> = {
+  default: 'hover:border-accent-border',
+  accent: 'hover:border-accent-border',
+  ok: 'hover:border-ok-border',
+  info: 'hover:border-info-border',
+  warn: 'hover:border-warn-border',
+  danger: 'hover:border-danger-border',
+};
+
 const HEADER_SIZE_CLASSES: Record<CardSize, string> = {
   sm: 'pb-2.5',
   md: 'pb-3',
@@ -105,7 +114,11 @@ export function Card({
           SIZE_TEXT_CLASSES[size],
           PADDING_CLASSES[resolvedPadding],
           TONE_CLASSES[tone],
-          interactive && 'transition-[border-color,box-shadow] duration-150 ease-out hover:border-accent-border',
+          interactive &&
+            cn(
+              'transition-[border-color,box-shadow] duration-150 ease-out',
+              INTERACTIVE_HOVER_BORDER_CLASSES[tone],
+            ),
           selected && 'border-accent ring-1 ring-accent',
           className,
         )}
