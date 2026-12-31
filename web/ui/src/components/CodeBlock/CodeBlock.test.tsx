@@ -16,8 +16,41 @@ describe('InlineCode', () => {
     const el = screen.getByText('npm test');
     expect(el.tagName).toBe('CODE');
     expect(el.getAttribute('data-slot')).toBe('inline-code');
+    expect(el.getAttribute('data-variant')).toBe('inline');
+    expect(el.getAttribute('data-tone')).toBe('neutral');
+    expect(el.className).toContain('bg-surface-elevated');
     expect(el.className).toContain('custom-inline');
     expect(ref.current).toBe(el);
+  });
+
+  it('supports plain variant and accent tone', () => {
+    render(
+      <>
+        <InlineCode tone="accent">accent-pill</InlineCode>
+        <InlineCode variant="plain">plain-neutral</InlineCode>
+        <InlineCode variant="plain" tone="accent">
+          plain-accent
+        </InlineCode>
+      </>,
+    );
+    const accentPill = screen.getByText('accent-pill');
+    expect(accentPill.getAttribute('data-variant')).toBe('inline');
+    expect(accentPill.getAttribute('data-tone')).toBe('accent');
+    expect(accentPill.className).toContain('bg-accent-soft');
+    expect(accentPill.className).toContain('text-accent');
+
+    const plainNeutral = screen.getByText('plain-neutral');
+    expect(plainNeutral.getAttribute('data-variant')).toBe('plain');
+    expect(plainNeutral.getAttribute('data-tone')).toBe('neutral');
+    expect(plainNeutral.className).toContain('font-mono');
+    expect(plainNeutral.className).toContain('text-ink');
+    expect(plainNeutral.className).not.toContain('border');
+
+    const plainAccent = screen.getByText('plain-accent');
+    expect(plainAccent.getAttribute('data-variant')).toBe('plain');
+    expect(plainAccent.getAttribute('data-tone')).toBe('accent');
+    expect(plainAccent.className).toContain('text-accent');
+    expect(plainAccent.className).not.toContain('bg-accent-soft');
   });
 });
 

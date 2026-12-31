@@ -2,7 +2,29 @@ import { isValidElement, type ComponentPropsWithRef, type ReactNode } from 'reac
 import { cn } from '../../lib/cn';
 import { CopyButton } from '../CopyButton/CopyButton';
 
-export type InlineCodeProps = ComponentPropsWithRef<'code'>;
+export type InlineCodeVariant = 'inline' | 'plain';
+export type InlineCodeTone = 'neutral' | 'accent';
+
+export interface InlineCodeProps extends ComponentPropsWithRef<'code'> {
+  variant?: InlineCodeVariant;
+  tone?: InlineCodeTone;
+}
+
+const INLINE_CODE_VARIANT_CLASSES: Record<InlineCodeVariant, string> = {
+  inline: 'rounded-sm border px-1.5 py-0.5 font-medium',
+  plain: '',
+};
+
+const INLINE_CODE_TONE_CLASSES: Record<InlineCodeVariant, Record<InlineCodeTone, string>> = {
+  inline: {
+    neutral: 'border-border bg-surface-elevated text-ink',
+    accent: 'border-accent-border bg-accent-soft text-accent',
+  },
+  plain: {
+    neutral: 'text-ink',
+    accent: 'text-accent',
+  },
+};
 
 export interface CodeBlockProps extends Omit<ComponentPropsWithRef<'div'>, 'children' | 'onCopy'> {
   code?: string;
@@ -34,12 +56,21 @@ function extractNodeText(node: ReactNode): string {
   return '';
 }
 
-export function InlineCode({ className, ...props }: InlineCodeProps) {
+export function InlineCode({
+  variant = 'inline',
+  tone = 'neutral',
+  className,
+  ...props
+}: InlineCodeProps) {
   return (
     <code
       data-slot="inline-code"
+      data-variant={variant}
+      data-tone={tone}
       className={cn(
-        'rounded-sm border border-border bg-surface-elevated px-1.5 py-0.5 font-mono text-[0.875em] font-medium text-ink',
+        'font-mono text-[0.875em]',
+        INLINE_CODE_VARIANT_CLASSES[variant],
+        INLINE_CODE_TONE_CLASSES[variant][tone],
         className,
       )}
       {...props}
