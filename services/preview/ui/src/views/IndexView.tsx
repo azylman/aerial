@@ -108,7 +108,7 @@ export function IndexView() {
         sticky={false}
         blur={false}
         maxWidth="full"
-        className="-mx-4 mb-6 w-auto sm:-mx-5"
+        className="-mx-4 mb-6 w-auto max-w-none sm:-mx-5"
       >
         <div className="flex w-full flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 space-y-1">

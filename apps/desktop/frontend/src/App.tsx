@@ -117,7 +117,7 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
       variant="transparent"
       sticky={false}
       blur={false}
-      className="-mx-4 w-auto sm:-mx-5"
+      className="-mx-4 w-auto max-w-none sm:-mx-5"
     >
       <div className="flex w-full items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">

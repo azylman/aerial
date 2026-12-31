@@ -159,6 +159,7 @@ export default function LogDrawer({
                 copyable={false}
                 wrap
                 maxHeight={200}
+                className="shrink-0"
                 preRef={logOutputRef}
                 preProps={{
                   role: 'log',
