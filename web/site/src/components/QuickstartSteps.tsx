@@ -239,13 +239,13 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
   return (
     <div className="flex flex-col gap-6" data-testid="quickstart-steps">
       <div>
-        <div className="mb-2 text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+        <div className="mb-2 text-sm font-bold uppercase tracking-widest text-accent">
           Local & Cloud Deployment
         </div>
-        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           Setup Guide
         </h2>
-        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
+        <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
           Install Aerial on macOS, Windows, Linux, or Google Cloud to launch the browser-based Setup Wizard.
         </p>
       </div>
@@ -268,7 +268,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
               </div>
             </div>
 
-            <p className="text-[0.9375rem] leading-[1.55] text-ink">{step.summary}</p>
+            <p className="text-base leading-normal text-ink">{step.summary}</p>
 
             {step.hasPlatformSelector && (
               <Tabs.Root
@@ -330,8 +330,8 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                         )}
                       </div>
 
-                      <p className="m-0 text-sm leading-[1.55] text-ink-muted">{platform.summary}</p>
-                      <p className="m-0 rounded-lg border border-border bg-surface px-[0.85rem] py-[0.6rem] text-[0.8125rem] leading-[1.5] text-ink">
+                      <p className="m-0 text-sm leading-normal text-ink-muted">{platform.summary}</p>
+                      <p className="m-0 rounded-lg border border-border bg-surface px-[0.85rem] py-[0.6rem] text-sm leading-normal text-ink">
                         <strong>Requirements:</strong> {platform.requirements}
                       </p>
 
@@ -355,7 +355,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                             <span>{platform.shell}</span>
                             <span>terminal</span>
                           </div>
-                          <pre className="overflow-x-auto p-5 font-mono text-sm leading-[1.6] text-ink">
+                          <pre className="overflow-x-auto p-5 font-mono text-sm leading-relaxed text-ink">
                             <code>{platform.command}</code>
                           </pre>
                         </div>
@@ -363,7 +363,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
 
                       <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
                         <span className="text-xs font-bold uppercase text-ink-muted">What It Automates:</span>
-                        <ul className="list-none text-[0.8125rem] text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                        <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                           {platform.automates.map((item, idx) => (
                             <li key={idx}>{item}</li>
                           ))}
@@ -372,7 +372,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
 
                       <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
                         <span className="text-xs font-bold uppercase text-ink-muted">Next Steps:</span>
-                        <ul className="list-none text-[0.8125rem] text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                        <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                           {platform.nextSteps.map((item, idx) => (
                             <li key={idx}>{item}</li>
                           ))}
@@ -388,7 +388,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
               <span className="text-xs font-bold uppercase text-ink-muted">
                 {step.hasPlatformSelector ? 'After the Setup Wizard Opens:' : 'Notes:'}
               </span>
-              <ul className="list-none text-[0.8125rem] text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+              <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                 {step.notes.map((note, idx) => (
                   <li key={idx}>{note}</li>
                 ))}
@@ -398,7 +398,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
             {step.verify && (
               <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
                 <span className="text-xs font-bold uppercase text-ink-muted">Verify:</span>
-                <ul className="list-none text-[0.8125rem] text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                   <li>{step.verify}</li>
                 </ul>
               </div>

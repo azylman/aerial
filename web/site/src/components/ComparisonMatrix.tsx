@@ -69,13 +69,13 @@ export function ComparisonMatrix() {
   return (
     <div className="flex flex-col gap-0" data-testid="comparison-matrix">
       <div className="mb-6">
-        <div className="mb-2 text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+        <div className="mb-2 text-sm font-bold uppercase tracking-widest text-accent">
           Closing the Loop
         </div>
-        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           Other tools stop halfway. Aerial closes the loop.
         </h2>
-        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
+        <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
           Most setups duct-tape a personal assistant, a coding agent, and a cluster—leaving you to bridge the gaps.
         </p>
       </div>
@@ -90,8 +90,8 @@ export function ComparisonMatrix() {
             data-testid={`comparison-category-${cat.id}`}
           >
             <header className="border-b border-border bg-surface-elevated px-5 pt-5 pb-4 text-center">
-              <h3 className="m-0 text-[1.0625rem] font-bold leading-[1.3] text-ink">{cat.name}</h3>
-              <p className="mt-[0.35rem] mb-0 font-mono text-xs leading-[1.4] text-ink-muted">{cat.examples}</p>
+              <h3 className="m-0 text-base font-bold leading-tight text-ink">{cat.name}</h3>
+              <p className="mt-[0.35rem] mb-0 font-mono text-xs leading-snug text-ink-muted">{cat.examples}</p>
             </header>
 
             <div className="flex flex-1 flex-col">
@@ -111,7 +111,7 @@ export function ComparisonMatrix() {
                     strokeLinejoin="round"
                   />
                 </svg>
-                <p className="m-0 min-w-0 text-sm leading-[1.45] text-ink">
+                <p className="m-0 min-w-0 text-sm leading-normal text-ink">
                   <strong className="font-semibold text-ink">Great at:</strong> {cat.greatAt}
                 </p>
               </div>
@@ -126,7 +126,7 @@ export function ComparisonMatrix() {
                   <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.75" />
                   <path d="M5.5 14.5L14.5 5.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
                 </svg>
-                <p className="m-0 min-w-0 text-sm leading-[1.45] text-ink">
+                <p className="m-0 min-w-0 text-sm leading-normal text-ink">
                   <strong className="font-semibold text-ink">Stops at:</strong> {cat.stopsAt}
                 </p>
               </div>
@@ -135,7 +135,7 @@ export function ComparisonMatrix() {
                 <Badge tone="neutral" size="sm" className="shrink-0">
                   Keep if:
                 </Badge>
-                <span className="min-w-0 text-[0.8125rem] leading-[1.4] text-ink-muted">{cat.keepIf}</span>
+                <span className="min-w-0 text-sm leading-snug text-ink-muted">{cat.keepIf}</span>
               </div>
             </div>
           </Card>
@@ -168,7 +168,7 @@ export function ComparisonMatrix() {
           >
             AERIAL · CLOSED-LOOP
           </Badge>
-          <h3 className="m-0 min-w-0 text-lg font-bold leading-[1.35] text-ink">
+          <h3 className="m-0 min-w-0 text-lg font-bold leading-snug text-ink">
             One self-hosted agent for everyday tasks and your own apps, covering the full software-development lifecycle
           </h3>
         </div>
@@ -184,8 +184,8 @@ export function ComparisonMatrix() {
                   {stage.step}
                 </span>
                 <div className="flex min-w-0 flex-col gap-[0.2rem]">
-                  <div className="text-[0.9375rem] font-bold leading-[1.3] text-ink">{stage.title}</div>
-                  <p className="m-0 text-[0.8125rem] leading-[1.4] text-ink-muted">{stage.detail}</p>
+                  <div className="text-base font-bold leading-tight text-ink">{stage.title}</div>
+                  <p className="m-0 text-sm leading-snug text-ink-muted">{stage.detail}</p>
                 </div>
               </div>
               {idx < AERIAL_LOOP_STAGES.length - 1 && (
@@ -204,7 +204,7 @@ export function ComparisonMatrix() {
         </ol>
 
         <div
-          className="border-t border-ok-border bg-ok-soft px-[1.125rem] py-[0.8rem] text-center font-mono text-[0.8125rem] font-semibold leading-[1.45] text-ok min-[601px]:px-6"
+          className="border-t border-ok-border bg-ok-soft px-[1.125rem] py-[0.8rem] text-center font-mono text-sm font-semibold leading-normal text-ok min-[601px]:px-6"
           data-testid="comparison-aerial-footer"
         >
           Self-hosted on Kubernetes · Crash-safe durable state · Read-only mounts &amp; secret scanning
