@@ -242,7 +242,7 @@ function BuildsUnavailable({ error }: { readonly error: string }) {
     <Banner
       tone="danger"
       role="alert"
-      className="task-idle-card builds-error-card flex-row items-center justify-between max-md:flex-col max-md:items-start max-md:gap-2"
+      className="task-idle-card builds-error-card"
     >
       <div className="flex w-full flex-row items-center justify-between gap-2 max-md:flex-col max-md:items-start">
         <span>Unable to reach Vanadis</span>

@@ -66,7 +66,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           <QueryHighlight text={run.prompt || ''} />
         </div>
         {run.error ? (
-          <Banner tone="danger" icon={null} className="run-error-box mt-1.5">
+          <Banner tone="danger" icon={null} role="group" className="run-error-box mt-1.5">
             <span className="run-error-label mr-1 font-bold">ERROR:</span>{' '}
             <span className="run-error-text">
               <QueryHighlight text={run.error} />

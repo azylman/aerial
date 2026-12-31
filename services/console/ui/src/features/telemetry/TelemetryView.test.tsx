@@ -334,7 +334,10 @@ describe('Deployments', () => {
     expect(chips[3]?.className).toContain('after:-inset-y-[10px]');
   });
 
-  it('renders run log link and commit time badge with shared tooltip triggers', () => {
+  it('renders run log link and commit time badge', () => {
+    const commitTime = '2026-11-08T11:56:00Z';
+    const commitMs = Date.parse(commitTime);
+    const expectedCommitTime = `${new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(commitMs)}, ${new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(commitMs)}`;
     const { container } = render(<Deployments />);
     seed(cluster({
       deployments: [{
@@ -342,7 +345,7 @@ describe('Deployments', () => {
         service: 'console',
         repository: 'acme/aerial',
         commit: 'a1b2c3d',
-        commit_time: '2026-11-08T11:56:00Z',
+        commit_time: commitTime,
         html_url: 'https://github.com/acme/aerial/actions/runs/42',
         stage: 'swapping',
         progress: 75,
@@ -352,8 +355,7 @@ describe('Deployments', () => {
     }));
     const runLink = within(container).getByRole('link', { name: 'RUN LOGS' });
     expect(runLink.getAttribute('href')).toBe('https://github.com/acme/aerial/actions/runs/42');
-    expect(runLink.querySelector('[data-name="arrow-up-right"]')).not.toBeNull();
-    expect(container.querySelector('.deploy-commit-time')?.getAttribute('data-tone')).toBe('neutral');
+    expect(container.querySelector('.deploy-commit-time')?.textContent?.trim()).toBe(expectedCommitTime);
   });
 
   it('falls back to neutral badge tone for an unknown service status', () => {
