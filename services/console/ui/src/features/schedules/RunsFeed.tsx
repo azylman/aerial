@@ -53,7 +53,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           <span className="run-title min-w-0 text-sm font-bold text-ink">
             <QueryHighlight text={run.title || 'Schedule Run'} />
           </span>
-          <span className="run-type-tag rounded-sm border border-glass-hairline bg-surface-elevated px-[5px] py-px text-xs text-ink-muted">
+          <span className="run-type-tag rounded-sm border border-border bg-surface-elevated px-[5px] py-px text-xs text-ink-muted">
             {(run.schedule_type || 'cron').toUpperCase()}
           </span>
         </div>
@@ -66,7 +66,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           <RunAge at={run.started_at} />
         </div>
       </div>
-      <div className="run-prompt-preview rounded-md border border-glass-hairline bg-surface-elevated px-[0.8rem] py-[0.6rem] text-xs leading-normal text-ink">
+      <div className="run-prompt-preview rounded-md border border-border bg-surface-elevated px-[0.8rem] py-[0.6rem] text-xs leading-normal text-ink">
         <div className="run-prompt-text max-h-[80px] overflow-y-auto whitespace-pre-wrap break-words">
           <QueryHighlight text={run.prompt || ''} />
         </div>
@@ -80,7 +80,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
         ) : null}
       </div>
       {thread === null ? null : (
-        <div className="run-card-footer flex items-center justify-between border-t border-glass-hairline pt-2 text-xs text-ink-muted max-md:flex-col max-md:items-start max-md:gap-1">
+        <div className="run-card-footer flex items-center justify-between border-t border-border pt-2 text-xs text-ink-muted max-md:flex-col max-md:items-start max-md:gap-1">
           <span className="run-thread-link font-bold text-accent">THREAD #{thread.slice(0, 8)}</span>
         </div>
       )}

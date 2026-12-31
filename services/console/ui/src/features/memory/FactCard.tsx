@@ -50,7 +50,7 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
       <div className="fact-body max-h-[180px] overflow-y-auto break-words whitespace-pre-wrap text-sm leading-normal text-ink [overflow-wrap:break-word]">
         <Highlight text={fact.fact_text} query={query} />
       </div>
-      <div className="fact-footer flex items-center justify-between border-t border-glass-hairline pt-3 text-xs text-ink-muted tabular-nums">
+      <div className="fact-footer flex items-center justify-between border-t border-border pt-3 text-xs text-ink-muted tabular-nums">
         <span>
           <Glyph name="timer" /> {formatTimeAgo(factAgeTimestamp(fact), now)}
         </span>

@@ -37,7 +37,7 @@ const SECTION_BADGE_BASE =
 
 /** Canonical Tailwind class strings for Telemetry section status badges. */
 export const SECTION_BADGE_CLASS = {
-  neutral: `${SECTION_BADGE_BASE} border-glass-hairline bg-glass-inset text-ink`,
+  neutral: `${SECTION_BADGE_BASE} border-border bg-surface-muted text-ink`,
   live: `${SECTION_BADGE_BASE} border-ok-border bg-ok-soft text-ok`,
   active: `${SECTION_BADGE_BASE} border-accent-border bg-accent-soft text-accent`,
   failed: `${SECTION_BADGE_BASE} border-danger-border bg-danger-soft text-danger`,

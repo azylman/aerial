@@ -171,7 +171,7 @@ export default function EntityGraphView() {
               data-slot="pill-count"
               className={cn(
                 'rounded-lg px-1.5 py-px text-xs tabular-nums',
-                kind === kindFilter ? 'bg-glass-inset text-inherit' : 'bg-surface-muted text-inherit',
+                kind === kindFilter ? 'bg-surface text-inherit' : 'bg-surface-muted text-inherit',
               )}
             >
               {counts[kind]}

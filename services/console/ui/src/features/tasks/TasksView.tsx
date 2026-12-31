@@ -101,8 +101,8 @@ export default function TasksView() {
         <RetryingTurnsKpi />
       </section>
 
-      <section className="active-tasks-section mb-10 border-b border-dashed border-glass-hairline pb-6">
-        <div className="mb-4 flex items-center justify-between border-b border-glass-hairline pb-2">
+      <section className="active-tasks-section mb-10 border-b border-dashed border-border pb-6">
+        <div className="mb-4 flex items-center justify-between border-b border-border pb-2">
           <div className="flex items-center gap-2.5">
             <span className="text-lg">
               <Icon name="bolt" />

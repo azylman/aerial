@@ -31,7 +31,7 @@ const EMPTY_ONE_SHOTS: readonly OneShotSchedule[] = Object.freeze([]);
 const BENTO_CELL_CLASS = 'mb-0 box-border gap-0 motion-reduce:transition-none';
 
 const SECTION_HEADER_CLASS =
-  'section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-glass-hairline pb-2';
+  'section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2';
 
 const SECTION_TITLE_CLASS = 'flex min-w-0 items-center gap-[0.6rem]';
 const SECTION_HEADING_CLASS = 'font-sans text-lg font-bold tracking-wide text-ink';
@@ -467,7 +467,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                     </Accordion.Trigger>
                   </Accordion.Header>
                   <Accordion.Panel className="overflow-visible transition-none">
-                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-md border border-glass-hairline border-l-4 border-l-accent bg-surface-elevated px-[0.85rem] py-[0.65rem]">
+                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-md border border-border border-l-4 border-l-accent bg-surface-elevated px-[0.85rem] py-[0.65rem]">
                       <span className="overview-schedule-prompt-label font-mono text-xs font-bold tracking-wide text-ink-muted">
                         PROMPT DIRECTIVE
                       </span>

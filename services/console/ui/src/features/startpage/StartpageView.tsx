@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, cn, EmptyState, Skeleton, Spinner } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, EmptyState, Skeleton, Spinner } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import {
   isExternalHref,
@@ -68,7 +68,7 @@ export const WeatherStrip = memo(function WeatherStrip() {
 
   if (loading && weather === null) {
     return (
-      <div className="flex items-center gap-2 rounded-full border border-border bg-glass-card px-3 py-1.5 backdrop-blur-md">
+      <div className="flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 backdrop-blur-md">
         <Spinner size="xs" label="Loading weather" />
         <Skeleton variant="line" className="h-3 w-24" />
       </div>
@@ -86,7 +86,7 @@ export const WeatherStrip = memo(function WeatherStrip() {
   return (
     <div
       aria-label="Current weather"
-      className="flex flex-wrap items-center gap-2.5 rounded-full border border-border bg-glass-card px-3.5 py-1.5 text-xs text-ink backdrop-blur-md"
+      className="flex flex-wrap items-center gap-2.5 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs text-ink backdrop-blur-md"
     >
       <span className="inline-flex items-center gap-1.5 font-semibold text-accent">
         <StartpageIcon name="sun" size={14} />
@@ -175,48 +175,47 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
 }) {
   if (bookmarks.length === 0) return null;
   return (
-    <section
-      aria-label="External links"
-      className="rounded-xl border border-glass-hairline bg-glass-card px-3.5 py-2.5 shadow-glass-sm backdrop-blur-md"
-    >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h3 className="m-0 shrink-0 font-sans text-xs font-semibold tracking-wide text-ink-muted uppercase">
-          External links
-        </h3>
-        {bookmarks.map((group) => (
-          <div key={group.name} className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-medium text-ink-muted">{group.name}</span>
-            <ul className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
-              {group.items.map((item) => {
-                const external = isExternalHref(item.href);
-                return (
-                  <li key={`${group.name}-${item.name}-${item.href}`}>
-                    <a
-                      href={item.href}
-                      target={external ? '_blank' : undefined}
-                      rel={external ? 'noopener noreferrer' : undefined}
-                      title={item.description}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-2.5 py-1 text-xs font-medium text-ink no-underline transition-[border-color,color,background-color] duration-150 ease-out hover:border-accent-border hover:text-accent motion-reduce:transition-none"
-                    >
-                      {item.icon !== undefined ? (
-                        <StartpageIcon name={item.icon} size={13} className="shrink-0 text-accent" />
-                      ) : item.abbr !== undefined ? (
-                        <span className="font-mono text-xs font-bold text-accent uppercase">
-                          {item.abbr}
-                        </span>
-                      ) : (
-                        <StartpageIcon name="link" size={13} className="shrink-0 text-accent" />
-                      )}
-                      <span>{item.name}</span>
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </div>
-    </section>
+    <Card padding="none">
+      <section aria-label="External links" className="px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h3 className="m-0 shrink-0 font-sans text-xs font-semibold tracking-wide text-ink-muted uppercase">
+            External links
+          </h3>
+          {bookmarks.map((group) => (
+            <div key={group.name} className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-medium text-ink-muted">{group.name}</span>
+              <ul className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
+                {group.items.map((item) => {
+                  const external = isExternalHref(item.href);
+                  return (
+                    <li key={`${group.name}-${item.name}-${item.href}`}>
+                      <a
+                        href={item.href}
+                        target={external ? '_blank' : undefined}
+                        rel={external ? 'noopener noreferrer' : undefined}
+                        title={item.description}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-2.5 py-1 text-xs font-medium text-ink no-underline transition-[border-color,color,background-color] duration-150 ease-out hover:border-accent-border hover:text-accent motion-reduce:transition-none"
+                      >
+                        {item.icon !== undefined ? (
+                          <StartpageIcon name={item.icon} size={13} className="shrink-0 text-accent" />
+                        ) : item.abbr !== undefined ? (
+                          <span className="font-mono text-xs font-bold text-accent uppercase">
+                            {item.abbr}
+                          </span>
+                        ) : (
+                          <StartpageIcon name="link" size={13} className="shrink-0 text-accent" />
+                        )}
+                        <span>{item.name}</span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </section>
+    </Card>
   );
 });
 

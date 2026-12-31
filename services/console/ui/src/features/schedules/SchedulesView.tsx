@@ -186,7 +186,7 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
           <span
             className={cn(
               'rounded-lg px-1.5 py-px text-xs tabular-nums',
-              pill.id === filter ? 'bg-glass-inset text-inherit' : 'bg-surface-muted text-inherit',
+              pill.id === filter ? 'bg-surface text-inherit' : 'bg-surface-muted text-inherit',
             )}
           >
             {counts[pill.id]}
@@ -226,7 +226,7 @@ function SchedulesSkeleton() {
     <div
       key={i}
       aria-busy="true"
-      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-glass-hairline bg-glass-card p-5 backdrop-blur-md after:absolute after:inset-0 after:-translate-x-full after:bg-gradient-to-r after:from-transparent after:via-glass-inset after:to-transparent after:content-['']"
+      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-border bg-surface p-5 backdrop-blur-md after:absolute after:inset-0 after:-translate-x-full after:bg-gradient-to-r after:from-transparent after:via-surface-muted after:to-transparent after:content-['']"
     >
       <Skeleton variant="line" className="h-[18px] w-[40%]" />
       <Skeleton variant="block" className="my-3 h-[60px] w-full" />
@@ -239,7 +239,7 @@ function SchedulesError({ message, onRetry }: { readonly message: string; readon
   return (
     <div
       role="alert"
-      className="col-span-full rounded-xl border border-danger bg-danger-soft px-6 py-10 text-center shadow-glass-sm"
+      className="col-span-full rounded-xl border border-danger bg-danger-soft px-6 py-10 text-center shadow-sm"
     >
       <h3 className="mb-2 font-sans text-xl tracking-wide text-danger">
         <Glyph name="bolt" /> Unable to reach scheduler
@@ -471,7 +471,7 @@ export default function SchedulesView() {
 
       {showsGrid(filter) ? (
         <section className="schedules-grid-section mb-10">
-          <div className="mb-4 flex items-center justify-between border-b border-glass-hairline pb-2">
+          <div className="mb-4 flex items-center justify-between border-b border-border pb-2">
             <SectionTitle icon="alarm" title="Active Scheduled Routines" />
             <ActiveBadge />
           </div>
@@ -481,7 +481,7 @@ export default function SchedulesView() {
 
       {showsRuns(filter) ? (
         <section className="runs-feed-section mb-10">
-          <div className="mb-4 flex items-center justify-between border-b border-glass-hairline pb-2">
+          <div className="mb-4 flex items-center justify-between border-b border-border pb-2">
             <SectionTitle icon="clipboard" title="Execution Run Audit Log" />
             <Badge
               tone="neutral"

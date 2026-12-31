@@ -135,12 +135,14 @@ function NativeWidgetBody({
       )}
     >
       {rows.map((row, idx) => (
-        <div key={`${row.label}-${idx}`} className="flex min-w-0 flex-col gap-0.5 rounded-md bg-glass-inset px-2 py-1.5">
-          <dt className="truncate text-xs font-medium text-ink-muted">{row.label}</dt>
-          <dd className={`truncate font-mono font-semibold tabular-nums ${rowValueClass(row.tone)}`}>
-            {row.value === '' ? '—' : row.value}
-          </dd>
-        </div>
+        <Card key={`${row.label}-${idx}`} variant="inset" size="sm" padding="none">
+          <div className="flex min-w-0 flex-col gap-0.5 px-2 py-1.5">
+            <dt className="truncate text-xs font-medium text-ink-muted">{row.label}</dt>
+            <dd className={`truncate font-mono font-semibold tabular-nums ${rowValueClass(row.tone)}`}>
+              {row.value === '' ? '—' : row.value}
+            </dd>
+          </div>
+        </Card>
       ))}
     </dl>
   );

@@ -17,7 +17,7 @@ import { linkableThread } from './model';
 
 function PromptBox({ text }: { readonly text: string }) {
   return (
-    <div className="schedule-prompt-wrap rounded-lg border border-glass-hairline bg-surface-elevated p-3">
+    <div className="schedule-prompt-wrap rounded-lg border border-border bg-surface-elevated p-3">
       <div className="schedule-prompt-header mb-[0.4rem] flex items-center justify-between">
         <span className="prompt-lbl text-xs font-bold tracking-wide text-ink-muted">
           PROMPT DIRECTIVE
@@ -72,13 +72,13 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
       <div className="schedule-meta-bar flex flex-wrap gap-2.5 text-xs text-ink-muted">
         <span className="schedule-meta-item">
           <strong>CRON:</strong>{' '}
-          <code className="rounded-sm border border-glass-hairline bg-surface-elevated px-[5px] py-px text-ink">
+          <code className="rounded-sm border border-border bg-surface-elevated px-[5px] py-px text-ink">
             {cron.cron_expr}
           </code>
         </span>
       </div>
       <PromptBox text={cron.prompt || ''} />
-      <div className="schedule-card-footer flex items-center justify-between border-t border-glass-hairline pt-[0.6rem] text-xs text-ink-muted [&>*]:min-w-0">
+      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-[0.6rem] text-xs text-ink-muted [&>*]:min-w-0">
         <span>NEXT: {formatTimestamp(cron.next_run_at)}</span>
       </div>
     </Card>
@@ -87,7 +87,7 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
 
 function ThreadRef({ threadId }: { readonly threadId: string }) {
   const linkable = linkableThread(threadId);
-  const codeClass = 'rounded-sm border border-glass-hairline bg-surface-elevated px-[5px] py-px';
+  const codeClass = 'rounded-sm border border-border bg-surface-elevated px-[5px] py-px';
   if (linkable === null) return <code className={`${codeClass} text-ink`}>{threadId}</code>;
   return <code className={`schedule-thread-link ${codeClass} font-bold text-accent`}>#{linkable.slice(0, 8)}</code>;
 }
@@ -121,7 +121,7 @@ export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly one
         </span>
       </div>
       <PromptBox text={oneShot.prompt || ''} />
-      <div className="schedule-card-footer flex items-center justify-between border-t border-glass-hairline pt-[0.6rem] text-xs text-ink-muted [&>*]:min-w-0">
+      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-[0.6rem] text-xs text-ink-muted [&>*]:min-w-0">
         <span>RUN AT: {formatTimestamp(oneShot.run_at)}</span>
       </div>
     </Card>
