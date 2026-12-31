@@ -4,9 +4,6 @@ import {
   Banner,
   Button,
   Card,
-  CardBody,
-  CardFooter,
-  CardHeader,
   Icon,
   IconBadge,
   Skeleton,
@@ -187,21 +184,21 @@ export function IndexView() {
               render={<a href="/preview/storybook/" />}
               className="group"
             >
-              <CardHeader>
+              <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
                 <span className="min-w-0 truncate text-base font-semibold text-ink">Component Library</span>
                 <Badge tone="accent" size="sm">
                   Storybook
                 </Badge>
-              </CardHeader>
-              <CardBody>
+              </div>
+              <div className="min-w-0 flex-1">
                 <p className="font-mono text-xs text-info">/preview/storybook/</p>
-              </CardBody>
-              <CardFooter className="justify-between">
+              </div>
+              <footer className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-3">
                 <span className="text-xs text-ink-muted">@aerial/ui primitives &amp; stories</span>
                 <Badge tone="neutral" size="sm">
                   Built-in
                 </Badge>
-              </CardFooter>
+              </footer>
             </Card>
           ) : null}
 
@@ -217,20 +214,20 @@ export function IndexView() {
                     render={<a href={item.url} />}
                     className="group h-full"
                   >
-                    <CardHeader>
+                    <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
                       <span className="min-w-0 truncate text-sm font-semibold text-ink">{item.title}</span>
-                    </CardHeader>
-                    <CardBody>
+                    </div>
+                    <div className="min-w-0 flex-1">
                       <p className="truncate font-mono text-xs text-info">{item.slug}</p>
-                    </CardBody>
-                    <CardFooter className="justify-between">
+                    </div>
+                    <footer className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-3">
                       <Badge tone="neutral" size="sm">
                         {age || 'unknown'}
                       </Badge>
                       <Badge tone={remaining.expired ? 'danger' : 'info'} size="sm">
                         {remaining.label || 'active'}
                       </Badge>
-                    </CardFooter>
+                    </footer>
                   </Card>
                 );
               })}

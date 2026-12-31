@@ -1,4 +1,4 @@
-import { Banner, Card, CardBody, CardHeader, cn, Link, Skeleton, Spinner, StatusDot } from '@aerial/ui';
+import { Banner, Card, cn, Link, Skeleton, Spinner, StatusDot } from '@aerial/ui';
 import { memo } from 'react';
 import {
   isExternalHref,
@@ -250,15 +250,16 @@ export const ServiceCard = memo(function ServiceCard({
       data-layout="widget"
       className="group h-full"
     >
+      <div
+        className={cn(
+          'flex min-w-0 items-center justify-between gap-2 font-semibold text-ink',
+          hasBody && 'border-b border-border pb-3',
+        )}
+      >
+        {headerContent}
+      </div>
       {hasBody ? (
-        <CardHeader>{headerContent}</CardHeader>
-      ) : (
-        <div className="flex min-w-0 items-center justify-between gap-2 font-semibold text-ink">
-          {headerContent}
-        </div>
-      )}
-      {hasBody ? (
-        <CardBody className="flex flex-col gap-2.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
           {card.description !== undefined ? (
             <p className="m-0 text-xs leading-5 text-ink-muted">{card.description}</p>
           ) : null}
@@ -269,7 +270,7 @@ export const ServiceCard = memo(function ServiceCard({
               <NativeWidgetBody widget={widget} loading={widgetsLoading} featured={featured} />
             )
           ) : null}
-        </CardBody>
+        </div>
       ) : null}
     </Card>
   );

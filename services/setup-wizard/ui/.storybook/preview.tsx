@@ -1,4 +1,4 @@
-import { PortalContainerProvider } from '@aerial/ui';
+import { PortalContainerProvider } from '@aerial/ui/portal-container';
 import type { Preview } from '@storybook/react-vite';
 import { useState, type ReactNode } from 'react';
 import { themes } from 'storybook/theming';

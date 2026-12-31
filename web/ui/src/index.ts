@@ -1,11 +1,5 @@
 export { cn } from './lib/cn';
 export {
-  PortalContainerProvider,
-  type PortalContainer,
-  type PortalContainerProviderProps,
-} from './lib/PortalContainer';
-export { useCopyToClipboard, type CopyToClipboardResult } from './lib/useCopyToClipboard';
-export {
   MERMAID_FONT,
   MERMAID_SANITIZE_CONFIG,
   renderMermaidSvg,
@@ -27,11 +21,6 @@ export {
   type ButtonVariant,
 } from './components/Button/Button';
 export {
-  Avatar,
-  type AvatarProps,
-  type AvatarSize,
-} from './components/Avatar/Avatar';
-export {
   Badge,
   type BadgeProps,
   type BadgeSize,
@@ -45,12 +34,6 @@ export {
 } from './components/Banner/Banner';
 export {
   Card,
-  CardBody,
-  CardFooter,
-  CardHeader,
-  type CardBodyProps,
-  type CardFooterProps,
-  type CardHeaderProps,
   type CardPadding,
   type CardProps,
   type CardTone,

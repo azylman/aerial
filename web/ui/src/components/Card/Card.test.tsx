@@ -3,9 +3,6 @@ import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   Card,
-  CardBody,
-  CardFooter,
-  CardHeader,
   type CardPadding,
   type CardTone,
 } from './Card';
@@ -85,30 +82,16 @@ describe('Card', () => {
     expect(card.className).toContain(paddingClasses);
   });
 
-  it('forwards className and refs to Card and sub-parts', () => {
+  it('forwards className and ref to Card', () => {
     const cardRef = createRef<HTMLDivElement>();
-    const headerRef = createRef<HTMLDivElement>();
-    const bodyRef = createRef<HTMLDivElement>();
-    const footerRef = createRef<HTMLDivElement>();
 
     render(
       <Card ref={cardRef} variant="default" className="c-root">
-        <CardHeader ref={headerRef} className="c-head">
-          Header
-        </CardHeader>
-        <CardBody ref={bodyRef} className="c-body">
-          Body
-        </CardBody>
-        <CardFooter ref={footerRef} className="c-foot">
-          Footer
-        </CardFooter>
+        Content
       </Card>,
     );
 
     expect(cardRef.current?.className).toContain('c-root');
-    expect(headerRef.current?.className).toContain('c-head');
-    expect(bodyRef.current?.className).toContain('c-body');
-    expect(footerRef.current?.className).toContain('c-foot');
   });
 
   it('supports polymorphic render prop for native buttons, links, and generic elements', () => {

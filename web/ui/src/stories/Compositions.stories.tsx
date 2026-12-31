@@ -7,9 +7,6 @@ import {
   Banner,
   Button,
   Card,
-  CardBody,
-  CardFooter,
-  CardHeader,
   Dialog,
   Drawer,
   Field,
@@ -95,13 +92,13 @@ function SettingsPanelPreview() {
 
           <Tabs.Panel value="general" className="mt-4 flex flex-col gap-5">
             <Card>
-              <CardHeader>
+              <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
                 <span>Runtime Defaults</span>
                 <Badge tone="neutral" size="sm">
                   Core
                 </Badge>
-              </CardHeader>
-              <CardBody className="flex flex-col gap-5">
+              </div>
+              <div className="flex min-w-0 flex-1 flex-col gap-5">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field.Root>
                     <Field.Label>Cluster display name</Field.Label>
@@ -193,8 +190,8 @@ function SettingsPanelPreview() {
                     </Accordion.Panel>
                   </Accordion.Item>
                 </Accordion.Root>
-              </CardBody>
-              <CardFooter className="justify-between">
+              </div>
+              <footer className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-3">
                 <AlertDialog.Root>
                   <AlertDialog.Trigger render={<Button variant="danger" size="sm">Reset defaults</Button>} />
                   <AlertDialog.Portal>
@@ -225,13 +222,13 @@ function SettingsPanelPreview() {
                     Save changes
                   </Button>
                 </div>
-              </CardFooter>
+              </footer>
             </Card>
           </Tabs.Panel>
 
           <Tabs.Panel value="alerts" className="mt-4">
             <Card>
-              <CardBody>
+              <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-2.5 px-3 py-2.5 text-left text-xs text-ink-muted">
                   <span aria-hidden="true" className="inline-flex shrink-0">
                     {EMPTY_ALERTS_ICON}
@@ -243,14 +240,14 @@ function SettingsPanelPreview() {
                     </p>
                   </div>
                 </div>
-              </CardBody>
+              </div>
             </Card>
           </Tabs.Panel>
 
           <Tabs.Panel value="security" className="mt-4">
             <Card>
-              <CardHeader>Webhook Signing Secret</CardHeader>
-              <CardBody className="max-w-md space-y-3">
+              <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">Webhook Signing Secret</div>
+              <div className="min-w-0 max-w-md flex-1 space-y-3">
                 <PasswordField.Root>
                   <PasswordField.Group>
                     <PasswordField.Input aria-label="Webhook secret" defaultValue="whsec_example_9f2a1b" />
@@ -260,7 +257,7 @@ function SettingsPanelPreview() {
                 <p className="text-xs text-ink-muted">
                   Stored encrypted at rest and never exposed in client bundles.
                 </p>
-              </CardBody>
+              </div>
             </Card>
           </Tabs.Panel>
         </Tabs.Root>
@@ -349,66 +346,66 @@ export const OperationsDashboard: Story = {
       <main className="mx-auto flex max-w-6xl flex-col gap-6 px-6 py-6">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <Card>
-            <CardHeader>
+            <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
               <span>CPU Utilization</span>
               <Badge tone="ok" size="sm">
                 Nominal
               </Badge>
-            </CardHeader>
-            <CardBody className="space-y-3">
+            </div>
+            <div className="min-w-0 flex-1 space-y-3">
               <div className="text-2xl font-semibold tabular-nums text-ink">24.6%</div>
               <Progress.Root value={25} size="sm" tone="ok" aria-label="CPU utilization">
                 <Progress.Track>
                   <Progress.Indicator />
                 </Progress.Track>
               </Progress.Root>
-            </CardBody>
+            </div>
           </Card>
 
           <Card>
-            <CardHeader>
+            <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
               <span>Memory Allocation</span>
               <Badge tone="warn" size="sm">
                 Warm
               </Badge>
-            </CardHeader>
-            <CardBody className="space-y-3">
+            </div>
+            <div className="min-w-0 flex-1 space-y-3">
               <div className="text-2xl font-semibold tabular-nums text-ink">71.2%</div>
               <Progress.Root value={71} size="sm" tone="warn" aria-label="Memory allocation">
                 <Progress.Track>
                   <Progress.Indicator />
                 </Progress.Track>
               </Progress.Root>
-            </CardBody>
+            </div>
           </Card>
 
           <Card>
-            <CardHeader>
+            <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
               <span>Pending Rollouts</span>
               <Badge tone="info" size="sm">
                 Active
               </Badge>
-            </CardHeader>
-            <CardBody className="space-y-3">
+            </div>
+            <div className="min-w-0 flex-1 space-y-3">
               <div className="text-2xl font-semibold tabular-nums text-ink">2 / 3</div>
               <Progress.Root value={67} size="sm" tone="accent" aria-label="Pending rollouts">
                 <Progress.Track>
                   <Progress.Indicator />
                 </Progress.Track>
               </Progress.Root>
-            </CardBody>
+            </div>
           </Card>
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <Card className="lg:col-span-2">
-            <CardHeader>
+            <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
               <span>Workload Health</span>
               <Badge tone="neutral" size="sm">
                 Core Services
               </Badge>
-            </CardHeader>
-            <CardBody>
+            </div>
+            <div className="min-w-0 flex-1">
               <Accordion.Root defaultValue={['ingress']}>
                 <Accordion.Item value="ingress">
                   <Accordion.Header>
@@ -435,7 +432,7 @@ export const OperationsDashboard: Story = {
                   </Accordion.Panel>
                 </Accordion.Item>
               </Accordion.Root>
-            </CardBody>
+            </div>
           </Card>
 
           <div className="flex flex-col gap-4">
@@ -451,17 +448,17 @@ export const OperationsDashboard: Story = {
               </div>
             </div>
             <Card>
-              <CardHeader>
+              <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
                 <span>Live Log Stream</span>
                 <Badge tone="accent" size="sm">
                   Loading
                 </Badge>
-              </CardHeader>
-              <CardBody className="space-y-2.5">
+              </div>
+              <div className="min-w-0 flex-1 space-y-2.5">
                 <Skeleton variant="line" className="w-3/4" />
                 <Skeleton variant="line" className="w-full" />
                 <Skeleton variant="line" className="w-2/3" />
-              </CardBody>
+              </div>
             </Card>
           </div>
         </div>

@@ -14,7 +14,7 @@ const meta: Meta<typeof Toggle> = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['segmented', 'ghost', 'media'],
+      options: ['segmented', 'media'],
     },
     size: {
       control: 'select',
@@ -73,14 +73,6 @@ export const Groups: Story = {
           <Toggle value="day">1D</Toggle>
           <Toggle value="week">1W</Toggle>
           <Toggle value="month">1M</Toggle>
-        </ToggleGroup>
-      </div>
-      <div className="space-y-2">
-        <p className="text-xs font-medium text-ink-muted">Ghost legend filters</p>
-        <ToggleGroup aria-label="Series filters" variant="ghost" size="sm" multiple defaultValue={['cpu']}>
-          <Toggle value="cpu">CPU</Toggle>
-          <Toggle value="mem">Memory</Toggle>
-          <Toggle value="disk">Disk</Toggle>
         </ToggleGroup>
       </div>
       <div className="space-y-2 rounded-xl bg-media-stage p-4">

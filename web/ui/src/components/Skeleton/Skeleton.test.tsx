@@ -53,15 +53,15 @@ describe('Skeleton', () => {
 
   it('forwards className to the placeholder when a single skeleton has a label', () => {
     const { container } = render(
-      <Skeleton variant="circle" className="size-6" label="Loading avatar" />,
+      <Skeleton variant="block" className="h-6" label="Loading preview" />,
     );
     const status = screen.getByRole('status');
     expect(status.getAttribute('aria-busy')).toBe('true');
     expect(status.getAttribute('data-count')).toBeNull();
-    expect(status.className).not.toContain('size-6');
+    expect(status.className).not.toContain('h-6');
     const item = container.querySelector('[data-slot="skeleton-item"]');
-    expect(item?.className).toContain('size-6');
-    expect(screen.getByText('Loading avatar').className).toContain('sr-only');
+    expect(item?.className).toContain('h-6');
+    expect(screen.getByText('Loading preview').className).toContain('sr-only');
   });
 
   it('supports explicit role override without label', () => {

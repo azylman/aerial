@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Card, CardBody } from '../Card/Card';
+import { Card } from '../Card/Card';
 import { Skeleton } from './Skeleton';
 
 const meta: Meta<typeof Skeleton> = {
@@ -12,7 +12,7 @@ const meta: Meta<typeof Skeleton> = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['line', 'block', 'circle'],
+      options: ['line', 'block'],
     },
     count: {
       control: { type: 'number', min: 1, max: 6 },
@@ -43,15 +43,10 @@ export const Block: Story = {
 export const CardComposition: Story = {
   render: () => (
     <Card className="max-w-sm">
-      <CardBody className="flex flex-col gap-4">
-        <div className="flex items-center gap-3">
-          <Skeleton variant="circle" />
-          <div className="flex-1">
-            <Skeleton variant="line" count={2} />
-          </div>
-        </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        <Skeleton variant="line" count={2} />
         <Skeleton variant="block" label="Loading card body" />
-      </CardBody>
+      </div>
     </Card>
   ),
 };

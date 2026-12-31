@@ -48,7 +48,7 @@ describe('ToggleGroup', () => {
         className="custom-group"
       >
         <Toggle value="grid">Grid</Toggle>
-        <Toggle value="list" size="sm" variant="ghost">
+        <Toggle value="list" size="sm" variant="media">
           List
         </Toggle>
       </ToggleGroup>,
@@ -64,7 +64,7 @@ describe('ToggleGroup', () => {
     expect(grid.getAttribute('data-variant')).toBe('segmented');
     expect(grid.getAttribute('data-size')).toBe('md');
     expect(grid.getAttribute('aria-pressed')).toBe('true');
-    expect(list.getAttribute('data-variant')).toBe('ghost');
+    expect(list.getAttribute('data-variant')).toBe('media');
     expect(list.getAttribute('data-size')).toBe('sm');
     expect(list.getAttribute('aria-pressed')).toBe('false');
 
@@ -129,14 +129,14 @@ describe('ToggleGroup', () => {
           <Toggle value="top">Top</Toggle>
         </ToggleGroup>
         <ToggleGroup
-          aria-label="Series filters"
-          variant="ghost"
+          aria-label="Stream controls"
+          variant="media"
           size="sm"
           multiple
-          defaultValue={['cpu']}
+          defaultValue={['audio']}
         >
-          <Toggle value="cpu">CPU</Toggle>
-          <Toggle value="mem">Memory</Toggle>
+          <Toggle value="audio">Audio</Toggle>
+          <Toggle value="live">Live</Toggle>
         </ToggleGroup>
       </>,
     );
@@ -172,14 +172,13 @@ describe('ToggleGroup', () => {
     expect(standalone.className).toContain('after:min-h-12');
     expect(standalone.className).toContain('after:min-w-12');
 
-    const ghostGroup = screen.getByRole('group', { name: 'Series filters' });
-    expect(ghostGroup.getAttribute('data-variant')).toBe('ghost');
-    expect(ghostGroup.getAttribute('data-touch-target')).toBeNull();
+    const mediaGroup = screen.getByRole('group', { name: 'Stream controls' });
+    expect(mediaGroup.getAttribute('data-variant')).toBe('media');
+    expect(mediaGroup.getAttribute('data-touch-target')).toBeNull();
 
-    const cpu = screen.getByRole('button', { name: 'CPU' });
-    expect(cpu.getAttribute('data-variant')).toBe('ghost');
-    expect(cpu.className).toContain('opacity-50');
-    expect(cpu.className).toContain('data-[pressed]:opacity-100');
-    expect(cpu.className).toContain('data-[pressed]:data-[disabled]:opacity-50');
+    const audio = screen.getByRole('button', { name: 'Audio' });
+    expect(audio.getAttribute('data-variant')).toBe('media');
+    expect(audio.className).toContain('rounded-full');
+    expect(audio.className).toContain('data-[pressed]:bg-accent-solid');
   });
 });

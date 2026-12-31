@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { Preview } from '@storybook/react-vite';
 import { themes } from 'storybook/theming';
-import { PortalContainerProvider } from '../src';
+import { PortalContainerProvider } from '../src/lib/PortalContainer';
 import './preview.css';
 
 type ThemeMode = 'dark' | 'light' | 'both';

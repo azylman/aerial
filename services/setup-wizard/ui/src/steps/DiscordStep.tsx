@@ -1,5 +1,4 @@
 import {
-  Avatar,
   Badge,
   Banner,
   Button,
@@ -96,6 +95,7 @@ export default function DiscordStep() {
   const [channelsLoading, setChannelsLoading] = useState(false);
   const [channelsLoaded, setChannelsLoaded] = useState(false);
   const [channelsNonce, setChannelsNonce] = useState(0);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const verifySeqRef = useRef(0);
   const verifyingRef = useRef(false);
   const recheckSeqRef = useRef(0);
@@ -814,16 +814,17 @@ export default function DiscordStep() {
               {activeBot ? (
                 <Banner tone="ok" role="status" icon={null}>
                   <div className="flex min-w-0 items-center gap-2.5">
-                    {activeBot.avatar_url ? (
-                      <Avatar
+                    {activeBot.avatar_url && failedAvatarUrl !== activeBot.avatar_url ? (
+                      <img
                         src={activeBot.avatar_url}
                         alt={`${activeBot.username} avatar`}
-                        size="sm"
+                        className="size-8 shrink-0 rounded-full border border-border object-cover"
+                        onError={() => setFailedAvatarUrl(activeBot.avatar_url ?? null)}
                       />
                     ) : (
-                      <span className="inline-flex shrink-0 items-center text-ok" aria-hidden="true">
+                      <IconBadge size="sm" tone="ok" aria-hidden="true">
                         {STRIP_CHECK_ICON}
-                      </span>
+                      </IconBadge>
                     )}
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-ok">
