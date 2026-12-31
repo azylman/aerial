@@ -84,4 +84,29 @@ describe('RadioGroup', () => {
     expect(starter.className).toContain('radio-checked');
     expect(starter.querySelector('.ind-checked')?.textContent).toBe('Selected');
   });
+
+  it('omits default circular dot classes when given a custom render element', () => {
+    render(
+      <RadioGroup aria-label="Layout" defaultValue="grid">
+        <Radio.Root value="grid" className="custom-card" render={<div />}>
+          <span>Grid view</span>
+          <Radio.Indicator />
+        </Radio.Root>
+        <Radio.Root value="list" className="custom-card" render={<div />}>
+          <span>List view</span>
+          <Radio.Indicator />
+        </Radio.Root>
+      </RadioGroup>,
+    );
+
+    const grid = screen.getByRole('radio', { name: 'Grid view' });
+    const list = screen.getByRole('radio', { name: 'List view' });
+    expect(grid.className).toContain('custom-card');
+    expect(grid.className).not.toContain('size-4.5');
+    expect(grid.className).not.toContain('rounded-full');
+
+    fireEvent.click(screen.getByText('List view'));
+    expect(list.getAttribute('aria-checked')).toBe('true');
+    expect(grid.getAttribute('aria-checked')).toBe('false');
+  });
 });

@@ -117,6 +117,45 @@ describe('EnginesStep', () => {
     expect(useWizardStore.getState().currentStep).toBe(3);
   });
 
+  it('selects an engine when clicking card body text and supports radio keyboard navigation', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify(SAMPLE_ENGINES), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<EnginesStep />);
+    await waitFor(() => {
+      expect(screen.getByText('Antigravity')).toBeTruthy();
+    });
+
+    const claudeRadio = screen.getByRole('radio', { name: /Claude Code/i });
+    const agyRadio = screen.getByRole('radio', { name: /Antigravity/i });
+    expect(claudeRadio.getAttribute('aria-checked')).toBe('true');
+    expect(claudeRadio.getAttribute('data-selected')).toBe('true');
+    expect(agyRadio.getAttribute('aria-checked')).toBe('false');
+
+    // Click the engine name text inside the card body (not just the radio indicator circle).
+    fireEvent.click(screen.getByText('Antigravity'));
+    expect(agyRadio.getAttribute('aria-checked')).toBe('true');
+    expect(agyRadio.getAttribute('data-selected')).toBe('true');
+    expect(agyRadio.getAttribute('data-tone')).toBe('accent');
+    expect(claudeRadio.getAttribute('aria-checked')).toBe('false');
+    expect(claudeRadio.getAttribute('data-selected')).toBeNull();
+
+    // Keyboard arrow navigation within RadioGroup moves focus and updates selection.
+    agyRadio.focus();
+    await act(async () => {
+      fireEvent.keyDown(agyRadio, { key: 'ArrowRight' });
+      await Promise.resolve();
+    });
+    expect(claudeRadio.getAttribute('aria-checked')).toBe('true');
+    expect(claudeRadio.getAttribute('data-selected')).toBe('true');
+    expect(document.activeElement).toBe(claudeRadio);
+  });
+
   it('disables Continue until at least one engine is configured or a manual credential is typed', async () => {
     useWizardStore.setState({
       status: { mode: 'first_boot', configured_keys: {} },

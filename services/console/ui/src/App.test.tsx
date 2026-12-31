@@ -41,6 +41,7 @@ vi.mock('./features/builds/BuildsView', (orig) => countingView('builds', orig));
 vi.mock('./features/docket/DocketView', (orig) => countingView('docket', orig));
 
 const desktopTabs = () => within(screen.getByRole('navigation', { name: 'Command Center Views' }));
+const viewPanels = () => screen.getAllByRole('region').filter((el) => el.classList.contains('view-panel'));
 
 const BODIES: Readonly<Record<string, unknown>> = {
   '/console/api/status': {
@@ -107,7 +108,7 @@ describe('App', () => {
     render(<App />);
     await flush();
 
-    const panels = screen.getAllByRole('tabpanel');
+    const panels = viewPanels();
     expect(panels.map((p) => p.id)).toEqual([wantPanel]);
     expect(window.location.hash).toBe(wantHash);
     expect(count('/console/api/status')).toBe(wantStatus);
@@ -130,7 +131,7 @@ describe('App', () => {
     expect(rail?.contains(desktopList)).toBe(true);
     expect(header?.contains(mobileList)).toBe(false);
     expect(rail?.contains(mobileList)).toBe(false);
-    expect(main?.querySelector('[role="tabpanel"]')?.id).toBe('telemetry-view');
+    expect(main?.querySelector('section.view-panel[aria-labelledby]')?.id).toBe('telemetry-view');
   });
 
   it('records upstream failures per resource and keeps the shell up', async () => {
@@ -170,7 +171,7 @@ describe('App', () => {
     await act(async () => desktopTabs().getByRole('button', { name: /Schedules/ }).click());
     await flush();
     expect(window.location.hash).toBe('#schedules');
-    expect(screen.getAllByRole('tabpanel').map((p) => p.id)).toEqual(['schedules-view']);
+    expect(viewPanels().map((p) => p.id)).toEqual(['schedules-view']);
 
     await act(async () => vi.advanceTimersByTime(20_000));
     expect(count('/console/api/status')).toBe(2);
@@ -196,7 +197,7 @@ describe('App', () => {
     await flush();
     // Every view is now evaluated: switching tabs renders synchronously with no fallback.
     await act(async () => desktopTabs().getByRole('button', { name: /Memory/ }).click());
-    expect(screen.getAllByRole('tabpanel').map((p) => p.id)).toEqual(['memory-view']);
+    expect(viewPanels().map((p) => p.id)).toEqual(['memory-view']);
     unmount();
   });
 });
@@ -223,7 +224,7 @@ describe('first commit', () => {
       await freshBoot.VIEW_LOADERS[tab]();
       render(<fresh.App />);
       // No flush: a suspended first commit would show the null Suspense fallback (no panel) here.
-      expect(screen.getAllByRole('tabpanel').map((p) => p.id)).toEqual([`${tab}-view`]);
+      expect(viewPanels().map((p) => p.id)).toEqual([`${tab}-view`]);
     },
   );
 });
@@ -234,7 +235,7 @@ type Shown = readonly [selectedTab: string | undefined, visiblePanel: string | u
 function shown(): Shown {
   return [
     document.querySelector('nav[aria-label="Command Center Views"] [aria-current="page"]')?.id.replace(/^tab-|-btn$/g, ''),
-    document.querySelector('[role="tabpanel"].active')?.id.replace(/-view$/, ''),
+    document.querySelector('section.view-panel.active')?.id.replace(/-view$/, ''),
   ];
 }
 
@@ -306,7 +307,7 @@ describe('tab switch commits', () => {
     }
     await flush();
     expect(commits).toEqual(want);
-    expect(screen.getAllByRole('tabpanel').map((p) => p.id)).toEqual([`${clicks.at(-1)}-view`]);
+    expect(viewPanels().map((p) => p.id)).toEqual([`${clicks.at(-1)}-view`]);
   });
 });
 
@@ -444,12 +445,12 @@ describe('visited views stay mounted', () => {
     for (const hash of walk) await goTo(hash);
 
     expect(Object.fromEntries(viewMounts)).toEqual(wantMounts);
-    const panels = [...document.querySelectorAll<HTMLElement>('[role="tabpanel"]')];
+    const panels = [...document.querySelectorAll<HTMLElement>('section.view-panel')];
     expect(panels.map((p) => p.id)).toEqual(wantPanels);
     expect(panels.filter((p) => p.classList.contains('active')).map((p) => p.id)).toEqual([wantVisible]);
     expect(panels.filter((p) => p.getAttribute('aria-hidden') !== 'true').map((p) => p.id)).toEqual([wantVisible]);
-    // Hidden panels are out of the accessibility tree; only the active one is a reachable tabpanel.
-    expect(screen.getAllByRole('tabpanel').map((p) => p.id)).toEqual([wantVisible]);
+    // Hidden panels are out of the accessibility tree; only the active one is a reachable region.
+    expect(viewPanels().map((p) => p.id)).toEqual([wantVisible]);
     expect(panels.map((p) => p.getAttribute('aria-labelledby'))).toEqual(
       wantPanels.map((id) => `tab-${id.replace('-view', '')}-btn`),
     );

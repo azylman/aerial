@@ -81,21 +81,20 @@ function ViewPanel({ tab, visible }: { readonly tab: TabId; readonly visible: bo
   // A hidden panel stays laid out (content-visibility: hidden in base.css), so revealing it skips
   // a full re-layout; its polling and live clocks idle on the TabActiveContext signal instead.
   return (
-    <div
+    <section
       id={tabPanelId(tab)}
       className={
         visible
           ? 'view-panel active mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-5 py-4 max-md:px-3.5 max-md:py-3 max-md:pb-20 [animation:panelFadeIn_0.2s_ease-out] motion-reduce:animate-none'
           : 'view-panel pointer-events-none absolute inset-x-0 top-0 mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-5 py-4 [content-visibility:hidden] animate-none max-md:px-3.5 max-md:py-3 max-md:pb-20'
       }
-      role="tabpanel"
       aria-labelledby={tabButtonId(tab)}
       aria-hidden={visible ? undefined : true}
     >
       <TabActiveContext value={visible}>
         <View />
       </TabActiveContext>
-    </div>
+    </section>
   );
 }
 

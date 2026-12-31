@@ -64,6 +64,7 @@ const TabButton = memo(function TabButton({
       size="sm"
       id={tabButtonId(tab.id, mobile)}
       aria-current={active ? 'page' : undefined}
+      tabIndex={active ? 0 : -1}
       {...(!mobile && collapsed ? { title: collapsedTitle } : {})}
       className={cn(
         'view-tab-btn',
@@ -147,16 +148,19 @@ export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }
       ) {
         return;
       }
-      const activeId = useConsoleStore.getState().ui.activeTab;
+      const targetEl = event.target instanceof Element ? event.target.closest('.view-tab-btn') : null;
+      const originId = targetEl
+        ? TABS.find((t) => tabButtonId(t.id, mobile) === targetEl.id)?.id
+        : undefined;
       const currentIdx = Math.max(
         0,
-        TABS.findIndex((t) => t.id === activeId),
+        TABS.findIndex((t) => t.id === (originId ?? useConsoleStore.getState().ui.activeTab)),
       );
       let nextIdx = currentIdx;
       if (event.key === nextKey) nextIdx = (currentIdx + 1) % TABS.length;
       else if (event.key === prevKey) nextIdx = (currentIdx - 1 + TABS.length) % TABS.length;
       else if (event.key === 'Home') nextIdx = 0;
-      else if (event.key === 'End') nextIdx = TABS.length - 1;
+      else nextIdx = TABS.length - 1;
       const targetTab = TABS[nextIdx]!;
       event.preventDefault();
       selectTab(targetTab.id);

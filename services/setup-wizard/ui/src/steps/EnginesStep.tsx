@@ -588,40 +588,46 @@ export default function EnginesStep() {
                 const isSelected = selectedEngine?.id === engine.id;
 
                 return (
-                  <Field.Root key={engine.id} className="gap-0">
-                    <Card
-                      interactive
-                      selected={isSelected}
-                      tone={isSelected ? 'accent' : 'default'}
-                      render={<Field.Label />}
-                      className="h-full flex-row items-start justify-between gap-2.5"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span
-                          className="grid size-9 shrink-0 place-items-center rounded-lg bg-transparent text-sm font-semibold text-accent"
-                          aria-hidden="true"
-                        >
-                          {ENGINE_LOGOS[engine.id] ?? engine.display_name.slice(0, 1).toUpperCase()}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5 text-base font-semibold tracking-tight">
-                            <span>{engine.display_name}</span>
-                            {configured ? (
-                              <Badge tone="ok" size="sm">
-                                Configured
-                              </Badge>
-                            ) : null}
-                          </div>
-                          <div className="text-xs text-ink-muted">
-                            {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
-                          </div>
+                  <Radio.Root
+                    key={engine.id}
+                    value={engine.id}
+                    className="group h-full w-full flex-row items-start justify-between gap-2.5"
+                    render={
+                      <Card
+                        interactive
+                        selected={isSelected}
+                        tone={isSelected ? 'accent' : 'default'}
+                      />
+                    }
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className="grid size-9 shrink-0 place-items-center rounded-lg bg-transparent text-sm font-semibold text-accent"
+                        aria-hidden="true"
+                      >
+                        {ENGINE_LOGOS[engine.id] ?? engine.display_name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 text-base font-semibold tracking-tight">
+                          <span>{engine.display_name}</span>
+                          {configured ? (
+                            <Badge tone="ok" size="sm">
+                              Configured
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <div className="text-xs text-ink-muted">
+                          {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
                         </div>
                       </div>
-                      <Radio.Root value={engine.id} className="mt-0.5 shrink-0">
-                        <Radio.Indicator />
-                      </Radio.Root>
-                    </Card>
-                  </Field.Root>
+                    </div>
+                    <span
+                      className="mt-0.5 grid size-4.5 shrink-0 place-items-center rounded-full border border-border bg-surface group-data-[checked]:border-accent group-data-[checked]:bg-accent-soft"
+                      aria-hidden="true"
+                    >
+                      <Radio.Indicator />
+                    </span>
+                  </Radio.Root>
                 );
               })}
             </RadioGroup>

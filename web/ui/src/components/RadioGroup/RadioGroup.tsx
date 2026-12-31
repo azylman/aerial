@@ -21,8 +21,14 @@ export function RadioGroup<Value = unknown>({ className, ...props }: RadioGroupP
   return <BaseRadioGroup className={mergeClassName(GROUP_CLASSES, className)} {...props} />;
 }
 
-function RadioRoot<Value = unknown>({ className, ...props }: RadioRootProps<Value>) {
-  return <BaseRadio.Root className={mergeClassName(RADIO_ROOT_CLASSES, className)} {...props} />;
+function RadioRoot<Value = unknown>({ className, render, ...props }: RadioRootProps<Value>) {
+  return (
+    <BaseRadio.Root
+      render={render}
+      className={render !== undefined ? className : mergeClassName(RADIO_ROOT_CLASSES, className)}
+      {...props}
+    />
+  );
 }
 
 function RadioIndicator({
