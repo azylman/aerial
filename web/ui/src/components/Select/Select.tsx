@@ -1,8 +1,23 @@
 import { createContext, useContext } from 'react';
 import { Select as BaseSelect } from '@base-ui/react/select';
-import { cn } from '../../lib/cn';
+import { cn, mergeClassName } from '../../lib/cn';
 import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
+import {
+  INPUT_DISABLED_CLASSES,
+  INPUT_SIZE_CLASSES,
+  INPUT_SURFACE_CLASSES,
+  INPUT_TOUCH_SIZE_CLASSES,
+} from '../../lib/styles/inputStyles';
+import {
+  POPUP_ANIMATED_CLASSES,
+  POPUP_ITEM_BASE_CLASSES,
+  POPUP_LIST_ITEM_CLASSES,
+  POPUP_LIST_ITEM_SIZE_CLASSES,
+  POPUP_OPEN_CLOSED_CLASSES,
+  POPUP_POSITIONER_CLASSES,
+  POPUP_SURFACE_CLASSES,
+} from '../../lib/styles/popupStyles';
 
 export type SelectSize = 'sm' | 'md' | 'touch';
 
@@ -28,27 +43,27 @@ export interface SelectItemProps extends BaseSelect.Item.Props {
   size?: SelectSize;
 }
 
-const TRIGGER_BASE_CLASSES =
-  'inline-flex w-full min-w-[8rem] cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-surface text-ink select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:border-accent-border hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:border-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const TRIGGER_BASE_CLASSES = cn(
+  INPUT_SURFACE_CLASSES,
+  INPUT_DISABLED_CLASSES,
+  'inline-flex w-full min-w-[8rem] cursor-pointer items-center justify-between gap-2 rounded-lg select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:border-accent',
+);
 
 const TRIGGER_SIZE_CLASSES: Record<SelectSize, string> = {
-  sm: 'h-8 px-2.5 text-xs',
-  md: 'h-9 px-3 text-sm',
-  touch: 'h-12 px-4 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]',
+  ...INPUT_SIZE_CLASSES,
+  touch: INPUT_TOUCH_SIZE_CLASSES,
 };
 
-const POPUP_CLASSES =
-  'max-h-[var(--available-height)] min-w-[var(--anchor-width)] overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-1 text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] backdrop-blur-md outline-none overscroll-contain data-[open]:scale-100 data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0';
+const POPUP_CLASSES = cn(
+  POPUP_SURFACE_CLASSES,
+  POPUP_OPEN_CLOSED_CLASSES,
+  'min-w-[var(--anchor-width)] overflow-y-auto p-1 overscroll-contain',
+);
 
-const POPUP_ANIMATED_CLASSES =
-  'transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
-
-const ITEM_BASE_CLASSES =
-  'relative flex cursor-pointer items-center justify-between gap-2 rounded-lg text-ink select-none outline-none transition-colors duration-100 data-[highlighted]:bg-accent-soft data-[highlighted]:text-ink data-[selected]:font-medium data-[selected]:text-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const ITEM_BASE_CLASSES = cn(POPUP_ITEM_BASE_CLASSES, POPUP_LIST_ITEM_CLASSES);
 
 const ITEM_SIZE_CLASSES: Record<SelectSize, string> = {
-  sm: 'px-2.5 py-1.5 text-xs',
-  md: 'px-3 py-2 text-sm',
+  ...POPUP_LIST_ITEM_SIZE_CLASSES,
   touch: 'min-h-12 px-4 py-3 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]',
 };
 
@@ -78,13 +93,6 @@ function CheckIcon() {
       />
     </svg>
   );
-}
-
-function mergeClassName<S>(
-  base: string,
-  className: string | ((state: S) => string | undefined) | undefined,
-): string | ((state: S) => string) {
-  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
 }
 
 function SelectRoot<Value = unknown, Multiple extends boolean | undefined = false>({
@@ -140,7 +148,7 @@ function SelectPositioner({ sideOffset = 6, className, ...props }: SelectPositio
   return (
     <BaseSelect.Positioner
       sideOffset={sideOffset}
-      className={mergeClassName('z-[var(--ae-z-popover)] outline-none', className)}
+      className={mergeClassName(POPUP_POSITIONER_CLASSES, className)}
       {...props}
     />
   );

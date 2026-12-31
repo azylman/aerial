@@ -1,6 +1,15 @@
 import { createContext, useContext, type ComponentPropsWithRef } from 'react';
 import { Field as BaseField } from '@base-ui/react/field';
-import { cn } from '../../lib/cn';
+import { cn, mergeClassName } from '../../lib/cn';
+import {
+  INPUT_DISABLED_CLASSES,
+  INPUT_FOCUS_VISIBLE_CLASSES,
+  INPUT_INVALID_CLASSES,
+  INPUT_NATIVE_DISABLED_CLASSES,
+  INPUT_SIZE_CLASSES,
+  INPUT_SURFACE_CLASSES,
+  INPUT_TRANSITION_CLASSES,
+} from '../../lib/styles/inputStyles';
 
 export type FieldSize = 'sm' | 'md';
 
@@ -37,13 +46,15 @@ const LABEL_SIZE_CLASSES: Record<FieldSize, string> = {
   md: 'text-sm',
 };
 
-const CONTROL_BASE_CLASSES =
-  'w-full min-w-0 rounded-lg border border-border bg-surface text-ink placeholder:text-ink-muted transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent-border focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring data-[invalid]:border-danger data-[invalid]:focus-visible:ring-danger-ring aria-invalid:border-danger data-[disabled]:pointer-events-none data-[disabled]:opacity-50 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none';
-
-const CONTROL_SIZE_CLASSES: Record<FieldSize, string> = {
-  sm: 'h-8 px-2.5 text-xs',
-  md: 'h-9 px-3 text-sm',
-};
+const CONTROL_BASE_CLASSES = cn(
+  INPUT_SURFACE_CLASSES,
+  INPUT_TRANSITION_CLASSES,
+  INPUT_FOCUS_VISIBLE_CLASSES,
+  INPUT_INVALID_CLASSES,
+  INPUT_DISABLED_CLASSES,
+  INPUT_NATIVE_DISABLED_CLASSES,
+  'w-full rounded-lg placeholder:text-ink-muted aria-invalid:border-danger',
+);
 
 const TEXTAREA_SIZE_CLASSES: Record<FieldSize, string> = {
   sm: 'min-h-20 px-2.5 py-2 text-xs leading-5',
@@ -53,13 +64,6 @@ const TEXTAREA_SIZE_CLASSES: Record<FieldSize, string> = {
 const DESCRIPTION_CLASSES = 'text-xs leading-4 text-ink-muted';
 
 const ERROR_CLASSES = 'text-xs font-medium leading-4 text-danger';
-
-function mergeClassName<S>(
-  base: string,
-  className: string | ((state: S) => string | undefined) | undefined,
-): string | ((state: S) => string) {
-  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
-}
 
 function FieldRoot({ size = 'md', className, ...props }: FieldRootProps) {
   return (
@@ -89,7 +93,7 @@ function FieldLabel({ size, className, ...props }: FieldLabelProps) {
 function FieldControl({ size, className, ...props }: FieldControlProps) {
   const { size: inheritedSize } = useContext(FieldContext);
   const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(CONTROL_BASE_CLASSES, CONTROL_SIZE_CLASSES[resolvedSize]);
+  const baseClasses = cn(CONTROL_BASE_CLASSES, INPUT_SIZE_CLASSES[resolvedSize]);
   return (
     <BaseField.Control
       data-size={resolvedSize}

@@ -1,6 +1,16 @@
 import { createContext, useContext } from 'react';
 import { PasswordFieldPreview as BasePasswordField } from '@base-ui/react/password-field';
-import { cn } from '../../lib/cn';
+import { cn, mergeClassName } from '../../lib/cn';
+import {
+  INPUT_DISABLED_CLASSES,
+  INPUT_FOCUS_WITHIN_CLASSES,
+  INPUT_GROUP_INVALID_CLASSES,
+  INPUT_HEIGHT_SIZE_CLASSES,
+  INPUT_ICON_BUTTON_CLASSES,
+  INPUT_INNER_CLASSES,
+  INPUT_SURFACE_CLASSES,
+  INPUT_TRANSITION_CLASSES,
+} from '../../lib/styles/inputStyles';
 
 export type PasswordFieldSize = 'sm' | 'md';
 
@@ -20,24 +30,26 @@ export interface PasswordFieldToggleProps extends BasePasswordField.Toggle.Props
 }
 export type PasswordFieldToggleIndicatorProps = BasePasswordField.ToggleIndicator.Props;
 
-const GROUP_BASE_CLASSES =
-  'flex w-full min-w-0 items-center rounded-lg border border-border bg-surface text-ink transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent-border focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-ring data-[invalid]:border-danger data-[invalid]:focus-within:ring-danger-ring data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const GROUP_BASE_CLASSES = cn(
+  INPUT_SURFACE_CLASSES,
+  INPUT_TRANSITION_CLASSES,
+  INPUT_FOCUS_WITHIN_CLASSES,
+  INPUT_GROUP_INVALID_CLASSES,
+  INPUT_DISABLED_CLASSES,
+  'flex w-full items-center rounded-lg',
+);
 
-const GROUP_SIZE_CLASSES: Record<PasswordFieldSize, string> = {
-  sm: 'h-8 text-xs',
-  md: 'h-9 text-sm',
-};
-
-const INPUT_BASE_CLASSES =
-  'h-full w-full min-w-0 flex-1 bg-transparent text-ink placeholder:text-ink-muted outline-none disabled:pointer-events-none disabled:opacity-50';
+const INPUT_BASE_CLASSES = cn(INPUT_INNER_CLASSES, 'w-full flex-1');
 
 const INPUT_SIZE_CLASSES: Record<PasswordFieldSize, string> = {
   sm: 'px-2.5 text-xs',
   md: 'px-3 text-sm',
 };
 
-const TOGGLE_BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-r-lg border border-transparent bg-transparent text-ink-muted transition-[background-color,color,opacity] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const TOGGLE_BASE_CLASSES = cn(
+  INPUT_ICON_BUTTON_CLASSES,
+  'rounded-r-lg border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset',
+);
 
 const TOGGLE_SIZE_CLASSES: Record<PasswordFieldSize, string> = {
   sm: 'h-full w-8',
@@ -75,13 +87,6 @@ function EyeOffIcon() {
   );
 }
 
-function mergeClassName<S>(
-  base: string,
-  className: string | ((state: S) => string | undefined) | undefined,
-): string | ((state: S) => string) {
-  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
-}
-
 function PasswordFieldRoot({ size = 'md', ...props }: PasswordFieldRootProps) {
   return (
     <PasswordFieldSizeContext.Provider value={size}>
@@ -93,7 +98,7 @@ function PasswordFieldRoot({ size = 'md', ...props }: PasswordFieldRootProps) {
 function PasswordFieldGroup({ size, className, ...props }: PasswordFieldGroupProps) {
   const inheritedSize = useContext(PasswordFieldSizeContext);
   const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(GROUP_BASE_CLASSES, GROUP_SIZE_CLASSES[resolvedSize]);
+  const baseClasses = cn(GROUP_BASE_CLASSES, INPUT_HEIGHT_SIZE_CLASSES[resolvedSize]);
   return (
     <BasePasswordField.Group
       data-size={resolvedSize}

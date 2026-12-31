@@ -300,6 +300,7 @@ async function emitCssEntrypoints() {
         '@import "tailwindcss" source(none);',
         '@import "@aerial-theme/aerial-tokens.css";',
         '@source "../../src/components";',
+        '@source "../../src/lib/styles";',
         '@source not "../../src/components/**/*.test.{ts,tsx}";',
         '@source not "../../src/components/**/*.stories.{ts,tsx}";',
       ].join('\n'),

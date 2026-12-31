@@ -1,6 +1,16 @@
 import { Button as BaseButton } from '@base-ui/react/button';
-import { cn } from '../../lib/cn';
+import { cn, mergeClassName } from '../../lib/cn';
 import { handleSpecularPointerMove } from '../../lib/specular';
+import {
+  CONTROL_FOCUS_RING_CLASSES,
+  CONTROL_GHOST_CLASSES,
+  CONTROL_INTERACTIVE_BASE_CLASSES,
+  CONTROL_SECONDARY_SURFACE_CLASSES,
+  CONTROL_SPECULAR_CLASS,
+  CONTROL_SPRING_TRANSITION_CLASSES,
+  CONTROL_TOUCH_MANIPULATION_CLASSES,
+  CONTROL_TOUCH_TARGET_CENTERED_CLASSES,
+} from '../../lib/styles/buttonStyles';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'link';
 export type ButtonSize = 'xs' | 'sm' | 'md' | 'touch';
@@ -12,31 +22,35 @@ export interface ButtonProps extends BaseButton.Props {
   touchTarget?: boolean;
 }
 
-const BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border font-medium whitespace-nowrap select-none transition-[background-color,border-color,box-shadow,color,opacity,scale] duration-200 ease-[var(--ae-ease-spring)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const BASE_CLASSES = cn(
+  CONTROL_INTERACTIVE_BASE_CLASSES,
+  CONTROL_SPRING_TRANSITION_CLASSES,
+  CONTROL_FOCUS_RING_CLASSES,
+  'gap-2 rounded-full border font-medium whitespace-nowrap',
+);
 
 const SPECULAR_VARIANTS = new Set<ButtonVariant>(['primary', 'secondary', 'danger']);
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
     'border-[var(--ae-control-primary-border)] bg-[var(--ae-control-primary-bg)] text-[var(--ae-accent-fg)] no-underline hover:no-underline shadow-[var(--ae-control-primary-shadow)] hover:scale-[1.025] hover:bg-[var(--ae-control-primary-bg-hover)] hover:shadow-[var(--ae-control-primary-shadow-hover)] active:scale-[0.96] active:opacity-90 data-[disabled]:border-transparent data-[disabled]:bg-[var(--ae-accent-solid)] data-[disabled]:shadow-none data-[disabled]:hover:scale-100 data-[disabled]:active:scale-100 motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
-  secondary:
-    'border-[var(--ae-control-secondary-border)] bg-[var(--ae-control-secondary-bg)] text-ink no-underline hover:no-underline shadow-[var(--ae-control-secondary-shadow)] backdrop-blur-[10px] hover:scale-[1.025] hover:border-[var(--ae-control-secondary-border-hover)] hover:bg-[var(--ae-control-secondary-bg-hover)] active:scale-[0.96] active:opacity-90 data-[disabled]:shadow-none data-[disabled]:hover:scale-100 data-[disabled]:active:scale-100 motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
-  ghost:
-    'border-transparent bg-transparent text-ink-muted no-underline hover:no-underline hover:bg-surface-elevated hover:text-ink active:opacity-90',
+  secondary: cn(
+    CONTROL_SECONDARY_SURFACE_CLASSES,
+    'no-underline hover:no-underline hover:scale-[1.025] active:scale-[0.96]',
+  ),
+  ghost: cn(CONTROL_GHOST_CLASSES, 'no-underline hover:no-underline'),
   danger:
     'border-[var(--ae-control-danger-border)] bg-[var(--ae-control-danger-bg)] text-canvas no-underline hover:no-underline shadow-[var(--ae-control-danger-shadow)] hover:scale-[1.025] hover:opacity-95 active:scale-[0.96] active:opacity-85 data-[disabled]:border-transparent data-[disabled]:bg-danger data-[disabled]:shadow-none data-[disabled]:hover:scale-100 data-[disabled]:active:scale-100 motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
   link: 'h-auto rounded-sm border-transparent bg-transparent px-0 text-accent underline underline-offset-4 hover:opacity-80 active:opacity-70',
 };
 
-const TOUCH_TARGET_CLASSES =
-  "relative overflow-visible touch-manipulation [-webkit-tap-highlight-color:transparent] after:absolute after:top-1/2 after:left-1/2 after:size-full after:min-h-12 after:min-w-12 after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']";
+const TOUCH_TARGET_CLASSES = cn(CONTROL_TOUCH_TARGET_CENTERED_CLASSES, 'after:size-full');
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
   xs: 'h-7 px-2.5 text-xs',
   sm: 'h-8 px-3 text-xs',
   md: 'h-9 px-4 text-sm',
-  touch: 'h-12 px-5 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]',
+  touch: cn('h-12 px-5 text-base', CONTROL_TOUCH_MANIPULATION_CLASSES),
 };
 
 const SPINNER_SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -90,7 +104,7 @@ export function Button({
     BASE_CLASSES,
     SIZE_CLASSES[size],
     VARIANT_CLASSES[variant],
-    useSpecular && 'ae-glass-specular',
+    useSpecular && CONTROL_SPECULAR_CLASS,
     touchTarget && TOUCH_TARGET_CLASSES,
   );
   const trackSpecular = useSpecular && !isDisabled;
@@ -110,11 +124,7 @@ export function Button({
         }
         onPointerMove?.(event);
       }}
-      className={
-        typeof className === 'function'
-          ? (state) => cn(composedClasses, className(state))
-          : cn(composedClasses, className)
-      }
+      className={mergeClassName(composedClasses, className)}
       {...props}
     >
       {loading ? <LoadingSpinner size={size} /> : null}

@@ -1,6 +1,16 @@
 import { createContext, useContext } from 'react';
 import { NumberField as BaseNumberField } from '@base-ui/react/number-field';
-import { cn } from '../../lib/cn';
+import { cn, mergeClassName } from '../../lib/cn';
+import {
+  INPUT_DISABLED_CLASSES,
+  INPUT_FOCUS_WITHIN_CLASSES,
+  INPUT_GROUP_INVALID_CLASSES,
+  INPUT_HEIGHT_SIZE_CLASSES,
+  INPUT_ICON_BUTTON_CLASSES,
+  INPUT_INNER_CLASSES,
+  INPUT_SURFACE_CLASSES,
+  INPUT_TRANSITION_CLASSES,
+} from '../../lib/styles/inputStyles';
 
 export type NumberFieldSize = 'sm' | 'md';
 
@@ -26,24 +36,29 @@ export type NumberFieldScrubAreaCursorProps = BaseNumberField.ScrubAreaCursor.Pr
 
 const ROOT_CLASSES = 'flex min-w-0 flex-col items-start gap-1.5';
 
-const GROUP_BASE_CLASSES =
-  'inline-flex min-w-0 items-center overflow-hidden rounded-lg border border-border bg-surface text-ink transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent-border focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-ring data-[invalid]:border-danger data-[invalid]:focus-within:ring-danger-ring data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const GROUP_BASE_CLASSES = cn(
+  INPUT_SURFACE_CLASSES,
+  INPUT_TRANSITION_CLASSES,
+  INPUT_FOCUS_WITHIN_CLASSES,
+  INPUT_GROUP_INVALID_CLASSES,
+  INPUT_DISABLED_CLASSES,
+  'inline-flex items-center overflow-hidden rounded-lg',
+);
 
-const GROUP_SIZE_CLASSES: Record<NumberFieldSize, string> = {
-  sm: 'h-8 text-xs',
-  md: 'h-9 text-sm',
-};
-
-const INPUT_BASE_CLASSES =
-  'h-full w-20 min-w-0 bg-transparent text-center font-normal tabular-nums text-ink placeholder:text-ink-muted outline-none disabled:pointer-events-none disabled:opacity-50';
+const INPUT_BASE_CLASSES = cn(
+  INPUT_INNER_CLASSES,
+  'w-20 text-center font-normal tabular-nums',
+);
 
 const INPUT_SIZE_CLASSES: Record<NumberFieldSize, string> = {
   sm: 'px-2 text-xs',
   md: 'px-2.5 text-sm',
 };
 
-const STEPPER_BASE_CLASSES =
-  'inline-flex h-full shrink-0 cursor-pointer items-center justify-center bg-transparent text-ink-muted select-none transition-[background-color,color,opacity] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const STEPPER_BASE_CLASSES = cn(
+  INPUT_ICON_BUTTON_CLASSES,
+  'h-full select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset',
+);
 
 const STEPPER_SIZE_CLASSES: Record<NumberFieldSize, string> = {
   sm: 'w-7',
@@ -85,13 +100,6 @@ function CursorGrowIcon() {
   );
 }
 
-function mergeClassName<S>(
-  base: string,
-  className: string | ((state: S) => string | undefined) | undefined,
-): string | ((state: S) => string) {
-  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
-}
-
 function NumberFieldRoot({ size = 'md', className, ...props }: NumberFieldRootProps) {
   return (
     <NumberFieldSizeContext.Provider value={size}>
@@ -107,7 +115,7 @@ function NumberFieldRoot({ size = 'md', className, ...props }: NumberFieldRootPr
 function NumberFieldGroup({ size, className, ...props }: NumberFieldGroupProps) {
   const inheritedSize = useContext(NumberFieldSizeContext);
   const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(GROUP_BASE_CLASSES, GROUP_SIZE_CLASSES[resolvedSize]);
+  const baseClasses = cn(GROUP_BASE_CLASSES, INPUT_HEIGHT_SIZE_CLASSES[resolvedSize]);
   return (
     <NumberFieldSizeContext.Provider value={resolvedSize}>
       <BaseNumberField.Group

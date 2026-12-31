@@ -1,8 +1,28 @@
 import { Children, createContext, isValidElement, useContext, type ReactNode } from 'react';
 import { Combobox as BaseCombobox } from '@base-ui/react/combobox';
-import { cn } from '../../lib/cn';
+import { cn, mergeClassName } from '../../lib/cn';
 import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
+import {
+  INPUT_DISABLED_CLASSES,
+  INPUT_FOCUS_VISIBLE_CLASSES,
+  INPUT_ICON_BUTTON_CLASSES,
+  INPUT_INVALID_CLASSES,
+  INPUT_SIZE_CLASSES,
+  INPUT_SURFACE_CLASSES,
+  INPUT_TRANSITION_CLASSES,
+} from '../../lib/styles/inputStyles';
+import {
+  POPUP_ANIMATED_CLASSES,
+  POPUP_GROUP_LABEL_BASE_CLASSES,
+  POPUP_ITEM_BASE_CLASSES,
+  POPUP_ITEM_INDICATOR_CLASSES,
+  POPUP_LIST_ITEM_CLASSES,
+  POPUP_LIST_ITEM_SIZE_CLASSES,
+  POPUP_OPEN_CLOSED_CLASSES,
+  POPUP_POSITIONER_CLASSES,
+  POPUP_SURFACE_CLASSES,
+} from '../../lib/styles/popupStyles';
 
 export type ComboboxSize = 'sm' | 'md';
 
@@ -41,49 +61,45 @@ export type ComboboxStatusProps = BaseCombobox.Status.Props;
 export type ComboboxValueProps = BaseCombobox.Value.Props;
 export type ComboboxIconProps = BaseCombobox.Icon.Props;
 
-const INPUT_BASE_CLASSES =
-  'w-full min-w-0 rounded-lg border border-border bg-surface text-ink placeholder:text-ink-muted pointer-coarse:text-base transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent-border focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring data-[invalid]:border-danger data-[invalid]:focus-visible:ring-danger-ring data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const INPUT_BASE_CLASSES = cn(
+  INPUT_SURFACE_CLASSES,
+  INPUT_TRANSITION_CLASSES,
+  INPUT_FOCUS_VISIBLE_CLASSES,
+  INPUT_INVALID_CLASSES,
+  INPUT_DISABLED_CLASSES,
+  'w-full rounded-lg placeholder:text-ink-muted pointer-coarse:text-base',
+);
 
-const INPUT_SIZE_CLASSES: Record<ComboboxSize, string> = {
-  sm: 'h-8 px-2.5 text-xs',
-  md: 'h-9 px-3 text-sm',
-};
-
-const TRIGGER_BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-ink-muted transition-[background-color,color,opacity] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas data-[open]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const TRIGGER_BASE_CLASSES = cn(
+  INPUT_ICON_BUTTON_CLASSES,
+  'rounded-lg border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas data-[open]:text-ink',
+);
 
 const TRIGGER_SIZE_CLASSES: Record<ComboboxSize, string> = {
   sm: 'size-7',
   md: 'size-8',
 };
 
-const CLEAR_CLASSES =
-  'inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-ink-muted transition-[background-color,color,opacity] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const CLEAR_CLASSES = cn(
+  INPUT_ICON_BUTTON_CLASSES,
+  'size-7 rounded-lg border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas',
+);
 
-const POPUP_CLASSES =
-  'flex max-h-[var(--available-height)] min-w-[var(--anchor-width)] flex-col overflow-hidden rounded-xl border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] backdrop-blur-md outline-none data-[open]:scale-100 data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0';
-
-const POPUP_ANIMATED_CLASSES =
-  'transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
+const POPUP_CLASSES = cn(
+  POPUP_SURFACE_CLASSES,
+  POPUP_OPEN_CLOSED_CLASSES,
+  'flex min-w-[var(--anchor-width)] flex-col overflow-hidden',
+);
 
 const LIST_CLASSES = 'min-h-0 max-h-72 flex-1 overflow-y-auto overscroll-contain p-1 outline-none';
 
-const ITEM_BASE_CLASSES =
-  'relative flex cursor-pointer items-center justify-between gap-2 rounded-lg text-ink select-none outline-none transition-colors duration-100 data-[highlighted]:bg-accent-soft data-[highlighted]:text-ink data-[selected]:font-medium data-[selected]:text-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
-
-const ITEM_SIZE_CLASSES: Record<ComboboxSize, string> = {
-  sm: 'px-2.5 py-1.5 text-xs',
-  md: 'px-3 py-2 text-sm',
-};
-
-const ITEM_INDICATOR_CLASSES = 'inline-flex shrink-0 items-center text-accent';
+const ITEM_BASE_CLASSES = cn(POPUP_ITEM_BASE_CLASSES, POPUP_LIST_ITEM_CLASSES);
 
 const EMPTY_CLASSES = 'shrink-0 px-3 py-2.5 text-center text-xs text-ink-muted empty:p-0';
 
 const GROUP_CLASSES = 'py-1';
 
-const GROUP_LABEL_CLASSES =
-  'px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-ink-muted';
+const GROUP_LABEL_CLASSES = cn(POPUP_GROUP_LABEL_BASE_CLASSES, 'px-3 uppercase tracking-wide');
 
 const STATUS_CLASSES = 'shrink-0 px-3 py-1.5 text-xs text-ink-muted';
 
@@ -129,13 +145,6 @@ function CheckIcon() {
       />
     </svg>
   );
-}
-
-function mergeClassName<S>(
-  base: string,
-  className: string | ((state: S) => string | undefined) | undefined,
-): string | ((state: S) => string) {
-  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
 }
 
 function ComboboxRoot<
@@ -225,7 +234,7 @@ function ComboboxPositioner({ sideOffset = 6, className, ...props }: ComboboxPos
   return (
     <BaseCombobox.Positioner
       sideOffset={sideOffset}
-      className={mergeClassName('z-[var(--ae-z-popover)] outline-none', className)}
+      className={mergeClassName(POPUP_POSITIONER_CLASSES, className)}
       {...props}
     />
   );
@@ -267,7 +276,7 @@ function splitItemChildren(children: ReactNode): {
 function ComboboxItem({ size, className, children, ...props }: ComboboxItemProps) {
   const inheritedSize = useContext(ComboboxSizeContext);
   const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(ITEM_BASE_CLASSES, ITEM_SIZE_CLASSES[resolvedSize]);
+  const baseClasses = cn(ITEM_BASE_CLASSES, POPUP_LIST_ITEM_SIZE_CLASSES[resolvedSize]);
   const { content, indicators } = splitItemChildren(children);
   return (
     <BaseCombobox.Item
@@ -279,7 +288,7 @@ function ComboboxItem({ size, className, children, ...props }: ComboboxItemProps
       {indicators.length > 0 ? (
         indicators
       ) : (
-        <BaseCombobox.ItemIndicator className={ITEM_INDICATOR_CLASSES}>
+        <BaseCombobox.ItemIndicator className={POPUP_ITEM_INDICATOR_CLASSES}>
           <CheckIcon />
         </BaseCombobox.ItemIndicator>
       )}
@@ -297,7 +306,7 @@ function ComboboxItemIndicator({
   return (
     <BaseCombobox.ItemIndicator
       render={render}
-      className={mergeClassName(ITEM_INDICATOR_CLASSES, className)}
+      className={mergeClassName(POPUP_ITEM_INDICATOR_CLASSES, className)}
       {...props}
     >
       {isDefaultIcon ? <CheckIcon /> : children}
