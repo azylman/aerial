@@ -152,13 +152,14 @@ export function HandbookView({
         )}
       >
         {/* Sticky 2-Level Sidebar Navigation */}
-        <Sidebar
-          side="left"
-          width="md"
-          sticky={false}
-          aria-label="Docs navigation"
-          className="w-full min-[901px]:sticky min-[901px]:top-28 min-[901px]:max-h-[calc(100vh-8.5rem)] min-[901px]:w-full"
-        >
+        <div className="w-full min-[901px]:sticky min-[901px]:top-28 min-[901px]:max-h-[calc(100vh-8.5rem)] min-[901px]:overflow-y-auto">
+          <Sidebar
+            side="left"
+            width="md"
+            sticky={false}
+            aria-label="Docs navigation"
+            className="w-full"
+          >
           <div className="py-1 [scrollbar-width:thin] min-[901px]:pr-3">
           <div className="mb-4 border-b border-border pb-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
             Deep-Dive Docs
@@ -198,7 +199,8 @@ export function HandbookView({
             ))}
           </div>
           </div>
-        </Sidebar>
+          </Sidebar>
+        </div>
 
         {/* Main Article Content */}
         <article
@@ -491,14 +493,15 @@ export function HandbookView({
 
         {/* Sticky Right-Hand On This Page Rail (desktop >= 1280px) */}
         {showToc && (
-          <Sidebar
-            side="right"
-            width="sm"
-            sticky={false}
-            aria-label="On this page"
-            data-testid="handbook-toc-rail"
-            className="hidden xl:sticky xl:top-28 xl:flex xl:max-h-[calc(100vh-8.5rem)] xl:w-[210px]"
-          >
+          <div className="hidden xl:sticky xl:top-28 xl:block xl:max-h-[calc(100vh-8.5rem)] xl:w-52 xl:overflow-y-auto">
+            <Sidebar
+              side="right"
+              width="sm"
+              sticky={false}
+              aria-label="On this page"
+              data-testid="handbook-toc-rail"
+              className="w-full"
+            >
             <div className="py-1 pl-3.5 pr-1">
             <div className="mb-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
               On This Page
@@ -523,7 +526,8 @@ export function HandbookView({
               })}
             </ul>
             </div>
-          </Sidebar>
+            </Sidebar>
+          </div>
         )}
       </div>
     </section>

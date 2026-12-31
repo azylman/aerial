@@ -512,7 +512,7 @@ export default function SettingsView({
               />
               <AlertDialog.Portal>
                 <AlertDialog.Backdrop />
-                <AlertDialog.Popup className="w-[min(380px,calc(100vw-2rem))]">
+                <AlertDialog.Popup>
                   <AlertDialog.Header>
                     <AlertDialog.Title>Reset Aerial?</AlertDialog.Title>
                     <AlertDialog.Close />

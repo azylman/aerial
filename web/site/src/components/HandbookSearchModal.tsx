@@ -80,12 +80,12 @@ export function HandbookSearchModal({
           data-testid="handbook-search-backdrop"
         />
         <Dialog.Popup
+          size="lg"
           flush
           initialFocus={inputRef}
           finalFocus={() => returnFocusEl}
           aria-label="Search docs"
           data-testid="handbook-search-dialog"
-          className="top-4 max-h-[85vh] w-[min(680px,calc(100vw-1.3rem))] translate-y-0 sm:top-18 sm:max-h-[min(76vh,640px)] sm:w-[min(680px,calc(100vw-2rem))]"
         >
           <Combobox.Root<HandbookSearchHit, false>
             inline

@@ -22,7 +22,10 @@ const KIND_BADGE_TONE: Readonly<Record<string, BadgeTone>> = {
 };
 
 const INSPECTOR_CLASS =
-  'entity-inspector max-h-[640px] min-w-0 gap-4 overflow-y-auto overscroll-contain max-[900px]:max-h-none';
+  'entity-inspector min-w-0 gap-4';
+
+const INSPECTOR_SCROLL_CLASS =
+  'flex max-h-[640px] flex-col gap-4 overflow-y-auto overscroll-contain max-[900px]:max-h-none';
 
 const SECTION_TITLE_CLASS =
   'entity-inspector-section-title m-0 text-xs font-extrabold uppercase tracking-wider text-ink-muted tabular-nums';
@@ -57,7 +60,8 @@ export const EntityInspector = memo(function EntityInspector({
       render={<section role="complementary" aria-label={`Inspector for ${entity.canonical_name}`} />}
       className={INSPECTOR_CLASS}
     >
-      <div className="entity-inspector-header flex flex-col gap-2 border-b border-border pb-[0.85rem]">
+      <div className={INSPECTOR_SCROLL_CLASS}>
+      <div className="entity-inspector-header flex flex-col gap-2 border-b border-border pb-3.5">
         <div className="entity-inspector-title-row flex min-w-0 items-center justify-between gap-2">
           <h3 className="entity-inspector-name m-0 min-w-0 text-base font-bold text-ink [overflow-wrap:break-word]">
             {entity.canonical_name}
@@ -88,14 +92,16 @@ export const EntityInspector = memo(function EntityInspector({
       {entity.aliases.length > 0 ? (
         <section className="entity-inspector-section flex flex-col gap-2">
           <h4 className={SECTION_TITLE_CLASS}>Aliases ({entity.aliases.length})</h4>
-          <div className="entity-alias-list flex flex-wrap gap-[0.35rem]">
+          <div className="entity-alias-list flex flex-wrap gap-1.5">
             {entity.aliases.map((alias) => (
-              <span
+              <Badge
                 key={alias}
-                className="entity-alias-pill rounded-md border border-border bg-surface-elevated px-[0.55rem] py-[0.18rem] text-xs text-ink"
+                tone="neutral"
+                size="sm"
+                className="entity-alias-pill"
               >
                 {alias}
-              </span>
+              </Badge>
             ))}
           </div>
         </section>
@@ -109,8 +115,8 @@ export const EntityInspector = memo(function EntityInspector({
           <ul className="entity-relation-list m-0 flex list-none flex-col gap-2 p-0">
             {neighborhood.outgoing.map((edge) => (
               <li key={edge.id}>
-                <Card variant="recessed" className="entity-relation-item gap-[0.3rem]">
-                  <div className="entity-relation-row flex flex-wrap items-center gap-[0.4rem]">
+                <Card variant="recessed" className="entity-relation-item gap-1">
+                  <div className="entity-relation-row flex flex-wrap items-center gap-1.5">
                     <Badge tone="info" size="sm" className="entity-relation-tag">
                       {edge.relation}
                     </Badge>
@@ -141,8 +147,8 @@ export const EntityInspector = memo(function EntityInspector({
           <ul className="entity-relation-list m-0 flex list-none flex-col gap-2 p-0">
             {neighborhood.incoming.map((edge) => (
               <li key={edge.id}>
-                <Card variant="recessed" className="entity-relation-item gap-[0.3rem]">
-                  <div className="entity-relation-row flex flex-wrap items-center gap-[0.4rem]">
+                <Card variant="recessed" className="entity-relation-item gap-1">
+                  <div className="entity-relation-row flex flex-wrap items-center gap-1.5">
                     <Button
                       variant="secondary"
                       size="sm"
@@ -173,7 +179,7 @@ export const EntityInspector = memo(function EntityInspector({
           <ul className="entity-facts-list m-0 flex list-none flex-col gap-2 p-0">
             {entity.facts.map((fact) => (
               <li key={fact.id}>
-                <Card variant="recessed" className="entity-fact-item gap-[0.3rem]">
+                <Card variant="recessed" className="entity-fact-item gap-1">
                   <span className="entity-fact-id text-xs font-bold text-ink-muted tabular-nums">
                     #{fact.fact_id}
                   </span>
@@ -186,6 +192,7 @@ export const EntityInspector = memo(function EntityInspector({
           </ul>
         )}
       </section>
+      </div>
     </Card>
   );
 });

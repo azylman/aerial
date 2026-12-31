@@ -195,14 +195,14 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
           title={collapsed ? 'Expand navigation rail' : 'Collapse navigation rail'}
           onClick={onToggle}
         >
-          <Icon
-            name="chevron-right"
-            size={14}
+          <span
             className={cn(
-              'transition-transform duration-150 ease-out motion-reduce:transition-none',
+              'inline-flex transition-transform duration-150 ease-out motion-reduce:transition-none',
               !collapsed && 'rotate-180',
             )}
-          />
+          >
+            <Icon name="chevron-right" size={14} />
+          </span>
         </Button>
       </div>
 
@@ -292,7 +292,7 @@ export const Header = memo(function Header({ children }: HeaderProps) {
   return (
     <div
       className={cn(
-        'hud-container relative z-[1] m-0 flex min-h-dvh w-full max-w-none gap-0',
+        'hud-container relative z-10 m-0 flex min-h-dvh w-full max-w-none gap-0',
         isDesktop ? 'flex-row' : 'flex-col',
       )}
     >

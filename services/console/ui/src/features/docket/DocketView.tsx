@@ -96,7 +96,7 @@ const StatusPills = memo(function StatusPills({
         const value = next[0] as DocketStatusFilter | undefined;
         if (value !== undefined) onSelect(value);
       }}
-      className="docket-pills mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+      className="docket-pills mb-2.5 flex flex-wrap gap-2"
       aria-label="Task status filter"
     >
       {STATUS_PILLS.map((pill) => (
@@ -105,7 +105,7 @@ const StatusPills = memo(function StatusPills({
           value={pill.filter}
           variant="segmented"
           size="md" touchTarget
-          className="gap-[0.4rem]"
+          className="gap-1.5"
         >
           {pill.label}
         </Toggle>
@@ -158,7 +158,7 @@ function TaskCards({
           <span className="docket-error text-danger [overflow-wrap:anywhere]">Showing cached data — {error}</span>
         ) : null}
       </div>
-      <div className="docket-list flex flex-col gap-[0.6rem]" aria-live="polite">
+      <div className="docket-list flex flex-col gap-2.5" aria-live="polite">
         {body}
       </div>
     </>

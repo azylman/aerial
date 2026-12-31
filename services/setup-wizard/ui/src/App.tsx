@@ -185,7 +185,7 @@ export function App() {
 
   return (
     <Tooltip.Provider>
-    <div className="flex min-h-dvh flex-col px-[max(16px,env(safe-area-inset-right))] pt-[max(12px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))] pl-[max(16px,env(safe-area-inset-left))]">
+    <div className="safe-px-4 safe-py-6 flex min-h-dvh flex-col">
       <TopChrome />
       <main className="mx-auto flex w-full max-w-[680px] min-w-0 flex-1 flex-col items-center justify-center gap-4 [&>*]:w-full">
         {banner ? (
@@ -219,7 +219,7 @@ export function App() {
           <Suspense fallback={null}>
             <div
               key={activeView === 'hub' ? 'hub' : displayedStep}
-              className="w-full animate-[step-enter-forward_220ms_cubic-bezier(0.22,1,0.36,1)_both] data-[direction=backward]:animate-[step-enter-backward_220ms_cubic-bezier(0.22,1,0.36,1)_both] motion-reduce:animate-none"
+              className="step-enter-forward data-[direction=backward]:step-enter-backward w-full motion-reduce:animate-none"
               data-direction={navigationDirection}
             >
               {activeView === 'hub' ? <Day2HubView /> : renderStep(displayedStep)}

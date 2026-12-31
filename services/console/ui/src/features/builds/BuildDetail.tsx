@@ -204,11 +204,12 @@ export function BuildDagGraph({
                     }}
                   >
                     {node.dependsOn.length > 0 ? (
-                      <StatusDot
-                        tone={nodeColors.port}
-                        className="dag-node-port port-in pointer-events-none absolute -top-1 left-1/2 z-20 -translate-x-1/2"
+                      <span
+                        className="dag-node-port port-in pointer-events-none absolute -top-1 left-1/2 z-20 inline-flex -translate-x-1/2"
                         aria-hidden="true"
-                      />
+                      >
+                        <StatusDot tone={nodeColors.port} />
+                      </span>
                     ) : null}
                     <Tooltip.Root>
                       <Tooltip.Trigger
@@ -249,11 +250,12 @@ export function BuildDagGraph({
                       </Tooltip.Portal>
                     </Tooltip.Root>
                     {node.hasOutEdge ? (
-                      <StatusDot
-                        tone={nodeColors.port}
-                        className="dag-node-port port-out pointer-events-none absolute -bottom-1 left-1/2 z-20 -translate-x-1/2"
+                      <span
+                        className="dag-node-port port-out pointer-events-none absolute -bottom-1 left-1/2 z-20 inline-flex -translate-x-1/2"
                         aria-hidden="true"
-                      />
+                      >
+                        <StatusDot tone={nodeColors.port} />
+                      </span>
                     ) : null}
                   </div>
                 );
@@ -340,7 +342,7 @@ export const ChunkCard = memo(function ChunkCard({
                     </span>
                   </Accordion.Trigger>
                 </Accordion.Header>
-                <Accordion.Panel className="overflow-visible transition-none">
+                <Accordion.Panel className="overflow-visible">
                   <Card className="chunk-instructions-box mt-1.5">
                     <div className="markdown-body font-sans text-sm leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
                       <Markdown source={chunk.instructions} />

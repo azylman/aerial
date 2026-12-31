@@ -193,10 +193,12 @@ export function discoverRepo(root: string, config: LintConfig): DiscoveredRepo {
         continue;
       }
       if (isUnderAnyPrefix(rel, config.ignore)) continue;
-      if (entry.name === 'index.html') {
+      if (entry.name.endsWith('.html')) {
         htmlFiles.push(rel);
-        const parentRel = normalizeRel(relative(root, absDir));
-        apps.add(parentRel === '' ? '.' : parentRel);
+        if (entry.name === 'index.html') {
+          const parentRel = normalizeRel(relative(root, absDir));
+          apps.add(parentRel === '' ? '.' : parentRel);
+        }
       } else if (entry.name.endsWith('.css')) {
         cssFiles.push(rel);
         if (
@@ -308,6 +310,19 @@ export async function runLint(
   const isIncluded = (rel: string): boolean =>
     includePrefixes.length === 0 || isUnderAnyPrefix(rel, includePrefixes);
   const violations: LintViolation[] = [];
+  const handledCssFiles = new Set<string>();
+  const distCssAbsFiles: string[] = [];
+  const distCssRelFiles = new Set<string>();
+  for (const distArg of args.distPaths) {
+    const absDist = resolve(absRoot, distArg);
+    for (const cssAbs of collectDistCssFiles(absDist)) {
+      distCssAbsFiles.push(cssAbs);
+      const cssRel = normalizeRel(relative(absRoot, cssAbs));
+      if (cssRel && !cssRel.startsWith('..')) {
+        distCssRelFiles.add(cssRel);
+      }
+    }
+  }
 
   // 1. Source CSS layout & AST checks per discovered app.
   for (const appRel of [...discovered.apps].sort()) {
@@ -319,6 +334,7 @@ export async function runLint(
     const entrypoints = appSrcCss.filter(
       (f) => f === `${srcPrefix}index.css` || f === `${srcPrefix}styles.css`,
     );
+    for (const entry of entrypoints) handledCssFiles.add(entry);
     const scopedEntrypoints = entrypoints.filter(isIncluded);
     if (scopedEntrypoints.length > 0 && entrypoints.length > 1) {
       violations.push({
@@ -331,6 +347,7 @@ export async function runLint(
     const extraCss = appSrcCss.filter(
       (f) => f !== `${srcPrefix}index.css` && f !== `${srcPrefix}styles.css`,
     );
+    for (const extra of extraCss) handledCssFiles.add(extra);
     for (const extra of extraCss.filter(isIncluded)) {
       violations.push({
         file: extra,
@@ -340,6 +357,7 @@ export async function runLint(
       });
     }
     const sbCss = discovered.cssFiles.filter((f) => f.startsWith(sbPrefix));
+    for (const extra of sbCss) handledCssFiles.add(extra);
     for (const extra of sbCss.filter(isIncluded)) {
       violations.push({
         file: extra,
@@ -357,6 +375,22 @@ export async function runLint(
         }),
       );
     }
+  }
+
+  // 1b. Standalone source CSS files outside app src/ trees, tokenDirs, .storybook/, and --dist.
+  for (const cssRel of discovered.cssFiles.filter(isIncluded)) {
+    if (handledCssFiles.has(cssRel)) continue;
+    if (distCssRelFiles.has(cssRel)) continue;
+    if (isUnderAnyPrefix(cssRel, config.tokenDirs)) continue;
+    if (/(?:^|\/)\.storybook\//.test(cssRel)) continue;
+    const text = readFileSync(join(absRoot, cssRel), 'utf8');
+    violations.push(
+      ...lintSourceCss(cssRel, text, {
+        strictPrimitives,
+        allowedCssSelectors,
+        requireTailwindImport: false,
+      }),
+    );
   }
 
   // 2. HTML AST checks.
@@ -390,13 +424,10 @@ export async function runLint(
   }
 
   // 4. Compiled-output CSS gate (--dist <path>...).
-  for (const distArg of args.distPaths) {
-    const absDist = resolve(absRoot, distArg);
-    for (const cssAbs of collectDistCssFiles(absDist)) {
-      const cssRel = normalizeRel(relative(absRoot, cssAbs)) || cssAbs;
-      const text = readFileSync(cssAbs, 'utf8');
-      violations.push(...lintCompiledCss(cssRel, text));
-    }
+  for (const cssAbs of distCssAbsFiles) {
+    const cssRel = normalizeRel(relative(absRoot, cssAbs)) || cssAbs;
+    const text = readFileSync(cssAbs, 'utf8');
+    violations.push(...lintCompiledCss(cssRel, text));
   }
 
   // 5. Go AST guard (when go.mod is present and not scoped to a frontend --include dir).

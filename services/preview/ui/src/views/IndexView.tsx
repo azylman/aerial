@@ -185,7 +185,7 @@ export function IndexView() {
               tone="accent"
               interactive
               render={<a href="/preview/storybook/" />}
-              className="group motion-reduce:transition-none"
+              className="group"
             >
               <CardHeader>
                 <span className="min-w-0 truncate text-base font-semibold text-ink">Component Library</span>
@@ -215,7 +215,7 @@ export function IndexView() {
                     key={item.slug}
                     interactive
                     render={<a href={item.url} />}
-                    className="group h-full motion-reduce:transition-none"
+                    className="group h-full"
                   >
                     <CardHeader>
                       <span className="min-w-0 truncate text-sm font-semibold text-ink">{item.title}</span>

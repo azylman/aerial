@@ -165,8 +165,8 @@ function DrawerPanel({
           className={cn(
             POPUP_CLASS,
             open
-              ? 'active pointer-events-auto visible translate-x-0 max-md:translate-y-0'
-              : 'pointer-events-none invisible translate-x-full max-md:translate-x-0 max-md:translate-y-6',
+              ? 'active pointer-events-auto visible'
+              : 'pointer-events-none invisible',
           )}
           aria-modal="true"
           aria-labelledby={titleId}

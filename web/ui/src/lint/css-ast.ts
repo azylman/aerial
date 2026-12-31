@@ -47,6 +47,7 @@ interface BlockContext {
 export interface SourceCssLintOptions {
   readonly strictPrimitives?: boolean;
   readonly allowedCssSelectors?: ReadonlySet<string> | readonly string[];
+  readonly requireTailwindImport?: boolean;
 }
 
 const LAYER_BLOCK_RE = /^@layer\s+([a-zA-Z0-9_-]+)\s*$/i;
@@ -611,11 +612,12 @@ export function lintSourceCss(
   options: SourceCssLintOptions = {},
 ): LintViolation[] {
   const strictPrimitives = options.strictPrimitives === true;
+  const requireTailwindImport = options.requireTailwindImport !== false;
   const allowedCssSelectors = new Set(
     Array.from(options.allowedCssSelectors ?? [], (s) => s.trim()).filter(Boolean),
   );
   const out: LintViolation[] = [];
-  if (!TAILWIND_IMPORT_RE.test(content)) {
+  if (requireTailwindImport && !TAILWIND_IMPORT_RE.test(content)) {
     out.push({
       file,
       line: 1,

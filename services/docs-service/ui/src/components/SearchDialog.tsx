@@ -155,7 +155,7 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop />
-        <Dialog.Popup aria-label="Search documentation" className="w-[min(600px,calc(100vw-2rem))]">
+        <Dialog.Popup size="lg" aria-label="Search documentation">
           <Dialog.Header className="items-center gap-3">
             <Dialog.Title className="sr-only">Search documentation</Dialog.Title>
             <SearchInput

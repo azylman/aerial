@@ -384,4 +384,40 @@ describe('runLint', () => {
     expect(res.exitCode).toBe(1);
     expect(res.violations.some((v) => v.rule === 'tsx-ui-component-override')).toBe(true);
   });
+
+  it('discovers all *.html files and standalone *.css files outside skipped dirs', async () => {
+    const root = makeRepo();
+    mkdirSync(join(root, 'docs'), { recursive: true });
+    mkdirSync(join(root, 'splat/viewer'), { recursive: true });
+    mkdirSync(join(root, 'web/theme'), { recursive: true });
+    mkdirSync(join(root, 'web/ui/.storybook'), { recursive: true });
+    mkdirSync(join(root, 'vendor/lib'), { recursive: true });
+    mkdirSync(join(root, 'testdata/mock'), { recursive: true });
+    mkdirSync(join(root, 'deploy/examples'), { recursive: true });
+    mkdirSync(join(root, 'out'), { recursive: true });
+
+    writeFileSync(join(root, '.aerial-ui-lint.json'), JSON.stringify({ tokenDirs: ['web/theme'] }));
+    writeFileSync(join(root, 'web/theme/tokens.css'), ':root { --ae-ink: #cdd6f4; }\n');
+    writeFileSync(join(root, 'web/ui/.storybook/preview.css'), 'body { padding: 0 !important; }\n');
+    writeFileSync(join(root, 'vendor/lib/bad.html'), '<html><head><style>body{color:red}</style></head></html>\n');
+    writeFileSync(join(root, 'testdata/mock/bad.css'), '.x { color: #ff0000; }\n');
+    writeFileSync(join(root, 'deploy/examples/bad.css'), '.y { color: #00ff00; }\n');
+    writeFileSync(join(root, 'out/compiled.css'), '.ok { color: var(--ae-ink); }\n');
+
+    writeFileSync(
+      join(root, 'docs/sms-opt-in.html'),
+      '<!doctype html><html><head><meta name="theme-color" content="#010203"></head><body></body></html>\n',
+    );
+    writeFileSync(join(root, 'docs/sms.css'), '@layer components { .sms { color: #ff0000; } }\n');
+    writeFileSync(join(root, 'splat/viewer/styles.css'), '@layer components { .viewer { color: var(--ae-ink); } }\n');
+
+    const res = await runLint(['--root', root, '--dist', 'out/compiled.css', '--skip-go'], {
+      stderr: () => {},
+    });
+    expect(res.exitCode).toBe(1);
+    expect(res.violations.map((v) => `${v.file}:${v.rule}`).sort()).toEqual([
+      'docs/sms-opt-in.html:html-theme-color',
+      'docs/sms.css:css-color-literal',
+    ]);
+  });
 });

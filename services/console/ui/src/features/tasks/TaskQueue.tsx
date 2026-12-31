@@ -36,7 +36,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
       tone={isProcessing ? 'accent' : isPending ? 'warn' : 'default'}
       className={cn(
         m.cardClass,
-        'gap-0 transition-[border-color,box-shadow] duration-[250ms] ease-out motion-reduce:transition-none',
+        'gap-0',
       )}
     >
       <div className="task-card-header mb-3 flex flex-wrap items-center justify-between gap-3 max-md:flex-col max-md:items-start">

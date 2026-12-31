@@ -24,11 +24,21 @@ describe('lintSourceCss', () => {
     expect(lintSourceCss('app/src/index.css', css)).toEqual([]);
   });
 
-  it('requires @import "tailwindcss";', () => {
+  it('requires @import "tailwindcss"; unless requireTailwindImport is false', () => {
     const css = '@import "tailwindcss/theme.css" layer(theme);\n';
     expect(lintSourceCss('app/src/index.css', css).map((v) => v.rule)).toContain(
       'css-tailwind-import',
     );
+    expect(
+      lintSourceCss('docs/sms.css', '@layer components { .sms { color: var(--ae-ink); } }\n', {
+        requireTailwindImport: false,
+      }),
+    ).toEqual([]);
+    expect(
+      lintSourceCss('docs/sms.css', '@layer components { .sms { color: #ff0000; } }\n', {
+        requireTailwindImport: false,
+      }).map((v) => v.rule),
+    ).toEqual(['css-color-literal']);
   });
 
   it('flags raw colors, !important, custom props, .ae-* overrides, legacy names, and body backdrops', () => {

@@ -1,4 +1,4 @@
-import { Banner, Button, Card, cn, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { EntityGraphAPIResponse, EntityGraphEdge, EntityGraphNode } from '../../api/types';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
@@ -153,7 +153,7 @@ export default function EntityGraphView() {
           const value = next[0] as EntityKindFilter | undefined;
           if (value !== undefined) setKindFilter(value);
         }}
-        className="mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+        className="mb-2.5 flex flex-wrap gap-2"
         aria-label="Entity kind filters"
       >
         {ENTITY_KINDS.map((kind) => (
@@ -162,23 +162,17 @@ export default function EntityGraphView() {
             value={kind}
             variant="segmented"
             size="sm"
-            className="gap-[0.4rem]"
+            className="gap-1.5"
           >
             {kind.toUpperCase()}{' '}
-            <span
-              data-slot="pill-count"
-              className={cn(
-                'rounded-lg px-1.5 py-px text-xs tabular-nums',
-                kind === kindFilter ? 'bg-transparent text-inherit' : 'bg-surface-muted text-inherit',
-              )}
-            >
+            <Badge tone="neutral" size="sm" className="tabular-nums">
               {counts[kind]}
-            </span>
+            </Badge>
           </Toggle>
         ))}
       </ToggleGroup>
 
-      <div className="mb-3 flex items-center justify-between px-1 font-mono text-xs text-ink-muted tabular-nums max-[900px]:flex-wrap max-[900px]:gap-x-3 max-[900px]:gap-y-[0.35rem]">
+      <div className="mb-3 flex items-center justify-between px-1 font-mono text-xs text-ink-muted tabular-nums max-[900px]:flex-wrap max-[900px]:gap-x-3 max-[900px]:gap-y-1.5">
         <span aria-live="polite">
           SHOWING {filtered.entities.length} / {allEntities.length} ENTITIES · {filtered.edges.length} EDGES
         </span>
