@@ -82,7 +82,7 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
   return (
     <figure className="my-5 overflow-hidden rounded-xl border border-border bg-surface">
       <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-elevated px-3.5 py-2">
-        <span className="font-mono text-[11px] font-semibold tracking-wider text-ink-muted uppercase">
+        <span className="font-mono text-xs font-semibold tracking-wider text-ink-muted uppercase">
           mermaid
         </span>
         <div className="flex items-center gap-1.5">

@@ -47,11 +47,11 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
       onClick={open}
       onKeyDown={(e) => onActivateKey(e, open)}
     >
-      <span className="title min-w-0 truncate font-sans text-[0.82rem] font-bold tracking-[0.02em] text-ink">
+      <span className="title min-w-0 truncate font-sans text-sm font-bold tracking-wide text-ink">
         {svc.name}
       </span>
       <div className="flex shrink-0 items-center gap-1.5">
-        <span className="service-uptime whitespace-nowrap font-mono text-[0.7rem] text-ink-muted tabular-nums">
+        <span className="service-uptime whitespace-nowrap font-mono text-xs text-ink-muted tabular-nums">
           {formatUptime(svc.uptime_seconds)}
         </span>
         <StatusDot
@@ -62,7 +62,7 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
         {svc.status !== 'healthy' && (
           <span
             className={`badge ${svc.status} ${cn(
-              'rounded-sm px-1.5 py-0.5 text-[0.65rem] font-extrabold tracking-[0.04em]',
+              'rounded-sm px-1.5 py-0.5 text-xs font-extrabold tracking-wide',
               SERVICE_BADGE_CLASS[svc.status],
             )}`}
           >

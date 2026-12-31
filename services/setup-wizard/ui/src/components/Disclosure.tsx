@@ -1,4 +1,4 @@
-import { Collapsible, cn } from '@aerial/ui';
+import { Card, Collapsible, cn } from '@aerial/ui';
 import type { ReactNode } from 'react';
 
 export interface DisclosureProps {
@@ -36,12 +36,7 @@ export function Disclosure({
   panelClassName,
 }: DisclosureProps) {
   return (
-    <div
-      className={cn(
-        'rounded-xl border border-glass-hairline bg-glass-inset px-3.5 py-[11px]',
-        className,
-      )}
-    >
+    <Card variant="inset" padding="sm" className={className}>
       <Collapsible.Root
         {...(defaultOpen !== undefined ? { defaultOpen } : {})}
         {...(open !== undefined ? { open } : {})}
@@ -57,6 +52,6 @@ export function Disclosure({
           </div>
         </Collapsible.Panel>
       </Collapsible.Root>
-    </div>
+    </Card>
   );
 }

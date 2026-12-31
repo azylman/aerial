@@ -45,10 +45,10 @@ const IDLE_CATEGORIES: readonly FactCategory[] = ['ALL'];
 const SUMMARY_CARD_CLASS =
   'gap-0 transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
 
-const SUMMARY_LABEL_CLASS = 'mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
+const SUMMARY_LABEL_CLASS = 'mb-2 block text-xs font-bold tracking-wider text-ink-muted';
 const SUMMARY_VALUE_CLASS =
-  'font-sans text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums';
-const SUMMARY_SUB_CLASS = 'mt-[0.4rem] block text-[0.7rem] text-ink-muted';
+  'font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums';
+const SUMMARY_SUB_CLASS = 'mt-[0.4rem] block text-xs text-ink-muted';
 
 const GRAPH_LOADING_FALLBACK = (
   <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" role="status" aria-busy="true">
@@ -209,7 +209,7 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
           <span
             data-slot="pill-count"
             className={cn(
-              'rounded-lg px-1.5 py-px text-[0.65rem] tabular-nums',
+              'rounded-lg px-1.5 py-px text-xs tabular-nums',
               cat === category ? 'bg-glass-inset text-inherit' : 'bg-surface-muted text-inherit',
             )}
           >
@@ -247,10 +247,10 @@ function MemoryError({ message, onRetry }: { readonly message: string; readonly 
         role="alert"
         className="col-span-full rounded-xl border border-danger bg-danger-soft px-6 py-10 text-center"
       >
-        <h3 className="mb-2 font-sans text-[1.25rem] font-bold tracking-[0.5px] text-danger">
+        <h3 className="mb-2 font-sans text-xl font-bold tracking-wide text-danger">
           <Glyph name="bolt" /> Unable to reach memory store
         </h3>
-        <p className="mb-6 text-[0.85rem] text-ink-muted">{message}</p>
+        <p className="mb-6 text-sm text-ink-muted">{message}</p>
         <Button variant="secondary" size="sm" className="mx-auto" onClick={onRetry}>
           <span className="inline-flex items-center">
             <Icon name="bolt" />
@@ -268,10 +268,10 @@ function NoMatches() {
       <EmptyState
         variant="dashed"
         size="md"
-        icon={<span className="mb-[0.6rem] inline-flex text-[1.6rem]"><Glyph name="sparkle" /></span>}
+        icon={<span className="mb-[0.6rem] inline-flex text-2xl"><Glyph name="sparkle" /></span>}
         title={<span className="font-bold text-ink">No memory facts match your filters</span>}
         description={
-          <span className="mt-1.5 block text-[0.75rem] text-ink-muted">
+          <span className="mt-1.5 block text-xs text-ink-muted">
             Try adjusting your keyword filter or switching category pills.
           </span>
         }
@@ -392,7 +392,7 @@ export default function MemoryView() {
 
           <CategoryPills index={index} loaded={data !== null} category={category} onSelect={setCategory} />
 
-          <div className="mb-3 flex items-center justify-between px-1 font-mono text-[0.72rem] text-ink-muted tabular-nums">
+          <div className="mb-3 flex items-center justify-between px-1 font-mono text-xs text-ink-muted tabular-nums">
             <span id="memory-results-count" aria-live="polite">{resultsLabel(visible.length, index.length)}</span>
             <span className="opacity-70">Press Esc to clear search</span>
           </div>

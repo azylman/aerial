@@ -43,10 +43,10 @@ const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 
 const PRIMARY_LINK_CLASS =
-  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-5 py-2.5 text-sm font-semibold text-canvas no-underline shadow-glass-sm transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline hover:shadow-glass active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-accent-border bg-accent px-5 py-2.5 text-sm font-semibold text-canvas no-underline shadow-sm transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline hover:shadow-md active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const SECONDARY_LINK_CLASS =
-  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-glass-hairline bg-surface-elevated px-5 py-2.5 text-sm font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
+  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-5 py-2.5 text-sm font-semibold text-ink no-underline transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border hover:no-underline active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const ITEM_ICON_BASE =
   'mt-px inline-flex size-[22px] shrink-0 items-center justify-center rounded-full';
@@ -417,7 +417,7 @@ export default function ReadyStep() {
                 className={`cursor-pointer appearance-none rounded-full border px-3 py-1.5 text-sm leading-tight transition-[border-color,background-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:not-disabled:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${
                   copiedPrompt === prompt
                     ? 'border-ok-border bg-ok-soft text-ok'
-                    : 'border-glass-hairline bg-glass-inset text-ink hover:border-accent-border'
+                    : 'border-border bg-surface-muted text-ink hover:border-accent-border'
                 }`}
                 onClick={() => void handleCopyPrompt(prompt)}
               >
@@ -476,7 +476,7 @@ export default function ReadyStep() {
           </div>
         ) : null}
 
-        <div className="flex w-full flex-col gap-3.5 rounded-2xl border border-glass-hairline bg-glass-inset px-[18px] py-4 text-left">
+        <Card variant="inset" padding="md" className="w-full gap-3.5 text-left">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <span className="text-sm font-semibold tracking-tight text-ink">
               What&apos;s Active
@@ -595,7 +595,7 @@ export default function ReadyStep() {
               </div>
             </li>
           </ul>
-        </div>
+        </Card>
 
         <div className="ready-tip-bar flex w-full items-center gap-2.5 rounded-xl border-0 border-l-4 border-l-accent bg-accent-soft px-3.5 py-2.5 text-left text-sm leading-snug text-ink-muted">
           <span className="inline-flex shrink-0 items-center justify-center text-accent" aria-hidden="true">

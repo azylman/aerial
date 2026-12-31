@@ -229,7 +229,7 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                             {hit.doc.title}
                           </span>
                           {hit.doc.section ? (
-                            <span className="shrink-0 rounded border border-border bg-surface-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                            <span className="shrink-0 rounded border border-border bg-surface-elevated px-1.5 py-0.5 text-xs font-medium text-ink-muted">
                               {hit.doc.section}
                             </span>
                           ) : null}

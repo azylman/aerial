@@ -253,7 +253,7 @@ export default function SettingsView({
   return (
     <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 pb-6">
       <header className="sticky top-0 z-10 -mx-5 flex min-h-[52px] select-none items-center justify-center border-b border-border bg-scrim px-[88px] [-webkit-app-region:drag] [--wails-draggable:drag]">
-        <h1 className="m-0 truncate text-sm font-semibold leading-[1.2] tracking-[-0.015em]">
+        <h1 className="m-0 truncate text-sm font-semibold leading-tight tracking-tight">
           Aerial Settings
         </h1>
       </header>
@@ -285,7 +285,7 @@ export default function SettingsView({
               {desktopReleaseURL ? (
                 <button
                   type="button"
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-ink-muted underline underline-offset-2 transition-[color,opacity] duration-120 ease-out hover:not-disabled:text-ink focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
+                  className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-ink-muted underline underline-offset-2 transition-[color,opacity] duration-120 ease-out hover:not-disabled:text-ink focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                   onClick={() => onOpenURL(desktopReleaseURL)}
                 >
                   Download manually
@@ -327,10 +327,10 @@ export default function SettingsView({
                 {SETTINGS_ICONS.launch}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-[13px] font-medium text-ink" id="pref-launch-label">
+                <span className="text-sm font-medium text-ink" id="pref-launch-label">
                   Launch at Login
                 </span>
-                <span className="text-[11px] leading-[1.4] text-ink-muted">
+                <span className="text-xs leading-snug text-ink-muted">
                   Open Aerial in the menu bar when you sign in.
                 </span>
               </div>
@@ -355,10 +355,10 @@ export default function SettingsView({
                 {SETTINGS_ICONS.autostart}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-[13px] font-medium text-ink" id="pref-autostart-label">
+                <span className="text-sm font-medium text-ink" id="pref-autostart-label">
                   Start automatically
                 </span>
-                <span className="text-[11px] leading-[1.4] text-ink-muted">
+                <span className="text-xs leading-snug text-ink-muted">
                   Start Aerial services automatically when the app opens.
                 </span>
               </div>
@@ -384,10 +384,10 @@ export default function SettingsView({
                   {SETTINGS_ICONS.keepAwake}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-[13px] font-medium text-ink" id="pref-keep-awake-label">
+                  <span className="text-sm font-medium text-ink" id="pref-keep-awake-label">
                     Keep Aerial awake on power
                   </span>
-                  <span className="text-[11px] leading-[1.4] text-ink-muted">
+                  <span className="text-xs leading-snug text-ink-muted">
                     Prevents your Mac from sleeping on AC power while Aerial is running. Your display still sleeps normally.
                   </span>
                 </div>
@@ -414,8 +414,8 @@ export default function SettingsView({
                   {SETTINGS_ICONS.repo}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-[13px] font-medium text-ink">Configuration Repository</span>
-                  <span className="text-[11px] leading-[1.4] text-ink-muted">
+                  <span className="text-sm font-medium text-ink">Configuration Repository</span>
+                  <span className="text-xs leading-snug text-ink-muted">
                     {formatRepoLabel(configRepoURL)}
                   </span>
                 </div>
@@ -441,14 +441,14 @@ export default function SettingsView({
                 {SETTINGS_ICONS.version}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-[13px] font-medium text-ink">Updates</span>
-                <span className="text-[11px] leading-[1.4] text-ink-muted tabular-nums">
+                <span className="text-sm font-medium text-ink">Updates</span>
+                <span className="text-xs leading-snug text-ink-muted tabular-nums">
                   {versionSummary}
                 </span>
                 {allUpdates?.any_update ? (
                   <>
                     <ul
-                      className="mt-1 mb-0 list-disc pl-4 text-[11px] leading-[1.45] text-ink"
+                      className="mt-1 mb-0 list-disc pl-4 text-xs leading-normal text-ink"
                       aria-label="Available updates"
                     >
                       {availableUpdates.map((item) => (
@@ -456,13 +456,13 @@ export default function SettingsView({
                       ))}
                     </ul>
                     {hasCoreCheckpoint ? (
-                      <span className="shrink-0 text-[11px] font-medium text-ink-muted">
+                      <span className="shrink-0 text-xs font-medium text-ink-muted">
                         Run Update again once this rollout finishes to continue to the next step.
                       </span>
                     ) : null}
                   </>
                 ) : (
-                  <span className="shrink-0 text-[11px] font-medium text-ink-muted">
+                  <span className="shrink-0 text-xs font-medium text-ink-muted">
                     {checkingUpdates ? 'Checking for updates...' : 'Up to date'}
                   </span>
                 )}
@@ -520,8 +520,8 @@ export default function SettingsView({
                 {SETTINGS_ICONS.refresh}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-[13px] font-medium text-ink">Re-download VM Runtime</span>
-                <span className="text-[11px] leading-[1.4] text-ink-muted">
+                <span className="text-sm font-medium text-ink">Re-download VM Runtime</span>
+                <span className="text-xs leading-snug text-ink-muted">
                   Troubleshooting: re-download the local runtime image without erasing your data.
                 </span>
               </div>
@@ -542,8 +542,8 @@ export default function SettingsView({
                 {SETTINGS_ICONS.logs}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-[13px] font-medium text-ink">Activity Logs</span>
-                <span className="text-[11px] leading-[1.4] text-ink-muted">
+                <span className="text-sm font-medium text-ink">Activity Logs</span>
+                <span className="text-xs leading-snug text-ink-muted">
                   Inspect recent logs or copy diagnostics for troubleshooting.
                 </span>
               </div>
@@ -579,8 +579,8 @@ export default function SettingsView({
                 {SETTINGS_ICONS.reset}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-[13px] font-medium text-ink">Reset Aerial</span>
-                <span className="text-[11px] leading-[1.4] text-ink-muted">
+                <span className="text-sm font-medium text-ink">Reset Aerial</span>
+                <span className="text-xs leading-snug text-ink-muted">
                   Erase local runtime state and start fresh from onboarding.
                 </span>
               </div>

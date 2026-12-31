@@ -25,7 +25,7 @@ const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 
 const TILE_BASE_CLASS =
-  'group relative flex cursor-pointer appearance-none rounded-2xl border border-glass-hairline bg-glass-inset text-ink transition-[border-color,background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+  'group relative flex cursor-pointer appearance-none rounded-2xl border border-border bg-surface-muted text-ink transition-[border-color,background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent-border active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const TILE_SELECTED_CLASS = 'border-accent bg-accent-soft';
 

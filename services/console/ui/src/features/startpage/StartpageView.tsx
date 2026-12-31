@@ -95,10 +95,10 @@ export const WeatherStrip = memo(function WeatherStrip() {
         </span>
       </span>
       <span className="text-ink-muted">{weather.condition}</span>
-      <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+      <span className="font-mono text-xs text-ink-muted tabular-nums">
         H {formatTemp(weather.temp_high, weather.units)} · L {formatTemp(weather.temp_low, weather.units)}
       </span>
-      <span className="font-mono text-[11px] text-ink-muted tabular-nums max-sm:hidden">
+      <span className="font-mono text-xs text-ink-muted tabular-nums max-sm:hidden">
         Wind {formatWind(weather.wind_speed, weather.units)}
       </span>
     </div>
@@ -180,12 +180,12 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
       className="rounded-xl border border-glass-hairline bg-glass-card px-3.5 py-2.5 shadow-glass-sm backdrop-blur-md"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h3 className="m-0 shrink-0 font-sans text-[11px] font-semibold tracking-[0.04em] text-ink-muted uppercase">
+        <h3 className="m-0 shrink-0 font-sans text-xs font-semibold tracking-wide text-ink-muted uppercase">
           External links
         </h3>
         {bookmarks.map((group) => (
           <div key={group.name} className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-medium text-ink-muted">{group.name}</span>
+            <span className="text-xs font-medium text-ink-muted">{group.name}</span>
             <ul className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
               {group.items.map((item) => {
                 const external = isExternalHref(item.href);
@@ -201,7 +201,7 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
                       {item.icon !== undefined ? (
                         <StartpageIcon name={item.icon} size={13} className="shrink-0 text-accent" />
                       ) : item.abbr !== undefined ? (
-                        <span className="font-mono text-[10px] font-bold text-accent uppercase">
+                        <span className="font-mono text-xs font-bold text-accent uppercase">
                           {item.abbr}
                         </span>
                       ) : (

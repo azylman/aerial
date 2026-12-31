@@ -540,7 +540,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
               ) : null}
             </div>
 
-            <h1 className="text-[1.4rem] leading-tight font-semibold tracking-tight text-ink">
+            <h1 className="text-xl leading-tight font-semibold tracking-tight text-ink">
               {state.heading}
             </h1>
 
