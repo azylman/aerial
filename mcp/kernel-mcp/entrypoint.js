@@ -1164,6 +1164,86 @@ async function clearFocusedInput(
   }
 }
 
+async function moveCaretToEnd(
+  tab,
+  locator,
+  signal,
+  stopForModal,
+  options = {}
+) {
+  if (!locator || typeof locator.evaluate !== "function" || stopForModal()) {
+    return;
+  }
+  const probeTimeoutMs =
+    typeof options.clickProbeTimeoutMs === "number" &&
+    Number.isFinite(options.clickProbeTimeoutMs) &&
+    options.clickProbeTimeoutMs > 0
+      ? options.clickProbeTimeoutMs
+      : DEFAULT_CLICK_PROBE_TIMEOUT_MS;
+  const result = await withTimeout(
+    locator.evaluate(
+      (el) => {
+        if (!el) {
+          return false;
+        }
+        if (
+          typeof el.setSelectionRange === "function" &&
+          typeof el.value === "string"
+        ) {
+          const end = el.value.length;
+          try {
+            el.setSelectionRange(end, end);
+            return true;
+          } catch {
+            // Non-text inputs (e.g. email, number) throw on setSelectionRange.
+            return el.tagName === "INPUT" ? "needs-end" : false;
+          }
+        }
+        if (el.isContentEditable) {
+          const doc = el.ownerDocument || document;
+          const win = doc && doc.defaultView ? doc.defaultView : window;
+          const selection =
+            win && typeof win.getSelection === "function"
+              ? win.getSelection()
+              : null;
+          if (selection && doc && typeof doc.createRange === "function") {
+            const range = doc.createRange();
+            range.selectNodeContents(el);
+            range.collapse(false);
+            selection.removeAllRanges();
+            selection.addRange(range);
+            return true;
+          }
+        }
+        return false;
+      },
+      undefined,
+      { timeout: probeTimeoutMs }
+    ),
+    probeTimeoutMs
+  );
+  if (stopForModal()) {
+    return;
+  }
+  if (signal && typeof signal.throwIfAborted === "function") {
+    signal.throwIfAborted();
+  }
+  const keyboard = tab.page && tab.page.keyboard;
+  if (
+    result === "needs-end" &&
+    keyboard &&
+    typeof keyboard.press === "function"
+  ) {
+    await keyboard.press("End");
+    if (stopForModal()) {
+      return;
+    }
+    if (signal && typeof signal.throwIfAborted === "function") {
+      signal.throwIfAborted();
+    }
+  }
+}
+
 async function humanizeClick(tab, params, options = {}) {
   try {
     if (!tab || hasPendingModalState(tab)) {
@@ -1548,6 +1628,10 @@ async function performHumanizedType(tab, params, response, signal, options = {})
       checkAborted();
       if (clearBeforeType) {
         await clearFocusedInput(tab, locator, signal, stopForModal, options);
+      } else if (focusedByPointer) {
+        // Pointer-click focus places the caret under the jittered click point;
+        // move it to the end so explicit slowly: true appends instead of splicing.
+        await moveCaretToEnd(tab, locator, signal, stopForModal, options);
       }
       if (stopForModal()) {
         return;

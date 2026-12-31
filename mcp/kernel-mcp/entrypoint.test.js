@@ -3262,8 +3262,7 @@ test("browser_click seeds fresh-page cursor inside viewport 20%-80% band using v
     );
     assert.equal(moves.length, 10, tc.name);
     // First move is barely past the seed (easeInOutCubic(0.1) = 0.004), so it
-    // must be far from (0, 0) and right at the expected viewport band corner.
-    assert.notDeepEqual(moves[0], { x: 0, y: 0 }, tc.name);
+    // must land right at the expected inner viewport band corner.
     assert.ok(
       moves[0].x >= tc.expectedMinX - 10 && moves[0].x <= tc.expectedMaxX + 10,
       `${tc.name}: x=${moves[0].x} outside band`
@@ -3278,84 +3277,125 @@ test("browser_click seeds fresh-page cursor inside viewport 20%-80% band using v
 
 test("moveCursorAlongCurve produces a non-collinear curved path with ease-in-out spacing, micro-jitter, and exact final landing", async () => {
   resetSensitiveState();
-  const moves = [];
-  const stepSleeps = [];
-  const browserTools = [
-    {
-      schema: { name: "browser_click" },
-      async handle() {
-        throw new Error("baseHandle should not run");
+  const runCurve = async (jitterPx) => {
+    const moves = [];
+    const stepSleeps = [];
+    const browserTools = [
+      {
+        schema: { name: "browser_click" },
+        async handle() {
+          throw new Error("baseHandle should not run");
+        },
       },
-    },
-  ];
-  hardenTools(
-    { browserTools },
-    {
-      clickDwellMinMs: 0,
-      clickDwellMaxMs: 0,
-      clickHoldMinMs: 0,
-      clickHoldMaxMs: 0,
-      clickMoveStepsMin: 10,
-      clickMoveStepsMax: 10,
-      clickMoveStepDelayMinMs: 6,
-      clickMoveStepDelayMaxMs: 14,
-      clickMoveJitterPx: 2,
-      sleep: async (ms) => stepSleeps.push(ms),
-      random: () => 0.5,
-    }
-  );
-  const page = {
-    viewportSize: () => ({ width: 1200, height: 800 }),
-    locator: () => ({ count: async () => 0 }),
-    mouse: {
-      move: async (x, y) => moves.push({ x, y }),
-      down: async () => {},
-      up: async () => {},
-    },
-  };
-  const target = { x: 100, y: 100 };
-  await browserTools[0].handle(
-    {
-      redactSecrets: (s) => s,
-      currentTab: () => ({
-        modalStates: () => [],
-        targetLocator: async () => ({
-          selector: "#curve",
-          locator: {
-            boundingBox: async () => ({ x: 80, y: 80, width: 40, height: 40 }),
-            evaluate: async () => ({ left: 0, top: 0 }),
-            click: async () => {},
-          },
+    ];
+    hardenTools(
+      { browserTools },
+      {
+        clickDwellMinMs: 0,
+        clickDwellMaxMs: 0,
+        clickHoldMinMs: 0,
+        clickHoldMaxMs: 0,
+        clickMoveStepsMin: 10,
+        clickMoveStepsMax: 10,
+        clickMoveStepDelayMinMs: 6,
+        clickMoveStepDelayMaxMs: 14,
+        clickMoveJitterPx: jitterPx,
+        sleep: async (ms) => stepSleeps.push(ms),
+        // dwell=0.5, jitterX=0.5, jitterY=0.5, steps=0.5, seedX=0.5, seedY=0.5,
+        // tCtrl=0.5, arcSign=0.5, arcMag=0.5, then alternating 0/1 for
+        // intermediate micro-jitter so jittered points deviate non-trivially.
+        random: makeRandomSeq([
+          0.5,
+          0.5, 0.5, 0.5,
+          0.5, 0.5, 0.5, 0.5, 0.5,
+          0, 1, 1, 0, 0, 1, 1, 0, 0, 1,
+          1, 0, 0, 1, 1, 0, 0, 1,
+          0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
+        ]),
+      }
+    );
+    const page = {
+      viewportSize: () => ({ width: 1200, height: 800 }),
+      locator: () => ({ count: async () => 0 }),
+      mouse: {
+        move: async (x, y) => moves.push({ x, y }),
+        down: async () => {},
+        up: async () => {},
+      },
+    };
+    await browserTools[0].handle(
+      {
+        redactSecrets: (s) => s,
+        currentTab: () => ({
+          modalStates: () => [],
+          targetLocator: async () => ({
+            selector: "#curve",
+            locator: {
+              boundingBox: async () => ({ x: 80, y: 80, width: 40, height: 40 }),
+              evaluate: async () => ({ left: 0, top: 0 }),
+              click: async () => {},
+            },
+          }),
+          waitForCompletion: async (fn) => fn(),
+          page,
         }),
-        waitForCompletion: async (fn) => fn(),
-        page,
-      }),
-    },
-    { target: "e1" },
-    {},
-    null
-  );
+      },
+      { target: "e1" },
+      {},
+      null
+    );
+    return { moves, stepSleeps };
+  };
 
   // Seed with random()=0.5 on 1200x800 is (600, 400).
   const start = { x: 600, y: 400 };
-  assert.equal(moves.length, 10);
-  assert.deepEqual(moves[moves.length - 1], target);
-  assert.deepEqual(stepSleeps, Array(9).fill(10));
+  const target = { x: 100, y: 100 };
+  const baseline = await runCurve(0);
+  const jittered = await runCurve(2);
+
+  assert.equal(baseline.moves.length, 10);
+  assert.equal(jittered.moves.length, 10);
+  assert.deepEqual(baseline.moves[baseline.moves.length - 1], target);
+  assert.deepEqual(jittered.moves[jittered.moves.length - 1], target);
+  assert.deepEqual(baseline.stepSleeps, Array(9).fill(10));
+  assert.deepEqual(jittered.stepSleeps, Array(9).fill(10));
 
   const maxDeviation = Math.max(
-    ...moves.slice(0, -1).map((pt) => perpendicularDistance(pt, start, target))
+    ...baseline.moves
+      .slice(0, -1)
+      .map((pt) => perpendicularDistance(pt, start, target))
   );
   assert.ok(
     maxDeviation > 15,
     `expected significant perpendicular curve deviation, got ${maxDeviation}`
   );
 
+  // Every intermediate point must differ from the unjittered baseline within the 2px bound.
+  for (let i = 0; i < 9; i += 1) {
+    const dx = Math.abs(jittered.moves[i].x - baseline.moves[i].x);
+    const dy = Math.abs(jittered.moves[i].y - baseline.moves[i].y);
+    assert.ok(
+      dx > 0.5 && dx <= 2.01,
+      `step ${i}: expected |dx| in (0.5, 2.01], got ${dx}`
+    );
+    assert.ok(
+      dy > 0.5 && dy <= 2.01,
+      `step ${i}: expected |dy| in (0.5, 2.01], got ${dy}`
+    );
+  }
+
   // Ease-in-out moves faster in the middle than at the start/end.
-  const firstStepLen = Math.hypot(moves[0].x - start.x, moves[0].y - start.y);
-  const midStepLen = Math.hypot(moves[4].x - moves[3].x, moves[4].y - moves[3].y);
+  const firstStepLen = Math.hypot(
+    baseline.moves[0].x - start.x,
+    baseline.moves[0].y - start.y
+  );
+  const midStepLen = Math.hypot(
+    baseline.moves[4].x - baseline.moves[3].x,
+    baseline.moves[4].y - baseline.moves[3].y
+  );
   const lastStepLen = Math.hypot(
-    moves[9].x - moves[8].x,
-    moves[9].y - moves[8].y
+    baseline.moves[9].x - baseline.moves[8].x,
+    baseline.moves[9].y - baseline.moves[8].y
   );
   assert.ok(
     midStepLen > firstStepLen * 3 && midStepLen > lastStepLen * 3,
@@ -3697,11 +3737,9 @@ test("browser_type falls back to locator.focus when click probe fails or mouse.d
     {
       name: "mouse.down/up unavailable",
       boundingBox: async () => ({ x: 10, y: 10, width: 100, height: 30 }),
-      mouse: {
-        move: async () => {
-          throw new Error("mouse.move should not run");
-        },
-      },
+      makeMouse: (events) => ({
+        move: async () => events.push("move"),
+      }),
     },
   ]) {
     const events = [];
@@ -3724,6 +3762,7 @@ test("browser_type falls back to locator.focus when click probe fails or mouse.d
         random: () => 0.5,
       }
     );
+    const mouse = tc.makeMouse ? tc.makeMouse(events) : tc.mouse;
     await browserTools[0].handle(
       {
         redactSecrets: (s) => s,
@@ -3735,13 +3774,15 @@ test("browser_type falls back to locator.focus when click probe fails or mouse.d
               getAttribute: async () => "text",
               inputValue: async () => "",
               boundingBox: tc.boundingBox,
+              evaluate: async () => ({ left: 0, top: 0 }),
+              click: async () => events.push("trial"),
               focus: async () => events.push("focus"),
             },
           }),
           waitForCompletion: async (fn) => fn(),
           page: {
             locator: () => ({ count: async () => 0 }),
-            mouse: tc.mouse,
+            mouse,
             keyboard: {
               type: async (ch) => events.push(`type:${ch}`),
             },
@@ -3758,9 +3799,48 @@ test("browser_type falls back to locator.focus when click probe fails or mouse.d
 
 test("browser_type clears pre-filled inputs after pointer focus when slowly is omitted and skips clearing on explicit slowly: true", async () => {
   resetSensitiveState();
-  const makeHarness = ({ initialValue, clearOnBackspace }) => {
+  const makeHarness = ({
+    initialValue,
+    clearOnBackspace,
+    throwSetSelectionRange = false,
+    isContentEditable = false,
+    tagName = "INPUT",
+  }) => {
     let value = initialValue;
+    let caret = 0;
     const events = [];
+    const selectionCalls = [];
+    const fakeEl = {
+      tagName,
+      isContentEditable,
+      get value() {
+        return isContentEditable ? undefined : value;
+      },
+      setSelectionRange: isContentEditable
+        ? undefined
+        : (start, end) => {
+            if (throwSetSelectionRange) {
+              throw new Error("InvalidStateError");
+            }
+            caret = end;
+            selectionCalls.push([start, end]);
+          },
+      ownerDocument: {
+        createRange: () => ({
+          selectNodeContents: (node) => selectionCalls.push(["selectNodeContents", node === fakeEl]),
+          collapse: (toStart) => selectionCalls.push(["collapse", toStart]),
+        }),
+        defaultView: {
+          getSelection: () => ({
+            removeAllRanges: () => selectionCalls.push(["removeAllRanges"]),
+            addRange: () => {
+              caret = value.length;
+              selectionCalls.push(["addRange"]);
+            },
+          }),
+        },
+      },
+    };
     const browserTools = [
       {
         schema: { name: "browser_type" },
@@ -3787,6 +3867,7 @@ test("browser_type clears pre-filled inputs after pointer focus when slowly is o
         random: () => 0.5,
       }
     );
+    let evalCalls = 0;
     const runType = (params) =>
       browserTools[0].handle(
         {
@@ -3801,9 +3882,18 @@ test("browser_type clears pre-filled inputs after pointer focus when slowly is o
                 fill: async (v) => {
                   events.push(`fill:${v}`);
                   value = v;
+                  caret = v.length;
                 },
                 boundingBox: async () => ({ x: 10, y: 10, width: 100, height: 30 }),
-                evaluate: async () => ({ left: 0, top: 0 }),
+                evaluate: async (fn) => {
+                  evalCalls += 1;
+                  // Call 1 in humanizeClick reads borders; later calls run moveCaretToEnd.
+                  if (evalCalls === 1) {
+                    return { left: 0, top: 0 };
+                  }
+                  events.push("moveCaretToEnd");
+                  return fn(fakeEl);
+                },
                 click: async () => {},
               },
             }),
@@ -3813,18 +3903,27 @@ test("browser_type clears pre-filled inputs after pointer focus when slowly is o
               mouse: {
                 move: async () => events.push("move"),
                 down: async () => events.push("down"),
-                up: async () => events.push("up"),
+                up: async () => {
+                  // Simulate browser placing caret in the middle of existing text on click.
+                  caret = Math.floor(value.length / 2);
+                  events.push("up");
+                },
               },
               keyboard: {
                 press: async (k) => {
                   events.push(`press:${k}`);
+                  if (k === "End") {
+                    caret = value.length;
+                  }
                   if (clearOnBackspace && k === "Backspace") {
                     value = "";
+                    caret = 0;
                   }
                 },
                 type: async (ch) => {
                   events.push(`type:${ch}`);
-                  value += ch;
+                  value = value.slice(0, caret) + ch + value.slice(caret);
+                  caret += ch.length;
                 },
               },
             },
@@ -3834,7 +3933,7 @@ test("browser_type clears pre-filled inputs after pointer focus when slowly is o
         {},
         null
       );
-    return { runType, events, getValue: () => value };
+    return { runType, events, selectionCalls, getValue: () => value };
   };
 
   // Pre-filled input cleared via select-all + Backspace after pointer focus (no synthetic fill).
@@ -3870,17 +3969,54 @@ test("browser_type clears pre-filled inputs after pointer focus when slowly is o
     "type:w",
   ]);
 
-  // Explicit slowly: true appends without clearing.
-  const explicit = makeHarness({ initialValue: "old-", clearOnBackspace: true });
-  await explicit.runType({ target: "e1", text: "new", slowly: true });
-  assert.equal(explicit.getValue(), "old-new");
+  // Explicit slowly: true appends at the end instead of splicing at the click caret.
+  const explicit = makeHarness({ initialValue: "hello world", clearOnBackspace: true });
+  await explicit.runType({ target: "e1", text: "NEW", slowly: true });
+  assert.equal(explicit.getValue(), "hello worldNEW");
+  assert.deepEqual(explicit.selectionCalls, [[11, 11]]);
   assert.deepEqual(explicit.events, [
     "move",
     "move",
     "down",
     "up",
-    "type:n",
-    "type:e",
-    "type:w",
+    "moveCaretToEnd",
+    "type:N",
+    "type:E",
+    "type:W",
+  ]);
+
+  // Non-text INPUT (e.g. email/number) where setSelectionRange throws falls back to End key.
+  const emailAppend = makeHarness({
+    initialValue: "a@b.com",
+    clearOnBackspace: true,
+    throwSetSelectionRange: true,
+    tagName: "INPUT",
+  });
+  await emailAppend.runType({ target: "e1", text: "!", slowly: true });
+  assert.equal(emailAppend.getValue(), "a@b.com!");
+  assert.deepEqual(emailAppend.events, [
+    "move",
+    "move",
+    "down",
+    "up",
+    "moveCaretToEnd",
+    "press:End",
+    "type:!",
+  ]);
+
+  // contentEditable element collapses selection range to the end before typing.
+  const editableAppend = makeHarness({
+    initialValue: "line1\nline2",
+    clearOnBackspace: true,
+    isContentEditable: true,
+    tagName: "DIV",
+  });
+  await editableAppend.runType({ target: "e1", text: "!", slowly: true });
+  assert.equal(editableAppend.getValue(), "line1\nline2!");
+  assert.deepEqual(editableAppend.selectionCalls, [
+    ["selectNodeContents", true],
+    ["collapse", false],
+    ["removeAllRanges"],
+    ["addRange"],
   ]);
 });
