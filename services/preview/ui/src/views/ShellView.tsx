@@ -259,7 +259,7 @@ export function ShellView({ slug }: ShellViewProps) {
           title={detail.title}
           sandbox="allow-scripts allow-forms"
           src={frameSrc}
-          className="w-full flex-1 border-0 bg-white"
+          className="w-full flex-1 border-0 bg-surface"
         />
       ) : null}
     </div>

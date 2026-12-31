@@ -171,10 +171,10 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
     <header className="flex items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-2">
         {LOGO_ICON}
-        <h1 className="m-0 text-sm font-semibold tracking-[-0.01em]">Aerial</h1>
+        <h1 className="m-0 text-sm font-semibold tracking-tight">Aerial</h1>
       </div>
       <span
-        className="inline-flex shrink-0 items-center gap-1.5 py-0.5 text-[11px] font-medium text-ink-muted"
+        className="inline-flex shrink-0 items-center gap-1.5 py-0.5 text-xs font-medium text-ink-muted"
         data-state={badgeState}
         role="status"
       >
@@ -704,7 +704,7 @@ export function App({
           onDismiss={() => setUpdateDismissed(true)}
         >
           <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] leading-[1.35] text-ink-muted">
+            <span className="text-xs leading-snug text-ink-muted">
               {updateBannerItems.join(' · ')}
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -770,7 +770,7 @@ export function App({
               {desktopReleaseURL ? (
                 <button
                   type="button"
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-ink-muted underline underline-offset-2 transition-[color,opacity] duration-120 ease-out hover:not-disabled:text-ink focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
+                  className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-ink-muted underline underline-offset-2 transition-[color,opacity] duration-120 ease-out hover:not-disabled:text-ink focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                   onClick={() =>
                     void openLink('open release notes', () => bridge.openURL(desktopReleaseURL))
                   }
@@ -809,7 +809,7 @@ export function App({
                 size="sm"
                 steps={freshInstallSteps}
               />
-              <p className="m-0 text-xs leading-[1.45] text-ink-muted">
+              <p className="m-0 text-xs leading-normal text-ink-muted">
                 Downloads the local runtime once (~2–5 min)
               </p>
               <Button
@@ -855,8 +855,8 @@ export function App({
                         </span>
                       </div>
                       <div className="flex min-w-0 flex-col gap-px">
-                        <span className="truncate text-[13px] font-semibold text-ink">Console</span>
-                        <span className="truncate text-[11px] font-normal text-ink-muted">
+                        <span className="truncate text-sm font-semibold text-ink">Console</span>
+                        <span className="truncate text-xs font-normal text-ink-muted">
                           Open dashboard
                         </span>
                       </div>
@@ -884,10 +884,10 @@ export function App({
                           </span>
                         </div>
                         <div className="flex min-w-0 flex-col gap-px">
-                          <span className="truncate text-[13px] font-semibold text-ink">
+                          <span className="truncate text-sm font-semibold text-ink">
                             Discord
                           </span>
-                          <span className="truncate text-[11px] font-normal text-ink-muted">
+                          <span className="truncate text-xs font-normal text-ink-muted">
                             {discordSubtitle}
                           </span>
                         </div>
@@ -897,7 +897,7 @@ export function App({
                   <Card size="sm" padding="none">
                     <button
                       type="button"
-                      className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2.5 border-0 bg-transparent px-2.5 py-2 text-left text-[13px] font-medium text-ink transition-[background-color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-surface-muted motion-safe:active:not-disabled:scale-[0.99] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
+                      className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2.5 border-0 bg-transparent px-2.5 py-2 text-left text-sm font-medium text-ink transition-[background-color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-surface-muted motion-safe:active:not-disabled:scale-[0.99] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() =>
                         void openLink('manage connections', () => bridge.openConnections(), true)
@@ -907,7 +907,7 @@ export function App({
                         <IconBadge tone="ok" size="xs" aria-hidden="true">
                           {PLUG_ICON}
                         </IconBadge>
-                        <span className="truncate text-[13px] font-medium text-ink">
+                        <span className="truncate text-sm font-medium text-ink">
                           Connections
                         </span>
                       </span>
@@ -925,7 +925,7 @@ export function App({
                     size="sm"
                     steps={finishSetupSteps}
                   />
-                  <p className="m-0 text-xs leading-[1.45] text-ink-muted">
+                  <p className="m-0 text-xs leading-normal text-ink-muted">
                     Connect Discord, AI keys &amp; persona in your browser
                   </p>
                   <Button
@@ -1021,12 +1021,12 @@ export function App({
       ) : null}
 
       <nav
-        className="flex flex-col gap-0.5 border-t-[0.5px] border-glass-hairline pt-2"
+        className="flex flex-col gap-0.5 border-t border-glass-hairline pt-2"
         aria-label="Application menu"
       >
         <button
           type="button"
-          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-surface-muted motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-sm font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-surface-muted motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           onClick={() => void openLink('open settings', () => bridge.showSettings(), true)}
         >
           <span className="inline-flex min-w-0 items-center gap-2">
@@ -1044,7 +1044,7 @@ export function App({
         </button>
         <button
           type="button"
-          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-danger-soft hover:not-disabled:text-danger motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-sm font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-danger-soft hover:not-disabled:text-danger motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           onClick={() => void openLink('quit Aerial', () => bridge.quit())}
         >
           <span className="inline-flex min-w-0 items-center gap-2">

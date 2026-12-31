@@ -158,7 +158,7 @@ export default function LogDrawer({
                 ref={logOutputRef}
                 role="log"
                 aria-label="Log output"
-                className="m-0 max-h-[200px] overflow-auto overscroll-contain rounded-md border border-border bg-scrim p-2 font-mono text-[11px] leading-[1.4] break-words whitespace-pre-wrap tabular-nums"
+                className="m-0 max-h-[200px] overflow-auto overscroll-contain rounded-md border border-border bg-scrim p-2 font-mono text-xs leading-snug break-words whitespace-pre-wrap tabular-nums"
                 onScroll={handleLogScroll}
               >
                 {logText}
