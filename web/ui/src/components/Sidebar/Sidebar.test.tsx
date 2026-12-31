@@ -23,6 +23,8 @@ describe('Sidebar', () => {
     expect(aside.getAttribute('data-collapsed')).toBe('false');
     expect(aside.getAttribute('data-sticky')).toBe('true');
     expect(aside.className).toContain('sticky');
+    expect(aside.className).toContain('top-[var(--ae-sidebar-offset,0px)]');
+    expect(aside.className).toContain('h-[calc(100dvh-var(--ae-sidebar-offset,0px))]');
     expect(aside.className).toContain('z-[var(--ae-z-sticky)]');
     expect(aside.className).toContain('border-r');
     expect(aside.className).toContain('border-[var(--ae-border)]');
