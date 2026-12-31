@@ -34,15 +34,3 @@
 #root {
   isolation: isolate;
 }
-
-@keyframes ae-indeterminate-slide {
-  0% {
-    transform: translateX(-100%) scaleX(0.8);
-  }
-  50% {
-    transform: translateX(95%) scaleX(1.1);
-  }
-  100% {
-    transform: translateX(260%) scaleX(0.8);
-  }
-}
