@@ -313,9 +313,9 @@ export function HandbookView({
                       >
                         <Table.Root>
                           {table.caption && (
-                            <caption>
+                            <Table.Caption>
                               <RichInlineText text={table.caption} />
-                            </caption>
+                            </Table.Caption>
                           )}
                           <Table.Header>
                             <Table.Row>

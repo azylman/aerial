@@ -92,6 +92,7 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
   const spec = DIAGRAM_SPECS[diagram.id];
   const reactId = useId();
   const safeId = reactId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const captionId = `handbook-mermaid-caption-${safeId}`;
   const seqRef = useRef(0);
   const [state, setState] = useState<RenderState>({ status: 'loading' });
 
@@ -133,7 +134,9 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
     <Card
       variant="recessed"
       padding="sm"
-      render={<figure />}
+      role="figure"
+      aria-labelledby={diagram.caption ? captionId : undefined}
+      aria-label={diagram.caption ? undefined : spec.ariaLabel}
       className="my-6"
       data-testid={`diagram-${diagram.id}`}
     >
@@ -159,9 +162,9 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
         />
       )}
       {diagram.caption && (
-        <figcaption className="mt-1 text-center text-sm text-ink-muted">
+        <p id={captionId} className="mt-1 text-center text-sm text-ink-muted" data-testid="diagram-caption">
           <RichInlineText text={diagram.caption} />
-        </figcaption>
+        </p>
       )}
     </Card>
   );

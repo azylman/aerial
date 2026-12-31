@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Icon, ICON_NAMES } from './Icon';
+import { Icon, ICON_NAMES, MaskIcon } from './Icon';
 
 afterEach(cleanup);
 
@@ -58,5 +58,25 @@ describe('Icon', () => {
 
   it('exposes a frozen icon name registry', () => {
     expect(Object.isFrozen(ICON_NAMES)).toBe(true);
+  });
+});
+
+describe('MaskIcon', () => {
+  it('renders a decorative currentColor masked span by default and supports accessible labels', () => {
+    const { rerender } = render(<MaskIcon src="/icons/github.svg" size={18} className="custom-mask" />);
+    const el = document.querySelector('[data-slot="mask-icon"]');
+    expect(el).not.toBeNull();
+    expect(el?.getAttribute('aria-hidden')).toBe('true');
+    expect(el?.getAttribute('role')).toBeNull();
+    expect(el?.classList.contains('bg-current')).toBe(true);
+    expect(el?.classList.contains('forced-colors:forced-color-adjust-none')).toBe(true);
+    expect(el?.classList.contains('forced-colors:bg-[CanvasText]')).toBe(true);
+    expect(el?.classList.contains('custom-mask')).toBe(true);
+    expect(el?.getAttribute('style')).toContain('18px');
+    expect(el?.getAttribute('style')).toContain('/icons/github.svg');
+
+    rerender(<MaskIcon src="/icons/github.svg" label="GitHub logo" />);
+    const labeled = screen.getByRole('img', { name: 'GitHub logo' });
+    expect(labeled.getAttribute('aria-hidden')).toBeNull();
   });
 });

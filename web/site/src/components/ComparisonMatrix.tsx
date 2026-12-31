@@ -131,10 +131,9 @@ export function ComparisonMatrix() {
           <path d="M 750 0 V 18 Q 750 24 744 24 H 456 Q 450 24 450 30 V 40" fill="none" stroke="currentColor" strokeWidth="1.5" />
           <path d="M 444 34 L 450 41 L 456 34" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        <svg className="block h-8 w-6 min-[961px]:hidden" viewBox="0 0 24 32">
-          <path d="M 12 0 V 27" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M 7 22 L 12 28 L 17 22" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+        <span className="block min-[961px]:hidden">
+          <Icon name="arrow-down" size={24} strokeWidth={1.75} />
+        </span>
       </div>
 
       <Card

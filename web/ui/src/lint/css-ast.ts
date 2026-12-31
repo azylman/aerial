@@ -38,6 +38,8 @@ interface BlockContext {
   readonly isKeyframes: boolean;
   readonly isHiddenPreflight: boolean;
   readonly layerName: string | undefined;
+  readonly isGlanceShimScope: boolean;
+  readonly overrideClassSelector: string | undefined;
 }
 
 export interface SourceCssLintOptions {
@@ -47,6 +49,18 @@ export interface SourceCssLintOptions {
 
 const LAYER_BLOCK_RE = /^@layer\s+([a-zA-Z0-9_-]+)\s*$/i;
 const CLASS_SELECTOR_RE = /\.[a-zA-Z_-][a-zA-Z0-9_-]*/;
+const CSS_SURFACE_COLOR_BORDER_PROP_RE =
+  /^(?:background(?:-(?:color|image|clip|origin|size|position|repeat|attachment))?|color|border(?:-(?:top|right|bottom|left|inline|block|start|end|width|style|color|radius|spacing))?(?:-(?:width|style|color|radius))?|border-(?:top|bottom)-(?:left|right)-radius|border-(?:start|end)-(?:start|end)-radius|outline(?:-(?:color|width|style|offset))?|box-shadow|text-shadow|backdrop-filter|fill|stroke)$/;
+const CSS_APPLY_SURFACE_COLOR_BORDER_RE =
+  /^(?:bg-|border(?!-(?:collapse|separate)$)|outline|shadow|drop-shadow|inset-shadow|ring|inset-ring|backdrop-|fill-|stroke-|text-(?!left$|center$|right$|start$|end$|justify$|wrap$|nowrap$|balance$|pretty$|ellipsis$|clip$|truncate$|(?:xs|sm|base|lg|xl|[2-9]xl)(?:\/[a-zA-Z0-9._-]+)?$))/;
+
+function isGlanceShimSelector(selector: string): boolean {
+  return /^\.glance-shim(?:$|[ >+~.:[#])/.test(selector.trim());
+}
+
+function isUnlayeredOrUtilitiesLayer(layerName: string | undefined): boolean {
+  return layerName === undefined || layerName === 'utilities';
+}
 
 function stripBrackets(selector: string): string {
   let out = '';
@@ -478,7 +492,12 @@ function walkCssBlocks(
   }
 }
 
-function nextContext(prelude: string, stack: readonly BlockContext[]): BlockContext {
+function nextContext(
+  prelude: string,
+  stack: readonly BlockContext[],
+  isGlanceShimScope = false,
+  overrideClassSelector?: string,
+): BlockContext {
   const trimmed = prelude.trim();
   const parent = stack[stack.length - 1];
   const isAtRule = trimmed.startsWith('@');
@@ -513,6 +532,12 @@ function nextContext(prelude: string, stack: readonly BlockContext[]): BlockCont
     isKeyframes,
     isHiddenPreflight,
     layerName,
+    isGlanceShimScope: isAtRule
+      ? Boolean(parent?.isGlanceShimScope)
+      : isGlanceShimScope,
+    overrideClassSelector: isAtRule
+      ? parent?.overrideClassSelector
+      : overrideClassSelector,
   };
 }
 
@@ -598,6 +623,8 @@ export function lintSourceCss(
     (prelude, line, stack, rawPrelude) => {
       const trimmed = prelude.trim();
       const parent = stack[stack.length - 1];
+      let isGlanceShimScope = Boolean(parent?.isGlanceShimScope);
+      let overrideClassSelector: string | undefined;
       if (trimmed && !trimmed.startsWith('@')) {
         AE_SELECTOR_RE.lastIndex = 0;
         let match: RegExpExecArray | null;
@@ -612,9 +639,32 @@ export function lintSourceCss(
         checkUiSlotSelectors(file, prelude, line, out);
         checkLegacyClasses(file, prelude, line, out);
 
+        const cleanParts = splitTopLevel(prelude, (ch) => ch === ',');
+        const rawParts = splitTopLevel(rawPrelude, (ch) => ch === ',');
+        if (!isGlanceShimScope) {
+          const nonEmptyRaw = rawParts.map((p) => p.trim()).filter(Boolean);
+          if (nonEmptyRaw.length > 0 && nonEmptyRaw.every((p) => isGlanceShimSelector(p))) {
+            isGlanceShimScope = true;
+          }
+        }
+
+        if (!parent?.isKeyframes && isUnlayeredOrUtilitiesLayer(parent?.layerName)) {
+          if (!isGlanceShimScope) {
+            for (let i = 0; i < cleanParts.length; i += 1) {
+              const cleanPart = cleanParts[i]!;
+              const rawPart = rawParts[i]!.trim();
+              if (hasClassSelector(cleanPart) && !isGlanceShimSelector(rawPart)) {
+                overrideClassSelector = rawPart;
+                break;
+              }
+            }
+            if (!overrideClassSelector) {
+              overrideClassSelector = parent?.overrideClassSelector;
+            }
+          }
+        }
+
         if (strictPrimitives && !parent?.isKeyframes && parent?.layerName !== 'theme') {
-          const cleanParts = splitTopLevel(prelude, (ch) => ch === ',');
-          const rawParts = splitTopLevel(rawPrelude, (ch) => ch === ',');
           let offset = 0;
           for (let i = 0; i < cleanParts.length; i += 1) {
             const cleanPart = cleanParts[i]!;
@@ -638,7 +688,7 @@ export function lintSourceCss(
       }
       checkLegacyAliases(file, prelude, line, out);
       checkImportant(file, prelude, line, 'css-important', out);
-      return nextContext(prelude, stack);
+      return nextContext(prelude, stack, isGlanceShimScope, overrideClassSelector);
     },
     (stmt, line, stack) => {
       const trimmed = stmt.trim();
@@ -652,6 +702,24 @@ export function lintSourceCss(
             rule: 'css-theme-selector-override',
             message: '@apply inside a manual theme selector ("[data-theme=...]", ".dark", ".light") is forbidden (only color-scheme is allowed; use semantic --ae-* tokens)',
           });
+        }
+        if (top?.overrideClassSelector && /^\s*@apply\b/i.test(stmt)) {
+          const scopeLabel = top.layerName === 'utilities' ? '@layer utilities' : 'unlayered';
+          const applyBody = stmt.replace(/^\s*@apply\s+/i, '');
+          const tokenRe = /\S+/g;
+          let tokMatch: RegExpExecArray | null;
+          while ((tokMatch = tokenRe.exec(applyBody)) !== null) {
+            const tok = tokMatch[0];
+            const baseTok = stripTailwindModifiers(tok);
+            if (CSS_APPLY_SURFACE_COLOR_BORDER_RE.test(baseTok)) {
+              out.push({
+                file,
+                line: line + countNewlines(stmt.slice(0, stmt.indexOf(tok))),
+                rule: 'css-surface-override',
+                message: `${scopeLabel} @apply "${tok}" on "${top.overrideClassSelector}" is forbidden (use @azylman/aerial-ui props and semantic tokens instead of overriding component surfaces/colors/borders in CSS)`,
+              });
+            }
+          }
         }
         checkApply(file, stmt, line, Boolean(top?.isHtmlOrBodySubject), out);
         return;
@@ -682,6 +750,16 @@ export function lintSourceCss(
         const val = stmt.slice(colonIdx + 1);
         const valLine = line + countNewlines(stmt.slice(0, colonIdx + 1));
         checkColorLiterals(file, val, valLine, 'css-color-literal', prop, false, false, out);
+
+        if (top?.overrideClassSelector && CSS_SURFACE_COLOR_BORDER_PROP_RE.test(prop)) {
+          const scopeLabel = top.layerName === 'utilities' ? '@layer utilities' : 'unlayered';
+          out.push({
+            file,
+            line,
+            rule: 'css-surface-override',
+            message: `${scopeLabel} declaration "${prop}" on "${top.overrideClassSelector}" is forbidden (use @azylman/aerial-ui props and semantic tokens instead of overriding component surfaces/colors/borders in CSS)`,
+          });
+        }
 
         if (top?.isThemeBranchSelector && prop !== 'color-scheme') {
           out.push({

@@ -35,7 +35,7 @@ export const EntityInspector = memo(function EntityInspector({
   if (entity === null) {
     return (
       <Card
-        render={<aside aria-label="Entity inspector" />}
+        render={<section role="complementary" aria-label="Entity inspector" />}
         padding="sm"
         className={INSPECTOR_CLASS}
       >
@@ -59,7 +59,7 @@ export const EntityInspector = memo(function EntityInspector({
 
   return (
     <Card
-      render={<aside aria-label={`Inspector for ${entity.canonical_name}`} />}
+      render={<section role="complementary" aria-label={`Inspector for ${entity.canonical_name}`} />}
       padding="sm"
       className={INSPECTOR_CLASS}
     >

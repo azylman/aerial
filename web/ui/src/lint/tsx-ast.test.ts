@@ -15,6 +15,7 @@ import {
   isArbitraryTypography,
   isColorOpacityModifier,
   isDarkVariant,
+  isDisallowedRadius,
   isRawBwColor,
   isRawGlassUtility,
   lintTsxSource,
@@ -1145,7 +1146,11 @@ describe('lintTsxSource', () => {
     ).toEqual(['size-14', 'rounded-2xl', 'p-2', 'bg-canvas', 'rounded-lg']);
 
     // Ignored when not an @aerial/ui package repo or when inside web/ui/src/
-    expect(lintTsxSource(session, 'web/ui/oauth/src/OAuthApp.tsx', src)).toEqual([]);
+    expect(
+      lintTsxSource(session, 'web/ui/oauth/src/OAuthApp.tsx', src).filter(
+        (v) => v.rule === 'tsx-ui-component-override',
+      ),
+    ).toEqual([]);
     expect(
       lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
         isAerialUiPackageRepo: true,
@@ -1237,12 +1242,24 @@ describe('lintTsxSource', () => {
           <button type="button">Raw</button>
           <div render={<button type="button" />} />
           <Card render={<button type="button"><button type="button" /></button>} />
+          <Card render={<a href="/ok"><a href="/nested">Nested</a></a>} />
+          <a href="/standalone">Standalone</a>
           <input type="text" />
           <input type="file" />
           <input />
           <input type={kind} />
           <select><option>a</option></select>
           <textarea />
+          <label>Name</label>
+          <details><summary>More</summary></details>
+          <table><thead><tr><th>H</th></tr></thead><tbody><tr><td>D</td></tr></tbody></table>
+          <pre><code>x</code></pre>
+          <figure><figcaption>C</figcaption></figure>
+          <header>Top</header>
+          <aside>Side</aside>
+          <progress value={1} max={2} />
+          <meter value={1} />
+          <fieldset />
           <dialog open />
           <hr />
           <div onClick={onClick} aria-hidden="true" />
@@ -1256,10 +1273,15 @@ describe('lintTsxSource', () => {
           <div role="progressbar" />
           <div role="switch" />
           <div role="checkbox" />
-          <div className="rounded-xl border border-border bg-surface p-3"><table><tbody /></table></div>
+          <div className="rounded-xl border border-border bg-surface p-3" />
+          <nav className="rounded-xl border border-border bg-surface p-3" />
+          <ul><li className="rounded-lg border border-border bg-surface-elevated p-2" /></ul>
+          <p className="rounded border border-border bg-canvas p-2" />
+          <footer className="rounded-lg border border-border bg-surface shadow-sm" />
           <section className="rounded-lg border border-border bg-surface-elevated shadow-sm"><svg /></section>
           <article className="rounded border border-border bg-canvas sm:p-4" />
           <div className="rounded-lg border border-danger-border bg-danger-soft p-3" />
+          <p className="rounded-lg border border-info-border bg-info-soft p-3" />
           <span className="inline-flex rounded-full bg-surface-muted px-2 py-0.5 text-xs">Tag</span>
           <span className="inline-flex rounded-full border border-border px-2 py-0.5 text-xs">Outline</span>
           <span className="inline-block size-2 rounded-full bg-ok" />
@@ -1274,14 +1296,92 @@ describe('lintTsxSource', () => {
 
     const hits = lintTsxSource(session, 'app/src/Bad.tsx', bad, { strictPrimitives: true });
     const count = (rule: string) => hits.filter((v) => v.rule === rule).length;
-    expect(count('tsx-raw-html-control')).toBe(11);
+    expect(count('tsx-raw-html-control')).toBe(33);
     expect(count('tsx-interactive-non-button')).toBe(5);
     expect(count('tsx-raw-aria-primitive')).toBe(6);
-    expect(count('tsx-raw-surface-primitive')).toBe(9);
+    expect(count('tsx-raw-surface-primitive')).toBe(14);
 
     // Library internals remain exempt
     expect(
       lintTsxSource(session, 'web/ui/src/components/Demo.tsx', bad, {
+        strictPrimitives: true,
+        isUiLibraryFile: true,
+      }),
+    ).toEqual([]);
+  });
+
+  it('enforces tsx-raw-icon-svg, tsx-raw-spinner, tsx-raw-modal-overlay, and tsx-disallowed-radius with zero escape hatches', () => {
+    for (const bad of [
+      'rounded-2xl',
+      'rounded-3xl',
+      'rounded-t-2xl',
+      'sm:rounded-3xl',
+      '!rounded-2xl',
+      'rounded-tl-2xl!',
+    ]) {
+      expect(isDisallowedRadius(bad), bad).toBe(true);
+    }
+    for (const ok of ['rounded-xl', 'rounded-lg', 'rounded-full', 'rounded-none', 'rounded-2xl-custom']) {
+      expect(isDisallowedRadius(ok), ok).toBe(false);
+    }
+
+    const clean = `
+      import { Card } from '@aerial/ui';
+      export const CleanNew = () => (
+        <div className="rounded-xl">
+          <Card render={<a href="/docs">Docs</a>} />
+          <video><track kind="captions" src="/captions.vtt" /></video>
+          <svg viewBox="0 0 800 600" className="h-full w-full">
+            <desc>Graph</desc>
+            <filter id="glow"><feGaussianBlur stdDeviation="2" /></filter>
+            <symbol id="node"><circle cx="10" cy="10" r="5" /></symbol>
+            <foreignObject x="0" y="0" width="100" height="40"><div /></foreignObject>
+            <path d="M0 0L100 100" />
+          </svg>
+          <svg viewBox="0 0 900 44" preserveAspectRatio="none"><path d="M0 0L900 44" /></svg>
+          <svg data-icon="test" />
+          <svg width={64} height={64} />
+          <div className="animate-spin" />
+          <div className="rounded-full border-2 border-border" />
+          <div className="pointer-events-none fixed inset-0" />
+          <div className="pointer-events-none absolute inset-0" />
+          <div className="relative after:absolute after:inset-0" />
+          <span className="inline-flex rounded-sm border border-info-border bg-info-soft px-2 py-0.5">Chip</span>
+          <span className="rounded-sm border border-border bg-surface-elevated px-2 py-0.5">ID</span>
+        </div>
+      );
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/CleanNew.tsx', clean, { strictPrimitives: true }),
+    ).toEqual([]);
+
+    const badNew = `
+      export const BadNew = () => (
+        <div className="rounded-2xl sm:rounded-3xl">
+          <svg data-slot="icon" viewBox="0 0 24 24"><path d="M0 0" /></svg>
+          <svg viewBox="0, 0, 32, 32"><circle cx="16" cy="16" r="10" /></svg>
+          <svg width={24} height={24}><circle cx="12" cy="12" r="8" /></svg>
+          <svg width="20px" height="20px"><rect width="20" height="20" /></svg>
+          <svg width={100} height={24}><rect width="100" height="24" /></svg>
+          <div className="size-5 animate-spin rounded-full border-2 border-accent" />
+          <span className="inline-block size-4 animate-spin rounded-full border-t border-accent" />
+          <div className="fixed inset-0 bg-scrim" />
+          <div className="fixed inset-0 z-50" />
+          <div className="absolute inset-0 bg-scrim backdrop-blur-sm" />
+          <div className="absolute inset-0" role="alertdialog" aria-modal="true" />
+        </div>
+      );
+    `;
+    const hits = lintTsxSource(session, 'app/src/BadNew.tsx', badNew, { strictPrimitives: true });
+    const count = (rule: string) => hits.filter((v) => v.rule === rule).length;
+    expect(count('tsx-disallowed-radius')).toBe(2);
+    expect(count('tsx-raw-icon-svg')).toBe(5);
+    expect(count('tsx-raw-spinner')).toBe(2);
+    expect(count('tsx-raw-modal-overlay')).toBe(4);
+
+    // Library internals remain exempt
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', badNew, {
         strictPrimitives: true,
         isUiLibraryFile: true,
       }),

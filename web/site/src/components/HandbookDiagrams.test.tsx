@@ -57,14 +57,17 @@ describe('HandbookDiagramView', () => {
         expect(diagram?.innerHTML).not.toContain('onerror');
         expect(diagram?.innerHTML).not.toContain('<script');
       });
-      expect(figure.querySelector('figcaption')?.textContent).toContain(id);
+      const captionEl = figure.querySelector('[data-testid="diagram-caption"]');
+      expect(captionEl?.textContent).toContain(id);
+      expect(figure.getAttribute('role')).toBe('figure');
+      expect(figure.getAttribute('aria-labelledby')).toBe(captionEl?.id);
       expect(figure.querySelector('code.handbook-inline-code')?.textContent).toBe(id);
 
       unmount();
     }
   });
 
-  it('switches Mermaid theme between dark and light and omits figcaption when omitted', async () => {
+  it('switches Mermaid theme between dark and light and omits caption when omitted', async () => {
     document.documentElement.dataset.theme = 'light';
     render(<HandbookDiagramView diagram={{ id: 'factory-pipeline' }} />);
 
@@ -75,7 +78,9 @@ describe('HandbookDiagramView', () => {
     expect(mermaidInitMock).toHaveBeenCalledWith(
       expect.objectContaining({ securityLevel: 'strict', theme: 'default' }),
     );
-    expect(figure.querySelector('figcaption')).toBeNull();
+    expect(figure.querySelector('[data-testid="diagram-caption"]')).toBeNull();
+    expect(figure.getAttribute('role')).toBe('figure');
+    expect(figure.getAttribute('aria-label')).toBeTruthy();
   });
 
   it('shows error banner on Mermaid failure and handles non-Error rejections', async () => {

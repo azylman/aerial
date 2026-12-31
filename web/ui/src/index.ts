@@ -115,6 +115,7 @@ export {
 export {
   Table,
   type TableBodyProps,
+  type TableCaptionProps,
   type TableCellProps,
   type TableHeadProps,
   type TableHeaderProps,
@@ -369,8 +370,10 @@ export {
 export {
   Icon,
   ICON_NAMES,
+  MaskIcon,
   type IconName,
   type IconProps,
+  type MaskIconProps,
 } from './components/Icon/Icon';
 export {
   IconBadge,

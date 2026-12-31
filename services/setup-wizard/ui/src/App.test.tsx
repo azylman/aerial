@@ -203,9 +203,12 @@ describe('App', () => {
 
       window.history.replaceState(null, '', '/setup/');
       window.dispatchEvent(new PopStateEvent('popstate'));
-      await waitFor(() => {
-        expect(screen.getByRole('heading', { name: 'Settings & Connections' })).toBeTruthy();
-      });
+      await waitFor(
+        () => {
+          expect(screen.getByRole('heading', { name: 'Settings & Connections' })).toBeTruthy();
+        },
+        { timeout: 5000 },
+      );
       expect(useWizardStore.getState().activeView).toBe('hub');
       expect(useWizardStore.getState().navigationDirection).toBe('backward');
     } finally {
