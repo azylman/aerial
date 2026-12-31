@@ -83,10 +83,17 @@ describe('markdown helpers', () => {
 
     const htmlBlocks = parsed.blocks.filter((b) => b.kind === 'html');
     const joinedHtml = htmlBlocks.map((b) => b.html).join('\n');
-    expect(joinedHtml).toContain('docs-callout--note');
-    expect(joinedHtml).toContain('docs-callout--warning');
+    const allEmbeds = htmlBlocks.flatMap((b) => (b.embeds ? Object.values(b.embeds) : []));
+    const callouts = allEmbeds.filter((e) => e.kind === 'callout');
+    expect(callouts.map((c) => c.calloutType)).toEqual(['note', 'warning']);
+    expect(callouts[0]?.bodyHtml).toContain('<strong>context</strong>');
+    expect(callouts[1]?.bodyHtml).toContain('Watch out for restarts.');
     expect(joinedHtml).toContain('<blockquote>');
-    expect(joinedHtml).toContain('docs-table-wrap');
+    const tables = allEmbeds.filter((e) => e.kind === 'table');
+    expect(tables).toHaveLength(1);
+    expect(tables[0]?.headers.map((h) => h.align)).toEqual(['left', 'right', null]);
+    expect(tables[0]?.headers.map((h) => h.html)).toEqual(['Service', 'Port', 'Notes']);
+    expect(tables[0]?.rows[0]?.map((c) => c.html)).toEqual(['eri', '8080', 'Ingress']);
     expect(joinedHtml).toContain('href="#/guide/runbooks/deploy?id=step-1"');
     expect(joinedHtml).toContain('href="#/guide/index?id=topology"');
     expect(joinedHtml).toContain('href="#/gitops"');
@@ -131,11 +138,16 @@ describe('markdown helpers', () => {
     ].join('\n');
 
     const parsed = parseMarkdownDocument(md, 'README.md');
-    const html = parsed.blocks
-      .filter((b) => b.kind === 'html')
-      .map((b) => b.html)
-      .join('\n');
-    expect(html).toContain('docs-callout--tip');
+    const htmlBlocks = parsed.blocks.filter((b) => b.kind === 'html');
+    const html = htmlBlocks.map((b) => b.html).join('\n');
+    const tipCallout = htmlBlocks
+      .flatMap((b) => (b.embeds ? Object.values(b.embeds) : []))
+      .find((e) => e.kind === 'callout');
+    expect(tipCallout?.kind).toBe('callout');
+    if (tipCallout?.kind === 'callout') {
+      expect(tipCallout.calloutType).toBe('tip');
+      expect(tipCallout.bodyHtml).toBe('');
+    }
     expect(html).toContain('href="#/guide?id=intro"');
     expect(html).toContain('href="#/top"');
     expect(html).toContain('Empty');
@@ -226,11 +238,13 @@ describe('markdown helpers', () => {
     const htmlBlock = parsed.blocks.find((b) => b.kind === 'html');
     expect(htmlBlock?.embeds).toBeDefined();
     const embeds = Object.values(htmlBlock!.embeds!);
-    expect(embeds).toHaveLength(3);
+    expect(embeds).toHaveLength(4);
     const mermaid = embeds.find((e) => e.kind === 'mermaid');
+    const callout = embeds.find((e) => e.kind === 'callout');
     const tsCode = embeds.find((e) => e.kind === 'code' && e.lang === 'ts');
     const plainCode = embeds.find((e) => e.kind === 'code' && e.lang === '');
     expect(mermaid?.code).toContain('graph TD');
+    expect(callout?.kind).toBe('callout');
     expect(tsCode?.kind).toBe('code');
     expect(plainCode?.kind).toBe('code');
     if (tsCode?.kind === 'code' && plainCode?.kind === 'code') {
@@ -238,8 +252,11 @@ describe('markdown helpers', () => {
       expect(plainCode.highlightedHtml).toBe('plain nested');
     }
     expect(htmlBlock?.html).toContain(`data-doc-embed="${mermaid!.id}"`);
-    expect(htmlBlock?.html).toContain(`data-doc-embed="${tsCode!.id}"`);
-    expect(htmlBlock?.html).toContain(`data-doc-embed="${plainCode!.id}"`);
+    expect(htmlBlock?.html).toContain(`data-doc-embed="${callout!.id}"`);
+    if (callout?.kind === 'callout') {
+      expect(callout.bodyHtml).toContain(`data-doc-embed="${tsCode!.id}"`);
+      expect(callout.bodyHtml).toContain(`data-doc-embed="${plainCode!.id}"`);
+    }
   });
 
   it('parses documents with nested fences when crypto.randomUUID is unavailable (plain HTTP)', () => {

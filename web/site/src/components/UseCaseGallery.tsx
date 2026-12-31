@@ -177,7 +177,7 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
       {
         text: 'Run local schema validation and open a pull request with the policy change.',
         repo: 'aerial-config',
-        prLabel: 'PR #412 ↗',
+        prLabel: 'PR #412',
         duration: '24s',
       },
       {
@@ -189,7 +189,7 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
       {
         text: 'Merge the pull request once CI checks and the code review panel turn green.',
         repo: 'aerial-config',
-        prLabel: 'PR #412 ↗',
+        prLabel: 'PR #412',
         duration: '49s',
       },
       {
@@ -219,7 +219,7 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
       {
         text: 'Run pre-PR audits and open pull requests for each component.',
         repo: 'aerial',
-        prLabel: 'PR #418 ↗',
+        prLabel: 'PR #418',
         duration: '1m 14s',
       },
       {
@@ -231,13 +231,13 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
       {
         text: 'Build and publish the container image after code review passes.',
         repo: 'aerial',
-        prLabel: 'PR #419 ↗',
+        prLabel: 'PR #419',
         duration: '2m 20s',
       },
       {
         text: 'Wire OpenTelemetry metrics and expose the service on the LAN gateway.',
         repo: 'aerial-config',
-        prLabel: 'PR #420 ↗',
+        prLabel: 'PR #420',
         duration: '1m 18s',
       },
     ],
@@ -274,13 +274,13 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
       {
         text: 'Validate Kubernetes manifests locally and open a pull request with the I/O isolation patch.',
         repo: 'aerial-config',
-        prLabel: 'PR #426 ↗',
+        prLabel: 'PR #426',
         duration: '26s',
       },
       {
         text: 'Merge the pull request once CI checks and RoboRev review approval turn green.',
         repo: 'aerial-config',
-        prLabel: 'PR #426 ↗',
+        prLabel: 'PR #426',
         duration: '44s',
       },
       {
@@ -329,7 +329,7 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
       {
         text: 'Confirm it advances the multi-engine Pareto frontier and open a pull request with trial artifacts.',
         repo: 'aerial',
-        prLabel: 'PR #431 ↗',
+        prLabel: 'PR #431',
         duration: '41s',
       },
     ],
@@ -413,7 +413,7 @@ export function UseCaseGallery() {
               padding="none"
             >
               {/* (a) Thread header */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-elevated px-4 py-3 sm:px-[1.35rem] sm:py-[0.85rem]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-elevated px-4 py-3 sm:px-5 sm:py-3.5">
                 <span className="font-mono text-sm font-semibold text-ink">{scenario.channel}</span>
                 <Badge
                   tone={scenario.kind === 'errand' ? 'ok' : 'accent'}
@@ -423,21 +423,21 @@ export function UseCaseGallery() {
                 </Badge>
               </div>
 
-              <div className="flex flex-col gap-4 px-4 py-[1.15rem] sm:gap-5 sm:px-[1.35rem] sm:py-6">
+              <div className="flex flex-col gap-4 px-4 py-4.5 sm:gap-5 sm:px-5 sm:py-6">
                 {/* (b) Opening message: Aerial proactive alert with options OR user prompt */}
                 {scenario.proactive ? (
                   <>
-                    <div className="flex items-start gap-[0.85rem]">
+                    <div className="flex items-start gap-3.5">
                       <IconBadge
                         tone="accent"
                         size="sm"
-                        className="mt-[0.1rem]"
+                        className="mt-0.5"
                         aria-hidden="true"
                       >
                         <span className="font-mono text-xs font-extrabold">A</span>
                       </IconBadge>
-                      <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
-                        <div className="flex items-center gap-[0.45rem]">
+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                        <div className="flex items-center gap-2">
                           <span className="text-sm font-bold text-ink">Aerial</span>
                           <Badge tone="accent" size="sm">
                             AGENT
@@ -459,40 +459,37 @@ export function UseCaseGallery() {
                             aria-label="Remediation options"
                           >
                             {scenario.proactive.options.map((opt) => (
-                              <span
+                              <Badge
                                 key={opt.id}
-                                className={cn(
-                                  'inline-flex items-center gap-[0.35rem] rounded-md border px-[0.7rem] py-[0.35rem] text-xs font-semibold',
-                                  opt.selected
-                                    ? 'border-accent-border bg-accent-soft text-ink'
-                                    : 'border-border bg-surface-elevated text-ink-muted',
-                                )}
+                                tone={opt.selected ? 'accent' : 'neutral'}
+                                size="md"
+                                className="max-w-full whitespace-normal"
                                 data-testid={`usecase-option-${opt.id}`}
                               >
                                 {opt.selected ? (
-                                  <span className="font-extrabold text-ok" aria-hidden="true">
-                                    ✓
+                                  <span className="inline-flex text-ok">
+                                    <Icon name="check" size={12} strokeWidth={2.5} />
                                   </span>
                                 ) : null}
                                 <span>{opt.label}</span>
-                              </span>
+                              </Badge>
                             ))}
                           </div>
                         </Card>
                       </div>
                     </div>
 
-                    <div className="flex items-start gap-[0.85rem]">
+                    <div className="flex items-start gap-3.5">
                       <IconBadge
                         tone="neutral"
                         size="sm"
-                        className="mt-[0.1rem]"
+                        className="mt-0.5"
                         aria-hidden="true"
                       >
                         <span className="font-mono text-xs font-extrabold">Y</span>
                       </IconBadge>
-                      <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
-                        <div className="flex items-center gap-[0.45rem]">
+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                        <div className="flex items-center gap-2">
                           <span className="text-sm font-bold text-ink">You</span>
                           <span className="text-xs text-ink-muted">Selected Option</span>
                         </div>
@@ -508,17 +505,17 @@ export function UseCaseGallery() {
                     </div>
                   </>
                 ) : (
-                  <div className="flex items-start gap-[0.85rem]">
+                  <div className="flex items-start gap-3.5">
                     <IconBadge
                       tone="neutral"
                       size="sm"
-                      className="mt-[0.1rem]"
+                      className="mt-0.5"
                       aria-hidden="true"
                     >
                       <span className="font-mono text-xs font-extrabold">Y</span>
                     </IconBadge>
-                    <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
-                      <div className="flex items-center gap-[0.45rem]">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                      <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-ink">You</span>
                         <span className="text-xs text-ink-muted">Discord</span>
                       </div>
@@ -535,17 +532,17 @@ export function UseCaseGallery() {
                 )}
 
                 {/* (c) Aerial progress-checklist embed row */}
-                <div className="flex items-start gap-[0.85rem]">
+                <div className="flex items-start gap-3.5">
                   <IconBadge
                     tone="accent"
                     size="sm"
-                    className="mt-[0.1rem]"
+                    className="mt-0.5"
                     aria-hidden="true"
                   >
                     <span className="font-mono text-xs font-extrabold">A</span>
                   </IconBadge>
-                  <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
-                    <div className="flex items-center gap-[0.45rem]">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <div className="flex items-center gap-2">
                       <span className="text-sm font-bold text-ink">Aerial</span>
                       <Badge tone="accent" size="sm">
                         AGENT
@@ -554,9 +551,9 @@ export function UseCaseGallery() {
                     <Card
                       variant="recessed"
                       tone="ok"
-                      className="w-full gap-[0.9rem]"
+                      className="w-full gap-3.5"
                     >
-                      <div className="flex flex-col gap-1 border-b border-border pb-[0.65rem]">
+                      <div className="flex flex-col gap-1 border-b border-border pb-2.5">
                         <div className="flex items-center gap-2">
                           <CircleCheckIcon className="size-4 shrink-0 text-ok" />
                           <span className="text-sm font-extrabold text-ink">{scenario.cardTitle}</span>
@@ -570,13 +567,13 @@ export function UseCaseGallery() {
                         {scenario.steps.map((step, idx) => (
                           <li
                             key={idx}
-                            className="flex flex-col gap-[0.2rem] py-[0.55rem] text-sm leading-normal text-ink first:pt-0 last:pb-0 [&+&]:border-t [&+&]:border-border"
+                            className="flex flex-col gap-1 py-2 text-sm leading-normal text-ink first:pt-0 last:pb-0 [&+&]:border-t [&+&]:border-border"
                             data-testid={`usecase-step-${idx}`}
                           >
-                            <div className="flex items-start gap-[0.55rem]">
+                            <div className="flex items-start gap-2">
                               <CircleCheckIcon
                                 className={cn(
-                                  'usecase-step-check mt-[0.175rem] size-4 shrink-0',
+                                  'usecase-step-check mt-0.5 size-4 shrink-0',
                                   step.tag ? 'check-warn' : 'check-ok',
                                 )}
                                 tone={step.tag ? 'warn' : 'ok'}
@@ -584,7 +581,7 @@ export function UseCaseGallery() {
                               <span className="min-w-0 flex-1 text-ink">
                                 {step.text}
                                 {step.repo ? (
-                                  <Badge tone="neutral" size="sm" className="ml-[0.45rem] align-baseline">
+                                  <Badge tone="neutral" size="sm" className="ml-2 align-baseline">
                                     {step.repo}
                                   </Badge>
                                 ) : null}
@@ -598,18 +595,19 @@ export function UseCaseGallery() {
                                 ) : null}
                               </span>
                               {step.prLabel ? (
-                                <span className="ml-auto inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-border bg-surface-elevated px-2 py-0.5 font-mono text-xs font-bold text-ink">
-                                  {step.prLabel}
-                                </span>
+                                <Badge tone="neutral" size="sm" className="ml-auto shrink-0">
+                                  <span>{step.prLabel}</span>
+                                  <Icon name="arrow-up-right" size={11} strokeWidth={2.25} />
+                                </Badge>
                               ) : null}
                             </div>
                           </li>
                         ))}
                       </ul>
 
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-[0.7rem]">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
                         <span className="font-mono text-xs font-bold text-ok">Duration {scenario.duration}</span>
-                        <div className="flex flex-wrap gap-[0.4rem]">
+                        <div className="flex flex-wrap gap-1.5">
                           {scenario.stackBadges.map((badge, idx) => (
                             <Badge key={idx} tone="neutral" size="sm">
                               {badge}
@@ -622,17 +620,17 @@ export function UseCaseGallery() {
                 </div>
 
                 {/* (d) Aerial separate final reply row */}
-                <div className="flex items-start gap-[0.85rem]">
+                <div className="flex items-start gap-3.5">
                   <IconBadge
                     tone="accent"
                     size="sm"
-                    className="mt-[0.1rem]"
+                    className="mt-0.5"
                     aria-hidden="true"
                   >
                     <span className="font-mono text-xs font-extrabold">A</span>
                   </IconBadge>
-                  <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
-                    <div className="flex items-center gap-[0.45rem]">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <div className="flex items-center gap-2">
                       <span className="text-sm font-bold text-ink">Aerial</span>
                       <Badge tone="accent" size="sm">
                         AGENT

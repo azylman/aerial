@@ -85,14 +85,14 @@ export function SecuritySection() {
             key={pillar.id}
             interactive
             role="article"
-            className="gap-[0.9rem]"
+            className="gap-3.5"
             data-testid={`security-card-${pillar.id}`}
           >
-            <div className="flex items-center gap-[0.85rem]">
+            <div className="flex items-center gap-3.5">
               <IconBadge tone="accent" size="md" aria-hidden="true">
                 {SECURITY_ICONS[pillar.id]}
               </IconBadge>
-              <div className="flex min-w-0 flex-col gap-[0.15rem]">
+              <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="font-mono text-xs font-bold text-accent">{pillar.badge}</span>
                 <h3 className="text-base font-extrabold leading-tight text-ink">{pillar.title}</h3>
               </div>

@@ -78,7 +78,6 @@ export function HandbookSearchModal({
       <Dialog.Portal>
         <Dialog.Backdrop
           data-testid="handbook-search-backdrop"
-          className="z-[1200]"
         />
         <Dialog.Popup
           flush
@@ -86,7 +85,7 @@ export function HandbookSearchModal({
           finalFocus={() => returnFocusEl}
           aria-label="Search docs"
           data-testid="handbook-search-dialog"
-          className="top-[1rem] z-[1201] max-h-[85vh] w-[min(680px,calc(100vw-1.3rem))] translate-y-0 sm:top-[4.5rem] sm:max-h-[min(76vh,640px)] sm:w-[min(680px,calc(100vw-2rem))]"
+          className="top-4 max-h-[85vh] w-[min(680px,calc(100vw-1.3rem))] translate-y-0 sm:top-18 sm:max-h-[min(76vh,640px)] sm:w-[min(680px,calc(100vw-2rem))]"
         >
           <Combobox.Root<HandbookSearchHit, false>
             inline
@@ -103,7 +102,7 @@ export function HandbookSearchModal({
               }
             }}
           >
-            <div className="flex items-center gap-[0.65rem] border-b border-border bg-surface px-4 py-[0.85rem]">
+            <div className="flex items-center gap-2.5 border-b border-border bg-surface px-4 py-3.5">
               <span className="inline-flex shrink-0 text-ink-muted">
                 <Icon name="search" size={18} />
               </span>
@@ -124,7 +123,7 @@ export function HandbookSearchModal({
             </div>
 
             <div
-              className="border-b border-border bg-surface-elevated px-4 py-[0.4rem] text-xs text-ink-muted"
+              className="border-b border-border bg-surface-elevated px-4 py-1.5 text-xs text-ink-muted"
               role="status"
               aria-live="polite"
               data-testid="handbook-search-status"
@@ -175,14 +174,14 @@ export function HandbookSearchModal({
                       value={hit}
                       data-testid={`handbook-search-item-${idx}`}
                     >
-                      <div className="flex flex-col gap-[0.2rem] whitespace-normal">
+                      <div className="flex flex-col gap-1 whitespace-normal">
                         <span className="text-xs font-semibold text-accent">
                           {hit.categoryNumber}. {hit.categoryTitle} &rsaquo; {hit.pageTitle}
                         </span>
                         <span className="text-sm font-bold text-ink">
                           {hit.sectionTitle}
                         </span>
-                        <span className="break-words text-sm leading-normal text-ink-muted [&_mark]:rounded-sm [&_mark]:bg-accent-soft [&_mark]:px-[0.2rem] [&_mark]:py-[0.05rem] [&_mark]:font-bold [&_mark]:text-ink">
+                        <span className="break-words text-sm leading-normal text-ink-muted [&_mark]:rounded-sm [&_mark]:bg-accent-soft [&_mark]:px-1 [&_mark]:py-0.5 [&_mark]:font-bold [&_mark]:text-ink">
                           {hit.snippetSegments.map((seg, segIdx) =>
                             seg.match ? (
                               <mark key={segIdx}>{seg.text}</mark>
@@ -201,7 +200,7 @@ export function HandbookSearchModal({
           </Combobox.Root>
 
           <div
-            className="flex flex-wrap items-center gap-[0.65rem] border-t border-border bg-surface-elevated px-4 py-2 text-xs text-ink-muted sm:gap-4"
+            className="flex flex-wrap items-center gap-2.5 border-t border-border bg-surface-elevated px-4 py-2 text-xs text-ink-muted sm:gap-4"
             aria-hidden="true"
           >
             <span className="inline-flex items-center gap-1">

@@ -2,19 +2,30 @@ import {
   AppHeader,
   Badge,
   Banner,
+  type BannerTone,
   Button,
   Card,
   CodeBlock as UiCodeBlock,
   Icon,
   Link,
   Skeleton,
+  Table,
   ThemeToggle,
   cn,
   type ResolvedAerialTheme,
 } from '@aerial/ui';
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
-import type { DocEmbed, ParsedDocument } from '../markdown';
+import type { CalloutType, DocEmbed, ParsedDocument } from '../markdown';
 import { formatDocTitle } from '../sidebar';
 import { MermaidBlock } from './MermaidBlock';
 
@@ -66,24 +77,124 @@ interface PortalTarget {
   readonly embed: DocEmbed;
 }
 
+interface PortalTracker {
+  readonly begin: (token: symbol) => void;
+  readonly end: (token: symbol) => void;
+}
+
+const PortalTrackerContext = createContext<PortalTracker | null>(null);
+
+const CALLOUT_TONE_MAP: Readonly<Record<CalloutType, BannerTone>> = {
+  note: 'info',
+  tip: 'ok',
+  important: 'accent',
+  warning: 'warn',
+  caution: 'danger',
+};
+
+const TABLE_ALIGN_CLASSES: Readonly<Record<'left' | 'center' | 'right', string>> = {
+  left: 'text-left',
+  center: 'text-center',
+  right: 'text-right',
+};
+
+function renderEmbed(
+  embed: DocEmbed,
+  embeds: Readonly<Record<string, DocEmbed>>,
+  theme: ResolvedAerialTheme,
+) {
+  switch (embed.kind) {
+    case 'mermaid':
+      return <MermaidBlock code={embed.code} theme={theme} />;
+    case 'code':
+      return (
+        <CodeBlock
+          code={embed.code}
+          lang={embed.lang}
+          highlightedHtml={embed.highlightedHtml}
+        />
+      );
+    case 'callout':
+      return (
+        <Banner
+          tone={CALLOUT_TONE_MAP[embed.calloutType]}
+          title={embed.label}
+          role="note"
+          data-callout={embed.calloutType}
+          className="my-5"
+        >
+          {embed.bodyHtml.trim().length > 0 ? (
+            <EmbeddedHtmlBlock
+              html={embed.bodyHtml}
+              embeds={embeds}
+              theme={theme}
+              className="docs-prose my-0"
+            />
+          ) : null}
+        </Banner>
+      );
+    case 'table':
+      return (
+        <Table.Root containerClassName="my-4">
+          <Table.Header>
+            <Table.Row>
+              {embed.headers.map((cell, index) => (
+                <Table.Head
+                  key={index}
+                  className={cell.align ? TABLE_ALIGN_CLASSES[cell.align] : undefined}
+                >
+                  <span dangerouslySetInnerHTML={{ __html: cell.html }} />
+                </Table.Head>
+              ))}
+            </Table.Row>
+          </Table.Header>
+          <Table.Body>
+            {embed.rows.map((row, rowIndex) => (
+              <Table.Row key={rowIndex}>
+                {row.map((cell, cellIndex) => (
+                  <Table.Cell
+                    key={cellIndex}
+                    className={cell.align ? TABLE_ALIGN_CLASSES[cell.align] : undefined}
+                  >
+                    <span dangerouslySetInnerHTML={{ __html: cell.html }} />
+                  </Table.Cell>
+                ))}
+              </Table.Row>
+            ))}
+          </Table.Body>
+        </Table.Root>
+      );
+  }
+}
+
 /**
  * Keeps DOMPurify-sanitized HTML as real browser DOM (preserving boolean attributes such as
- * checked/disabled/open and inline SVG case/namespaces) and portals interactive code/Mermaid
- * blocks into validated placeholder elements.
+ * checked/disabled/open and inline SVG case/namespaces) and portals interactive code, Mermaid,
+ * callout Banner, and GFM Table blocks into validated placeholder elements.
  */
 function EmbeddedHtmlBlock({
   html,
   embeds,
   theme,
+  className = 'docs-prose my-4 first:mt-0 last:mb-0',
 }: {
   readonly html: string;
   readonly embeds: Readonly<Record<string, DocEmbed>>;
   readonly theme: ResolvedAerialTheme;
+  readonly className?: string;
 }) {
+  const tracker = useContext(PortalTrackerContext);
   const containerRef = useRef<HTMLDivElement>(null);
-  const [targets, setTargets] = useState<readonly PortalTarget[]>([]);
+  const tokenRef = useRef<symbol>(Symbol('doc-embed-block'));
+  const blockKey = useMemo(() => ({ html, embeds }), [html, embeds]);
+  const [portalState, setPortalState] = useState<{
+    readonly key: typeof blockKey;
+    readonly targets: readonly PortalTarget[];
+  } | null>(null);
+  const settled = portalState?.key === blockKey;
 
   useLayoutEffect(() => {
+    tracker?.begin(tokenRef.current);
     const root = containerRef.current;
     if (!root) {
       return;
@@ -99,30 +210,27 @@ function EmbeddedHtmlBlock({
         el.removeAttribute('data-doc-embed');
       }
     }
-    setTargets(found);
-  }, [html, embeds]);
+    setPortalState({ key: blockKey, targets: found });
+  }, [blockKey, embeds, tracker]);
+
+  useEffect(() => {
+    if (!settled || !tracker) {
+      return;
+    }
+    tracker.end(tokenRef.current);
+  }, [settled, tracker]);
+
+  const targets = settled ? portalState.targets : [];
 
   return (
     <>
       <div
         ref={containerRef}
-        className="docs-prose my-4 first:mt-0 last:mb-0"
+        className={className}
         dangerouslySetInnerHTML={{ __html: html }}
       />
       {targets.map(({ el, embed }) =>
-        createPortal(
-          embed.kind === 'mermaid' ? (
-            <MermaidBlock code={embed.code} theme={theme} />
-          ) : (
-            <CodeBlock
-              code={embed.code}
-              lang={embed.lang}
-              highlightedHtml={embed.highlightedHtml}
-            />
-          ),
-          el,
-          embed.id,
-        ),
+        createPortal(renderEmbed(embed, embeds, theme), el, embed.id),
       )}
     </>
   );
@@ -152,9 +260,41 @@ export function DocView({
   onRetry,
 }: DocViewProps) {
   const [activeSectionId, setActiveSectionId] = useState<string | null>(null);
+  const [readyDoc, setReadyDoc] = useState<ParsedDocument | null>(null);
 
-  const h2Headings =
-    state.status === 'ready' ? state.doc.headings.filter((heading) => heading.level === 2) : [];
+  const currentDoc = state.status === 'ready' ? state.doc : null;
+  const hasHtmlEmbeds =
+    currentDoc !== null &&
+    currentDoc.blocks.some((block) => block.kind === 'html' && block.embeds !== undefined);
+
+  const portalTracker = useMemo<PortalTracker | null>(() => {
+    if (!currentDoc || !hasHtmlEmbeds) {
+      return null;
+    }
+    const pending = new Set<symbol>();
+    return {
+      begin(token: symbol) {
+        pending.add(token);
+      },
+      end(token: symbol) {
+        pending.delete(token);
+        if (pending.size === 0) {
+          setReadyDoc(currentDoc);
+        }
+      },
+    };
+  }, [currentDoc, hasHtmlEmbeds]);
+
+  const portalsReady =
+    state.status === 'ready' && (!hasHtmlEmbeds || readyDoc === state.doc);
+
+  const h2Headings = useMemo(
+    () =>
+      state.status === 'ready'
+        ? state.doc.headings.filter((heading) => heading.level === 2)
+        : [],
+    [state],
+  );
 
   const pageTitle =
     state.status === 'ready'
@@ -168,14 +308,17 @@ export function DocView({
     }
     const firstH2 = state.doc.headings.find((h) => h.level === 2)?.id ?? null;
     setActiveSectionId(anchorId ?? firstH2);
-
-    if (anchorId) {
-      scrollToHeading(anchorId);
-    }
   }, [state, anchorId]);
 
   useEffect(() => {
-    if (state.status !== 'ready' || h2Headings.length === 0) {
+    if (state.status !== 'ready' || !portalsReady || !anchorId) {
+      return;
+    }
+    scrollToHeading(anchorId);
+  }, [state, portalsReady, anchorId]);
+
+  useEffect(() => {
+    if (state.status !== 'ready' || !portalsReady || h2Headings.length === 0) {
       return;
     }
     const visible = new Set<string>();
@@ -207,7 +350,7 @@ export function DocView({
     return () => {
       observer.disconnect();
     };
-  }, [state, h2Headings]);
+  }, [state, portalsReady, h2Headings]);
 
   const handleArticleClick = (event: MouseEvent<HTMLElement>) => {
     const target = event.target instanceof Element ? event.target.closest('a') : null;
@@ -335,6 +478,7 @@ export function DocView({
               </div>
             ) : null}
 
+            <PortalTrackerContext.Provider value={portalTracker}>
             {state.doc.blocks.map((block) => {
               if (block.kind === 'html') {
                 return block.embeds ? (
@@ -364,6 +508,7 @@ export function DocView({
                 />
               );
             })}
+            </PortalTrackerContext.Provider>
           </Card>
         )}
       </main>

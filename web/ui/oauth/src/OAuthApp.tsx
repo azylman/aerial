@@ -308,11 +308,10 @@ export function OAuthApp({ state }: OAuthAppProps) {
   };
 
   return (
-    <div className="relative flex min-h-dvh w-full items-center justify-center bg-canvas px-[max(1rem,env(safe-area-inset-left))] py-[max(1.5rem,env(safe-area-inset-top))] font-sans text-ink antialiased ae-ambient-backdrop">
-      <ThemeToggle
-        aria-label="Toggle color theme"
-        className="fixed top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] z-10"
-      />
+    <div className="relative flex min-h-dvh w-full items-center justify-center bg-canvas safe-px-4 safe-py-6 font-sans text-ink antialiased ae-ambient-backdrop">
+      <div className="fixed z-10 safe-top-4 safe-right-4">
+        <ThemeToggle aria-label="Toggle color theme" />
+      </div>
 
       <main className="w-full max-w-[420px]">
         <Card>
