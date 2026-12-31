@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -391,24 +389,4 @@ func TestOAuthHandler_CallbackPopupAndDiscordReturn(t *testing.T) {
 			assert.Equal(t, "/oauth/x/callback", clearedPopup.Path)
 		})
 	}
-}
-
-func TestOAuthHandler_ServesAssetsFromEnvDir(t *testing.T) {
-	t.Parallel()
-	st := testStoreOnly(t)
-	assetsDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, "oauth.css"), []byte(":root{--ae-canvas:#181825}"), 0o600))
-
-	holder, err := NewConfigHolder(&Config{CallbackBaseURL: "https://oauth.lan.example"})
-	require.NoError(t, err)
-	broker, err := NewBroker(holder, st, WithGetenv(envMap(map[string]string{
-		"OAUTH_ASSETS_DIR": assetsDir,
-	})))
-	require.NoError(t, err)
-	handler := OAuthHandler(broker)
-
-	cssRec := httptest.NewRecorder()
-	handler.ServeHTTP(cssRec, httptest.NewRequest(http.MethodGet, "/oauth/assets/oauth.css", http.NoBody))
-	assert.Equal(t, http.StatusOK, cssRec.Code)
-	assert.Equal(t, ":root{--ae-canvas:#181825}", cssRec.Body.String())
 }

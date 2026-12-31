@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -24,30 +23,15 @@ const (
 	popupCookiePrefix        = "oauth_popup_"
 	oauthStatusPath          = "/oauth/status"
 	oauthPathPrefix          = "/oauth/"
-	oauthAssetsPrefix        = "/oauth/assets/"
 	oauthActionStart         = "start"
 	errUnknownOAuth2Provider = "unknown oauth2 provider"
 )
 
-func oauthAssetsDir(broker *Broker) string {
-	getenv := os.Getenv
-	if broker != nil && broker.getenv != nil {
-		getenv = broker.getenv
-	}
-	return oauthpage.ResolveAssetsDir(getenv("OAUTH_ASSETS_DIR"))
-}
-
 // OAuthHandler serves the LAN-only OAuth2 browser routes:
-// GET /oauth/status, GET/HEAD /oauth/assets/{oauth.css,oauth.js},
-// GET/POST /oauth/{provider}/start, GET/POST /oauth/{provider}/{account}/start,
-// and GET /oauth/{provider}/callback.
+// GET /oauth/status, GET/POST /oauth/{provider}/start,
+// GET/POST /oauth/{provider}/{account}/start, and GET /oauth/{provider}/callback.
 func OAuthHandler(broker *Broker) http.Handler {
-	assetHandler := http.StripPrefix(oauthAssetsPrefix, oauthpage.AssetHandler(oauthAssetsDir(broker)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, oauthAssetsPrefix) {
-			assetHandler.ServeHTTP(w, r)
-			return
-		}
 		if r.URL.Path == oauthStatusPath {
 			if r.Method != http.MethodGet {
 				writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
