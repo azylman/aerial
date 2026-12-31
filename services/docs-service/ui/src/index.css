@@ -240,7 +240,7 @@
 
   .docs-callout--note {
     border-left-color: var(--ae-info);
-    background-color: rgb(var(--ae-info-rgb) / 0.08);
+    background-color: var(--ae-info-soft);
   }
   .docs-callout--note .docs-callout-title {
     color: var(--ae-info);
@@ -248,7 +248,7 @@
 
   .docs-callout--tip {
     border-left-color: var(--ae-ok);
-    background-color: rgb(var(--ae-ok-rgb) / 0.08);
+    background-color: var(--ae-ok-soft);
   }
   .docs-callout--tip .docs-callout-title {
     color: var(--ae-ok);
@@ -256,7 +256,7 @@
 
   .docs-callout--important {
     border-left-color: var(--ae-accent);
-    background-color: rgb(var(--ae-accent-rgb) / 0.09);
+    background-color: var(--ae-accent-soft);
   }
   .docs-callout--important .docs-callout-title {
     color: var(--ae-accent);
@@ -264,7 +264,7 @@
 
   .docs-callout--warning {
     border-left-color: var(--ae-warn);
-    background-color: rgb(var(--ae-warn-rgb) / 0.1);
+    background-color: var(--ae-warn-soft);
   }
   .docs-callout--warning .docs-callout-title {
     color: var(--ae-warn);
@@ -272,7 +272,7 @@
 
   .docs-callout--caution {
     border-left-color: var(--ae-danger);
-    background-color: rgb(var(--ae-danger-rgb) / 0.09);
+    background-color: var(--ae-danger-soft);
   }
   .docs-callout--caution .docs-callout-title {
     color: var(--ae-danger);

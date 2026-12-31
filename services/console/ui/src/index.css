@@ -175,7 +175,7 @@ html.motion-ready .step-panel.step-active {
     font-size: 0.72rem;
     background: var(--ae-surface-elevated);
     color: var(--ae-accent);
-    border: 1px solid var(--ae-glass-hairline);
+    border: 1px solid var(--ae-border);
     border-radius: 3px;
     padding: 1px 5px;
   }
@@ -185,7 +185,7 @@ html.motion-ready .step-panel.step-active {
     font-size: 0.72rem;
     background: var(--ae-surface-elevated);
     color: var(--ae-ink);
-    border: 1px solid var(--ae-glass-hairline);
+    border: 1px solid var(--ae-border);
     border-radius: 5px;
     padding: 8px 10px;
     margin: 0.4rem 0 0.6rem;
@@ -207,7 +207,7 @@ html.motion-ready .step-panel.step-active {
 
   .markdown-body .md-hr {
     border: 0;
-    border-top: 1px solid var(--ae-glass-hairline);
+    border-top: 1px solid var(--ae-border);
     margin: 0.6rem 0;
   }
 
