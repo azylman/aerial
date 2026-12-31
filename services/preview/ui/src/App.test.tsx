@@ -45,7 +45,7 @@ describe('App routing and theme toggle', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(window.localStorage.getItem('aerial-theme')).toBe('light');
     expect(document.cookie).toContain('theme=light');
-    expect(meta.getAttribute('content')).toBe('#ebe5da');
+    expect(meta.getAttribute('content')).toBe('#eff1f5');
 
     meta.remove();
   });

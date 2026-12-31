@@ -529,7 +529,7 @@ const pageHTML = `<!doctype html>
   document.documentElement.dataset.theme = mode;
   document.documentElement.style.colorScheme = mode;
   var meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = mode === 'light' ? '#ebe5da' : '#171324';
+  if (meta) meta.content = mode === 'light' ? '#eff1f5' : '#171324';
 })();
   </script>
 </head>

@@ -178,7 +178,7 @@ const COLOR_FN_RE =
 const PROSE_REF_RE =
   /(^|[^a-z0-9_-])(pr|order|issue|ticket|task|run|build|step|chunk|item|case|ref|no\.?)\s+$/i;
 const DEFAULT_CANONICAL_HEX_FILES = new Set(['web/ui/src/lib/useAerialTheme.ts']);
-const CANONICAL_THEME_HEXES = new Set(['#171324', '#ebe5da']);
+const CANONICAL_THEME_HEXES = new Set(['#171324', '#eff1f5']);
 const AERIAL_UI_IMPORT_RE = /^@(?:aerial\/ui|azylman\/aerial-ui)(?:\/|$)/;
 const CLASS_HELPER_CALLS = new Set(['cn', 'clsx', 'classNames', 'twMerge', 'cx']);
 const ALLOWED_TEXT_ALIGN_CLASSES = new Set([

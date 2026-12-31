@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#171324">
   <meta name="color-scheme" content="dark light">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-  <style>:root { color-scheme: dark; background: #171324; } :root[data-theme="light"] { color-scheme: light; background: #ebe5da; }</style>
+  <style>:root { color-scheme: dark; background: #171324; } :root[data-theme="light"] { color-scheme: light; background: #eff1f5; }</style>
   <script>
     (function () {
       var theme = null;
@@ -31,7 +31,7 @@
       document.documentElement.dataset.theme = resolved;
       document.documentElement.style.colorScheme = resolved;
       var meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.content = resolved === 'light' ? '#ebe5da' : '#171324';
+      if (meta) meta.content = resolved === 'light' ? '#eff1f5' : '#171324';
     })();
   </script>
 </head>

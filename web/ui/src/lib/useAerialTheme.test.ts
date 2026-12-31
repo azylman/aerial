@@ -164,7 +164,7 @@ describe('useAerialTheme', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(document.documentElement.style.colorScheme).toBe('light');
     expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe(
-      '#ebe5da',
+      '#eff1f5',
     );
 
     // Calling setTheme with the same value still succeeds without duplicate cookie churn.

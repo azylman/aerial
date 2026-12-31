@@ -1,6 +1,6 @@
 import type { LintViolation } from './css-ast';
 
-const ALLOWED_THEME_COLORS = new Set(['#171324', '#ebe5da']);
+const ALLOWED_THEME_COLORS = new Set(['#171324', '#eff1f5']);
 const ALLOWED_FAVICON_HEXES = new Set([
   '#171324',
   '#36304c',
@@ -13,21 +13,21 @@ const ALLOWED_FAVICON_HEXES = new Set([
   '#84fff8',
   '#fff352',
   '#ff857f',
-  '#ebe5da',
+  '#eff1f5',
   '#ffffff',
   '#fff',
   '#000000',
   '#000',
-  '#f6f2ec',
-  '#e2dcd2',
-  '#2a2338',
-  '#655b7a',
-  '#1a6870',
-  '#13545b',
-  '#1b6f57',
-  '#186497',
-  '#9c5002',
-  '#be1b52',
+  '#e6e9ef',
+  '#ccd0da',
+  '#4c4f69',
+  '#5c5f77',
+  '#1655d6',
+  '#1145b3',
+  '#236d19',
+  '#7a2ede',
+  '#895300',
+  '#ba0d32',
 ]);
 const EXTERNAL_FONT_HOSTS = [
   'fonts.googleapis.com',
@@ -36,7 +36,7 @@ const EXTERNAL_FONT_HOSTS = [
   'fonts.bunny.net',
 ];
 const CANONICAL_FOUC_STYLES = new Set([
-  ':root { color-scheme: dark; background: #171324; } :root[data-theme="light"] { color-scheme: light; background: #ebe5da; }',
+  ':root { color-scheme: dark; background: #171324; } :root[data-theme="light"] { color-scheme: light; background: #eff1f5; }',
   ':root { color-scheme: dark; background: #171324; }',
 ]);
 const HEX_RE = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![a-zA-Z0-9_-])/g;
@@ -238,7 +238,7 @@ export function lintHtml(file: string, content: string): LintViolation[] {
           line: tagStartLine,
           rule: 'html-style-tag',
           message:
-            '<style> block is forbidden except the canonical 1-line FOUC :root background rule (#171324 / #ebe5da)',
+            '<style> block is forbidden except the canonical 1-line FOUC :root background rule (#171324 / #eff1f5)',
         });
       }
       continue;
@@ -285,7 +285,7 @@ export function lintHtml(file: string, content: string): LintViolation[] {
             line: tagStartLine,
             rule: 'html-theme-color',
             message:
-              'theme-color <meta> is missing content attribute (must be #171324 for dark or #ebe5da for light)',
+              'theme-color <meta> is missing content attribute (must be #171324 for dark or #eff1f5 for light)',
           });
         } else {
           const norm = contentAttr.value.trim().toLowerCase();
@@ -294,7 +294,7 @@ export function lintHtml(file: string, content: string): LintViolation[] {
               file,
               line: contentAttr.valueLine,
               rule: 'html-theme-color',
-              message: `invalid theme-color "${contentAttr.value}" is forbidden (must be #171324 for dark or #ebe5da for light)`,
+              message: `invalid theme-color "${contentAttr.value}" is forbidden (must be #171324 for dark or #eff1f5 for light)`,
             });
           }
         }

@@ -156,7 +156,7 @@ const preview: Preview = {
         icon: 'mirror',
         items: [
           { value: 'dark', title: 'Dark (Fairyfloss)' },
-          { value: 'light', title: 'Light (Pastel Bento)' },
+          { value: 'light', title: 'Light (Catppuccin Latte)' },
           { value: 'both', title: 'Side-by-Side (Dark & Light)' },
         ],
         dynamicTitle: true,
@@ -222,7 +222,7 @@ const preview: Preview = {
             <ThemePane
               theme="light"
               label="Light"
-              subtitle="Pastel Bento"
+              subtitle="Catppuccin Latte"
               panePadding={panePadding}
             >
               <Story />
