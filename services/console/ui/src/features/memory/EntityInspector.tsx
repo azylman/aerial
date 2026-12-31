@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Button, EmptyState } from '@aerial/ui';
+import { Badge, type BadgeTone, Button, Card, EmptyState } from '@aerial/ui';
 import { memo } from 'react';
 import type { EntityGraphNode } from '../../api/types';
 import { type EntityNeighborhood, normalizeEntityKind } from './graphLayout';
@@ -22,7 +22,7 @@ const KIND_BADGE_TONE: Readonly<Record<string, BadgeTone>> = {
 };
 
 const INSPECTOR_CLASS =
-  'entity-inspector flex max-h-[640px] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-4 max-[900px]:max-h-none';
+  'entity-inspector max-h-[640px] min-w-0 gap-4 overflow-y-auto overscroll-contain max-[900px]:max-h-none';
 
 const SECTION_TITLE_CLASS =
   'entity-inspector-section-title m-0 text-xs font-extrabold uppercase tracking-wider text-ink-muted tabular-nums';
@@ -34,7 +34,11 @@ export const EntityInspector = memo(function EntityInspector({
 }: EntityInspectorProps) {
   if (entity === null) {
     return (
-      <aside className={INSPECTOR_CLASS} aria-label="Entity inspector">
+      <Card
+        render={<aside aria-label="Entity inspector" />}
+        padding="sm"
+        className={INSPECTOR_CLASS}
+      >
         <EmptyState
           variant="inline"
           layout="vertical"
@@ -47,15 +51,19 @@ export const EntityInspector = memo(function EntityInspector({
           }
           className="entity-inspector-empty h-full items-start justify-center text-left"
         />
-      </aside>
+      </Card>
     );
   }
 
   const kindKey = normalizeEntityKind(entity.kind);
 
   return (
-    <aside className={INSPECTOR_CLASS} aria-label={`Inspector for ${entity.canonical_name}`}>
-      <header className="entity-inspector-header flex flex-col gap-2 border-b border-border pb-[0.85rem]">
+    <Card
+      render={<aside aria-label={`Inspector for ${entity.canonical_name}`} />}
+      padding="sm"
+      className={INSPECTOR_CLASS}
+    >
+      <div className="entity-inspector-header flex flex-col gap-2 border-b border-border pb-[0.85rem]">
         <div className="entity-inspector-title-row flex min-w-0 items-center justify-between gap-2">
           <h3 className="entity-inspector-name m-0 min-w-0 text-base font-bold text-ink [overflow-wrap:break-word]">
             {entity.canonical_name}
@@ -81,7 +89,7 @@ export const EntityInspector = memo(function EntityInspector({
         {entity.summary !== '' ? (
           <p className="entity-inspector-summary m-0 text-sm leading-normal text-ink">{entity.summary}</p>
         ) : null}
-      </header>
+      </div>
 
       {entity.aliases.length > 0 ? (
         <section className="entity-inspector-section flex flex-col gap-2">
@@ -106,26 +114,25 @@ export const EntityInspector = memo(function EntityInspector({
         ) : (
           <ul className="entity-relation-list m-0 flex list-none flex-col gap-2 p-0">
             {neighborhood.outgoing.map((edge) => (
-              <li
-                key={edge.id}
-                className="entity-relation-item flex flex-col gap-[0.3rem] rounded-lg border border-border bg-surface-elevated px-[0.7rem] py-[0.55rem]"
-              >
-                <div className="entity-relation-row flex flex-wrap items-center gap-[0.4rem]">
-                  <Badge tone="info" size="sm" className="entity-relation-tag">
-                    {edge.relation}
-                  </Badge>
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    className="entity-neighbor-btn"
-                    onClick={() => onNavigateEntity(edge.target_entity_id)}
-                  >
-                    {edge.target_name || `Entity #${edge.target_entity_id}`}
-                  </Button>
-                </div>
-                {edge.notes !== '' ? (
-                  <p className="entity-relation-notes m-0 text-xs leading-snug text-ink-muted">{edge.notes}</p>
-                ) : null}
+              <li key={edge.id}>
+                <Card variant="inset" padding="xs" className="entity-relation-item gap-[0.3rem]">
+                  <div className="entity-relation-row flex flex-wrap items-center gap-[0.4rem]">
+                    <Badge tone="info" size="sm" className="entity-relation-tag">
+                      {edge.relation}
+                    </Badge>
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      className="entity-neighbor-btn"
+                      onClick={() => onNavigateEntity(edge.target_entity_id)}
+                    >
+                      {edge.target_name || `Entity #${edge.target_entity_id}`}
+                    </Button>
+                  </div>
+                  {edge.notes !== '' ? (
+                    <p className="entity-relation-notes m-0 text-xs leading-snug text-ink-muted">{edge.notes}</p>
+                  ) : null}
+                </Card>
               </li>
             ))}
           </ul>
@@ -139,26 +146,25 @@ export const EntityInspector = memo(function EntityInspector({
         ) : (
           <ul className="entity-relation-list m-0 flex list-none flex-col gap-2 p-0">
             {neighborhood.incoming.map((edge) => (
-              <li
-                key={edge.id}
-                className="entity-relation-item flex flex-col gap-[0.3rem] rounded-lg border border-border bg-surface-elevated px-[0.7rem] py-[0.55rem]"
-              >
-                <div className="entity-relation-row flex flex-wrap items-center gap-[0.4rem]">
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    className="entity-neighbor-btn"
-                    onClick={() => onNavigateEntity(edge.source_entity_id)}
-                  >
-                    {edge.source_name || `Entity #${edge.source_entity_id}`}
-                  </Button>
-                  <Badge tone="info" size="sm" className="entity-relation-tag">
-                    {edge.relation}
-                  </Badge>
-                </div>
-                {edge.notes !== '' ? (
-                  <p className="entity-relation-notes m-0 text-xs leading-snug text-ink-muted">{edge.notes}</p>
-                ) : null}
+              <li key={edge.id}>
+                <Card variant="inset" padding="xs" className="entity-relation-item gap-[0.3rem]">
+                  <div className="entity-relation-row flex flex-wrap items-center gap-[0.4rem]">
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      className="entity-neighbor-btn"
+                      onClick={() => onNavigateEntity(edge.source_entity_id)}
+                    >
+                      {edge.source_name || `Entity #${edge.source_entity_id}`}
+                    </Button>
+                    <Badge tone="info" size="sm" className="entity-relation-tag">
+                      {edge.relation}
+                    </Badge>
+                  </div>
+                  {edge.notes !== '' ? (
+                    <p className="entity-relation-notes m-0 text-xs leading-snug text-ink-muted">{edge.notes}</p>
+                  ) : null}
+                </Card>
               </li>
             ))}
           </ul>
@@ -172,21 +178,20 @@ export const EntityInspector = memo(function EntityInspector({
         ) : (
           <ul className="entity-facts-list m-0 flex list-none flex-col gap-2 p-0">
             {entity.facts.map((fact) => (
-              <li
-                key={fact.id}
-                className="entity-fact-item flex flex-col gap-[0.3rem] rounded-lg border border-border bg-surface-elevated px-[0.7rem] py-[0.55rem]"
-              >
-                <span className="entity-fact-id text-xs font-bold text-ink-muted tabular-nums">
-                  #{fact.fact_id}
-                </span>
-                <span className="entity-fact-text text-sm leading-normal text-ink [overflow-wrap:break-word]">
-                  {fact.fact_text}
-                </span>
+              <li key={fact.id}>
+                <Card variant="inset" padding="xs" className="entity-fact-item gap-[0.3rem]">
+                  <span className="entity-fact-id text-xs font-bold text-ink-muted tabular-nums">
+                    #{fact.fact_id}
+                  </span>
+                  <span className="entity-fact-text text-sm leading-normal text-ink [overflow-wrap:break-word]">
+                    {fact.fact_text}
+                  </span>
+                </Card>
               </li>
             ))}
           </ul>
         )}
       </section>
-    </aside>
+    </Card>
   );
 });

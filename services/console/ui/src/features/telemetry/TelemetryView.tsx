@@ -1,7 +1,6 @@
-import { Accordion, Badge, type BadgeTone, Banner, Button, Card, cn, EmptyState, StatusDot } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Banner, Button, Card, cn, EmptyState, Icon, type IconName, StatusDot } from '@aerial/ui';
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
-import { Icon, type IconName } from '../../components/Icon';
 import {
   buildsPanelState,
   compareBuilds,
@@ -226,7 +225,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
       <div className={SECTION_HEADER_CLASS}>
         <div className={SECTION_TITLE_CLASS}>
           <span className="text-lg">
-            <Icon name="wrench" />
+            <Icon name="wrench" size={14} />
           </span>
           <h2 className={SECTION_HEADING_CLASS}>Vanadis Build Pipeline</h2>
         </div>
@@ -404,7 +403,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
       <div className={SECTION_HEADER_CLASS}>
         <div className={SECTION_TITLE_CLASS}>
           <span className="text-lg">
-            <Icon name="alarm" />
+            <Icon name="alarm" size={14} />
           </span>
           <h2 className={SECTION_HEADING_CLASS}>Upcoming Schedules</h2>
         </div>
@@ -515,7 +514,7 @@ export default function TelemetryView() {
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
                 <span className="text-lg">
-                  <Icon name="bolt" />
+                  <Icon name="bolt" size={14} />
                 </span>
                 <h2 className={SECTION_HEADING_CLASS}>Cluster Service Matrix</h2>
               </div>
@@ -534,7 +533,7 @@ export default function TelemetryView() {
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
                 <span className="text-lg">
-                  <Icon name="rocket" />
+                  <Icon name="rocket" size={14} />
                 </span>
                 <h2 className={SECTION_HEADING_CLASS}>Deployment Pipeline</h2>
               </div>
@@ -558,7 +557,7 @@ export default function TelemetryView() {
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
                 <span className="text-lg">
-                  <Icon name="bolt" />
+                  <Icon name="bolt" size={14} />
                 </span>
                 <h2 className={SECTION_HEADING_CLASS}>Active Agent Turns</h2>
               </div>

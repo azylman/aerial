@@ -2,7 +2,7 @@
 // pass `now` (epoch ms, already skew-corrected) so views can share one ticker and tests stay pure.
 // Icons are returned as an `IconName` the view renders as inline SVG.
 
-import type { IconName } from '../components/Icon';
+import type { IconName } from '@aerial/ui';
 
 /** Timestamps before 2020-01-01 (Go zero time, epoch zero) are treated as absent. */
 const MIN_VALID_TIMESTAMP_MS = 1577836800000;

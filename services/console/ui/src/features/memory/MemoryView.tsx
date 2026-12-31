@@ -1,8 +1,7 @@
-import { Banner, Button, Card, cn, EmptyState, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Banner, Button, Card, cn, EmptyState, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { lazy, memo, type RefObject, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { FactItem, FactsAPIResponse } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
-import { Icon } from '../../components/Icon';
 import { VirtualList } from '../../components/VirtualList';
 import { useSearchShortcutTarget } from '../../hooks/useKeyboardShortcuts';
 import { useTabActive } from '../../hooks/useTabActive';
@@ -165,7 +164,7 @@ const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh,
       <div className="toolbar-actions flex items-center gap-2">
         <Button variant="secondary" size="sm" title="Sync memory archive" onClick={onRefresh}>
           <span className="inline-flex items-center">
-            <Icon name="refresh" />
+            <Icon name="refresh" size={14} />
           </span>{' '}
           Sync
         </Button>
@@ -257,7 +256,7 @@ function MemoryError({ message, onRetry }: { readonly message: string; readonly 
         action={
           <Button variant="secondary" size="sm" onClick={onRetry}>
             <span className="inline-flex items-center">
-              <Icon name="bolt" />
+              <Icon name="bolt" size={14} />
             </span>{' '}
             Retry
           </Button>

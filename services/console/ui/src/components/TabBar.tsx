@@ -1,8 +1,7 @@
-import { Badge, cn, StatusDot, Tabs } from '@aerial/ui';
+import { Badge, cn, Icon, type IconName, StatusDot, Tabs } from '@aerial/ui';
 import { memo, useCallback } from 'react';
 import { type ConsoleState, type TabId, useConsoleStore } from '../store/store';
 import { buildsBadgeCount, memoryBadgeCount, schedulesBadgeCount, tasksBadgeCount } from '../store/selectors';
-import { Icon, type IconName } from './Icon';
 
 interface TabMeta {
   readonly id: TabId;
@@ -99,7 +98,7 @@ const TabButton = memo(function TabButton({
       ) : (
         <>
           <span className="tab-icon inline-flex shrink-0 leading-none">
-            <Icon name={tab.icon} />
+            <Icon name={tab.icon} size={14} />
           </span>
           <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate text-left'}>{tab.label}</span>
           {count === null ? null : (

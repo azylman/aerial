@@ -40,7 +40,6 @@ describe('Highlight', () => {
     expect(container.textContent).toBe(wantText);
     const marks = [...container.querySelectorAll('mark')];
     expect(marks.map((m) => m.textContent)).toEqual(wantMarks);
-    expect(marks.every((m) => m.classList.contains('cyber-highlight'))).toBe(true);
     expect(container.querySelector('script')).toBeNull();
   });
 });
@@ -76,7 +75,7 @@ describe('QueryHighlight', () => {
     );
     const { container, rerender } = render(tree(''));
     rerender(tree(query));
-    expect([...container.querySelectorAll('mark.cyber-highlight')].map((m) => m.textContent)).toEqual(wantMarks);
+    expect([...container.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(wantMarks);
     expect(container.textContent).toBe('Check the gardenWater the basil');
   });
 });

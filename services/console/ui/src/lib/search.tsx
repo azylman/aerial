@@ -49,17 +49,11 @@ export interface HighlightProps {
   readonly query: string;
 }
 
-/** Renders `text` with every match of `query` wrapped in `<mark class="cyber-highlight">`. */
+/** Renders `text` with every match of `query` wrapped in `<mark>`. */
 export const Highlight = memo(function Highlight({ text, query }: HighlightProps) {
   if (!query) return text;
   return highlightSegments(text, query).map((seg, i) =>
-    seg.match ? (
-      <mark key={i} className="cyber-highlight rounded-xs bg-accent-soft px-[3px] text-ink">
-        {seg.text}
-      </mark>
-    ) : (
-      seg.text
-    ),
+    seg.match ? <mark key={i}>{seg.text}</mark> : seg.text,
   );
 });
 

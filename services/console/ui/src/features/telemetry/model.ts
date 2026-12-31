@@ -1,5 +1,5 @@
 import type { DeploymentStatus, DeploymentStep, MatrixJobChip, ServiceStatus } from '../../api/types';
-import type { IconName } from '../../components/Icon';
+import type { IconName } from '@aerial/ui';
 import { formatCommitTimestamp, parseValidTimestampMs } from '../../lib/formatters';
 import type { BadgeModel } from '../tasks/model';
 

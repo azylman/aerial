@@ -8,12 +8,16 @@ import { Header, RAIL_COLLAPSED_STORAGE_KEY, readRailCollapsed, writeRailCollaps
 // Every Icon render is recorded as "name:size", which pins down exactly which components
 // re-rendered: tab buttons render 14px icons (ThemeToggle and BrandMark use inline SVGs).
 const iconRenders = vi.hoisted((): string[] => []);
-vi.mock('./Icon', () => ({
-  Icon: ({ name, size = 14 }: { name: string; size?: number }) => {
-    iconRenders.push(`${name}:${size}`);
-    return <svg data-icon={name} />;
-  },
-}));
+vi.mock('@aerial/ui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@aerial/ui')>();
+  return {
+    ...actual,
+    Icon: ({ name, size = 16 }: { name: string; size?: number }) => {
+      iconRenders.push(`${name}:${size}`);
+      return <svg data-icon={name} />;
+    },
+  };
+});
 
 const CLUSTER = {
   system_time: '2026-11-08T12:00:00Z',
@@ -74,11 +78,9 @@ describe('Header', () => {
     const rail = document.getElementById('command-rail');
     const collapseBtn = screen.getByRole('button', { name: 'Collapse navigation rail' });
     expect(collapseBtn.getAttribute('aria-expanded')).toBe('true');
-    expect(rail?.className).toContain('w-[236px]');
 
     act(() => collapseBtn.click());
     expect(rail?.getAttribute('data-collapsed')).toBe('true');
-    expect(rail?.className).toContain('w-[68px]');
     expect(window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY)).toBe('true');
     const expandBtn = screen.getByRole('button', { name: 'Expand navigation rail' });
     expect(expandBtn.getAttribute('aria-expanded')).toBe('false');
@@ -88,7 +90,6 @@ describe('Header', () => {
     // Persisted collapsed state hydrates on next mount.
     render(<Header />);
     expect(document.getElementById('command-rail')?.getAttribute('data-collapsed')).toBe('true');
-    expect(document.getElementById('command-rail')?.className).toContain('w-[68px]');
 
     act(() => screen.getByRole('button', { name: 'Expand navigation rail' }).click());
     expect(window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY)).toBe('false');

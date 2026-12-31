@@ -1,9 +1,8 @@
-import { Badge, type BadgeTone, Button, Card, type CardProps, cn, Collapsible, StatusDot, type StatusDotTone } from '@aerial/ui';
+import { Badge, type BadgeTone, Button, Card, type CardProps, cn, Collapsible, Icon, Link, StatusDot, type StatusDotTone } from '@aerial/ui';
 
 type CardTone = NonNullable<CardProps['tone']>;
 import { memo, useMemo } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
-import { Icon } from '../../components/Icon';
 import { usePollingSync } from '../../hooks/usePollingSync';
 import { classifyBuildQueueState, computeBuildChunkStats } from '../../lib/builds';
 import { InlineMarkdown, Markdown } from '../../lib/markdown';
@@ -304,14 +303,11 @@ export const ChunkCard = memo(function ChunkCard({
             {status.label}
           </Badge>
           {prUrl === null ? null : (
-            <a
-              className="chunk-pr-link inline-flex items-center gap-1 rounded-sm border border-accent-border px-1.5 py-0.5 font-mono text-xs text-accent no-underline transition-[background-color,border-color] duration-200 hover:border-accent hover:bg-accent-soft motion-reduce:transition-none"
-              href={prUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              #{chunk.pr_number} <Icon name="external" size={11} />
-            </a>
+            <Link href={prUrl} external className="chunk-pr-link">
+              <span className="inline-flex items-center gap-1 font-mono text-xs font-medium">
+                #{chunk.pr_number} <Icon name="external" size={11} />
+              </span>
+            </Link>
           )}
         </div>
       </div>
@@ -464,7 +460,7 @@ export function BuildDetail({ id, chunkId }: { readonly id: string; readonly chu
     return (
       <div className="empty-state">
         <span className="empty-icon text-danger">
-          <Icon name="alert" />
+          <Icon name="alert" size={14} />
         </span>
         <p>FAILED TO LOAD BUILD DETAILS</p>
         <span className="empty-sub">{error || 'Network error'}</span>
