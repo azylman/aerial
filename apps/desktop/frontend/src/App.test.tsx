@@ -424,6 +424,65 @@ describe('Aerial Desktop Popover View', () => {
     });
   });
 
+  it('shows disabled styling on Console, Discord, and Connections tiles while Restart is in progress', async () => {
+    let resolveRestart: (() => void) | undefined;
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      undefined,
+      undefined,
+      {
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: true,
+        supports_keep_awake: true,
+        setup_complete: true,
+        wizard: {
+          discord_channel_url: 'discord://discord.com/channels/987654321098765432/123456789012345678',
+          discord_web_url: 'https://discord.com/channels/987654321098765432/123456789012345678',
+          discord_channel_name: 'general',
+          connected_apps: ['Discord'],
+        },
+      },
+    );
+    bridge.restart = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRestart = resolve;
+        }),
+    );
+
+    render(<App bridge={bridge} />);
+    const consoleTile = (await screen.findByRole('button', { name: /Console/i })) as HTMLButtonElement;
+    const discordTile = screen.getByRole('button', { name: /Discord/i }) as HTMLButtonElement;
+    const connectionsTile = screen.getByRole('button', { name: /Connections/i }) as HTMLButtonElement;
+
+    expect(consoleTile.disabled).toBe(false);
+    expect(discordTile.disabled).toBe(false);
+    expect(connectionsTile.disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
+
+    await waitFor(() => {
+      expect(consoleTile.disabled).toBe(true);
+    });
+    for (const tile of [consoleTile, discordTile, connectionsTile]) {
+      expect(tile.disabled).toBe(true);
+      expect(tile.className).toContain('disabled:cursor-not-allowed');
+      expect(tile.className).toContain('disabled:opacity-55');
+      expect(tile.className).toContain('enabled:hover:border-accent-border');
+      expect(tile.className.split(/\s+/)).not.toContain('hover:border-accent-border');
+    }
+
+    act(() => {
+      resolveRestart?.();
+    });
+    await waitFor(() => {
+      expect(consoleTile.disabled).toBe(false);
+      expect(discordTile.disabled).toBe(false);
+      expect(connectionsTile.disabled).toBe(false);
+    });
+  });
+
   it('reports popover content height via ResizeObserver', async () => {
     const originalResizeObserver = globalThis.ResizeObserver;
     let observedCb: ResizeObserverCallback | null = null;
