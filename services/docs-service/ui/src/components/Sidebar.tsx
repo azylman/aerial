@@ -185,7 +185,7 @@ export function Sidebar({
     <>
       <aside
         aria-label="Sidebar"
-        className="sticky top-0 hidden h-screen w-72 shrink-0 border-r border-glass-hairline bg-glass-inset lg:block"
+        className="sticky top-0 hidden h-screen w-72 shrink-0 border-r border-border bg-surface-muted lg:block"
       >
         <SidebarContent
           nodes={nodes}

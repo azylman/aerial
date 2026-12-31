@@ -88,7 +88,7 @@ interface InstallPillProps {
 }
 
 const CTA_PRIMARY_CLASS =
-  'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-6 py-3 font-bold text-canvas no-underline shadow-glass-sm transition-[transform,opacity] duration-150 ease-out hover:-translate-y-px hover:text-canvas hover:no-underline hover:opacity-[0.92] sm:w-auto';
+  'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-6 py-3 font-bold text-canvas no-underline shadow-sm transition-[transform,opacity] duration-150 ease-out hover:-translate-y-px hover:text-canvas hover:no-underline hover:opacity-[0.92] sm:w-auto';
 
 const CTA_SECONDARY_CLASS =
   'inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface px-6 py-3 font-bold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline sm:w-auto';
