@@ -4,7 +4,7 @@ export type AerialThemeMode = 'light' | 'dark' | 'auto';
 export type ResolvedAerialTheme = 'light' | 'dark';
 
 export const AERIAL_THEME_COLORS: Readonly<Record<ResolvedAerialTheme, string>> = {
-  dark: '#171324',
+  dark: '#181825',
   light: '#eff1f5',
 } as const;
 

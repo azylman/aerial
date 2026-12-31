@@ -29,7 +29,7 @@ JSON
     for a in $APPS; do
         mkdir -p "$T/$a/src"
         printf '@import "tailwindcss";\n' > "$T/$a/src/index.css"
-        printf '<!doctype html><html><head><meta name="theme-color" content="#171324"></head><body><div id="root"></div></body></html>\n' > "$T/$a/index.html"
+        printf '<!doctype html><html><head><meta name="theme-color" content="#181825"></head><body><div id="root"></div></body></html>\n' > "$T/$a/index.html"
     done
 }
 pass() { ERR_OUT=$("$T/scripts/check-legacy-css.sh" 2>&1 >/dev/null) || { echo "FAIL [$1]: $ERR_OUT" >&2; exit 1; }; }
@@ -41,7 +41,7 @@ fail_all() {
 
 # Baseline + valid canonical FOUC <style> and layout-only style checks
 new_repo
-printf '<!doctype html><html><head><meta name="theme-color" content="#171324"><style>:root { color-scheme: dark; background: #171324; }</style></head><body><div id="root"></div></body></html>\n' > "$T/web/site/index.html"
+printf '<!doctype html><html><head><meta name="theme-color" content="#181825"><style>:root { color-scheme: dark; background: #181825; }</style></head><body><div id="root"></div></body></html>\n' > "$T/web/site/index.html"
 printf 'export const V = ({ w }: { w: number }) => <div className="bg-surface text-ink rounded-xl rounded-[inherit]" style={{ width: w }} />;\n' > "$T/services/console/ui/src/Valid.tsx"
 pass "baseline"
 new_repo; echo 'a{}' > "$T/services/console/ui/src/foo.css"; fail_all "extra css" "extra CSS file"
@@ -56,8 +56,8 @@ new_repo; printf '<!doctype html><html><head><link href="https://fonts.googleapi
 
 # TSX AST rules (inline style allowlist, local binding, palette, hex, SVG named color)
 new_repo
-printf 'const bad = { backgroundColor: "red" };\nexport const Bad = () => <div className="bg-emerald-400 bg-[#171324]" style={bad}><svg><path fill="red" /></svg></div>;\n' > "$T/web/ui/src/components/Bad.tsx"
-fail_all "tsx banned" "backgroundColor" "bg-emerald-400" "#171324" "named SVG color"
+printf 'const bad = { backgroundColor: "red" };\nexport const Bad = () => <div className="bg-emerald-400 bg-[#181825]" style={bad}><svg><path fill="red" /></svg></div>;\n' > "$T/web/ui/src/components/Bad.tsx"
+fail_all "tsx banned" "backgroundColor" "bg-emerald-400" "#181825" "named SVG color"
 
 # Go AST guard (with exemption)
 new_repo

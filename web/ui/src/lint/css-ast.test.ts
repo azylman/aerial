@@ -109,10 +109,10 @@ describe('lintSourceCss', () => {
 describe('lintCompiledCss', () => {
   it('allows color literals in :root/[data-theme]/@theme/@property and !important in prefers-reduced-motion', () => {
     const dist = [
-      '@layer theme { :root, :host { --color-white: #ffffff; --ae-dark-canvas: #171324; } }',
+      '@layer theme { :root, :host { --color-white: #ffffff; --ae-dark-canvas: #181825; } }',
       '@property --tw-shadow-color { syntax: "*"; inherits: false; initial-value: #0000; }',
       '[data-theme="light"] { --ae-canvas: #eff1f5; }',
-      'html.dark { --ae-ink: #f8f8f2; }',
+      'html.dark { --ae-ink: #cdd6f4; }',
       '@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }',
       '[hidden]:where(:not([hidden=until-found])) { display: none !important; }',
       '*, ::backdrop { --tw-shadow: 0 0 #0000; --tw-ring-offset-color: #fff; }',

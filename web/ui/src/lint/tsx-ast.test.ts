@@ -109,8 +109,8 @@ describe('lintTsxSource', () => {
     expect(lintTsxSource(session, 'app/src/Good.tsx', src)).toEqual([]);
   });
 
-  it('allows canonical #171324 and #eff1f5 only inside useAerialTheme.ts', () => {
-    const ok = 'export const AERIAL_THEME_COLORS = { dark: "#171324", light: "#eff1f5" } as const;\n';
+  it('allows canonical #181825 and #eff1f5 only inside useAerialTheme.ts', () => {
+    const ok = 'export const AERIAL_THEME_COLORS = { dark: "#181825", light: "#eff1f5" } as const;\n';
     expect(lintTsxSource(session, 'web/ui/src/lib/useAerialTheme.ts', ok)).toEqual([]);
 
     const bad = 'export const BAD = "#211c30";\n';
@@ -198,7 +198,7 @@ describe('lintTsxSource', () => {
   it('catches hex, color functions, font-[...], rounded-[...], Tailwind palette classes/vars, legacy vars, and SVG named colors', () => {
     const src = `
       export const Bad = () => (
-        <div className="bg-[#171324] shadow-[0_0_0_1px_#abc] text-[rgb(10_20_30)] border-[oklch(0.6_0.2_290)] font-['Inter'] rounded-[26px] rounded-t-[var(--ae-radius-xl)] bg-emerald-400 text-pink-700/80 border-[var(--color-sky-500)]">
+        <div className="bg-[#181825] shadow-[0_0_0_1px_#abc] text-[rgb(10_20_30)] border-[oklch(0.6_0.2_290)] font-['Inter'] rounded-[26px] rounded-t-[var(--ae-radius-xl)] bg-emerald-400 text-pink-700/80 border-[var(--color-sky-500)]">
           <span className="text-[var(--bg-card)] bg-[var(--mm-bg)] border-[var(--hud-border)] font-[\\"Geist\\"]">PR #abc color: #412</span>
           <svg>
             <path fill="red" stroke={'rebeccapurple'} />

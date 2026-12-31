@@ -4,8 +4,8 @@
   "description": "Personal Application Platform, Software Factory & AI Agent",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#171324",
-  "theme_color": "#171324",
+  "background_color": "#181825",
+  "theme_color": "#181825",
   "icons": [
     {
       "src": "./favicon.svg",
