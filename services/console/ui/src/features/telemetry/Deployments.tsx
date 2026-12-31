@@ -1,4 +1,4 @@
-import { cn, EmptyState, Progress, StatusDot } from '@aerial/ui';
+import { Card, type CardProps, cn, EmptyState, Progress, StatusDot } from '@aerial/ui';
 import { type MouseEvent, memo } from 'react';
 import type { DeploymentStatus } from '../../api/types';
 import { TimerBadge } from '../../components/ElapsedTicker';
@@ -20,24 +20,24 @@ import { onActivateKey } from './ServicesGrid';
 const EMPTY_DEPLOYS: readonly DeploymentStatus[] = Object.freeze([]);
 const selectDeploys = (s: ConsoleState): readonly DeploymentStatus[] => s.status.cluster.data?.deployments ?? EMPTY_DEPLOYS;
 
-const DEPLOY_CARD_STAGE_CLASS: Readonly<Record<string, string>> = {
-  'stage-live': 'border-ok-border hover:border-ok-border',
-  'stage-swapping': 'border-info-border hover:border-info-border',
-  'stage-awaiting_pull': 'border-accent-border hover:border-accent-border',
-  'stage-pulling': 'border-accent-border hover:border-accent-border',
-  'stage-active': 'border-accent-border hover:border-accent-border',
-  'stage-building': 'border-accent-border hover:border-accent-border',
-  'stage-failed': 'border-danger hover:border-danger',
-  'stage-degraded': 'border-danger hover:border-danger',
+const DEPLOY_CARD_TONE: Readonly<Record<string, NonNullable<CardProps['tone']>>> = {
+  'stage-live': 'ok',
+  'stage-swapping': 'info',
+  'stage-awaiting_pull': 'accent',
+  'stage-pulling': 'accent',
+  'stage-active': 'accent',
+  'stage-building': 'accent',
+  'stage-failed': 'danger',
+  'stage-degraded': 'danger',
 };
 
-const COMPACT_STAGE_CLASS: Readonly<Record<string, string>> = {
-  'stage-live': 'border-ok-border hover:border-ok-border',
-  'stage-swapping': 'border-info-border hover:border-info-border',
-  'stage-pulling': 'border-accent-border hover:border-accent-border',
-  'stage-awaiting_pull': 'border-accent-border hover:border-accent-border',
-  'stage-failed': 'border-danger-border hover:border-danger-border',
-  'stage-degraded': 'border-danger-border hover:border-danger-border',
+const COMPACT_CARD_TONE: Readonly<Record<string, NonNullable<CardProps['tone']>>> = {
+  'stage-live': 'ok',
+  'stage-swapping': 'info',
+  'stage-pulling': 'accent',
+  'stage-awaiting_pull': 'accent',
+  'stage-failed': 'danger',
+  'stage-degraded': 'danger',
 };
 
 const COMPACT_BADGE_CLASS: Readonly<Record<string, string>> = {
@@ -73,7 +73,7 @@ const STEP_STATUS_CLASS: Readonly<Record<string, string>> = {
 const CHIP_CLASS: Readonly<Record<string, string>> = {
   'chip-done': 'border border-ok-border bg-ok-soft text-ok',
   'chip-running': 'border border-warn bg-warn-soft text-warn',
-  'chip-queued': 'border border-glass-hairline bg-surface-elevated text-ink-muted',
+  'chip-queued': 'border border-border bg-surface-elevated text-ink-muted',
   'chip-failed': 'border border-danger bg-danger-soft text-danger',
 };
 
@@ -88,7 +88,7 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
   return (
     <span
       className={`${chip.className} ${cn(
-        'relative inline-flex min-h-[24px] cursor-pointer touch-manipulation select-none items-center gap-1 rounded-sm px-2 py-[3px] text-xs font-bold uppercase tracking-wide transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:shadow-glass-sm after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\'] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+        'relative inline-flex min-h-[24px] cursor-pointer touch-manipulation select-none items-center gap-1 rounded-sm px-2 py-[3px] text-xs font-bold uppercase tracking-wide transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:shadow-sm after:absolute after:-inset-x-1 after:-inset-y-[10px] after:content-[\'\'] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
         CHIP_CLASS[styleKey],
       )}`}
       role="button"
@@ -110,7 +110,7 @@ function StepPanel({ step }: { readonly step: StepModel }) {
   return (
     <div
       className={`${step.className} ${cn(
-        'flex flex-col gap-[0.4rem] rounded-lg border border-glass-hairline bg-surface-elevated p-3 transition-[background-color,border-color,box-shadow] duration-[250ms] ease-out hover:border-accent-border motion-reduce:transition-none',
+        'flex flex-col gap-[0.4rem] rounded-lg border border-border bg-surface-elevated p-3 transition-[background-color,border-color,box-shadow] duration-[250ms] ease-out hover:border-accent-border motion-reduce:transition-none',
         STEP_PANEL_CLASS[statusKey],
       )}`}
     >
@@ -143,13 +143,16 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
   const stageKey = suffixToken(m.className);
   const badgeKey = suffixToken(m.badgeClass);
   return (
-    <div
-      className={`${m.className} ${cn(
-        'relative overflow-hidden rounded-xl border border-glass-hairline bg-glass-card px-6 py-5 shadow-glass-sm transition-[border-color,box-shadow] duration-[250ms] ease-out hover:border-accent-border hover:shadow-glass motion-reduce:transition-none',
-        DEPLOY_CARD_STAGE_CLASS[stageKey],
-      )}`}
+    <Card
+      tone={DEPLOY_CARD_TONE[stageKey] ?? 'default'}
+      padding="md"
+      interactive
+      className={cn(
+        m.className,
+        'gap-0 transition-[border-color,box-shadow] duration-[250ms] ease-out motion-reduce:transition-none',
+      )}
     >
-      <div className="deploy-card-header mb-[0.8rem] flex flex-wrap items-center justify-between gap-2">
+      <div className="deploy-card-header flex flex-wrap items-center justify-between gap-2">
         <div className="deploy-target flex min-w-0 flex-wrap items-center gap-[0.6rem]">
           {m.repo === null ? null : (
             <span
@@ -176,7 +179,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           )}
           {m.commitTime === null ? null : (
             <span
-              className="deploy-commit-time inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-glass-hairline bg-surface-elevated px-[7px] py-0.5 font-mono text-xs text-ink-muted"
+              className="deploy-commit-time inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-border bg-surface-elevated px-[7px] py-0.5 font-mono text-xs text-ink-muted"
               title={`Committed: ${m.commitTime.iso}`}
             >
               <Glyph name="clock" /> {m.commitTime.text}
@@ -233,7 +236,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
         <span>{m.footer}</span>
         <span>STARTED: {m.started}</span>
       </div>
-    </div>
+    </Card>
   );
 });
 
@@ -242,26 +245,32 @@ export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { read
   const stageKey = suffixToken(m.className);
   const badgeKey = suffixToken(m.badgeClass);
   return (
-    <div
-      className={`${m.className} ${cn(
-        'mb-2 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-glass-hairline bg-glass-card px-3.5 py-2 text-sm transition-[background-color,border-color,transform] duration-200 ease-out hover:-translate-y-px hover:border-accent-border hover:bg-surface-elevated motion-reduce:transition-none motion-reduce:hover:translate-y-0',
-        COMPACT_STAGE_CLASS[stageKey],
-      )}`}
+    <Card
+      size="md"
+      padding="none"
+      interactive
+      tone={COMPACT_CARD_TONE[stageKey] ?? 'default'}
+      className={cn(
+        m.className,
+        'mb-2 cursor-pointer transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+      )}
     >
-      <span className="compact-commit font-mono font-bold text-accent">
-        {m.commit}
-      </span>
-      <span className="compact-title min-w-0 flex-1 truncate text-ink-muted">{m.title}</span>
-      <span
-        className={`${m.badgeClass} ${cn(
-          'rounded-sm px-2 py-0.5 text-xs font-bold uppercase tracking-wide',
-          COMPACT_BADGE_CLASS[badgeKey],
-        )}`}
-      >
-        <GlyphText icon={m.badgeIcon} text={m.badgeText} />
-      </span>
-      <span className="compact-toggle text-sm text-ink-muted">▾</span>
-    </div>
+      <div className="flex w-full items-center justify-between gap-3 px-3.5 py-2">
+        <span className="compact-commit font-mono font-bold text-accent">
+          {m.commit}
+        </span>
+        <span className="compact-title min-w-0 flex-1 truncate text-ink-muted">{m.title}</span>
+        <span
+          className={`${m.badgeClass} ${cn(
+            'rounded-sm px-2 py-0.5 text-xs font-bold uppercase tracking-wide',
+            COMPACT_BADGE_CLASS[badgeKey],
+          )}`}
+        >
+          <GlyphText icon={m.badgeIcon} text={m.badgeText} />
+        </span>
+        <span className="compact-toggle text-sm text-ink-muted">▾</span>
+      </div>
+    </Card>
   );
 });
 

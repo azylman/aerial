@@ -37,7 +37,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: CardTa
   return (
     <button
       type="button"
-      className="docket-card grid min-h-[44px] w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-[0.4rem] rounded-xl border border-glass-hairline bg-glass-card px-4 py-[0.85rem] text-left font-[inherit] text-ink shadow-glass-sm transition-[border-color,box-shadow] duration-200 ease-out hover:border-accent-border hover:shadow-glass focus-visible:border-accent-border focus-visible:shadow-glass focus-visible:outline-none sm:grid-cols-[auto_minmax(0,1fr)_auto] motion-reduce:transition-none"
+      className="docket-card grid min-h-[44px] w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-[0.4rem] rounded-xl border border-border bg-surface px-4 py-[0.85rem] text-left font-[inherit] text-ink shadow-sm transition-[border-color,box-shadow] duration-200 ease-out hover:border-accent-border hover:shadow-md focus-visible:border-accent-border focus-visible:shadow-md focus-visible:outline-none sm:grid-cols-[auto_minmax(0,1fr)_auto] motion-reduce:transition-none"
       data-task-id={task.id}
       onClick={() => openTask(task.id)}
     >

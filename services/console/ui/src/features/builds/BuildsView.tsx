@@ -215,7 +215,7 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
             data-slot="pill-count"
             className={cn(
               'rounded-lg px-1.5 py-px text-xs tabular-nums',
-              pill === filter ? 'bg-glass-inset text-inherit' : 'bg-surface-muted text-inherit',
+              pill === filter ? 'bg-transparent text-inherit' : 'bg-surface-muted text-inherit',
             )}
           >
             {counts[pill]}
@@ -232,7 +232,7 @@ function BuildsSkeleton() {
       key={i}
       aria-busy="true"
       data-slot="build-skeleton"
-      className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-glass-hairline bg-glass-card p-5 backdrop-blur-md"
+      className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-border bg-surface p-5 backdrop-blur-md"
     >
       <Skeleton variant="line" className="h-[18px] w-[40%]" />
       <Skeleton variant="block" className="my-3 h-[60px] w-full" />

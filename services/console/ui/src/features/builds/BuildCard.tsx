@@ -60,7 +60,7 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
   const isPending = !isLoaded && !hasFailed;
 
   return (
-    <div className="build-card-dag mt-[0.15rem] border-t border-glass-hairline pt-[0.85rem]">
+    <div className="build-card-dag mt-[0.15rem] border-t border-border pt-[0.85rem]">
       {resolvedChunks.length > 0 ? (
         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
       ) : isPending ? (

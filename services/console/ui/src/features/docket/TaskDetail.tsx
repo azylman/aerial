@@ -26,7 +26,7 @@ function CommentAge({ at }: { readonly at: string }) {
 
 function Comment({ comment }: { readonly comment: DocketTaskCommentDTO }) {
   return (
-    <li className="docket-comment min-w-0 rounded-lg border border-glass-hairline bg-surface-elevated px-[0.85rem] py-[0.7rem]">
+    <li className="docket-comment min-w-0 rounded-lg border border-border bg-surface-elevated px-[0.85rem] py-[0.7rem]">
       <div className="docket-comment-head mb-[0.35rem] flex justify-between gap-2 font-mono text-xs">
         <span className="docket-comment-author min-w-0 font-bold text-info [overflow-wrap:anywhere]">
           {comment.author || 'unknown'}
@@ -72,7 +72,7 @@ const TaskDetailContent = memo(function TaskDetailContent({ task }: { readonly t
           COMMENTS ({comments.length})
         </span>
         {comments.length === 0 ? (
-          <div className="docket-empty rounded-xl border border-dashed border-glass-hairline p-4 text-center font-mono text-xs text-ink-muted">
+          <div className="docket-empty rounded-xl border border-dashed border-border p-4 text-center font-mono text-xs text-ink-muted">
             NO COMMENTS
           </div>
         ) : (

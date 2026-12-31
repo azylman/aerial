@@ -13,7 +13,7 @@ const GROUP_AREA: Readonly<Record<GraphGroup['key'], string>> = {
 };
 
 const NODE_BASE =
-  'docket-node flex min-h-[44px] w-full flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-glass-hairline bg-surface-elevated px-3 py-2 text-left font-[inherit] text-sm text-ink';
+  'docket-node flex min-h-[44px] w-full flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-border bg-surface-elevated px-3 py-2 text-left font-[inherit] text-sm text-ink';
 
 function GraphNode({ node, isRelated }: { readonly node: DocketTaskSummaryDTO; readonly isRelated: boolean }) {
   return (

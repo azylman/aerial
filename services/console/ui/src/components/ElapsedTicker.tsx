@@ -27,7 +27,7 @@ export const ElapsedTicker = memo(function ElapsedTicker({ startedAt }: { readon
 /** The pulsing timer pill shared by running tasks and in-flight deploys. */
 export const TimerBadge = memo(function TimerBadge({ startedAt }: { readonly startedAt: string }) {
   return (
-    <div className="deploy-timer-badge inline-flex items-center gap-1.5 rounded-md border border-glass-hairline bg-glass-inset px-2 py-[3px] text-xs text-ink">
+    <div className="deploy-timer-badge inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-muted px-2 py-[3px] text-xs text-ink">
       <StatusDot tone="accent" size="xs" pulse />
       <ElapsedTicker startedAt={startedAt} />
     </div>
