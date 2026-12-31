@@ -38,7 +38,7 @@ export function Disclosure({
   return (
     <div
       className={cn(
-        'rounded-xl border-[0.5px] border-glass-hairline bg-glass-inset px-3.5 py-[11px]',
+        'rounded-xl border border-glass-hairline bg-glass-inset px-3.5 py-[11px]',
         className,
       )}
     >
@@ -52,7 +52,7 @@ export function Disclosure({
           {CHEVRON_ICON}
         </Collapsible.Trigger>
         <Collapsible.Panel keepMounted>
-          <div className={cn('text-[0.85rem] leading-[1.45] text-ink-muted', panelClassName)}>
+          <div className={cn('text-sm leading-normal text-ink-muted', panelClassName)}>
             {children}
           </div>
         </Collapsible.Panel>

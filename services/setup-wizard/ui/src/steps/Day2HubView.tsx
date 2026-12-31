@@ -234,36 +234,36 @@ export function Day2HubView() {
     <section>
       <Card padding="lg" className={CARD_SHELL_CLASS}>
         <div className="flex flex-col gap-1.5">
-          <h1 className="m-0 mb-3 font-sans text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]">
+          <h1 className="m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl">
             Settings &amp; Connections
           </h1>
-          <p className="m-0 max-w-none text-[0.94rem] text-ink-muted">
+          <p className="m-0 max-w-none text-base text-ink-muted">
             Jump directly to any area to update credentials, switch AI engines, or connect new apps.
           </p>
         </div>
 
-        <div className="flex flex-col overflow-hidden rounded-2xl border-[0.5px] border-glass-hairline bg-glass-inset">
+        <div className="flex flex-col overflow-hidden rounded-2xl border border-glass-hairline bg-glass-inset">
           {cards.map((card, index) => (
             <button
               key={card.id}
               type="button"
               className={`group flex w-full cursor-pointer appearance-none items-center gap-3.5 rounded-none border-0 bg-transparent px-4 py-3.5 text-left text-ink transition-[background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-accent-soft active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100 ${
-                index > 0 ? 'border-t-[0.5px] border-glass-hairline' : ''
+                index > 0 ? 'border-t border-glass-hairline' : ''
               }`}
               data-configured={card.configured ? 'true' : 'false'}
               onClick={() => openStepFromHub(card.targetStep)}
             >
               <span
-                className={`grid size-10 shrink-0 place-items-center rounded-xl border-[0.5px] ${TONE_ICON_CLASSES[card.tone]}`}
+                className={`grid size-10 shrink-0 place-items-center rounded-xl border ${TONE_ICON_CLASSES[card.tone]}`}
                 data-tone={card.tone}
               >
                 {card.icon}
               </span>
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-[0.96rem] leading-[1.3] font-semibold tracking-[-0.015em] text-ink">
+                <span className="text-base leading-tight font-semibold tracking-tight text-ink">
                   {card.title}
                 </span>
-                <span className="overflow-hidden text-[0.82rem] text-ellipsis whitespace-nowrap text-ink-muted">
+                <span className="overflow-hidden text-sm text-ellipsis whitespace-nowrap text-ink-muted">
                   {card.summary}
                 </span>
               </span>
