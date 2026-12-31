@@ -1,4 +1,4 @@
-import { BrandMark, Button, Card, Combobox, Field, Icon, IconBadge } from '@aerial/ui';
+import { BrandMark, Button, Card, Combobox, Field, Heading, Icon, IconBadge, Text } from '@aerial/ui';
 import { useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from '../components/StatusBanner';
@@ -61,15 +61,12 @@ export default function WelcomeStep() {
           <BrandMark variant="monochrome" size="lg" />
         </IconBadge>
 
-        <h1
-          id="step-welcome-heading"
-          className="m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl"
-        >
+        <Heading level={1} id="step-welcome-heading" className="mb-3">
           Hello. Let&apos;s set up your assistant.
-        </h1>
-        <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
+        </Heading>
+        <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
           Give your assistant a name to personalize its identity across Discord and your apps.
-        </p>
+        </Text>
 
         <form onSubmit={(e) => void handleSaveIdentity(e)}>
           <div className="mx-auto mt-6 mb-3.5 w-full max-w-[340px]">
@@ -87,9 +84,9 @@ export default function WelcomeStep() {
                 autoComplete="off"
               />
             </Field.Root>
-            <p className="mt-2 mb-0 text-sm text-ink-muted">
+            <Text tone="muted" className="mt-2">
               You can rename it anytime later.
-            </p>
+            </Text>
           </div>
 
           <div className="mt-3 flex justify-center">
@@ -156,9 +153,9 @@ export default function WelcomeStep() {
                 size="sm"
                 onClick={() => setEditingTimezone(true)}
               >
-                <span className="font-medium text-ink-muted">Timezone</span>
+                <Text as="span" size="xs" weight="medium" tone="muted">Timezone</Text>
                 <span className="font-semibold">{timezone}</span>
-                <span className="font-semibold text-accent">Edit</span>
+                <Text as="span" size="xs" weight="semibold" tone="accent">Edit</Text>
               </Button>
             )}
           </div>
