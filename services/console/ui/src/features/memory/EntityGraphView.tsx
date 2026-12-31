@@ -165,7 +165,7 @@ export default function EntityGraphView() {
             className="gap-1.5"
           >
             {kind.toUpperCase()}{' '}
-            <Badge tone="neutral" size="sm" className="tabular-nums">
+            <Badge tone="neutral" className="tabular-nums">
               {counts[kind]}
             </Badge>
           </Toggle>

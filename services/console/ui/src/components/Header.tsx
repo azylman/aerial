@@ -64,7 +64,6 @@ export const PermetGauge = memo(function PermetGauge({ compact = false, classNam
   return (
     <Badge
       tone={TONE_BADGE_TONE[score.tone]}
-      size="sm"
       dot={score.tone === 'warning' ? 'pulse' : true}
       title={score.label}
       className={cn(

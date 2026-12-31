@@ -77,7 +77,6 @@ export function TopChrome() {
           {isConnected ? (
             <Badge
               tone="ok"
-              size="sm"
               className="status-pill"
               data-state="connected"
               aria-live="polite"

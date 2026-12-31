@@ -26,7 +26,7 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
   return (
     <Card
       interactive
-      tone={count >= 2 ? 'accent' : 'default'}
+      selected={count >= 2}
       className={cn(
         'fact-card relative min-w-0 justify-between gap-4 overflow-hidden',
         count >= 2 && 'high-importance',
@@ -34,7 +34,7 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
     >
       <div className="fact-card-header flex items-center justify-between">
         <div className="fact-header-left flex items-center gap-2">
-          <Badge tone="info" size="sm" className="fact-category-tag cat-system_config">
+          <Badge tone="info" className="fact-category-tag cat-system_config">
             NODE #{String(fact.id || 0)}
           </Badge>
           <AgentBadge agent={fact.agent} />

@@ -214,7 +214,7 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
           className="gap-1.5"
         >
           {cat}{' '}
-          <Badge tone="neutral" size="sm" data-slot="pill-count">
+          <Badge tone="neutral" data-slot="pill-count">
             {counts[cat]}
           </Badge>
         </Toggle>

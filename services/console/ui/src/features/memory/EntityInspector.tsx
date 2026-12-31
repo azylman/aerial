@@ -68,7 +68,6 @@ export const EntityInspector = memo(function EntityInspector({
           </h3>
           <Badge
             tone={KIND_BADGE_TONE[kindKey] ?? 'accent'}
-            size="sm"
             className={`entity-kind-badge kind-${kindKey} shrink-0`}
           >
             {entity.kind}
@@ -97,7 +96,6 @@ export const EntityInspector = memo(function EntityInspector({
               <Badge
                 key={alias}
                 tone="neutral"
-                size="sm"
                 className="entity-alias-pill"
               >
                 {alias}
@@ -117,7 +115,7 @@ export const EntityInspector = memo(function EntityInspector({
               <li key={edge.id}>
                 <Card variant="recessed" className="entity-relation-item gap-1">
                   <div className="entity-relation-row flex flex-wrap items-center gap-1.5">
-                    <Badge tone="info" size="sm" className="entity-relation-tag">
+                    <Badge tone="info" className="entity-relation-tag">
                       {edge.relation}
                     </Badge>
                     <Button
@@ -157,7 +155,7 @@ export const EntityInspector = memo(function EntityInspector({
                     >
                       {edge.source_name || `Entity #${edge.source_entity_id}`}
                     </Button>
-                    <Badge tone="info" size="sm" className="entity-relation-tag">
+                    <Badge tone="info" className="entity-relation-tag">
                       {edge.relation}
                     </Badge>
                   </div>

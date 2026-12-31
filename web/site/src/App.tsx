@@ -392,7 +392,7 @@ export function App() {
                 />
               </span>
               <span className="hidden font-mono text-base font-bold text-ink min-[440px]:inline">AERIAL</span>
-              <Badge tone="neutral" size="sm" className="hidden sm:inline-flex">
+              <Badge tone="neutral" className="hidden sm:inline-flex">
                 v2.0
               </Badge>
             </Link>

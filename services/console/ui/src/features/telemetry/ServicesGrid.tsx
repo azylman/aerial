@@ -52,7 +52,6 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
         {svc.status !== 'healthy' && (
           <Badge
             tone={statusTone}
-            size="sm"
             className={`badge ${svc.status}`}
           >
             {svc.status.toUpperCase()}
@@ -82,7 +81,7 @@ export const ServicesGrid = memo(function ServicesGrid() {
 export const HealthyCount = memo(function HealthyCount() {
   const text = useConsoleStore((s) => healthyCountText(s.status.cluster.data?.services ?? null));
   return (
-    <Badge tone="neutral" size="sm" id="active-count">
+    <Badge tone="neutral" id="active-count">
       {text}
     </Badge>
   );

@@ -436,7 +436,7 @@ export default function FunnelStep() {
                 <li>Private web dashboards on your local network</li>
               </ul>
             </Card>
-            <Card variant="recessed" tone="info" className="gap-2">
+            <Card variant="recessed" className="gap-2">
               <h2 className="m-0 text-sm font-semibold tracking-tight text-ink">
                 Unlocks with Funnel
               </h2>

@@ -126,7 +126,6 @@ function InstallPill({
           {badge && (
             <Badge
               tone="accent"
-              size="sm"
               className="self-start"
             >
               {badge}
@@ -259,7 +258,6 @@ export function LandingView() {
       <div className="mx-auto max-w-[860px] px-0 pt-5 pb-9 text-center sm:px-4 sm:pt-12 sm:pb-16" id="intro" data-testid="landing-hero">
         <Badge
           tone="accent"
-          size="md"
           className="mb-4.5 flex-wrap justify-center gap-2 sm:mb-6"
         >
           <span>Apache-2.0 Open Source</span>
@@ -367,7 +365,7 @@ export function LandingView() {
                       </span>
                       <span>{spec.capability}</span>
                     </span>
-                    <Badge tone="accent" size="sm">
+                    <Badge tone="accent">
                       {spec.tech}
                     </Badge>
                   </div>
@@ -400,7 +398,6 @@ export function LandingView() {
                 <Badge
                   key={item}
                   tone="neutral"
-                  size="md"
                 >
                   {item}
                 </Badge>
@@ -452,7 +449,7 @@ export function LandingView() {
 
       {/* Closing Bottom CTA Band */}
       <Card
-        tone="accent"
+        selected
         className="mt-14 items-center text-center sm:mt-20"
         data-testid="bottom-cta"
       >

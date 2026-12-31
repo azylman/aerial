@@ -588,7 +588,6 @@ export default function EnginesStep() {
                     <Card
                       interactive
                       selected={isSelected}
-                      tone={isSelected ? 'accent' : 'default'}
                       className="h-full w-full flex-row items-start justify-between gap-2.5"
                       render={<Field.Label />}
                     >
@@ -603,7 +602,7 @@ export default function EnginesStep() {
                           <div className="flex flex-wrap items-center gap-1.5 text-base font-semibold tracking-tight">
                             <span>{engine.display_name}</span>
                             {configured ? (
-                              <Badge tone="ok" size="sm">
+                              <Badge tone="ok">
                                 Configured
                               </Badge>
                             ) : null}
@@ -627,7 +626,6 @@ export default function EnginesStep() {
                 {supportsBrowserLogin ? (
                   <Card
                     variant="recessed"
-                    tone={isSelectedSignedIn ? 'ok' : 'accent'}
                     className="gap-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -640,7 +638,7 @@ export default function EnginesStep() {
                           : `Sign in with ${selectedEngine.display_name}`}
                       </span>
                       {isSelectedSignedIn ? (
-                        <Badge tone="ok" size="sm">
+                        <Badge tone="ok">
                           {isSelectedBrowserSignedIn ? 'Signed in' : 'Configured'}
                         </Badge>
                       ) : isLoginInProgress && activeLogin ? (

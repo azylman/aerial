@@ -7,20 +7,11 @@ const meta: Meta<typeof Badge> = {
   args: {
     children: 'Healthy',
     tone: 'ok',
-    size: 'md',
   },
   argTypes: {
     tone: {
       control: 'select',
-      options: ['neutral', 'accent', 'ok', 'info', 'warn', 'danger'],
-    },
-    size: {
-      control: 'select',
-      options: ['sm', 'md'],
-    },
-    surface: {
-      control: 'select',
-      options: ['default', 'media'],
+      options: ['neutral', 'accent', 'ok', 'info', 'warn', 'danger', 'media'],
     },
     dot: {
       control: 'select',
@@ -46,26 +37,6 @@ export const AllTones: Story = {
         <Badge tone="danger">Failed</Badge>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge size="sm" tone="neutral">
-          Neutral
-        </Badge>
-        <Badge size="sm" tone="accent">
-          Accent
-        </Badge>
-        <Badge size="sm" tone="ok">
-          Healthy
-        </Badge>
-        <Badge size="sm" tone="info">
-          Syncing
-        </Badge>
-        <Badge size="sm" tone="warn">
-          Degraded
-        </Badge>
-        <Badge size="sm" tone="danger">
-          Failed
-        </Badge>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
         <Badge dot tone="ok">
           Connected
         </Badge>
@@ -77,20 +48,14 @@ export const AllTones: Story = {
         </Badge>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge size="sm" tone="accent">
-          12
-        </Badge>
-        <Badge size="sm" tone="info">
-          BETA
-        </Badge>
+        <Badge tone="accent">12</Badge>
+        <Badge tone="info">BETA</Badge>
       </div>
       <div className="flex flex-wrap items-center gap-2 rounded-xl bg-media-stage p-3">
-        <Badge surface="media" size="sm" dot="pulse">
+        <Badge tone="media" dot="pulse">
           LIVE
         </Badge>
-        <Badge surface="media" size="sm">
-          1080p
-        </Badge>
+        <Badge tone="media">1080p</Badge>
       </div>
     </div>
   ),

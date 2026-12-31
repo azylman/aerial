@@ -1,37 +1,20 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  Card,
-  type CardPadding,
-  type CardTone,
-} from './Card';
+import { Card, type CardPadding } from './Card';
 
 afterEach(cleanup);
 
 describe('Card', () => {
-  it('renders defaults with default variant, default padding, and default tone', () => {
+  it('renders defaults with default variant and default padding', () => {
     render(<Card data-testid="card">Plain content</Card>);
     const card = screen.getByTestId('card');
     expect(card.getAttribute('data-variant')).toBe('default');
     expect(card.getAttribute('data-padding')).toBe('default');
-    expect(card.getAttribute('data-tone')).toBe('default');
+    expect(card.getAttribute('data-tone')).toBeNull();
     expect(card.getAttribute('data-interactive')).toBeNull();
     expect(card.getAttribute('data-selected')).toBeNull();
     expect(card.textContent).toBe('Plain content');
-  });
-
-  it.each<[CardTone, string]>([
-    ['accent', 'border-accent-border'],
-    ['ok', 'border-ok-border'],
-    ['info', 'border-info-border'],
-    ['warn', 'border-warn-border'],
-    ['danger', 'border-danger-border'],
-  ])('applies border class and data-tone for tone=%s', (tone, borderClass) => {
-    render(<Card data-testid="card" tone={tone} />);
-    const card = screen.getByTestId('card');
-    expect(card.getAttribute('data-tone')).toBe(tone);
-    expect(card.className).toContain(borderClass);
   });
 
   it('applies interactive transition and hover border classes when interactive is true', () => {
@@ -40,18 +23,6 @@ describe('Card', () => {
     expect(card.getAttribute('data-interactive')).toBe('true');
     expect(card.className).toContain('transition-[border-color,box-shadow]');
     expect(card.className).toContain('hover:border-accent-border');
-  });
-
-  it.each<[CardTone, string]>([
-    ['accent', 'hover:border-accent-border'],
-    ['ok', 'hover:border-ok-border'],
-    ['info', 'hover:border-info-border'],
-    ['warn', 'hover:border-warn-border'],
-    ['danger', 'hover:border-danger-border'],
-  ])('preserves tone hover border when interactive and tone=%s', (tone, hoverClass) => {
-    render(<Card data-testid="card" interactive tone={tone} />);
-    const card = screen.getByTestId('card');
-    expect(card.className).toContain(hoverClass);
   });
 
   it('applies selected border and ring classes without dropping glass shadow classes on default', () => {
@@ -143,31 +114,17 @@ describe('Card', () => {
     expect(link.textContent).toBe('Docs');
   });
 
-  it.each<[CardTone, string]>([
-    ['default', 'enabled:hover:border-accent-border'],
-    ['accent', 'enabled:hover:border-accent-border'],
-    ['ok', 'enabled:hover:border-ok-border'],
-    ['info', 'enabled:hover:border-info-border'],
-    ['warn', 'enabled:hover:border-warn-border'],
-    ['danger', 'enabled:hover:border-danger-border'],
-  ])(
-    'applies disabled styling and enabled-only hover border on native button render for tone=%s',
-    (tone, hoverClass) => {
-      render(
-        <Card
-          interactive
-          tone={tone}
-          render={<button type="button" disabled />}
-        >
-          Disabled action
-        </Card>,
-      );
-      const button = screen.getByRole('button', { name: 'Disabled action' });
-      expect((button as HTMLButtonElement).disabled).toBe(true);
-      expect(button.className).toContain('disabled:cursor-not-allowed');
-      expect(button.className).toContain('disabled:opacity-55');
-      expect(button.className).toContain(hoverClass);
-      expect(button.className.split(/\s+/)).not.toContain(hoverClass.replace(/^enabled:/, ''));
-    },
-  );
+  it('applies disabled styling and enabled-only hover border on native button render', () => {
+    render(
+      <Card interactive render={<button type="button" disabled />}>
+        Disabled action
+      </Card>,
+    );
+    const button = screen.getByRole('button', { name: 'Disabled action' });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(button.className).toContain('disabled:cursor-not-allowed');
+    expect(button.className).toContain('disabled:opacity-55');
+    expect(button.className).toContain('enabled:hover:border-accent-border');
+    expect(button.className.split(/\s+/)).not.toContain('hover:border-accent-border');
+  });
 });

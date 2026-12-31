@@ -86,7 +86,6 @@ const TabButton = memo(function TabButton({
             {count === null ? null : (
               <Badge
                 tone={active ? 'accent' : 'neutral'}
-                size="sm"
                 title={count >= 1000 ? String(count) : undefined}
                 className="tab-badge"
               >
@@ -105,7 +104,6 @@ const TabButton = memo(function TabButton({
           {count === null ? null : (
             <Badge
               tone={active ? 'accent' : 'neutral'}
-              size="sm"
               className={cn('tab-badge', collapsed ? 'sr-only' : 'ml-auto shrink-0')}
             >
               {count}

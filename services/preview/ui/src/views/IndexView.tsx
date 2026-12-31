@@ -110,7 +110,7 @@ export function IndexView() {
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-2xl font-semibold tracking-tight text-ink">Previews</h1>
               {state.status === 'ready' ? (
-                <Badge tone="neutral" size="sm">
+                <Badge tone="neutral">
                   {state.data.items.length} active
                 </Badge>
               ) : null}
@@ -179,14 +179,14 @@ export function IndexView() {
         <div className="space-y-4">
           {state.data.has_storybook ? (
             <Card
-              tone="accent"
+              selected
               interactive
               render={<a href="/preview/storybook/" />}
               className="group"
             >
               <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
                 <span className="min-w-0 truncate text-base font-semibold text-ink">Component Library</span>
-                <Badge tone="accent" size="sm">
+                <Badge tone="accent">
                   Storybook
                 </Badge>
               </div>
@@ -195,7 +195,7 @@ export function IndexView() {
               </div>
               <footer className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-3">
                 <span className="text-xs text-ink-muted">@aerial/ui primitives &amp; stories</span>
-                <Badge tone="neutral" size="sm">
+                <Badge tone="neutral">
                   Built-in
                 </Badge>
               </footer>
@@ -221,10 +221,10 @@ export function IndexView() {
                       <p className="truncate font-mono text-xs text-info">{item.slug}</p>
                     </div>
                     <footer className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-3">
-                      <Badge tone="neutral" size="sm">
+                      <Badge tone="neutral">
                         {age || 'unknown'}
                       </Badge>
-                      <Badge tone={remaining.expired ? 'danger' : 'info'} size="sm">
+                      <Badge tone={remaining.expired ? 'danger' : 'info'}>
                         {remaining.label || 'active'}
                       </Badge>
                     </footer>

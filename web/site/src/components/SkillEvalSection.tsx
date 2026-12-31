@@ -285,7 +285,7 @@ export function SkillEvalSection() {
                         <h3 className="text-base font-extrabold leading-tight text-ink">{skill.name}</h3>
                         <InlineCode className="break-words">{skill.id}</InlineCode>
                       </div>
-                      <Badge tone="accent" size="sm" className="shrink-0">
+                      <Badge tone="accent" className="shrink-0">
                         {skill.suites}
                       </Badge>
                     </div>

@@ -23,8 +23,6 @@ export {
 export {
   Badge,
   type BadgeProps,
-  type BadgeSize,
-  type BadgeSurface,
   type BadgeTone,
 } from './components/Badge/Badge';
 export {
@@ -36,7 +34,6 @@ export {
   Card,
   type CardPadding,
   type CardProps,
-  type CardTone,
   type CardVariant,
 } from './components/Card/Card';
 export {

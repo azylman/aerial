@@ -48,7 +48,6 @@ const UpCountIndicator = memo(function UpCountIndicator() {
   return (
     <Badge
       tone={dotTone}
-      size="sm"
       dot
       role="status"
       aria-label={label}

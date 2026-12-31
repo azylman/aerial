@@ -21,7 +21,6 @@ export const AgentBadge = memo(function AgentBadge({ agent, className }: AgentBa
   return (
     <Badge
       tone={tone}
-      size="sm"
       className={cn(
         'agent-badge',
         `agent-${norm}`,

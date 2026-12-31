@@ -48,11 +48,11 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
     <Card interactive className={`${CARD_CLASS} cron-card`}>
       <div className="schedule-card-header flex items-center justify-between [&>*]:min-w-0">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
-          <Badge tone="accent" size="sm" className="schedule-type-badge cron">
+          <Badge tone="accent" className="schedule-type-badge cron">
             <Glyph name="alarm" /> CRON
           </Badge>
           <AgentBadge agent={cron.agent} />
-          <Badge tone="neutral" size="sm" className="schedule-tz-badge">
+          <Badge tone="neutral" className="schedule-tz-badge">
             {cron.timezone || 'UTC'}
           </Badge>
         </div>
@@ -112,7 +112,7 @@ export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly one
     <Card interactive className={`${CARD_CLASS} oneshot-card`}>
       <div className="schedule-card-header flex items-center justify-between [&>*]:min-w-0">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
-          <Badge tone="info" size="sm" className="schedule-type-badge oneshot">
+          <Badge tone="info" className="schedule-type-badge oneshot">
             <Glyph name="bolt" /> ONE-SHOT
           </Badge>
           <AgentBadge agent={oneShot.agent} />

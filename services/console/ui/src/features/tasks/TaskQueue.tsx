@@ -28,12 +28,9 @@ const TRIGGER_TONE: Readonly<Record<string, BadgeTone>> = {
 export const TaskCard = memo(function TaskCard({ task }: { readonly task: ActiveTaskStatus }) {
   const m = taskCardModel(task);
   const trigger = getTriggerBadge(task.trigger_type);
-  const isProcessing = m.cardClass.includes('processing');
-  const isPending = m.cardClass.includes('pending');
   return (
     <Card
       interactive
-      tone={isProcessing ? 'accent' : isPending ? 'warn' : 'default'}
       className={cn(
         m.cardClass,
         'gap-0',
@@ -43,7 +40,6 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
         <div className="task-meta-left flex min-w-0 flex-wrap items-center gap-3">
           <Badge
             tone={TRIGGER_TONE[trigger.css] ?? 'neutral'}
-            size="sm"
             className={cn('task-trigger-badge', trigger.css)}
             data-trigger={trigger.css}
           >
@@ -56,7 +52,6 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
           {m.retry > 0 ? (
             <Badge
               tone="danger"
-              size="sm"
               className="task-retry-badge"
               title="Retry Attempt"
             >
@@ -68,7 +63,6 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
           {m.timerStart === null ? null : <TimerBadge startedAt={m.timerStart} />}
           <Badge
             tone={m.processing ? 'accent' : 'warn'}
-            size="sm"
             className={cn(m.pillClass, 'gap-1')}
           >
             <GlyphText icon={m.pillIcon} text={m.pillText} />
@@ -120,7 +114,7 @@ export const QueueBadge = memo(function QueueBadge({ id }: { readonly id: string
   const badge = queueBadge(useQueueCounts());
   const tone: BadgeTone = badge.className.includes('active') || badge.className.includes('building') ? 'accent' : 'neutral';
   return (
-    <Badge tone={tone} size="sm" className={badge.className} id={id}>
+    <Badge tone={tone} className={badge.className} id={id}>
       <GlyphText icon={badge.icon} text={badge.text} />
     </Badge>
   );

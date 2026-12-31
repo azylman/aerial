@@ -100,7 +100,7 @@ export function TechStackSection() {
             <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label={`${layer.title} technologies`}>
               {layer.items.map((item) => (
                 <li key={item}>
-                  <Badge tone="accent" size="sm">
+                  <Badge tone="accent">
                     {item}
                   </Badge>
                 </li>
