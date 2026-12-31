@@ -288,6 +288,18 @@ assert.ok(
   /\[data-cursor=["']?none["']?\]/.test(stylesCss) && /cursor:\s*none/.test(stylesCss),
   'styles.css must include [data-cursor="none"] kiosk cursor rule',
 );
+assert.ok(
+  themeCss.includes('[data-glass="off"]') &&
+    themeCss.includes('backdrop-filter: none') &&
+    themeCss.includes('--ae-glass-card'),
+  'theme.css must include unlayered [data-glass="off"] backdrop-filter and token rules',
+);
+assert.ok(
+  /\[data-glass=["']?off["']?\]/.test(stylesCss) &&
+    /backdrop-filter:\s*none/.test(stylesCss) &&
+    stylesCss.includes('--ae-glass-card'),
+  'styles.css must include [data-glass="off"] backdrop-filter and token rules',
+);
 
 const proseCss = readNonEmptyFile(join(DIST_DIR, 'prose.css'), 'dist/prose.css');
 assert.ok(

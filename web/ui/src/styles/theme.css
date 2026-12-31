@@ -356,3 +356,20 @@
 [data-cursor="none"] *::after {
     cursor: none;
 }
+
+:root[data-glass="off"],
+[data-glass="off"],
+[data-glass="off"][data-theme="dark"],
+[data-glass="off"][data-theme="light"] {
+    --ae-glass-card: var(--ae-surface);
+    --ae-glass-toolbar-bg: var(--ae-surface-elevated);
+    --ae-glass-dialog-bg: var(--ae-surface-elevated);
+}
+
+[data-glass="off"],
+[data-glass="off"] *,
+[data-glass="off"] *::before,
+[data-glass="off"] *::after {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
