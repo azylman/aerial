@@ -1,18 +1,18 @@
 import type { LintViolation } from './css-ast';
 
-const ALLOWED_THEME_COLORS = new Set(['#171324', '#eff1f5']);
+const ALLOWED_THEME_COLORS = new Set(['#181825', '#eff1f5']);
 const ALLOWED_FAVICON_HEXES = new Set([
-  '#171324',
-  '#36304c',
-  '#423b5c',
-  '#f8f8f2',
-  '#b4acc9',
-  '#c5a3ff',
-  '#d4bcff',
-  '#c2ffdf',
-  '#84fff8',
-  '#fff352',
-  '#ff857f',
+  '#181825',
+  '#1e1e2e',
+  '#313244',
+  '#cdd6f4',
+  '#a6adc8',
+  '#cba6f7',
+  '#d8bdfa',
+  '#a6e3a1',
+  '#74c7ec',
+  '#f9e2af',
+  '#f38ba8',
   '#eff1f5',
   '#ffffff',
   '#fff',
@@ -36,8 +36,8 @@ const EXTERNAL_FONT_HOSTS = [
   'fonts.bunny.net',
 ];
 const CANONICAL_FOUC_STYLES = new Set([
-  ':root { color-scheme: dark; background: #171324; } :root[data-theme="light"] { color-scheme: light; background: #eff1f5; }',
-  ':root { color-scheme: dark; background: #171324; }',
+  ':root { color-scheme: dark; background: #181825; } :root[data-theme="light"] { color-scheme: light; background: #eff1f5; }',
+  ':root { color-scheme: dark; background: #181825; }',
 ]);
 const HEX_RE = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![a-zA-Z0-9_-])/g;
 
@@ -238,7 +238,7 @@ export function lintHtml(file: string, content: string): LintViolation[] {
           line: tagStartLine,
           rule: 'html-style-tag',
           message:
-            '<style> block is forbidden except the canonical 1-line FOUC :root background rule (#171324 / #eff1f5)',
+            '<style> block is forbidden except the canonical 1-line FOUC :root background rule (#181825 / #eff1f5)',
         });
       }
       continue;
@@ -285,7 +285,7 @@ export function lintHtml(file: string, content: string): LintViolation[] {
             line: tagStartLine,
             rule: 'html-theme-color',
             message:
-              'theme-color <meta> is missing content attribute (must be #171324 for dark or #eff1f5 for light)',
+              'theme-color <meta> is missing content attribute (must be #181825 for dark or #eff1f5 for light)',
           });
         } else {
           const norm = contentAttr.value.trim().toLowerCase();
@@ -294,7 +294,7 @@ export function lintHtml(file: string, content: string): LintViolation[] {
               file,
               line: contentAttr.valueLine,
               rule: 'html-theme-color',
-              message: `invalid theme-color "${contentAttr.value}" is forbidden (must be #171324 for dark or #eff1f5 for light)`,
+              message: `invalid theme-color "${contentAttr.value}" is forbidden (must be #181825 for dark or #eff1f5 for light)`,
             });
           }
         }

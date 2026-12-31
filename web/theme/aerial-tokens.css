@@ -3,7 +3,7 @@
  * third-party apps themed through their supported custom CSS hooks.
  *
  * (a) Raw primitives for BOTH palettes, always defined on :root:
- *     --ae-dark-*  Sailor HG Fairyfloss
+ *     --ae-dark-*  Catppuccin Mocha (Mauve)
  *     --ae-light-* Catppuccin Latte (Blue)
  *     Each literal hex colour also has a space-separated RGB triplet (-rgb) for rgb(var(--x) / a) consumers.
  * (b) Semantic vars (--ae-canvas, --ae-ink, ...) mapped to dark by default, on [data-theme="dark"]
@@ -28,39 +28,39 @@
     --ae-z-popover: 100;
     --ae-z-toast: 120;
     --ae-z-tooltip: 140;
-    /* Sailor HG Fairyfloss (dark) */
-    --ae-dark-canvas: #171324;
-    --ae-dark-surface: #36304c;
-    --ae-dark-surface-elevated: #423b5c;
-    /* Translucent hairline blends over canvas/surface/elevated layers; -rgb twin is the opaque plum fallback. */
-    --ae-dark-border: rgba(255, 255, 255, 0.13);
-    --ae-dark-ink: #f8f8f2;
-    /* Desaturated lavender kept distinct from --ae-dark-mauve so muted/hover states remain visible. */
-    --ae-dark-ink-muted: #b4acc9;
-    --ae-dark-mauve: #c5a3ff;
-    --ae-dark-accent-solid: #c5a3ff;
-    --ae-dark-accent-solid-hover: #d4bcff;
-    --ae-dark-accent-fg: #171324;
-    --ae-dark-green: #c2ffdf;
-    --ae-dark-sapphire: #84fff8;
-    --ae-dark-yellow: #fff352;
-    --ae-dark-red: #ff857f;
+    /* Catppuccin Mocha (Mauve) (dark) */
+    --ae-dark-canvas: #181825;
+    --ae-dark-surface: #1e1e2e;
+    --ae-dark-surface-elevated: #313244;
+    /* Translucent hairline blends over canvas/surface/elevated layers; -rgb twin is the opaque Surface1 fallback. */
+    --ae-dark-border: rgba(205, 214, 244, 0.13);
+    --ae-dark-ink: #cdd6f4;
+    /* Mocha Subtext0 kept distinct from --ae-dark-mauve so muted/hover states remain visible. */
+    --ae-dark-ink-muted: #a6adc8;
+    --ae-dark-mauve: #cba6f7;
+    --ae-dark-accent-solid: #cba6f7;
+    --ae-dark-accent-solid-hover: #d8bdfa;
+    --ae-dark-accent-fg: #181825;
+    --ae-dark-green: #a6e3a1;
+    --ae-dark-sapphire: #74c7ec;
+    --ae-dark-yellow: #f9e2af;
+    --ae-dark-red: #f38ba8;
 
-    --ae-dark-canvas-rgb: 23 19 36;
-    --ae-dark-surface-rgb: 54 48 76;
-    --ae-dark-surface-elevated-rgb: 66 59 92;
-    /* Opaque plum twin keeps rgb(var(--ae-border-rgb) / a) symmetric with light mode (not 255 255 255). */
-    --ae-dark-border-rgb: 74 67 102;
-    --ae-dark-ink-rgb: 248 248 242;
-    --ae-dark-ink-muted-rgb: 180 172 201;
-    --ae-dark-mauve-rgb: 197 163 255;
-    --ae-dark-accent-solid-rgb: 197 163 255;
-    --ae-dark-accent-solid-hover-rgb: 212 188 255;
-    --ae-dark-accent-fg-rgb: 23 19 36;
-    --ae-dark-green-rgb: 194 255 223;
-    --ae-dark-sapphire-rgb: 132 255 248;
-    --ae-dark-yellow-rgb: 255 243 82;
-    --ae-dark-red-rgb: 255 133 127;
+    --ae-dark-canvas-rgb: 24 24 37;
+    --ae-dark-surface-rgb: 30 30 46;
+    --ae-dark-surface-elevated-rgb: 49 50 68;
+    /* Opaque Surface1 twin keeps rgb(var(--ae-border-rgb) / a) symmetric with light mode (not 255 255 255). */
+    --ae-dark-border-rgb: 69 71 90;
+    --ae-dark-ink-rgb: 205 214 244;
+    --ae-dark-ink-muted-rgb: 166 173 200;
+    --ae-dark-mauve-rgb: 203 166 247;
+    --ae-dark-accent-solid-rgb: 203 166 247;
+    --ae-dark-accent-solid-hover-rgb: 216 189 250;
+    --ae-dark-accent-fg-rgb: 24 24 37;
+    --ae-dark-green-rgb: 166 227 161;
+    --ae-dark-sapphire-rgb: 116 199 236;
+    --ae-dark-yellow-rgb: 249 226 175;
+    --ae-dark-red-rgb: 243 139 168;
 
     /* Dark roles */
     --ae-dark-accent: var(--ae-dark-mauve);
@@ -174,49 +174,49 @@ html.dark,
     --ae-glass-hairline: rgb(255 255 255 / 0.17);
     --ae-glass-inset: rgb(255 255 255 / 0.05);
     --ae-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.16);
-    --ae-glass-shadow: 0 20px 56px rgb(16 12 28 / 0.52), 0 2px 8px rgb(16 12 28 / 0.30);
-    --ae-glass-shadow-sm: 0 10px 28px rgb(16 12 28 / 0.36), 0 1px 4px rgb(16 12 28 / 0.22);
+    --ae-glass-shadow: 0 20px 56px rgb(10 10 18 / 0.52), 0 2px 8px rgb(10 10 18 / 0.30);
+    --ae-glass-shadow-sm: 0 10px 28px rgb(10 10 18 / 0.36), 0 1px 4px rgb(10 10 18 / 0.22);
     --ae-glass-toolbar-bg: linear-gradient(135deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.05));
     --ae-glass-toolbar-border: rgb(255 255 255 / 0.18);
-    --ae-glass-toolbar-shadow: inset 0 1px 0 rgb(255 255 255 / 0.36), inset 1px 0 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.10), 0 14px 36px -8px rgb(8 5 18 / 0.62), 0 2px 8px rgb(8 5 18 / 0.35);
-    --ae-glass-dialog-bg: linear-gradient(145deg, rgb(66 59 92 / 0.58), rgb(33 28 48 / 0.66));
+    --ae-glass-toolbar-shadow: inset 0 1px 0 rgb(255 255 255 / 0.36), inset 1px 0 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.10), 0 14px 36px -8px rgb(10 10 18 / 0.62), 0 2px 8px rgb(10 10 18 / 0.35);
+    --ae-glass-dialog-bg: linear-gradient(145deg, rgb(49 50 68 / 0.62), rgb(24 24 37 / 0.72));
     --ae-glass-dialog-border: rgb(255 255 255 / 0.24);
-    --ae-glass-dialog-shadow: inset 0 1px 0 rgb(255 255 255 / 0.36), inset 1px 0 0 rgb(255 255 255 / 0.14), 0 24px 64px -12px rgb(6 4 14 / 0.72);
+    --ae-glass-dialog-shadow: inset 0 1px 0 rgb(255 255 255 / 0.36), inset 1px 0 0 rgb(255 255 255 / 0.14), 0 24px 64px -12px rgb(10 10 18 / 0.72);
     --ae-glass-specular-highlight: rgb(255 255 255 / 0.32);
     --ae-control-primary-bg: rgb(var(--ae-accent-solid-rgb) / 0.90);
     --ae-control-primary-bg-hover: rgb(var(--ae-accent-solid-hover-rgb) / 0.96);
     --ae-control-primary-border: rgb(255 255 255 / 0.30);
-    --ae-control-primary-shadow: inset 0 1px 0 rgb(255 255 255 / 0.42), 0 6px 20px -6px rgb(var(--ae-accent-solid-rgb) / 0.52), 0 1px 2px rgb(16 12 28 / 0.25);
-    --ae-control-primary-shadow-hover: inset 0 1px 0 rgb(255 255 255 / 0.52), 0 8px 24px -6px rgb(var(--ae-accent-solid-rgb) / 0.62), 0 1px 2px rgb(16 12 28 / 0.25);
+    --ae-control-primary-shadow: inset 0 1px 0 rgb(255 255 255 / 0.42), 0 6px 20px -6px rgb(var(--ae-accent-solid-rgb) / 0.52), 0 1px 2px rgb(10 10 18 / 0.25);
+    --ae-control-primary-shadow-hover: inset 0 1px 0 rgb(255 255 255 / 0.52), 0 8px 24px -6px rgb(var(--ae-accent-solid-rgb) / 0.62), 0 1px 2px rgb(10 10 18 / 0.25);
     --ae-control-danger-bg: rgb(var(--ae-danger-rgb) / 0.90);
     --ae-control-danger-border: rgb(255 255 255 / 0.28);
-    --ae-control-danger-shadow: inset 0 1px 0 rgb(255 255 255 / 0.38), 0 6px 20px -6px rgb(var(--ae-danger-rgb) / 0.50), 0 1px 2px rgb(16 12 28 / 0.25);
+    --ae-control-danger-shadow: inset 0 1px 0 rgb(255 255 255 / 0.38), 0 6px 20px -6px rgb(var(--ae-danger-rgb) / 0.50), 0 1px 2px rgb(10 10 18 / 0.25);
     --ae-control-secondary-bg: rgb(255 255 255 / 0.07);
     --ae-control-secondary-bg-hover: rgb(255 255 255 / 0.11);
     --ae-control-secondary-border: rgb(255 255 255 / 0.14);
     --ae-control-secondary-border-hover: rgb(255 255 255 / 0.22);
-    --ae-control-secondary-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 4px 12px -4px rgb(10 8 18 / 0.35);
+    --ae-control-secondary-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 4px 12px -4px rgb(17 17 27 / 0.35);
     --ae-control-track-bg: rgb(255 255 255 / 0.04);
     --ae-control-track-border: rgb(255 255 255 / 0.10);
     --ae-control-segment-bg: rgb(255 255 255 / 0.13);
     --ae-control-segment-border: rgb(255 255 255 / 0.18);
-    --ae-control-segment-shadow: inset 0 1px 0 rgb(255 255 255 / 0.20), 0 2px 8px -2px rgb(10 8 18 / 0.40);
+    --ae-control-segment-shadow: inset 0 1px 0 rgb(255 255 255 / 0.20), 0 2px 8px -2px rgb(17 17 27 / 0.40);
     --ae-control-switch-bg: rgb(255 255 255 / 0.10);
     --ae-control-switch-border: rgb(255 255 255 / 0.14);
-    --ae-control-switch-checked-bg: rgb(130 88 224 / 0.92);
+    --ae-control-switch-checked-bg: rgb(148 104 224 / 0.92);
     --ae-control-switch-checked-border: rgb(255 255 255 / 0.28);
     --ae-control-switch-checked-shadow: 0 0 14px -2px rgb(var(--ae-accent-solid-rgb) / 0.55);
     --ae-control-thumb-bg: #ffffff;
-    --ae-control-thumb-shadow: 0 2px 6px rgb(16 12 28 / 0.34), 0 0 0 1px rgb(255 255 255 / 0.45);
+    --ae-control-thumb-shadow: 0 2px 6px rgb(10 10 18 / 0.34), 0 0 0 1px rgb(255 255 255 / 0.45);
     --ae-control-slider-thumb-bg: rgb(255 255 255 / 0.34);
     --ae-control-slider-thumb-bg-drag: rgb(255 255 255 / 0.20);
     --ae-control-slider-thumb-border: rgb(255 255 255 / 0.58);
-    --ae-control-slider-thumb-shadow: inset 0 1px 1px rgb(255 255 255 / 0.85), inset 0 -1px 1px rgb(16 12 28 / 0.14), 0 3px 10px rgb(16 12 28 / 0.32);
-    --ae-control-slider-thumb-shadow-drag: inset 0 1px 2px rgb(255 255 255 / 0.95), 0 6px 18px rgb(16 12 28 / 0.42);
-    --ae-control-well-bg: rgb(12 9 22 / 0.42);
+    --ae-control-slider-thumb-shadow: inset 0 1px 1px rgb(255 255 255 / 0.85), inset 0 -1px 1px rgb(10 10 18 / 0.14), 0 3px 10px rgb(10 10 18 / 0.32);
+    --ae-control-slider-thumb-shadow-drag: inset 0 1px 2px rgb(255 255 255 / 0.95), 0 6px 18px rgb(10 10 18 / 0.42);
+    --ae-control-well-bg: rgb(17 17 27 / 0.42);
     --ae-control-well-border: rgb(255 255 255 / 0.12);
-    --ae-control-well-shadow: inset 0 1px 2px rgb(6 4 14 / 0.55), 0 1px 0 rgb(255 255 255 / 0.06);
-    --ae-control-fill-rim: inset 0 1px 0 rgb(255 255 255 / 0.42), inset 0 -0.5px 0 rgb(16 12 28 / 0.25);
+    --ae-control-well-shadow: inset 0 1px 2px rgb(10 10 18 / 0.55), 0 1px 0 rgb(255 255 255 / 0.06);
+    --ae-control-fill-rim: inset 0 1px 0 rgb(255 255 255 / 0.42), inset 0 -0.5px 0 rgb(10 10 18 / 0.25);
     --ae-control-fill-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.24) 0%, transparent 62%);
     --ae-control-fill-glow-alpha: 0.48;
     --ae-control-fill-glow-sm-alpha: 0.28;

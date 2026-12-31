@@ -4,7 +4,7 @@ package theme
 
 import _ "embed"
 
-// TokensCSS is the canonical Sailor HG Fairyfloss (dark) and Catppuccin Latte (Blue) (light)
+// TokensCSS is the canonical Catppuccin Mocha (Mauve) (dark) and Catppuccin Latte (Blue) (light)
 // CSS custom properties stylesheet.
 //
 //go:embed aerial-tokens.css

@@ -38,7 +38,7 @@ export const PillAndSizes: Story = {
   render: () => (
     <div className="flex max-w-md flex-col gap-3">
       <SearchInput size="sm" placeholder="Small search" shortcut={<Kbd size="sm">/</Kbd>} />
-      <SearchInput size="md" placeholder="Medium search" defaultValue="fairyfloss" />
+      <SearchInput size="md" placeholder="Medium search" defaultValue="mocha" />
       <SearchInput size="touch" shape="pill" placeholder="Touch pill search" shortcut="⌘K" />
     </div>
   ),

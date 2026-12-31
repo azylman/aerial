@@ -500,7 +500,7 @@ const pageHTML = `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#171324">
+  <meta name="theme-color" content="#181825">
   <meta name="color-scheme" content="dark light">
   <title>{{.PageTitle}}</title>
   <style nonce="{{.Nonce}}">{{.OAuthCSS}}</style>
@@ -529,7 +529,7 @@ const pageHTML = `<!doctype html>
   document.documentElement.dataset.theme = mode;
   document.documentElement.style.colorScheme = mode;
   var meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = mode === 'light' ? '#eff1f5' : '#171324';
+  if (meta) meta.content = mode === 'light' ? '#eff1f5' : '#181825';
 })();
   </script>
 </head>

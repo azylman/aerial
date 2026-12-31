@@ -129,7 +129,7 @@ describe('useAerialTheme', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(document.documentElement.style.colorScheme).toBe('dark');
     expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe(
-      '#171324',
+      '#181825',
     );
   });
 
