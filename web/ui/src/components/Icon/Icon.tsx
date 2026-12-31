@@ -195,7 +195,7 @@ export function MaskIcon({ src, size = 16, label, className }: MaskIconProps) {
       aria-label={isLabeled ? label : undefined}
       aria-hidden={isLabeled ? undefined : true}
       className={cn(
-        'inline-block shrink-0 bg-current mask-no-repeat mask-center mask-contain [mask-image:var(--ae-mask-src)] [-webkit-mask-image:var(--ae-mask-src)]',
+        'inline-block shrink-0 bg-current forced-colors:forced-color-adjust-none forced-colors:bg-[CanvasText] mask-no-repeat mask-center mask-contain [mask-image:var(--ae-mask-src)] [-webkit-mask-image:var(--ae-mask-src)]',
         className,
       )}
       style={

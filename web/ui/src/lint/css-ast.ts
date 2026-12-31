@@ -653,7 +653,7 @@ export function lintSourceCss(
             for (let i = 0; i < cleanParts.length; i += 1) {
               const cleanPart = cleanParts[i]!;
               const rawPart = rawParts[i]!.trim();
-              if (hasClassSelector(cleanPart)) {
+              if (hasClassSelector(cleanPart) && !isGlanceShimSelector(rawPart)) {
                 overrideClassSelector = rawPart;
                 break;
               }

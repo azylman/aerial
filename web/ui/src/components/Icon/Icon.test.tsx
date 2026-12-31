@@ -69,6 +69,8 @@ describe('MaskIcon', () => {
     expect(el?.getAttribute('aria-hidden')).toBe('true');
     expect(el?.getAttribute('role')).toBeNull();
     expect(el?.classList.contains('bg-current')).toBe(true);
+    expect(el?.classList.contains('forced-colors:forced-color-adjust-none')).toBe(true);
+    expect(el?.classList.contains('forced-colors:bg-[CanvasText]')).toBe(true);
     expect(el?.classList.contains('custom-mask')).toBe(true);
     expect(el?.getAttribute('style')).toContain('18px');
     expect(el?.getAttribute('style')).toContain('/icons/github.svg');

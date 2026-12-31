@@ -415,6 +415,7 @@ describe('lintSourceCss', () => {
       '  .layout-only { display: flex; }',
       '  .table-layout { @apply text-sm/6 text-xs/5 border-collapse border-separate; }',
       '}',
+      '.glance-shim a, code { color: var(--ae-accent); }',
       '.unlayered-layout { display: block; width: 100%; }',
       '@layer components {',
       '  .docs-prose { color: var(--ae-ink); border-bottom: 1px solid var(--ae-border); }',
@@ -433,6 +434,7 @@ describe('lintSourceCss', () => {
       '  .app-override-apply { @apply shadow-sm rounded-lg; }',
       '  .glance-shim-fake { color: var(--ae-accent); }',
       '  @media (min-width: 768px) { .app-nested { background: var(--ae-canvas); } }',
+      '  .glance-shim .x, .app-mixed { color: var(--ae-accent); }',
       '}',
     ].join('\n');
     const hits = lintSourceCss('app/src/index.css', bad);
@@ -449,7 +451,9 @@ describe('lintSourceCss', () => {
       8,
       9,
       10,
+      11,
     ]);
+    expect(hits.find((v) => v.line === 11)?.message).toContain('".app-mixed"');
   });
 });
 
