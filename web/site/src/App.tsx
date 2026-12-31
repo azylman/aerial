@@ -10,6 +10,7 @@ import {
   Kbd,
   Link,
   MaskIcon,
+  Text,
   ThemeToggle,
   Toggle,
   ToggleGroup,
@@ -391,7 +392,9 @@ export function App() {
                   aria-hidden="true"
                 />
               </span>
-              <span className="hidden font-mono text-base font-bold text-ink min-[440px]:inline">AERIAL</span>
+              <Text as="span" size="base" weight="bold" mono className="hidden min-[440px]:inline">
+                AERIAL
+              </Text>
               <Badge tone="neutral" size="sm" className="hidden sm:inline-flex">
                 v2.0
               </Badge>
@@ -603,8 +606,8 @@ export function App() {
         className="border-t border-border bg-surface px-6 py-10 text-center shadow-sm backdrop-blur-md"
         role="contentinfo"
       >
-        <div className="mx-auto flex max-w-[1280px] flex-col items-center gap-3 text-sm text-ink-muted">
-          <p>AERIAL // Self-Hosted Personal AI Agent in Discord — Apache-2.0</p>
+        <div className="mx-auto flex max-w-[1280px] flex-col items-center gap-3">
+          <Text tone="muted">AERIAL // Self-Hosted Personal AI Agent in Discord — Apache-2.0</Text>
           <div className="flex gap-6">
             <Link variant="subtle" href="#/" onClick={() => handleLandingNavClick()}>
               Overview

@@ -1,4 +1,4 @@
-import { Banner, Button, Icon, InlineCode, Link, Spinner } from '@aerial/ui';
+import { Banner, Button, Icon, InlineCode, Link, Spinner, Text } from '@aerial/ui';
 import type { WebhookSyncViewState } from '../hooks/useWebhookSync';
 
 export interface WebhookSyncStatusProps {
@@ -23,12 +23,12 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         className={SYNC_BANNER_CLASS}
       >
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <p className="m-0 min-w-0">
+          <Text className="min-w-0">
             {state.funnelReady
               ? 'Tailscale Funnel is online — wiring GitHub App webhooks...'
               : (state.funnelStageMessage ??
                 'Waiting for Tailscale Funnel to come online and wire GitHub webhooks...')}
-          </p>
+          </Text>
         </div>
       </Banner>
     );
@@ -43,16 +43,16 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         className={SYNC_BANNER_CLASS}
       >
         <div className="flex min-w-0 flex-col gap-1.5">
-          <p className="m-0 min-w-0">
+          <Text className="min-w-0">
             GitHub webhooks wired to{' '}
             <span className="inline-block max-w-full min-w-0 break-words [overflow-wrap:anywhere]">
               <InlineCode>{state.webhookUrl}</InlineCode>
             </span>
-          </p>
+          </Text>
           {state.synapseSyncPending ? (
-            <p className="m-0 text-xs text-ink-muted">
+            <Text size="xs" tone="muted">
               Deliveries will verify within ~1 minute.
-            </p>
+            </Text>
           ) : null}
         </div>
       </Banner>
@@ -68,17 +68,17 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         className={SYNC_BANNER_CLASS}
       >
         <div className="flex min-w-0 flex-col gap-1.5">
-          <p className="m-0 min-w-0">
+          <Text className="min-w-0">
             Webhook URL is set, but your GitHub App still needs <strong>Active</strong> webhooks and
             repository event notifications enabled once.
-          </p>
+          </Text>
           {state.settingsUrl ? (
-            <p className="m-0 text-xs text-ink-muted">
+            <Text size="xs" tone="muted">
               <Link href={state.settingsUrl} external className="inline-flex items-center gap-1">
                 Open GitHub App webhook settings
                 <Icon name="arrow-up-right" size={14} />
               </Link>
-            </p>
+            </Text>
           ) : null}
         </div>
       </Banner>
@@ -93,11 +93,11 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         aria-live="polite"
         className={SYNC_BANNER_CLASS}
       >
-        <p className="m-0 min-w-0">
+        <Text className="min-w-0">
           {state.funnelFqdn
             ? `Tailscale Funnel is online at ${state.funnelFqdn}. Connect your GitHub App to wire webhooks automatically.`
             : 'Tailscale Funnel is enabled. Connect your GitHub App to wire webhooks automatically.'}
-        </p>
+        </Text>
       </Banner>
     );
   }
@@ -111,11 +111,11 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         className={SYNC_BANNER_CLASS}
       >
         <div className="flex min-w-0 flex-col gap-1.5">
-          <p className="m-0 min-w-0">
+          <Text className="min-w-0">
             Tailscale Funnel hasn&apos;t reported a public hostname yet. Make sure{' '}
             <strong>MagicDNS</strong> and <strong>HTTPS Certificates</strong> are enabled in
             Tailscale admin, then check again.
-          </p>
+          </Text>
           <div className="mt-0.5 flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" onClick={onRetry}>
               Check again
@@ -134,24 +134,24 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         className={SYNC_BANNER_CLASS}
       >
         <div className="flex min-w-0 flex-col gap-1.5">
-          <p className="m-0 min-w-0 text-danger">{state.message}</p>
+          <Text tone="danger" className="min-w-0">{state.message}</Text>
           {state.code === 'invalid_auth_key' ? (
-            <p className="m-0 text-xs text-ink-muted">
+            <Text size="xs" tone="muted">
               <Link href="https://login.tailscale.com/admin/settings/keys" external className="inline-flex items-center gap-1">
                 Open Tailscale Keys
                 <Icon name="arrow-up-right" size={14} />
               </Link>
-            </p>
+            </Text>
           ) : state.code === 'funnel_not_enabled' ? (
-            <p className="m-0 text-xs text-ink-muted">
+            <Text size="xs" tone="muted">
               <Link href="https://login.tailscale.com/admin/dns" external className="inline-flex items-center gap-1">
                 Open Tailscale DNS
                 <Icon name="arrow-up-right" size={14} />
               </Link>
-            </p>
+            </Text>
           ) : state.code === 'funnel_policy_required' ? (
             <>
-              <p className="m-0 text-xs text-ink-muted">
+              <Text size="xs" tone="muted">
                 {state.enableUrl &&
                 state.enableUrl.startsWith('https://login.tailscale.com/f/funnel') ? (
                   <>
@@ -166,11 +166,11 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
                   Open Tailscale Access Controls
                   <Icon name="arrow-up-right" size={14} />
                 </Link>
-              </p>
-              <p className="m-0 text-xs text-ink-muted">
+              </Text>
+              <Text size="xs" tone="muted">
                 Approve Funnel for this device using the link above, or enable Funnel access in your
                 Tailscale Access Controls.
-              </p>
+              </Text>
             </>
           ) : null}
           <div className="mt-0.5 flex flex-wrap gap-2">
@@ -190,7 +190,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
       className={SYNC_BANNER_CLASS}
     >
       <div className="flex min-w-0 flex-col gap-1.5">
-        <p className="m-0 min-w-0 text-danger">{state.message}</p>
+        <Text tone="danger" className="min-w-0">{state.message}</Text>
         <div className="mt-0.5 flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" onClick={onRetry}>
             Check again

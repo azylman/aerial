@@ -6,6 +6,7 @@ import {
   CheckboxGroup,
   CodeBlock,
   Field,
+  Heading,
   Icon,
   IconBadge,
   InlineCode,
@@ -15,6 +16,7 @@ import {
   Spinner,
   StatusDot,
   Switch,
+  Text,
   Toggle,
 } from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -35,14 +37,8 @@ const CARD_SHELL_CLASS = 'w-full';
 
 const CARD_SHELL_CENTERED_CLASS = 'w-full text-center';
 
-const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
-
 const HELP_STEPS_CLASS =
   'mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-ink-muted';
-
-const CONFIGURED_STATUS_CLASS =
-  'inline-flex items-center gap-1.5 text-xs font-semibold text-ok';
 
 const SWITCH_ROW_WRAPPER_CLASS = 'px-3.5 py-3';
 
@@ -697,12 +693,12 @@ export default function AddonConfigStep() {
             <IconBadge size="md" tone="accent" className="mx-auto mb-4 flex" aria-hidden="true">
               {DEFAULT_ADDON_LOGO}
             </IconBadge>
-            <h1 id="step-addon-config-heading" className={HERO_TITLE_CLASS}>
+            <Heading level={1} id="step-addon-config-heading" className="mb-3">
               Connect Apps
-            </h1>
-            <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
+            </Heading>
+            <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
               No add-ons are currently queued for configuration.
-            </p>
+            </Text>
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 pt-1.5">
             <Button variant="secondary" onClick={() => setStep(6)}>
@@ -1101,19 +1097,19 @@ export default function AddonConfigStep() {
           <IconBadge size="md" tone="accent" className="mx-auto mb-4 flex" aria-hidden="true">
             {heroIcon}
           </IconBadge>
-          <h1 id="step-addon-config-heading" className={HERO_TITLE_CLASS}>
+          <Heading level={1} id="step-addon-config-heading" className="mb-3">
             {currentAddon === 'custom' ? displayName : `Connect ${displayName}`}
-          </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
+          </Heading>
+          <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
             {addonSubtitle}
-          </p>
+          </Text>
         </div>
 
         {status?.oauth_status_error &&
         currentAddon === 'x' &&
         (submitState.kind === 'success' || Boolean(configuredKeys['X_OAUTH_CLIENT_SECRET'])) ? (
           <Card variant="recessed">
-            <span className="text-ink-muted">OAuth status check note: {status.oauth_status_error}</span>
+            <Text as="span" tone="muted">OAuth status check note: {status.oauth_status_error}</Text>
           </Card>
         ) : null}
 
@@ -1150,10 +1146,10 @@ export default function AddonConfigStep() {
                       Google OAuth Client Secret
                     </Field.Label>
                     {configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET'] ? (
-                      <span className={CONFIGURED_STATUS_CLASS}>
+                      <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
                         <StatusDot tone="ok" />
                         Configured
-                      </span>
+                      </Text>
                     ) : null}
                   </div>
                   <PasswordField.Root>
@@ -1281,7 +1277,7 @@ export default function AddonConfigStep() {
                 <div className={SWITCH_ROW_WRAPPER_CLASS}>
                   <Field.Root>
                     <Field.Label className={SWITCH_ROW_CLASS}>
-                      <span className="text-sm font-normal text-ink">Enable Gmail</span>
+                      <Text as="span">Enable Gmail</Text>
                       <Switch
                         checked={enableGmail}
                         onCheckedChange={(checked) => {
@@ -1295,7 +1291,7 @@ export default function AddonConfigStep() {
                 <div className={`${SWITCH_ROW_WRAPPER_CLASS} border-t border-border`}>
                   <Field.Root>
                     <Field.Label className={SWITCH_ROW_CLASS}>
-                      <span className="text-sm font-normal text-ink">Enable Calendar</span>
+                      <Text as="span">Enable Calendar</Text>
                       <Switch
                         checked={enableCalendar}
                         onCheckedChange={(checked) => {
@@ -1310,20 +1306,20 @@ export default function AddonConfigStep() {
               {showGoogleAuthPanel ? (
                 <Card variant="recessed">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <strong className="text-ink-muted">Authorize Google Account</strong>
+                    <Text as="strong" weight="bold" tone="muted">Authorize Google Account</Text>
                     {submitState.kind === 'success' || googleOAuthConnected ? (
                       <div className="inline-flex flex-wrap items-center gap-1.5">
                         {submitState.kind === 'success' ? (
-                          <span className={CONFIGURED_STATUS_CLASS}>
+                          <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
                             <StatusDot tone="ok" />
                             Config saved
-                          </span>
+                          </Text>
                         ) : null}
                         {googleOAuthConnected ? (
-                          <span className={CONFIGURED_STATUS_CLASS}>
+                          <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
                             <StatusDot tone="ok" />
                             Connected
-                          </span>
+                          </Text>
                         ) : null}
                       </div>
                     ) : null}
@@ -1359,14 +1355,14 @@ export default function AddonConfigStep() {
                     >
                       <div className="flex flex-col gap-2.5">
                         <div className="flex min-w-0 flex-col gap-0.5">
-                          <span className="text-sm leading-snug font-semibold text-ink">
+                          <Text as="span" weight="semibold">
                             {googleAuthState.kind === 'waiting'
                               ? googleAuthState.message
                               : GOOGLE_AUTH_WAITING_MESSAGE}
-                          </span>
-                          <span className="text-xs leading-snug text-ink-muted">
+                          </Text>
+                          <Text as="span" size="xs" tone="muted">
                             Your sign-in button will unlock automatically in a few seconds.
-                          </span>
+                          </Text>
                         </div>
                         <Progress.Root
                           value={null}
@@ -1415,9 +1411,9 @@ export default function AddonConfigStep() {
                     </div>
                   )}
                   {googleAuthState.kind === 'ready' ? (
-                    <p className="mt-1 mb-0 text-sm text-ink-muted">
+                    <Text tone="muted" className="mt-1">
                       Opens Google sign-in in a new tab. Come back here once authorized.
-                    </p>
+                    </Text>
                   ) : null}
                   {googleAuthState.kind === 'error' ? (
                     <StatusBanner variant="error" message={googleAuthState.message} />
@@ -1442,9 +1438,9 @@ export default function AddonConfigStep() {
               {bskyAccounts.map((acct, idx) => (
                 <Card key={acct.id} variant="recessed">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold tracking-tight text-ink tabular-nums">
+                    <Text as="span" weight="semibold" tabular>
                       Bluesky Account {idx + 1}
-                    </span>
+                    </Text>
                     {bskyAccounts.length > 1 ? (
                       <Button
                         variant="secondary"
@@ -1476,9 +1472,9 @@ export default function AddonConfigStep() {
                         placeholder="e.g. personal, bot"
                         required
                       />
-                      <span className="mt-1 text-sm text-ink-muted">
+                      <Text as="span" tone="muted" className="mt-1">
                         Short internal name {assistantName} uses to tell accounts apart (lowercase letters, numbers, -, _).
-                      </span>
+                      </Text>
                     </Field.Root>
                     <Field.Root className="gap-1.5">
                       <Field.Label
@@ -1508,10 +1504,10 @@ export default function AddonConfigStep() {
                         </Field.Label>
                         {toEnvSegment(acct.alias) &&
                         configuredKeys[`BSKY_${toEnvSegment(acct.alias)}_APP_PASSWORD`] ? (
-                          <span className={CONFIGURED_STATUS_CLASS}>
+                          <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
                             <StatusDot tone="ok" />
                             Configured
-                          </span>
+                          </Text>
                         ) : null}
                       </div>
                       <PasswordField.Root>
@@ -1553,9 +1549,9 @@ export default function AddonConfigStep() {
                     <div className={SWITCH_ROW_WRAPPER_CLASS}>
                       <Field.Root>
                         <Field.Label className={SWITCH_ROW_CLASS}>
-                          <span className="text-sm font-normal text-ink">
+                          <Text as="span">
                             Require approval before posting
-                          </span>
+                          </Text>
                           <Switch
                             checked={acct.requireApproval}
                             onCheckedChange={(checked) =>
@@ -1570,7 +1566,7 @@ export default function AddonConfigStep() {
                     <div className={`${SWITCH_ROW_WRAPPER_CLASS} border-t border-border`}>
                       <Field.Root>
                         <Field.Label className={SWITCH_ROW_CLASS}>
-                          <span className="text-sm font-normal text-ink">Watch mentions</span>
+                          <Text as="span">Watch mentions</Text>
                           <Switch
                             checked={acct.watchEvents}
                             onCheckedChange={(checked) =>
@@ -1614,10 +1610,10 @@ export default function AddonConfigStep() {
                       X OAuth Client Secret
                     </Field.Label>
                     {configuredKeys['X_OAUTH_CLIENT_SECRET'] ? (
-                      <span className={CONFIGURED_STATUS_CLASS}>
+                      <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
                         <StatusDot tone="ok" />
                         Configured
-                      </span>
+                      </Text>
                     ) : null}
                   </div>
                   <PasswordField.Root>
@@ -1653,7 +1649,7 @@ export default function AddonConfigStep() {
               </Disclosure>
               <div className="flex flex-col gap-1.5">
                 {funnelBaseUrl ? (
-                  <span className="text-sm font-semibold text-ink">X OAuth Callback URL</span>
+                  <Text as="span" weight="semibold">X OAuth Callback URL</Text>
                 ) : (
                   <Field.Root className="gap-1.5">
                     <Field.Label
@@ -1693,9 +1689,9 @@ export default function AddonConfigStep() {
                             : 'Copy Callback URL'}
                       </Button>
                     </Card>
-                    <span className="mt-1 text-sm text-ink-muted">
+                    <Text as="span" tone="muted" className="mt-1">
                       Must be registered under Callback URI / Redirect URL in the X Developer Portal before authorizing.
-                    </span>
+                    </Text>
                   </>
                 ) : null}
               </div>
@@ -1730,9 +1726,9 @@ export default function AddonConfigStep() {
                 {xAccounts.map((acct, idx) => (
                   <Card key={acct.id} variant="recessed">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold tracking-tight text-ink tabular-nums">
+                      <Text as="span" weight="semibold" tabular>
                         X Account {idx + 1}
-                      </span>
+                      </Text>
                       {xAccounts.length > 1 ? (
                         <Button
                           variant="secondary"
@@ -1764,12 +1760,12 @@ export default function AddonConfigStep() {
                           placeholder="e.g. personal, bot"
                           required
                         />
-                        <span className="mt-1 text-sm text-ink-muted">
+                        <Text as="span" tone="muted" className="mt-1">
                           Short internal name {assistantName} uses to tell accounts apart (lowercase letters, numbers, -, _).
-                        </span>
+                        </Text>
                       </Field.Root>
                       <div className="flex flex-col gap-1.5">
-                        <span className="text-sm font-semibold text-ink">Permissions</span>
+                        <Text as="span" weight="semibold">Permissions</Text>
                         <CheckboxGroup
                           size="sm"
                           className="mt-1 grid grid-cols-2 gap-x-3 gap-y-2"
@@ -1799,7 +1795,7 @@ export default function AddonConfigStep() {
                                   >
                                     <Checkbox.Indicator />
                                   </Checkbox.Root>
-                                  <span className="text-sm font-normal text-ink">{opt.label}</span>
+                                  <Text as="span">{opt.label}</Text>
                                 </Field.Label>
                               </Field.Root>
                             );
@@ -1823,10 +1819,10 @@ export default function AddonConfigStep() {
                     Home Assistant Connection URL
                   </Field.Label>
                   {configuredKeys['HA_TOKEN'] ? (
-                    <span className={CONFIGURED_STATUS_CLASS}>
+                    <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
                       <StatusDot tone="ok" />
                       Configured
-                    </span>
+                    </Text>
                   ) : null}
                 </div>
                 <PasswordField.Root>
@@ -1871,10 +1867,10 @@ export default function AddonConfigStep() {
                     Cloudflare API Token
                   </Field.Label>
                   {configuredKeys['CLOUDFLARE_MCP_TOKEN'] ? (
-                    <span className={CONFIGURED_STATUS_CLASS}>
+                    <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
                       <StatusDot tone="ok" />
                       Configured
-                    </span>
+                    </Text>
                   ) : null}
                 </div>
                 <PasswordField.Root>
@@ -1959,10 +1955,10 @@ export default function AddonConfigStep() {
                       Twilio Auth Token
                     </Field.Label>
                     {configuredKeys['TWILIO_AUTH_TOKEN'] ? (
-                      <span className={CONFIGURED_STATUS_CLASS}>
+                      <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
                         <StatusDot tone="ok" />
                         Configured
-                      </span>
+                      </Text>
                     ) : null}
                   </div>
                   <PasswordField.Root>
@@ -2026,10 +2022,10 @@ export default function AddonConfigStep() {
                       Gemini API Key
                     </Field.Label>
                     {configuredKeys['GEMINI_HARNESS_API_KEY'] ? (
-                      <span className={CONFIGURED_STATUS_CLASS}>
+                      <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
                         <StatusDot tone="ok" />
                         Configured
-                      </span>
+                      </Text>
                     ) : null}
                   </div>
                   <PasswordField.Root>
@@ -2099,14 +2095,14 @@ export default function AddonConfigStep() {
             <Card variant="recessed" className="gap-2.5 text-left">
               <div className="flex items-center justify-between gap-2 text-sm">
                 <strong>Ask {assistantName} to add it</strong>
-                <span className="text-xs font-semibold text-info">
+                <Text as="span" size="xs" weight="semibold" tone="info">
                   Self-configuring
-                </span>
+                </Text>
               </div>
-              <p className="m-0 text-sm leading-normal text-ink-muted">
+              <Text tone="muted">
                 Once setup finishes, send a message like this in Discord and {assistantName} will
                 walk you through the process.
-              </p>
+              </Text>
               <CodeBlock code={customPrompt} wrap copyable={false} className="my-3 text-left" />
               <div className="flex flex-wrap items-center gap-2.5">
                 <Button
@@ -2153,11 +2149,11 @@ export default function AddonConfigStep() {
               {currentAddon === 'x' && validXCallbackBase && activeXAccounts.length > 0 ? (
                 <Card variant="recessed">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <strong className="text-ink-muted">Authorize X Accounts</strong>
-                    <span className={CONFIGURED_STATUS_CLASS}>
+                    <Text as="strong" weight="bold" tone="muted">Authorize X Accounts</Text>
+                    <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
                       <StatusDot tone="ok" />
                       Config saved
-                    </span>
+                    </Text>
                   </div>
                   {hasUnregisteredXAccount ? (
                     <Banner
@@ -2168,12 +2164,12 @@ export default function AddonConfigStep() {
                     >
                       <div className="flex flex-col gap-2.5">
                         <div className="flex min-w-0 flex-col gap-0.5">
-                          <span className="text-sm leading-snug font-semibold text-ink">
+                          <Text as="span" weight="semibold">
                             Syncing the X connector…
-                          </span>
-                          <span className="text-xs leading-snug text-ink-muted">
+                          </Text>
+                          <Text as="span" size="xs" tone="muted">
                             Your authorize button will unlock automatically in a few seconds.
-                          </span>
+                          </Text>
                         </div>
                         <Progress.Root value={null} size="sm" aria-label="Syncing the X connector…">
                           <Progress.Track>
@@ -2208,10 +2204,10 @@ export default function AddonConfigStep() {
                               <Icon name="arrow-up-right" size={14} />
                             </Button>
                             {connected ? (
-                              <span className={CONFIGURED_STATUS_CLASS}>
+                              <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
                                 <StatusDot tone="ok" />
                                 Connected
-                              </span>
+                              </Text>
                             ) : null}
                           </div>
                         );
@@ -2234,12 +2230,14 @@ export default function AddonConfigStep() {
           ) : null}
 
           {progressionBlocker !== null ? (
-            <p
-              className="m-0 pt-1 text-right text-sm leading-snug text-ink-muted"
+            <Text
+              tone="muted"
+              align="right"
               role="status"
+              className="mt-1"
             >
               {progressionBlocker}
-            </p>
+            </Text>
           ) : null}
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">

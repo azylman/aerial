@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Badge, Banner, Card, Icon, IconBadge, StatusDot, Tabs, cn } from '@aerial/ui';
+import { Badge, Banner, Card, Icon, IconBadge, StatusDot, Tabs, Text, cn } from '@aerial/ui';
 
 export interface UseCaseStep {
   text: string;
@@ -364,16 +364,16 @@ export function UseCaseGallery() {
   return (
     <div className="flex flex-col gap-6" data-testid="use-case-gallery">
       <div>
-        <div className="mb-2 text-sm font-bold uppercase tracking-widest text-accent">
+        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
           Day-in-the-Life Workflows
-        </div>
+        </Text>
         <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
           What Aerial Does in Practice
         </h2>
-        <p className="mb-2 max-w-[760px] text-base leading-relaxed text-ink-muted">
+        <Text size="base" tone="muted" className="mb-2 max-w-[760px]">
           Explore how Aerial handles everyday browser, phone, and scheduling errands alongside
           autonomous code delivery, cross-repository releases, and incident triage.
-        </p>
+        </Text>
       </div>
 
       <Tabs.Root
@@ -414,7 +414,7 @@ export function UseCaseGallery() {
             >
               {/* (a) Thread header */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-elevated px-4 py-3 sm:px-5 sm:py-3.5">
-                <span className="font-mono text-sm font-semibold text-ink">{scenario.channel}</span>
+                <Text as="span" size="sm" weight="semibold" mono>{scenario.channel}</Text>
                 <Badge
                   tone={scenario.kind === 'errand' ? 'ok' : 'accent'}
                   size="sm"
@@ -434,25 +434,25 @@ export function UseCaseGallery() {
                         className="mt-0.5"
                         aria-hidden="true"
                       >
-                        <span className="font-mono text-xs font-extrabold">A</span>
+                        <Text as="span" size="xs" tone="accent" weight="bold" mono>A</Text>
                       </IconBadge>
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-ink">Aerial</span>
+                          <Text as="span" size="sm" weight="bold">Aerial</Text>
                           <Badge tone="accent" size="sm">
                             AGENT
                           </Badge>
                           <Badge tone="ok" size="sm">
                             {scenario.proactive.badge}
                           </Badge>
-                          <span className="text-xs text-ink-muted">{scenario.proactive.meta}</span>
+                          <Text as="span" size="xs" tone="muted">{scenario.proactive.meta}</Text>
                         </div>
                         <Card
                           variant="recessed"
                           tone="accent"
                           data-testid="usecase-prompt"
                         >
-                          <p className="m-0 text-base leading-normal text-ink">{scenario.prompt}</p>
+                          <Text size="base" className="m-0">{scenario.prompt}</Text>
                           <div
                             className="flex flex-wrap gap-2"
                             data-testid="usecase-approval-options"
@@ -486,20 +486,20 @@ export function UseCaseGallery() {
                         className="mt-0.5"
                         aria-hidden="true"
                       >
-                        <span className="font-mono text-xs font-extrabold">Y</span>
+                        <Text as="span" size="xs" tone="muted" weight="bold" mono>Y</Text>
                       </IconBadge>
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-ink">You</span>
-                          <span className="text-xs text-ink-muted">Selected Option</span>
+                          <Text as="span" size="sm" weight="bold">You</Text>
+                          <Text as="span" size="xs" tone="muted">Selected Option</Text>
                         </div>
                         <Card
                           variant="recessed"
                           data-testid="usecase-user-choice"
                         >
-                          <p className="m-0 text-base leading-normal text-ink">
+                          <Text size="base" className="m-0">
                             {scenario.proactive.userChoice}
-                          </p>
+                          </Text>
                         </Card>
                       </div>
                     </div>
@@ -512,20 +512,20 @@ export function UseCaseGallery() {
                       className="mt-0.5"
                       aria-hidden="true"
                     >
-                      <span className="font-mono text-xs font-extrabold">Y</span>
+                      <Text as="span" size="xs" tone="muted" weight="bold" mono>Y</Text>
                     </IconBadge>
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold text-ink">You</span>
-                        <span className="text-xs text-ink-muted">Discord</span>
+                        <Text as="span" size="sm" weight="bold">You</Text>
+                        <Text as="span" size="xs" tone="muted">Discord</Text>
                       </div>
                       <Card
                         variant="recessed"
                         data-testid="usecase-prompt"
                       >
-                        <p className="m-0 text-base leading-normal text-ink">
+                        <Text size="base" className="m-0">
                           {scenario.prompt}
-                        </p>
+                        </Text>
                       </Card>
                     </div>
                   </div>
@@ -539,11 +539,11 @@ export function UseCaseGallery() {
                     className="mt-0.5"
                     aria-hidden="true"
                   >
-                    <span className="font-mono text-xs font-extrabold">A</span>
+                    <Text as="span" size="xs" tone="accent" weight="bold" mono>A</Text>
                   </IconBadge>
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-ink">Aerial</span>
+                      <Text as="span" size="sm" weight="bold">Aerial</Text>
                       <Badge tone="accent" size="sm">
                         AGENT
                       </Badge>
@@ -556,11 +556,11 @@ export function UseCaseGallery() {
                       <div className="flex flex-col gap-1 border-b border-border pb-2.5">
                         <div className="flex items-center gap-2">
                           <CircleCheckIcon className="size-4 shrink-0 text-ok" />
-                          <span className="text-sm font-extrabold text-ink">{scenario.cardTitle}</span>
+                          <Text as="span" size="sm" weight="bold">{scenario.cardTitle}</Text>
                         </div>
-                        <div className="font-mono text-xs text-ink-muted">
+                        <Text as="div" size="xs" tone="muted" mono>
                           Done · {scenario.steps.length} of {scenario.steps.length} completed
-                        </div>
+                        </Text>
                       </div>
 
                       <ul className="m-0 flex list-none flex-col gap-0 p-0">
@@ -606,7 +606,7 @@ export function UseCaseGallery() {
                       </ul>
 
                       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                        <span className="font-mono text-xs font-bold text-ok">Duration {scenario.duration}</span>
+                        <Text as="span" size="xs" tone="ok" weight="bold" mono>Duration {scenario.duration}</Text>
                         <div className="flex flex-wrap gap-1.5">
                           {scenario.stackBadges.map((badge, idx) => (
                             <Badge key={idx} tone="neutral" size="sm">
@@ -627,11 +627,11 @@ export function UseCaseGallery() {
                     className="mt-0.5"
                     aria-hidden="true"
                   >
-                    <span className="font-mono text-xs font-extrabold">A</span>
+                    <Text as="span" size="xs" tone="accent" weight="bold" mono>A</Text>
                   </IconBadge>
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-ink">Aerial</span>
+                      <Text as="span" size="sm" weight="bold">Aerial</Text>
                       <Badge tone="accent" size="sm">
                         AGENT
                       </Badge>
@@ -642,7 +642,7 @@ export function UseCaseGallery() {
                       role="status"
                       data-testid="usecase-outcome"
                     >
-                      <p className="m-0 text-base leading-normal text-ink">{scenario.reply}</p>
+                      <Text size="base" className="m-0">{scenario.reply}</Text>
                     </Banner>
                   </div>
                 </div>

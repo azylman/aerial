@@ -1,4 +1,4 @@
-import { Banner, Card, renderMermaidSvg, Spinner, useAerialTheme } from '@aerial/ui';
+import { Banner, Card, renderMermaidSvg, Spinner, Text, useAerialTheme } from '@aerial/ui';
 import DOMPurify from 'dompurify';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { HandbookDiagram, HandbookDiagramId } from '../data/handbook/types';
@@ -141,11 +141,11 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
     >
       {state.status === 'loading' ? (
         <div
-          className="flex items-center justify-center gap-2 py-8 text-xs text-ink-muted"
+          className="flex items-center justify-center gap-2 py-8"
           role="status"
         >
           <Spinner size="sm" />
-          <span>Rendering diagram...</span>
+          <Text as="span" size="xs" tone="muted">Rendering diagram...</Text>
         </div>
       ) : state.status === 'error' ? (
         <Banner tone="danger" title="Diagram render failure">
@@ -161,9 +161,9 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
         />
       )}
       {diagram.caption && (
-        <p id={captionId} className="mt-1 text-center text-sm text-ink-muted" data-testid="diagram-caption">
+        <Text id={captionId} size="sm" tone="muted" align="center" className="mt-1" data-testid="diagram-caption">
           <RichInlineText text={diagram.caption} />
-        </p>
+        </Text>
       )}
     </Card>
   );
