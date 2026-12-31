@@ -136,7 +136,7 @@ function NativeWidgetBody({
     >
       {rows.map((row, idx) => (
         <div key={`${row.label}-${idx}`} className="flex min-w-0 flex-col gap-0.5 rounded-md bg-glass-inset px-2 py-1.5">
-          <dt className="truncate text-[11px] font-medium text-ink-muted">{row.label}</dt>
+          <dt className="truncate text-xs font-medium text-ink-muted">{row.label}</dt>
           <dd className={`truncate font-mono font-semibold tabular-nums ${rowValueClass(row.tone)}`}>
             {row.value === '' ? '—' : row.value}
           </dd>
@@ -201,7 +201,7 @@ export const ServiceCard = memo(function ServiceCard({
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-sm font-semibold leading-5">{card.name}</span>
             {card.description !== undefined ? (
-              <span className="truncate text-[11px] leading-4 text-ink-muted">{card.description}</span>
+              <span className="truncate text-xs leading-4 text-ink-muted">{card.description}</span>
             ) : null}
           </span>
         </a>

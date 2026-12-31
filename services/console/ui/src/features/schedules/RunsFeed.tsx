@@ -23,7 +23,7 @@ const CHIP_TONE: Readonly<Record<string, BadgeTone>> = {
 
 /** Relative start time; a leaf on the shared 1s clock so the run card itself never re-renders on a tick. */
 const RunAge = memo(function RunAge({ at }: { readonly at: string }) {
-  return <span className="run-time-badge text-[0.7rem] text-ink-muted tabular-nums">{formatTimeAgo(at, useLiveNow())}</span>;
+  return <span className="run-time-badge text-xs text-ink-muted tabular-nums">{formatTimeAgo(at, useLiveNow())}</span>;
 });
 
 /** One execution run, memoized on the reconciled run; highlights follow HighlightQuery. */
@@ -50,10 +50,10 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           >
             <Glyph name={status.icon} /> {status.label}
           </Badge>
-          <span className="run-title min-w-0 text-[0.85rem] font-bold text-ink">
+          <span className="run-title min-w-0 text-sm font-bold text-ink">
             <QueryHighlight text={run.title || 'Schedule Run'} />
           </span>
-          <span className="run-type-tag rounded-sm border border-glass-hairline bg-surface-elevated px-[5px] py-px text-[0.62rem] text-ink-muted">
+          <span className="run-type-tag rounded-sm border border-glass-hairline bg-surface-elevated px-[5px] py-px text-xs text-ink-muted">
             {(run.schedule_type || 'cron').toUpperCase()}
           </span>
         </div>
@@ -66,12 +66,12 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           <RunAge at={run.started_at} />
         </div>
       </div>
-      <div className="run-prompt-preview rounded-md border border-glass-hairline bg-surface-elevated px-[0.8rem] py-[0.6rem] text-[0.78rem] leading-[1.45] text-ink">
+      <div className="run-prompt-preview rounded-md border border-glass-hairline bg-surface-elevated px-[0.8rem] py-[0.6rem] text-xs leading-normal text-ink">
         <div className="run-prompt-text max-h-[80px] overflow-y-auto whitespace-pre-wrap break-words">
           <QueryHighlight text={run.prompt || ''} />
         </div>
         {run.error ? (
-          <div className="run-error-box mt-[0.4rem] rounded-sm border border-danger bg-danger-soft px-[0.6rem] py-[0.4rem] text-[0.72rem] text-danger">
+          <div className="run-error-box mt-[0.4rem] rounded-sm border border-danger bg-danger-soft px-[0.6rem] py-[0.4rem] text-xs text-danger">
             <span className="run-error-label mr-1 font-bold">ERROR:</span>{' '}
             <span className="run-error-text">
               <QueryHighlight text={run.error} />
@@ -80,7 +80,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
         ) : null}
       </div>
       {thread === null ? null : (
-        <div className="run-card-footer flex items-center justify-between border-t border-glass-hairline pt-2 text-[0.68rem] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-1">
+        <div className="run-card-footer flex items-center justify-between border-t border-glass-hairline pt-2 text-xs text-ink-muted max-md:flex-col max-md:items-start max-md:gap-1">
           <span className="run-thread-link font-bold text-accent">THREAD #{thread.slice(0, 8)}</span>
         </div>
       )}

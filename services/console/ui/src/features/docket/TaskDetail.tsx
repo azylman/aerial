@@ -27,13 +27,13 @@ function CommentAge({ at }: { readonly at: string }) {
 function Comment({ comment }: { readonly comment: DocketTaskCommentDTO }) {
   return (
     <li className="docket-comment min-w-0 rounded-lg border border-glass-hairline bg-surface-elevated px-[0.85rem] py-[0.7rem]">
-      <div className="docket-comment-head mb-[0.35rem] flex justify-between gap-2 font-mono text-[0.7rem]">
+      <div className="docket-comment-head mb-[0.35rem] flex justify-between gap-2 font-mono text-xs">
         <span className="docket-comment-author min-w-0 font-bold text-info [overflow-wrap:anywhere]">
           {comment.author || 'unknown'}
         </span>
         <CommentAge at={comment.created_at} />
       </div>
-      <div className="docket-markdown markdown-body min-w-0 text-[0.85rem] leading-[1.55] text-ink-muted [overflow-wrap:anywhere]">
+      <div className="docket-markdown markdown-body min-w-0 text-sm leading-normal text-ink-muted [overflow-wrap:anywhere]">
         <Markdown source={comment.comment} />
       </div>
     </li>
@@ -46,33 +46,33 @@ const TaskDetailContent = memo(function TaskDetailContent({ task }: { readonly t
     <div className="docket-detail flex min-w-0 flex-col gap-4">
       <div className="docket-detail-head flex items-center gap-2">
         <StatusChip status={task.status} />
-        <span className="docket-card-id font-mono text-[0.78rem] text-accent tabular-nums">
+        <span className="docket-card-id font-mono text-xs text-accent tabular-nums">
           #{task.id}
         </span>
       </div>
-      <h3 className="docket-detail-title min-w-0 font-sans text-[1.05rem] text-ink [overflow-wrap:anywhere]">
+      <h3 className="docket-detail-title min-w-0 font-sans text-base text-ink [overflow-wrap:anywhere]">
         {task.title || 'Untitled task'}
       </h3>
       <section className="docket-detail-section flex min-w-0 flex-col gap-2">
-        <span className="docket-section-label font-mono text-[0.68rem] font-bold tracking-[0.08em] text-ink-muted">
+        <span className="docket-section-label font-mono text-xs font-bold tracking-wider text-ink-muted">
           DESCRIPTION
         </span>
-        <div className="docket-markdown markdown-body min-w-0 text-[0.85rem] leading-[1.55] text-ink-muted [overflow-wrap:anywhere]">
+        <div className="docket-markdown markdown-body min-w-0 text-sm leading-normal text-ink-muted [overflow-wrap:anywhere]">
           <Markdown source={task.description || 'No description provided'} />
         </div>
       </section>
       <section className="docket-detail-section flex min-w-0 flex-col gap-2">
-        <span className="docket-section-label font-mono text-[0.68rem] font-bold tracking-[0.08em] text-ink-muted">
+        <span className="docket-section-label font-mono text-xs font-bold tracking-wider text-ink-muted">
           DEPENDENCIES
         </span>
         <TaskGraph task={task} />
       </section>
       <section className="docket-detail-section flex min-w-0 flex-col gap-2">
-        <span className="docket-section-label font-mono text-[0.68rem] font-bold tracking-[0.08em] text-ink-muted">
+        <span className="docket-section-label font-mono text-xs font-bold tracking-wider text-ink-muted">
           COMMENTS ({comments.length})
         </span>
         {comments.length === 0 ? (
-          <div className="docket-empty rounded-xl border border-dashed border-glass-hairline p-4 text-center font-mono text-[0.78rem] text-ink-muted">
+          <div className="docket-empty rounded-xl border border-dashed border-glass-hairline p-4 text-center font-mono text-xs text-ink-muted">
             NO COMMENTS
           </div>
         ) : (
@@ -103,7 +103,7 @@ function TaskDetail({ id }: { readonly id: number }) {
           <Icon name="ban" />
         </span>
         <p>TASK #{id} NOT FOUND</p>
-        <span className="docket-state-sub text-[0.75rem] text-ink-muted [overflow-wrap:anywhere]">
+        <span className="docket-state-sub text-xs text-ink-muted [overflow-wrap:anywhere]">
           It may have been deleted or moved out of the project.
         </span>
       </div>
@@ -116,7 +116,7 @@ function TaskDetail({ id }: { readonly id: number }) {
           <Icon name="alert" />
         </span>
         <p>FAILED TO LOAD TASK</p>
-        <span className="docket-state-sub text-[0.75rem] text-ink-muted [overflow-wrap:anywhere]">
+        <span className="docket-state-sub text-xs text-ink-muted [overflow-wrap:anywhere]">
           {error}
         </span>
       </div>

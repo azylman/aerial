@@ -15,9 +15,9 @@ const selectServices = (s: ConsoleState): readonly ServiceStatus[] | null => s.s
 const SUMMARY_CARD_CLASS =
   'gap-0 transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0';
 
-const SUMMARY_LABEL_CLASS = 'mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
-const SUMMARY_VALUE_CLASS = 'font-sans text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums';
-const SUMMARY_SUB_CLASS = 'mt-[0.4rem] block text-[0.7rem] text-ink-muted';
+const SUMMARY_LABEL_CLASS = 'mb-2 block text-xs font-bold tracking-wider text-ink-muted';
+const SUMMARY_VALUE_CLASS = 'font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums';
+const SUMMARY_SUB_CLASS = 'mt-[0.4rem] block text-xs text-ink-muted';
 
 // Summary cards keep whitespace between their spans, so label, value and sub-label wrap and
 // space as separate words.
@@ -102,12 +102,12 @@ export default function TasksView() {
       </section>
 
       <section className="active-tasks-section mb-10 border-b border-dashed border-glass-hairline pb-6">
-        <div className="mb-4 flex items-center justify-between border-b-[0.5px] border-glass-hairline pb-2">
+        <div className="mb-4 flex items-center justify-between border-b border-glass-hairline pb-2">
           <div className="flex items-center gap-2.5">
-            <span className="text-[1.1rem]">
+            <span className="text-lg">
               <Icon name="bolt" />
             </span>
-            <h2 className="font-sans text-[1.1rem] font-bold tracking-[0.5px] text-ink">
+            <h2 className="font-sans text-lg font-bold tracking-wide text-ink">
               Live Dispatch Stream
             </h2>
           </div>

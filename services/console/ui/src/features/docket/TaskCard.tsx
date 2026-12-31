@@ -41,7 +41,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: CardTa
       data-task-id={task.id}
       onClick={() => openTask(task.id)}
     >
-      <span className="docket-card-id font-mono text-[0.78rem] text-accent tabular-nums">
+      <span className="docket-card-id font-mono text-xs text-accent tabular-nums">
         #{task.id}
       </span>
       <span className="docket-card-title min-w-0 font-semibold [overflow-wrap:anywhere]">

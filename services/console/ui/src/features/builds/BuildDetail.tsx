@@ -80,7 +80,7 @@ const CHUNK_STATUS_MAP: Readonly<Record<string, BadgeTone>> = {
 function TagSection({ label, tags, className }: { readonly label: string; readonly tags: readonly string[]; readonly className: string }) {
   return (
     <div className="chunk-section flex flex-col gap-1">
-      <span className="chunk-section-label font-mono text-[0.65rem] font-bold tracking-[0.5px] text-ink-muted">
+      <span className="chunk-section-label font-mono text-xs font-bold tracking-wide text-ink-muted">
         {label}
       </span>
       <div className="chunk-tags-list flex flex-wrap gap-1">
@@ -182,7 +182,7 @@ export function BuildDagGraph({
                     'build-dag-node',
                     `node-status-${statusRaw}`,
                     isActive && 'active',
-                    'absolute z-[2] flex cursor-pointer flex-col items-stretch justify-center rounded-lg border border-l-[3.5px] px-2.5 py-1.5 text-left font-sans transition-[border-color,box-shadow,transform,background-color] duration-[180ms] ease-out hover:-translate-y-px hover:border-accent hover:shadow-glass motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    'absolute z-[2] flex cursor-pointer flex-col items-stretch justify-center rounded-lg border border-l-4 px-2.5 py-1.5 text-left font-sans transition-[border-color,box-shadow,transform,background-color] duration-[180ms] ease-out hover:-translate-y-px hover:border-accent hover:shadow-glass motion-reduce:transition-none motion-reduce:hover:translate-y-0',
                     nodeColors.card,
                     isActive
                       ? 'border-accent ring-2 ring-accent-ring'
@@ -205,19 +205,19 @@ export function BuildDagGraph({
                   {node.dependsOn.length > 0 ? (
                     <span
                       className={cn(
-                        'dag-node-port port-in pointer-events-none absolute -top-1 left-1/2 size-[7px] -translate-x-1/2 rounded-full border-[1.75px] bg-surface',
+                        'dag-node-port port-in pointer-events-none absolute -top-1 left-1/2 size-[7px] -translate-x-1/2 rounded-full border-2 bg-surface',
                         nodeColors.port,
                       )}
                       aria-hidden="true"
                     />
                   ) : null}
-                  <span className="chunk-title line-clamp-3 min-w-0 overflow-hidden text-[0.72rem] font-semibold leading-[1.24] whitespace-normal text-inherit [overflow-wrap:break-word]">
+                  <span className="chunk-title line-clamp-3 min-w-0 overflow-hidden text-xs font-semibold leading-tight whitespace-normal text-inherit [overflow-wrap:break-word]">
                     {titleText}
                   </span>
                   {node.hasOutEdge ? (
                     <span
                       className={cn(
-                        'dag-node-port port-out pointer-events-none absolute -bottom-1 left-1/2 size-[7px] -translate-x-1/2 rounded-full border-[1.75px] bg-surface',
+                        'dag-node-port port-out pointer-events-none absolute -bottom-1 left-1/2 size-[7px] -translate-x-1/2 rounded-full border-2 bg-surface',
                         nodeColors.port,
                       )}
                       aria-hidden="true"
@@ -254,10 +254,10 @@ export const ChunkCard = memo(function ChunkCard({
     <Card size="sm" className="chunk-card gap-2" data-chunk-index={number}>
       <div className="chunk-header flex flex-wrap items-start justify-between gap-2 max-md:flex-col max-md:gap-1.5">
         <div className="chunk-header-left flex min-w-0 items-center gap-2">
-          <span className="chunk-index-badge font-mono text-[0.75rem] font-extrabold text-accent">
+          <span className="chunk-index-badge font-mono text-xs font-extrabold text-accent">
             #{number}
           </span>
-          <h4 className="chunk-title m-0 min-w-0 text-[0.85rem] font-semibold text-ink">
+          <h4 className="chunk-title m-0 min-w-0 text-sm font-semibold text-ink">
             {chunk.title || `Chunk ${number}`}
           </h4>
         </div>
@@ -277,7 +277,7 @@ export const ChunkCard = memo(function ChunkCard({
           </Badge>
           {prUrl === null ? null : (
             <a
-              className="chunk-pr-link inline-flex items-center gap-1 rounded-sm border border-accent-border px-1.5 py-0.5 font-mono text-[0.72rem] text-accent no-underline transition-[background-color,border-color] duration-200 hover:border-accent hover:bg-accent-soft motion-reduce:transition-none"
+              className="chunk-pr-link inline-flex items-center gap-1 rounded-sm border border-accent-border px-1.5 py-0.5 font-mono text-xs text-accent no-underline transition-[background-color,border-color] duration-200 hover:border-accent hover:bg-accent-soft motion-reduce:transition-none"
               href={prUrl}
               target="_blank"
               rel="noopener noreferrer"
@@ -295,18 +295,18 @@ export const ChunkCard = memo(function ChunkCard({
                 <span className="chunk-instructions-chevron inline-block transition-transform duration-200 group-data-[panel-open]:rotate-90 motion-reduce:transition-none">
                   <Icon name="chevron-right" size={11} />
                 </span>
-                <span className="font-mono text-[0.65rem] font-bold tracking-[0.5px] text-info">
+                <span className="font-mono text-xs font-bold tracking-wide text-info">
                   INSTRUCTIONS
                 </span>
-                <span className="ml-auto font-mono text-[0.6rem] text-ink-muted group-data-[panel-open]:hidden">
+                <span className="ml-auto font-mono text-xs text-ink-muted group-data-[panel-open]:hidden">
                   EXPAND
                 </span>
-                <span className="ml-auto hidden font-mono text-[0.6rem] text-ink-muted group-data-[panel-open]:inline">
+                <span className="ml-auto hidden font-mono text-xs text-ink-muted group-data-[panel-open]:inline">
                   COLLAPSE
                 </span>
               </Collapsible.Trigger>
               <Collapsible.Panel className="overflow-visible transition-none">
-                <div className="chunk-instructions-box markdown-body mt-1.5 rounded-sm border border-glass-hairline bg-glass-card px-3 py-2.5 font-sans text-[0.8rem] text-ink-muted">
+                <div className="chunk-instructions-box markdown-body mt-1.5 rounded-sm border border-glass-hairline bg-glass-card px-3 py-2.5 font-sans text-sm text-ink-muted">
                   <Markdown source={chunk.instructions} />
                 </div>
               </Collapsible.Panel>
@@ -317,10 +317,10 @@ export const ChunkCard = memo(function ChunkCard({
         {symbols.length > 0 ? <TagSection label="TARGET SYMBOLS" tags={symbols} className="chunk-tag symbol-tag" /> : null}
         {criteria.length > 0 ? (
           <div className="chunk-section flex flex-col gap-1">
-            <span className="chunk-section-label font-mono text-[0.65rem] font-bold tracking-[0.5px] text-ink-muted">
+            <span className="chunk-section-label font-mono text-xs font-bold tracking-wide text-ink-muted">
               ACCEPTANCE CRITERIA
             </span>
-            <ul className="chunk-criteria-list markdown-body ml-[1.2rem] list-disc font-sans text-[0.78rem] text-ink-muted">
+            <ul className="chunk-criteria-list markdown-body ml-[1.2rem] list-disc font-sans text-xs text-ink-muted">
               {criteria.map((c, i) => (
                 <li key={i}>
                   <InlineMarkdown source={c} />
@@ -358,25 +358,25 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
           <Badge tone="info" size="sm" className="build-tier-badge">
             TIER {String(build.tier || 0)}
           </Badge>
-          <span className="build-id-pill rounded-sm border border-glass-hairline bg-surface-elevated px-2 py-0.5 font-mono text-[0.72rem] text-ink-muted">
+          <span className="build-id-pill rounded-sm border border-glass-hairline bg-surface-elevated px-2 py-0.5 font-mono text-xs text-ink-muted">
             {build.id || ''}
           </span>
         </div>
-        <h3 className="build-drawer-title mb-4 text-[1.15rem] font-bold text-ink">{build.title || build.id}</h3>
+        <h3 className="build-drawer-title mb-4 text-lg font-bold text-ink">{build.title || build.id}</h3>
         <div className="build-drawer-section mb-4">
-          <span className="build-drawer-section-label mb-[0.35rem] block font-mono text-[0.7rem] font-bold tracking-[0.5px] text-info">
+          <span className="build-drawer-section-label mb-[0.35rem] block font-mono text-xs font-bold tracking-wide text-info">
             OBJECTIVE
           </span>
-          <div className="build-objective-text markdown-body font-sans text-[0.85rem] leading-[1.5] text-ink">
+          <div className="build-objective-text markdown-body font-sans text-sm leading-normal text-ink">
             <Markdown source={build.objective || 'No objective provided'} />
           </div>
         </div>
         {build.shared_context ? (
           <div className="build-drawer-section mb-4">
-            <span className="build-drawer-section-label mb-[0.35rem] block font-mono text-[0.7rem] font-bold tracking-[0.5px] text-info">
+            <span className="build-drawer-section-label mb-[0.35rem] block font-mono text-xs font-bold tracking-wide text-info">
               SHARED BUILD CONTEXT
             </span>
-            <div className="build-context-box markdown-body max-h-[240px] overflow-y-auto rounded-md border border-glass-hairline bg-surface-elevated px-3 py-2.5 font-sans text-[0.8rem] text-ink-muted">
+            <div className="build-context-box markdown-body max-h-[240px] overflow-y-auto rounded-md border border-glass-hairline bg-surface-elevated px-3 py-2.5 font-sans text-sm text-ink-muted">
               <Markdown source={build.shared_context} />
             </div>
           </div>
@@ -386,12 +386,12 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
         </div>
       </div>
       <div className="build-drawer-chunks-section mt-6">
-        <h4 className="chunks-section-title mb-3 font-mono text-[0.85rem] font-extrabold tracking-[0.5px] text-accent tabular-nums">
+        <h4 className="chunks-section-title mb-3 font-mono text-sm font-extrabold tracking-wide text-accent tabular-nums">
           BUILD CHUNK DAG ({chunks.length})
         </h4>
         <div className="chunks-list flex flex-col gap-3">
           {chunks.length === 0 ? (
-            <div className="drawer-no-chunks rounded-md bg-surface-elevated p-4 text-center font-mono text-[0.8rem] text-ink-muted">
+            <div className="drawer-no-chunks rounded-md bg-surface-elevated p-4 text-center font-mono text-sm text-ink-muted">
               NO CHUNKS REGISTERED
             </div>
           ) : (

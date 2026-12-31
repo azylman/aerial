@@ -106,7 +106,7 @@ export function ChunkProgress({
 }) {
   return (
     <Progress.Root value={stats.percent} size="sm" tone="accent" active={active} className="gap-[5px]">
-      <div className="build-chunk-progress-header flex justify-between font-mono text-[0.72rem] text-ink-muted tabular-nums">
+      <div className="build-chunk-progress-header flex justify-between font-mono text-xs text-ink-muted tabular-nums">
         <Progress.Label className="build-chunk-progress-label">
           {stats.completed} / {stats.total} {suffix}
         </Progress.Label>
@@ -198,16 +198,16 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
             {running ? <LiveDuration build={build} /> : <DurationBadge text={timing.durationText} />}
           </div>
           <div className="build-card-body flex min-w-0 flex-col gap-[0.45rem]">
-            <h3 className="build-title min-w-0 text-[0.95rem] font-bold leading-[1.3] text-ink">
+            <h3 className="build-title min-w-0 text-base font-bold leading-tight text-ink">
               {build.title || build.id || 'Untitled Build'}
             </h3>
-            <div className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5 font-mono text-[0.74rem] text-ink-muted tabular-nums">
+            <div className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5 font-mono text-xs text-ink-muted tabular-nums">
               <span className="build-time-item">
-                <strong className="font-bold tracking-[0.4px] text-ink-muted">START:</strong> {timing.startText}
+                <strong className="font-bold tracking-wide text-ink-muted">START:</strong> {timing.startText}
               </span>
               {timing.endText ? (
                 <span className="build-time-item">
-                  <strong className="font-bold tracking-[0.4px] text-ink-muted">END:</strong> {timing.endText}
+                  <strong className="font-bold tracking-wide text-ink-muted">END:</strong> {timing.endText}
                 </span>
               ) : null}
             </div>
