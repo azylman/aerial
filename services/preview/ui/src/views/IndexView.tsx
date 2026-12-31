@@ -1,4 +1,5 @@
 import {
+  AppHeader,
   Badge,
   Banner,
   Button,
@@ -7,6 +8,7 @@ import {
   CardFooter,
   CardHeader,
   EmptyState,
+  Icon,
   IconButton,
   Skeleton,
   ThemeToggle,
@@ -19,39 +21,9 @@ type IndexState =
   | { status: 'error'; message: string }
   | { status: 'ready'; data: PreviewListResponse };
 
-const REFRESH_ICON = (
-  <svg
-    width="16"
-    height="16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-    <path d="M21 3v6h-6" />
-  </svg>
-);
+const REFRESH_ICON = <Icon name="refresh" size={16} strokeWidth={1.75} />;
 
-const PREVIEW_ICON = (
-  <svg
-    width="20"
-    height="20"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <rect x="3" y="4" width="18" height="16" rx="2" />
-    <path d="M3 9h18" />
-  </svg>
-);
+const PREVIEW_ICON = <Icon name="app-window" size={20} strokeWidth={1.75} />;
 
 function subscribeVisibility(listener: () => void): () => void {
   document.addEventListener('visibilitychange', listener);
@@ -131,31 +103,39 @@ export function IndexView() {
 
   return (
     <main className="mx-auto w-full max-w-[960px] px-4 py-6 pb-12 sm:px-6">
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-ink">Previews</h1>
-            {state.status === 'ready' ? (
-              <Badge tone="neutral" size="sm">
-                {state.data.items.length} active
-              </Badge>
-            ) : null}
+      <AppHeader
+        variant="transparent"
+        sticky={false}
+        blur={false}
+        maxWidth="full"
+        className="-mx-4 mb-6 w-auto max-w-none sm:-mx-5"
+      >
+        <div className="flex w-full flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl font-semibold tracking-tight text-ink">Previews</h1>
+              {state.status === 'ready' ? (
+                <Badge tone="neutral" size="sm">
+                  {state.data.items.length} active
+                </Badge>
+              ) : null}
+            </div>
+            <p className="text-sm text-ink-muted">Sandboxed live mockups and UI catalog</p>
           </div>
-          <p className="text-sm text-ink-muted">Sandboxed live mockups and UI catalog</p>
+          <div className="flex shrink-0 items-center gap-2">
+            <IconButton
+              variant="secondary"
+              size="sm"
+              aria-label="Refresh previews"
+              title="Refresh previews"
+              onClick={handleRetry}
+            >
+              {REFRESH_ICON}
+            </IconButton>
+            <ThemeToggle size="sm" title="Toggle color theme" />
+          </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <IconButton
-            variant="secondary"
-            size="sm"
-            aria-label="Refresh previews"
-            title="Refresh previews"
-            onClick={handleRetry}
-          >
-            {REFRESH_ICON}
-          </IconButton>
-          <ThemeToggle size="sm" title="Toggle color theme" />
-        </div>
-      </header>
+      </AppHeader>
 
       {state.status === 'loading' ? (
         <div role="status" aria-live="polite" className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
@@ -190,33 +170,29 @@ export function IndexView() {
       {state.status === 'ready' ? (
         <div className="space-y-4">
           {state.data.has_storybook ? (
-            <a
-              href="/preview/storybook/"
-              className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            <Card
+              size="md"
+              tone="accent"
+              interactive
+              render={<a href="/preview/storybook/" />}
+              className="group motion-reduce:transition-none"
             >
-              <Card
-                size="md"
-                tone="accent"
-                interactive
-                className="motion-reduce:transition-none"
-              >
-                <CardHeader>
-                  <span className="min-w-0 truncate text-base font-semibold text-ink">Component Library</span>
-                  <Badge tone="accent" size="sm">
-                    Storybook
-                  </Badge>
-                </CardHeader>
-                <CardBody>
-                  <p className="font-mono text-xs text-info">/preview/storybook/</p>
-                </CardBody>
-                <CardFooter className="justify-between">
-                  <span className="text-xs text-ink-muted">@aerial/ui primitives &amp; stories</span>
-                  <Badge tone="neutral" size="sm">
-                    Built-in
-                  </Badge>
-                </CardFooter>
-              </Card>
-            </a>
+              <CardHeader>
+                <span className="min-w-0 truncate text-base font-semibold text-ink">Component Library</span>
+                <Badge tone="accent" size="sm">
+                  Storybook
+                </Badge>
+              </CardHeader>
+              <CardBody>
+                <p className="font-mono text-xs text-info">/preview/storybook/</p>
+              </CardBody>
+              <CardFooter className="justify-between">
+                <span className="text-xs text-ink-muted">@aerial/ui primitives &amp; stories</span>
+                <Badge tone="neutral" size="sm">
+                  Built-in
+                </Badge>
+              </CardFooter>
+            </Card>
           ) : null}
 
           {state.data.items.length > 0 ? (
@@ -225,32 +201,28 @@ export function IndexView() {
                 const age = formatAge(item.created_at, nowMs);
                 const remaining = formatRemaining(item.expires_at, nowMs);
                 return (
-                  <a
+                  <Card
                     key={item.slug}
-                    href={item.url}
-                    className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    size="sm"
+                    interactive
+                    render={<a href={item.url} />}
+                    className="group h-full motion-reduce:transition-none"
                   >
-                    <Card
-                      size="sm"
-                      interactive
-                      className="h-full motion-reduce:transition-none"
-                    >
-                      <CardHeader>
-                        <span className="min-w-0 truncate text-sm font-semibold text-ink">{item.title}</span>
-                      </CardHeader>
-                      <CardBody>
-                        <p className="truncate font-mono text-xs text-info">{item.slug}</p>
-                      </CardBody>
-                      <CardFooter className="justify-between">
-                        <Badge tone="neutral" size="sm">
-                          {age || 'unknown'}
-                        </Badge>
-                        <Badge tone={remaining.expired ? 'danger' : 'info'} size="sm">
-                          {remaining.label || 'active'}
-                        </Badge>
-                      </CardFooter>
-                    </Card>
-                  </a>
+                    <CardHeader>
+                      <span className="min-w-0 truncate text-sm font-semibold text-ink">{item.title}</span>
+                    </CardHeader>
+                    <CardBody>
+                      <p className="truncate font-mono text-xs text-info">{item.slug}</p>
+                    </CardBody>
+                    <CardFooter className="justify-between">
+                      <Badge tone="neutral" size="sm">
+                        {age || 'unknown'}
+                      </Badge>
+                      <Badge tone={remaining.expired ? 'danger' : 'info'} size="sm">
+                        {remaining.label || 'active'}
+                      </Badge>
+                    </CardFooter>
+                  </Card>
                 );
               })}
             </section>
