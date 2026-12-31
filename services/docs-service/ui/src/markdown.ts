@@ -57,6 +57,11 @@ export interface DocHeading {
   readonly level: number;
 }
 
+export interface DocTableCell {
+  readonly html: string;
+  readonly align: 'left' | 'center' | 'right' | null;
+}
+
 export type DocEmbed =
   | {
       readonly kind: 'code';
@@ -65,7 +70,20 @@ export type DocEmbed =
       readonly lang: string;
       readonly highlightedHtml: string;
     }
-  | { readonly kind: 'mermaid'; readonly id: string; readonly code: string };
+  | { readonly kind: 'mermaid'; readonly id: string; readonly code: string }
+  | {
+      readonly kind: 'callout';
+      readonly id: string;
+      readonly calloutType: CalloutType;
+      readonly label: string;
+      readonly bodyHtml: string;
+    }
+  | {
+      readonly kind: 'table';
+      readonly id: string;
+      readonly headers: readonly DocTableCell[];
+      readonly rows: readonly (readonly DocTableCell[])[];
+    };
 
 export type DocBlock =
   | {
@@ -74,7 +92,7 @@ export type DocBlock =
       readonly html: string;
       readonly embeds?: Readonly<Record<string, DocEmbed>>;
     }
-  | DocEmbed;
+  | Extract<DocEmbed, { readonly kind: 'code' | 'mermaid' }>;
 
 export interface ParsedDocument {
   readonly title: string | null;
@@ -329,26 +347,19 @@ function createDocMarked(
       },
 
       table(token: Tokens.Table): string {
-        const headerCells = token.header
-          .map((cell, index) => {
-            const align = token.align[index];
-            const alignAttr = align ? ` style="text-align:${escapeAttr(align)}"` : '';
-            return `<th${alignAttr}>${this.parser.parseInline(cell.tokens)}</th>`;
-          })
-          .join('');
-        const bodyRows = token.rows
-          .map((row) => {
-            const cells = row
-              .map((cell, index) => {
-                const align = token.align[index];
-                const alignAttr = align ? ` style="text-align:${escapeAttr(align)}"` : '';
-                return `<td${alignAttr}>${this.parser.parseInline(cell.tokens)}</td>`;
-              })
-              .join('');
-            return `<tr>${cells}</tr>`;
-          })
-          .join('');
-        return `<div class="docs-table-wrap"><table><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>\n`;
+        const id = `${embedPrefix}-${embedIndex++}`;
+        const headers: DocTableCell[] = token.header.map((cell, index) => ({
+          html: sanitizeHtml(this.parser.parseInline(cell.tokens)),
+          align: token.align[index] ?? null,
+        }));
+        const rows: DocTableCell[][] = token.rows.map((row) =>
+          row.map((cell, index) => ({
+            html: sanitizeHtml(this.parser.parseInline(cell.tokens)),
+            align: token.align[index] ?? null,
+          })),
+        );
+        onEmbed({ kind: 'table', id, headers, rows });
+        return `<div data-doc-embed="${escapeAttr(id)}"></div>\n`;
       },
 
       link(token: Tokens.Link): string {
@@ -376,9 +387,14 @@ function createDocMarked(
       blockquote(token: Tokens.Blockquote): string {
         const callout = parseCalloutFromBlockquote(token);
         if (callout) {
+          const id = `${embedPrefix}-${embedIndex++}`;
           const label = CALLOUT_LABELS[callout.type];
-          const bodyHtml = this.parser.parse(callout.bodyTokens);
-          return `<aside class="docs-callout docs-callout--${callout.type}" data-callout="${callout.type}" role="note"><div class="docs-callout-title"><span>${label}</span></div><div class="docs-callout-body">${bodyHtml}</div></aside>\n`;
+          const bodyHtml = restoreHeadingIds(
+            sanitizeHtml(this.parser.parse(callout.bodyTokens)),
+            headingIds,
+          );
+          onEmbed({ kind: 'callout', id, calloutType: callout.type, label, bodyHtml });
+          return `<div data-doc-embed="${escapeAttr(id)}"></div>\n`;
         }
         const bodyHtml = this.parser.parse(token.tokens);
         return `<blockquote>${bodyHtml}</blockquote>\n`;
@@ -398,8 +414,8 @@ function generateEmbedPrefix(): string {
 }
 
 /**
- * Parses Markdown into declarative React blocks so code blocks use real `@aerial/ui` CopyButton
- * instances and Mermaid fenced blocks mount lazily via dynamic `import('mermaid')`.
+ * Parses Markdown into declarative React blocks so code blocks, callouts, and GFM tables portal
+ * real `@aerial/ui` components and Mermaid fenced blocks mount lazily via dynamic `import('mermaid')`.
  */
 export function parseMarkdownDocument(source: string, currentFilePath: string): ParsedDocument {
   const headings: DocHeading[] = [];

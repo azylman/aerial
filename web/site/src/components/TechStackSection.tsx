@@ -81,7 +81,7 @@ export function TechStackSection() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-[1.15rem] min-[641px]:grid-cols-2 min-[1025px]:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4.5 min-[641px]:grid-cols-2 min-[1025px]:grid-cols-3">
         {TECH_STACK_LAYERS.map((layer) => (
           <Card
             key={layer.id}
@@ -90,14 +90,14 @@ export function TechStackSection() {
             className={cn('gap-3', layer.featured && 'col-span-full')}
             data-testid={`tech-stack-card-${layer.id}`}
           >
-            <div className="flex items-center gap-[0.7rem]">
+            <div className="flex items-center gap-3">
               <IconBadge tone="accent" size="md" aria-hidden="true">
                 {TECH_STACK_ICONS[layer.id]}
               </IconBadge>
               <h3 className="text-base font-extrabold leading-tight text-ink">{layer.title}</h3>
             </div>
             <p className="m-0 text-sm leading-normal text-ink-muted">{layer.summary}</p>
-            <ul className="m-0 flex list-none flex-wrap gap-[0.4rem] p-0" aria-label={`${layer.title} technologies`}>
+            <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label={`${layer.title} technologies`}>
               {layer.items.map((item) => (
                 <li key={item}>
                   <Badge tone="accent" size="sm">

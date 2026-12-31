@@ -2,19 +2,21 @@ import {
   AppHeader,
   Badge,
   Banner,
+  type BannerTone,
   Button,
   Card,
   CodeBlock as UiCodeBlock,
   Icon,
   Link,
   Skeleton,
+  Table,
   ThemeToggle,
   cn,
   type ResolvedAerialTheme,
 } from '@aerial/ui';
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import type { DocEmbed, ParsedDocument } from '../markdown';
+import type { CalloutType, DocEmbed, ParsedDocument } from '../markdown';
 import { formatDocTitle } from '../sidebar';
 import { MermaidBlock } from './MermaidBlock';
 
@@ -66,19 +68,104 @@ interface PortalTarget {
   readonly embed: DocEmbed;
 }
 
+const CALLOUT_TONE_MAP: Readonly<Record<CalloutType, BannerTone>> = {
+  note: 'info',
+  tip: 'ok',
+  important: 'accent',
+  warning: 'warn',
+  caution: 'danger',
+};
+
+const TABLE_ALIGN_CLASSES: Readonly<Record<'left' | 'center' | 'right', string>> = {
+  left: 'text-left',
+  center: 'text-center',
+  right: 'text-right',
+};
+
+function renderEmbed(
+  embed: DocEmbed,
+  embeds: Readonly<Record<string, DocEmbed>>,
+  theme: ResolvedAerialTheme,
+) {
+  switch (embed.kind) {
+    case 'mermaid':
+      return <MermaidBlock code={embed.code} theme={theme} />;
+    case 'code':
+      return (
+        <CodeBlock
+          code={embed.code}
+          lang={embed.lang}
+          highlightedHtml={embed.highlightedHtml}
+        />
+      );
+    case 'callout':
+      return (
+        <Banner
+          tone={CALLOUT_TONE_MAP[embed.calloutType]}
+          title={embed.label}
+          role="note"
+          data-callout={embed.calloutType}
+          className="my-5"
+        >
+          {embed.bodyHtml.trim().length > 0 ? (
+            <EmbeddedHtmlBlock
+              html={embed.bodyHtml}
+              embeds={embeds}
+              theme={theme}
+              className="docs-prose my-0"
+            />
+          ) : null}
+        </Banner>
+      );
+    case 'table':
+      return (
+        <Table.Root containerClassName="my-4">
+          <Table.Header>
+            <Table.Row>
+              {embed.headers.map((cell, index) => (
+                <Table.Head
+                  key={index}
+                  className={cell.align ? TABLE_ALIGN_CLASSES[cell.align] : undefined}
+                >
+                  <span dangerouslySetInnerHTML={{ __html: cell.html }} />
+                </Table.Head>
+              ))}
+            </Table.Row>
+          </Table.Header>
+          <Table.Body>
+            {embed.rows.map((row, rowIndex) => (
+              <Table.Row key={rowIndex}>
+                {row.map((cell, cellIndex) => (
+                  <Table.Cell
+                    key={cellIndex}
+                    className={cell.align ? TABLE_ALIGN_CLASSES[cell.align] : undefined}
+                  >
+                    <span dangerouslySetInnerHTML={{ __html: cell.html }} />
+                  </Table.Cell>
+                ))}
+              </Table.Row>
+            ))}
+          </Table.Body>
+        </Table.Root>
+      );
+  }
+}
+
 /**
  * Keeps DOMPurify-sanitized HTML as real browser DOM (preserving boolean attributes such as
- * checked/disabled/open and inline SVG case/namespaces) and portals interactive code/Mermaid
- * blocks into validated placeholder elements.
+ * checked/disabled/open and inline SVG case/namespaces) and portals interactive code, Mermaid,
+ * callout Banner, and GFM Table blocks into validated placeholder elements.
  */
 function EmbeddedHtmlBlock({
   html,
   embeds,
   theme,
+  className = 'docs-prose my-4 first:mt-0 last:mb-0',
 }: {
   readonly html: string;
   readonly embeds: Readonly<Record<string, DocEmbed>>;
   readonly theme: ResolvedAerialTheme;
+  readonly className?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [targets, setTargets] = useState<readonly PortalTarget[]>([]);
@@ -106,23 +193,11 @@ function EmbeddedHtmlBlock({
     <>
       <div
         ref={containerRef}
-        className="docs-prose my-4 first:mt-0 last:mb-0"
+        className={className}
         dangerouslySetInnerHTML={{ __html: html }}
       />
       {targets.map(({ el, embed }) =>
-        createPortal(
-          embed.kind === 'mermaid' ? (
-            <MermaidBlock code={embed.code} theme={theme} />
-          ) : (
-            <CodeBlock
-              code={embed.code}
-              lang={embed.lang}
-              highlightedHtml={embed.highlightedHtml}
-            />
-          ),
-          el,
-          embed.id,
-        ),
+        createPortal(renderEmbed(embed, embeds, theme), el, embed.id),
       )}
     </>
   );

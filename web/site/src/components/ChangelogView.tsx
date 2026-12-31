@@ -98,7 +98,7 @@ export function ChangelogView({
     <div className="mx-auto flex max-w-[880px] flex-col gap-8" data-testid="changelog-view">
       <div className="flex flex-wrap items-start justify-between gap-5 border-b border-border pb-6 sm:items-end">
         <div className="max-w-[600px]">
-          <span className="mb-[0.4rem] inline-block font-mono text-xs font-bold tracking-wider text-accent">
+          <span className="mb-1.5 inline-block font-mono text-xs font-bold tracking-wider text-accent">
             RELEASE FEED
           </span>
           <h1 className="mb-2 text-3xl font-extrabold leading-tight text-ink">Changelog</h1>
@@ -160,7 +160,7 @@ export function ChangelogView({
                 tone={isHighlighted ? 'accent' : 'default'}
                 selected={isHighlighted}
                 className={cn(
-                  'scroll-mt-[7.5rem] gap-0',
+                  'scroll-mt-28 gap-0',
                   isHighlighted && 'changelog-entry-active'
                 )}
                 data-testid={`changelog-entry-${entry.id}`}
@@ -168,7 +168,7 @@ export function ChangelogView({
                 <div className="mb-4 flex flex-col items-start justify-between gap-3 border-b border-border pb-3 sm:flex-row sm:items-center">
                   <h2 className="text-xl font-bold text-ink">
                     <Link variant="subtle" href={`#/changelog/${entry.id}`}>
-                      <span className="text-ink transition-colors hover:text-accent">
+                      <span className="text-ink transition-colors hover:text-accent motion-reduce:transition-none">
                         {entry.title}
                       </span>
                     </Link>
@@ -182,7 +182,7 @@ export function ChangelogView({
                   </Badge>
                 </div>
 
-                <div className="flex flex-col gap-[1.15rem]">
+                <div className="flex flex-col gap-5">
                   {entry.sections.map((section, idx) => {
                     const breaking = isBreakingHeading(section.heading);
                     const content = (
@@ -197,7 +197,7 @@ export function ChangelogView({
                             {section.heading}
                           </h3>
                         ) : null}
-                        <ul className="flex list-disc flex-col gap-[0.45rem] pl-5">
+                        <ul className="flex list-disc flex-col gap-2 pl-5">
                           {section.items.map((item, itemIdx) => (
                             <li
                               key={`${entry.id}-${idx}-${itemIdx}`}

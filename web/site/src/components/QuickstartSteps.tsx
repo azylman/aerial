@@ -146,15 +146,20 @@ const GCP_QUICKSTART_PLATFORM: QuickstartPlatform = {
   shortLabel: GCP_LAUNCH_COMMAND,
   command: GCP_LAUNCH_COMMAND,
   ctaUrl: CLOUD_SHELL_URL,
-  ctaLabel: 'Open in Cloud Shell ↗',
+  ctaLabel: 'Open in Cloud Shell',
   automates: [
     'Runs a guided launch in Cloud Shell that provisions a private single-node VM (zero public ports) with k3s, the Setup Wizard, and all supported AI engines ready.',
     'Includes one-command teardown when you want to remove the VM and cloud resources.',
   ],
   nextSteps: [
     <>
-      Click <strong>Web Preview → Preview on port 8080</strong> in Cloud Shell (or open the printed Setup Wizard
-      link) once the tunnel opens.
+      Click{' '}
+      <strong className="inline-flex items-center gap-1 align-middle">
+        <span>Web Preview</span>
+        <Icon name="arrow-right" size={13} />
+        <span>Preview on port 8080</span>
+      </strong>{' '}
+      in Cloud Shell (or open the printed Setup Wizard link) once the tunnel opens.
     </>,
   ],
 };
@@ -251,7 +256,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
               <Tabs.Root
                 value={activePlatform.id}
                 onValueChange={(value) => selectPlatform(value as QuickstartPlatformId)}
-                className="gap-[0.85rem]"
+                className="gap-3.5"
                 data-testid="quickstart-deploy-options"
               >
                 <Tabs.List
@@ -282,10 +287,10 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                     <Card
                       variant="recessed"
                       tone={platform.id === 'gcp' ? 'accent' : 'default'}
-                      className="gap-[0.85rem]"
+                      className="gap-3.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-[0.6rem]">
+                        <div className="flex flex-wrap items-center gap-2.5">
                           <h4 className="m-0 text-base font-bold text-ink">{platform.title}</h4>
                           <Badge tone="accent" size="sm">
                             {platform.badge}
@@ -325,7 +330,8 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                               />
                             }
                           >
-                            {platform.ctaLabel}
+                            <span>{platform.ctaLabel}</span>
+                            <Icon name="arrow-up-right" size={15} />
                           </Button>
                         </div>
                       )}
@@ -340,7 +346,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                         />
                       )}
 
-                      <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
+                      <div className="flex flex-col gap-1.5 border-t border-border pt-4">
                         <span className="text-xs font-bold uppercase text-ink-muted">What It Automates:</span>
                         <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                           {platform.automates.map((item, idx) => (
@@ -349,7 +355,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                         </ul>
                       </div>
 
-                      <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
+                      <div className="flex flex-col gap-1.5 border-t border-border pt-4">
                         <span className="text-xs font-bold uppercase text-ink-muted">Next Steps:</span>
                         <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                           {platform.nextSteps.map((item, idx) => (
@@ -363,7 +369,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
               </Tabs.Root>
             )}
 
-            <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
+            <div className="flex flex-col gap-1.5 border-t border-border pt-4">
               <span className="text-xs font-bold uppercase text-ink-muted">
                 {step.hasPlatformSelector ? 'After the Setup Wizard Opens:' : 'Notes:'}
               </span>
@@ -375,7 +381,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
             </div>
 
             {step.verify && (
-              <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
+              <div className="flex flex-col gap-1.5 border-t border-border pt-4">
                 <span className="text-xs font-bold uppercase text-ink-muted">Verify:</span>
                 <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                   <li>{step.verify}</li>

@@ -6,6 +6,8 @@ import {
   Card,
   cn,
   CodeBlock,
+  Icon,
+  IconBadge,
   Link,
   Sidebar,
   Table,
@@ -155,7 +157,7 @@ export function HandbookView({
           width="md"
           sticky={false}
           aria-label="Docs navigation"
-          className="w-full min-[901px]:sticky min-[901px]:top-[7.25rem] min-[901px]:max-h-[calc(100vh-8.5rem)] min-[901px]:w-full"
+          className="w-full min-[901px]:sticky min-[901px]:top-28 min-[901px]:max-h-[calc(100vh-8.5rem)] min-[901px]:w-full"
         >
           <div className="py-1 [scrollbar-width:thin] min-[901px]:pr-3">
           <div className="mb-4 border-b border-border pb-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
@@ -169,7 +171,7 @@ export function HandbookView({
                 className="handbook-category-group flex flex-col gap-1"
                 data-testid={`handbook-category-${cat.id}`}
               >
-                <div className="flex items-center gap-[0.35rem] px-2 py-1 font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                <div className="flex items-center gap-1.5 px-2 py-1 font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
                   <span>{cat.number}.</span>
                   <span>{cat.title}</span>
                 </div>
@@ -228,7 +230,7 @@ export function HandbookView({
                 <div className="font-mono text-xs font-semibold uppercase tracking-wider text-accent">
                   On This Page
                 </div>
-                <ul className="m-0 flex list-none flex-col gap-[0.4rem] p-0 text-sm">
+                <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
                   {displayPage.sections.map((sec) => (
                     <li key={sec.id}>
                       <Link
@@ -253,7 +255,7 @@ export function HandbookView({
                 <section
                   key={sec.id}
                   id={`section-${sec.id}`}
-                  className="mt-10 scroll-mt-[7.5rem] border-t border-border pt-8 first-of-type:mt-8 first-of-type:border-t-0 first-of-type:pt-0"
+                  className="mt-10 scroll-mt-28 border-t border-border pt-8 first-of-type:mt-8 first-of-type:border-t-0 first-of-type:pt-0"
                   aria-labelledby={`heading-${sec.id}`}
                   data-testid={`section-${sec.id}`}
                 >
@@ -283,10 +285,20 @@ export function HandbookView({
                     renderCallout(sec.id, sec.callout)}
 
                   {sec.steps && sec.steps.length > 0 && (
-                    <ol className="section-steps m-0 my-5 mb-7 list-none p-0 leading-relaxed text-ink [counter-reset:handbook-step] [&>li]:relative [&>li]:pb-[1.1rem] [&>li]:pl-10 [&>li]:[counter-increment:handbook-step] [&>li:last-child]:pb-0 [&>li]:before:absolute [&>li]:before:top-[0.1rem] [&>li]:before:left-0 [&>li]:before:inline-flex [&>li]:before:size-[1.65rem] [&>li]:before:items-center [&>li]:before:justify-center [&>li]:before:rounded-full [&>li]:before:border [&>li]:before:border-accent-border [&>li]:before:bg-accent-soft [&>li]:before:font-mono [&>li]:before:text-xs [&>li]:before:font-bold [&>li]:before:text-accent [&>li]:before:content-[counter(handbook-step)] [&>li:not(:last-child)]:after:absolute [&>li:not(:last-child)]:after:top-[1.9rem] [&>li:not(:last-child)]:after:bottom-[0.15rem] [&>li:not(:last-child)]:after:left-[0.8rem] [&>li:not(:last-child)]:after:w-[1.5px] [&>li:not(:last-child)]:after:bg-border [&>li:not(:last-child)]:after:content-['']">
+                    <ol className="section-steps m-0 my-5 mb-7 flex list-none flex-col gap-4 p-0 leading-relaxed text-ink">
                       {sec.steps.map((step, idx) => (
-                        <li key={idx}>
-                          <RichInlineText text={step} />
+                        <li key={idx} className="relative flex items-start gap-3">
+                          <div className="flex shrink-0 flex-col items-center self-stretch">
+                            <IconBadge tone="accent" size="sm" aria-hidden="true">
+                              <span className="font-mono text-xs font-bold">{idx + 1}</span>
+                            </IconBadge>
+                            {idx < sec.steps!.length - 1 ? (
+                              <span aria-hidden="true" className="mt-1.5 w-px flex-1 bg-border" />
+                            ) : null}
+                          </div>
+                          <div className="min-w-0 flex-1 pt-1">
+                            <RichInlineText text={step} />
+                          </div>
                         </li>
                       ))}
                     </ol>
@@ -446,7 +458,8 @@ export function HandbookView({
                 }
                 className="flex-row items-center gap-2"
               >
-                <span className="font-semibold">← {prevEntry.page.title}</span>
+                <Icon name="arrow-left" size={15} />
+                <span className="font-semibold">{prevEntry.page.title}</span>
               </Card>
             ) : (
               <div className="hidden sm:block" />
@@ -464,7 +477,8 @@ export function HandbookView({
                 }
                 className="flex-row items-center gap-2"
               >
-                <span className="font-semibold">{nextEntry.page.title} →</span>
+                <span className="font-semibold">{nextEntry.page.title}</span>
+                <Icon name="arrow-right" size={15} />
               </Card>
             ) : (
               <div className="hidden sm:block" />
@@ -480,7 +494,7 @@ export function HandbookView({
             sticky={false}
             aria-label="On this page"
             data-testid="handbook-toc-rail"
-            className="hidden xl:sticky xl:top-[7.25rem] xl:flex xl:max-h-[calc(100vh-8.5rem)] xl:w-[210px]"
+            className="hidden xl:sticky xl:top-28 xl:flex xl:max-h-[calc(100vh-8.5rem)] xl:w-[210px]"
           >
             <div className="py-1 pl-3.5 pr-1">
             <div className="mb-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">

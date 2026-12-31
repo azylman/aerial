@@ -664,8 +664,68 @@ describe('DocView', () => {
     expect(details.open).toBe(true);
     const copyBtn = screen.getByRole('button', { name: 'Copy ts code' });
     expect(copyBtn.closest('li')).toBeTruthy();
-    const fallback = screen.getByText('plain fallback');
-    expect(fallback.getAttribute('data-doc-embed')).toBeNull();
+    expect(screen.getByText('plain fallback').getAttribute('data-doc-embed')).toBeNull();
     expect(screen.getByRole('img', { name: 'Map' }).getAttribute('src')).toBe('./guide/img/map.png');
+  });
+
+  it('portals Markdown callouts to Banner and GFM tables to Table with nested embeds and alignment', async () => {
+    const doc = parseMarkdownDocument(
+      [
+        '> [!NOTE]',
+        '> Important **context** here.',
+        '>',
+        '> ```ts',
+        '> const inside = 1;',
+        '> ```',
+        '',
+        '> [!TIP]',
+        '',
+        '> [!WARNING] Watch out!',
+        '',
+        '> [!CAUTION] Danger zone!',
+        '',
+        '> [!IMPORTANT] Read carefully.',
+        '',
+        '| Left | Center | Right | Default |',
+        '| :--- | :---: | ---: | --- |',
+        '| a | b | c | d |',
+      ].join('\n'),
+      'guide/callouts.md',
+    );
+
+    render(
+      <DocView
+        state={{ status: 'ready', filePath: 'guide/callouts.md', doc, notFound: false }}
+        anchorId={null}
+        theme="dark"
+        onOpenMobileMenu={vi.fn()}
+        onOpenSearch={vi.fn()}
+        onNavigate={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    const notes = screen.getAllByRole('note');
+    expect(notes).toHaveLength(5);
+    expect(notes[0]?.getAttribute('data-tone')).toBe('info');
+    expect(notes[0]?.getAttribute('data-callout')).toBe('note');
+    expect(notes[0]?.textContent).toContain('Important context here.');
+    expect(notes[1]?.getAttribute('data-tone')).toBe('ok');
+    expect(notes[2]?.getAttribute('data-tone')).toBe('warn');
+    expect(notes[3]?.getAttribute('data-tone')).toBe('danger');
+    expect(notes[4]?.getAttribute('data-tone')).toBe('accent');
+    expect(screen.getByRole('button', { name: 'Copy ts code' })).toBeTruthy();
+
+    const table = screen.getByRole('table');
+    expect(table.getAttribute('data-slot')).toBe('table');
+    const headers = screen.getAllByRole('columnheader');
+    expect(headers[0]?.className).toContain('text-left');
+    expect(headers[1]?.className).toContain('text-center');
+    expect(headers[2]?.className).toContain('text-right');
+    const cells = screen.getAllByRole('cell');
+    expect(cells[0]?.className).toContain('text-left');
+    expect(cells[1]?.className).toContain('text-center');
+    expect(cells[2]?.className).toContain('text-right');
+    expect(cells[3]?.textContent).toBe('d');
   });
 });
