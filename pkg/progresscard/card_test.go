@@ -685,6 +685,11 @@ func TestRender_CompletedFoldOrderedToTop(t *testing.T) {
 	interleaved = append(interleaved, makeTestSteps(StageDone, 25, "LateDone")...)
 	interleaved = append(interleaved, makeTestSteps(StagePending, 18, "Pend")...)
 
+	bothOverflow := make([]Step, 0, 56)
+	bothOverflow = append(bothOverflow, makeTestSteps(StageDone, 10, "Done")...)
+	bothOverflow = append(bothOverflow, makeTestSteps(StageInProgress, 10, "Active")...)
+	bothOverflow = append(bothOverflow, makeTestSteps(StagePending, 30, "Pend")...)
+
 	allDoneFolded := make([]Step, 0, 56)
 	allDoneFolded = append(allDoneFolded, makeTestSteps(StageInProgress, 40, "Active")...)
 	allDoneFolded = append(allDoneFolded, makeTestSteps(StageDone, 6, "Done")...)
@@ -697,10 +702,16 @@ func TestRender_CompletedFoldOrderedToTop(t *testing.T) {
 		wantLastBody  string
 	}{
 		{
-			name:          "interleaved done steps place completed fold at top and pending fold at bottom",
+			name:          "done steps collapse before pending so future chunks stay visible",
 			steps:         interleaved,
-			wantFirstBody: "✓ *+8 more completed chunks*",
-			wantLastBody:  "○ *+18 more pending chunks*",
+			wantFirstBody: "✓ *+25 more completed chunks*",
+			wantLastBody:  "○ Pend 18",
+		},
+		{
+			name:          "when both pending and done overflow completed fold stays at top and pending fold at bottom",
+			steps:         bothOverflow,
+			wantFirstBody: "✓ *+10 more completed chunks*",
+			wantLastBody:  "○ *+10 more pending chunks*",
 		},
 		{
 			name:          "fully folded done steps still place completed fold at top",
@@ -727,4 +738,73 @@ func TestRender_CompletedFoldOrderedToTop(t *testing.T) {
 			assert.Equal(t, tc.wantLastBody, texts[len(texts)-2])
 		})
 	}
+}
+
+func TestRender_CompletedFoldsOldestFirstToShowPending(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(1795082400, 0).UTC()
+	// 15 completed PR steps (3 components each = 45 > 32 available) + 1 active + 4 pending.
+	steps := make([]Step, 0, 20)
+	for i := range 15 {
+		steps = append(steps, Step{
+			Stage:     StageDone,
+			Label:     fmt.Sprintf("Done %d", i+1),
+			LinkLabel: fmt.Sprintf("PR #%d ↗", i+1),
+			LinkURL:   fmt.Sprintf("https://github.com/azylman/aerial/pull/%d", i+1),
+		})
+	}
+	steps = append(steps, Step{Stage: StageInProgress, Label: "Active 1"})
+	steps = append(steps, makeTestSteps(StagePending, 4, "Future")...)
+
+	comps := Render(Card{
+		AccentColor: ColorActive,
+		Header:      "### Build Overflow",
+		Steps:       steps,
+		Now:         now,
+	})
+
+	gotComponents, gotRunes := countTestTree(comps)
+	assert.LessOrEqual(t, gotComponents, MaxComponents)
+	assert.LessOrEqual(t, gotRunes, MaxTextRunes)
+
+	joined := strings.Join(extractTestTexts(comps), "\n")
+	// All 4 pending chunks and the active chunk must remain visible.
+	assert.Contains(t, joined, "▸ **Active 1**")
+	for i := 1; i <= 4; i++ {
+		assert.Contains(t, joined, fmt.Sprintf("○ Future %d", i))
+	}
+	assert.NotContains(t, joined, "more pending chunks")
+	// Oldest completed chunks collapse first; most recent completed chunks stay visible.
+	assert.Contains(t, joined, "✓ *+7 more completed chunks*")
+	assert.NotContains(t, joined, "Done 1\n")
+	assert.Contains(t, joined, "✓ Done 15")
+	assert.Contains(t, joined, "✓ Done 8")
+}
+
+func TestRender_RuneOverflowDropsOldestDoneBeforePending(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(1795082400, 0).UTC()
+	steps := []Step{
+		{Stage: StageDone, Label: "OldDone " + strings.Repeat("a", 1800)},
+		{Stage: StageDone, Label: "NewDone " + strings.Repeat("b", 1200)},
+		{Stage: StagePending, Label: "Future " + strings.Repeat("c", 1800)},
+	}
+
+	comps := Render(Card{
+		AccentColor: ColorActive,
+		Header:      "### Rune Priority",
+		Steps:       steps,
+		Now:         now,
+	})
+
+	_, gotRunes := countTestTree(comps)
+	assert.LessOrEqual(t, gotRunes, MaxTextRunes)
+
+	joined := strings.Join(extractTestTexts(comps), "\n")
+	assert.Contains(t, joined, "✓ *+1 more completed chunks*")
+	assert.NotContains(t, joined, "OldDone")
+	assert.Contains(t, joined, "NewDone")
+	assert.Contains(t, joined, "Future")
 }
