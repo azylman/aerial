@@ -1,4 +1,4 @@
-import { Button, Card, cn, EmptyState, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Banner, Button, Card, cn, EmptyState, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { lazy, memo, type RefObject, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { FactItem, FactsAPIResponse } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -225,16 +225,19 @@ function FactsSkeleton() {
   return (
     <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
       {[0, 1, 2, 3, 4, 5].map((i) => (
-        <div
+        <Card
           key={i}
+          variant="recessed"
+          padding="md"
           aria-busy="true"
           data-slot="fact-skeleton"
-          className="relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-border bg-surface p-5 backdrop-blur-md"
         >
-          <Skeleton variant="line" className="h-[18px] w-[32%]" />
-          <Skeleton variant="block" className="my-3 h-[50px] w-full" />
-          <Skeleton variant="line" className="h-[14px] w-[48%]" />
-        </div>
+          <div className="flex h-[180px] flex-col justify-between">
+            <Skeleton variant="line" className="h-[18px] w-[32%]" />
+            <Skeleton variant="block" className="my-3 h-[50px] w-full" />
+            <Skeleton variant="line" className="h-[14px] w-[48%]" />
+          </div>
+        </Card>
       ))}
     </div>
   );
@@ -243,21 +246,26 @@ function FactsSkeleton() {
 function MemoryError({ message, onRetry }: { readonly message: string; readonly onRetry: () => void }) {
   return (
     <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
-      <div
+      <Banner
+        tone="danger"
         role="alert"
-        className="col-span-full rounded-xl border border-danger bg-danger-soft px-6 py-10 text-center"
+        title={
+          <>
+            <Glyph name="bolt" /> Unable to reach memory store
+          </>
+        }
+        action={
+          <Button variant="secondary" size="sm" onClick={onRetry}>
+            <span className="inline-flex items-center">
+              <Icon name="bolt" />
+            </span>{' '}
+            Retry
+          </Button>
+        }
+        className="col-span-full"
       >
-        <h3 className="mb-2 font-sans text-xl font-bold tracking-wide text-danger">
-          <Glyph name="bolt" /> Unable to reach memory store
-        </h3>
-        <p className="mb-6 text-sm text-ink-muted">{message}</p>
-        <Button variant="secondary" size="sm" className="mx-auto" onClick={onRetry}>
-          <span className="inline-flex items-center">
-            <Icon name="bolt" />
-          </span>{' '}
-          Retry
-        </Button>
-      </div>
+        <p>{message}</p>
+      </Banner>
     </div>
   );
 }

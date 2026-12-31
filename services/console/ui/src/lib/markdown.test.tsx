@@ -146,6 +146,8 @@ const SAMPLE = [
   '```',
 ].join('\n');
 
+const stripClasses = (html: string): string => html.replace(/ class="[^"]*"/g, '');
+
 describe('Markdown', () => {
   it.each([
     { name: 'null source', source: null, want: '' },
@@ -153,20 +155,20 @@ describe('Markdown', () => {
       name: 'full sample',
       source: SAMPLE,
       want:
-        '<h3 class="md-heading md-h3">Build Spec</h3>' +
-        '<p class="md-p">Use <strong>strict</strong> and <em>clean</em> <code class="md-inline-code">go test</code> with ' +
-        '<a href="https://github.com/azylman/aerial" target="_blank" rel="noopener noreferrer" class="md-link">Docs</a> and Evil).</p>' +
-        '<ul class="md-list"><li>First bullet</li><li>Second <code class="md-inline-code">code</code> bullet</li></ul>' +
-        '<ol class="md-list md-ol"><li>Step one</li><li>Step two</li></ol>' +
-        '<blockquote class="md-blockquote">Quoted invariant</blockquote>' +
-        '<hr class="md-hr">' +
-        '<p class="md-p">two<br>lines</p>' +
-        '<pre class="md-code-block"><code data-lang="go">func main() { fmt.Println("&lt;ok&gt;") }</code></pre>',
+        '<h3>Build Spec</h3>' +
+        '<p>Use <strong>strict</strong> and <em>clean</em> <code>go test</code> with ' +
+        '<a href="https://github.com/azylman/aerial" target="_blank" rel="noopener noreferrer">Docs</a> and Evil).</p>' +
+        '<ul><li>First bullet</li><li>Second <code>code</code> bullet</li></ul>' +
+        '<ol><li>Step one</li><li>Step two</li></ol>' +
+        '<blockquote>Quoted invariant</blockquote>' +
+        '<div data-orientation="horizontal" role="separator" aria-orientation="horizontal"></div>' +
+        '<p>two<br>lines</p>' +
+        '<pre><code data-lang="go">func main() { fmt.Println("&lt;ok&gt;") }</code></pre>',
     },
-    { name: 'code without language has no data-lang', source: '```\n<b>\n```', want: '<pre class="md-code-block"><code>&lt;b&gt;</code></pre>' },
+    { name: 'code without language has no data-lang', source: '```\n<b>\n```', want: '<pre><code>&lt;b&gt;</code></pre>' },
   ])('$name', ({ source, want }) => {
     const { container } = render(<Markdown source={source} />);
-    expect(container.innerHTML).toBe(want);
+    expect(stripClasses(container.innerHTML)).toBe(want);
   });
 });
 
@@ -176,11 +178,11 @@ describe('InlineMarkdown', () => {
     {
       name: 'acceptance criterion',
       source: 'Verify `node --test` passes **cleanly**',
-      want: 'Verify <code class="md-inline-code">node --test</code> passes <strong>cleanly</strong>',
+      want: 'Verify <code>node --test</code> passes <strong>cleanly</strong>',
     },
     { name: 'html is escaped', source: '<script>x</script>', want: '&lt;script&gt;x&lt;/script&gt;' },
   ])('$name', ({ source, want }) => {
     const { container } = render(<InlineMarkdown source={source} />);
-    expect(container.innerHTML).toBe(want);
+    expect(stripClasses(container.innerHTML)).toBe(want);
   });
 });

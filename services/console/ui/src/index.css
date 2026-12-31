@@ -78,6 +78,8 @@
   }
 }
 
+@custom-variant motion-ready (html.motion-ready &);
+
 @keyframes pulse-panel {
   0% {
     opacity: 0.68;
@@ -87,145 +89,8 @@
   }
 }
 
-html.motion-ready .fact-card-skeleton::after {
-  animation: skeleton-shimmer 1.8s infinite;
-}
-
-html.motion-ready .schedule-countdown-badge.countdown-triggering {
-  animation: pulse-trigger 0.8s infinite alternate;
-}
-
-html.motion-ready .schedule-countdown-badge.countdown-urgent,
-html.motion-ready .run-status-chip.chip-running,
-html.motion-ready .matrix-chip.chip-running {
-  animation: pulse-border 1.2s infinite alternate;
-}
-
-html.motion-ready .run-card.run-running,
-html.motion-ready .deploy-stage-badge:not(.live):not(.failed) {
-  animation: pulse-border 1.5s infinite alternate;
-}
-
-html.motion-ready .step-panel.step-active {
-  animation: pulse-panel 1.5s infinite alternate;
-}
-
-/* Shared component rules scoped in @layer components so Tailwind utilities always take precedence. */
+/* Scoped Glance custom-api HTML shim mapped onto @aerial/ui CSS tokens. */
 @layer components {
-  /* Shared rendered markdown typography (src/lib/markdown.tsx) */
-  .markdown-body {
-    line-height: 1.55;
-    overflow-wrap: break-word;
-    word-break: break-word;
-  }
-
-  .markdown-body > :last-child {
-    margin-bottom: 0;
-  }
-
-  .markdown-body .md-heading {
-    color: var(--ae-ink);
-    font-family: var(--font-sans);
-    font-weight: 700;
-    margin: 0.65rem 0 0.35rem;
-    line-height: 1.3;
-  }
-
-  .markdown-body > .md-heading:first-child {
-    margin-top: 0;
-  }
-
-  .markdown-body .md-h1,
-  .markdown-body .md-h2 {
-    font-size: 0.92rem;
-    color: var(--ae-accent);
-  }
-
-  .markdown-body .md-h3,
-  .markdown-body .md-h4,
-  .markdown-body .md-h5,
-  .markdown-body .md-h6 {
-    font-size: 0.84rem;
-    color: var(--ae-info);
-  }
-
-  .markdown-body .md-p {
-    margin: 0 0 0.5rem;
-  }
-
-  .markdown-body .md-list {
-    margin: 0.25rem 0 0.55rem 1.25rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    list-style-type: disc;
-  }
-
-  .markdown-body .md-list.md-ol {
-    list-style-type: decimal;
-  }
-
-  .markdown-body strong {
-    color: var(--ae-ink);
-    font-weight: 700;
-  }
-
-  .markdown-body .md-inline-code {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    background: var(--ae-surface-elevated);
-    color: var(--ae-accent);
-    border: 1px solid var(--ae-border);
-    border-radius: 3px;
-    padding: 1px 5px;
-  }
-
-  .markdown-body .md-code-block {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    background: var(--ae-surface-elevated);
-    color: var(--ae-ink);
-    border: 1px solid var(--ae-border);
-    border-radius: 5px;
-    padding: 8px 10px;
-    margin: 0.4rem 0 0.6rem;
-    overflow-x: auto;
-    white-space: pre;
-  }
-
-  .markdown-body .md-blockquote {
-    border-left: 3px solid var(--ae-info);
-    padding-left: 0.65rem;
-    margin: 0.35rem 0 0.55rem;
-    color: var(--ae-ink-muted);
-  }
-
-  .markdown-body .md-link {
-    color: var(--ae-accent);
-    text-decoration: underline;
-  }
-
-  .markdown-body .md-hr {
-    border: 0;
-    border-top: 1px solid var(--ae-border);
-    margin: 0.6rem 0;
-  }
-
-  .docket-markdown .md-heading {
-    margin: 0.6rem 0 0.3rem;
-  }
-
-  .docket-markdown .md-inline-code {
-    font-size: 0.75rem;
-    border: 0;
-  }
-
-  .docket-markdown .md-code-block {
-    font-size: 0.75rem;
-    margin: 0.4rem 0;
-  }
-
-  /* Scoped Glance custom-api utility shim mapped onto @aerial/ui CSS tokens. */
   .glance-shim {
     color: var(--ae-ink);
     font-family: var(--font-sans);
@@ -502,10 +367,5 @@ html.motion-ready .step-panel.step-active {
 
   .glance-shim .whitespace-nowrap {
     white-space: nowrap;
-  }
-
-  .build-dag-viewport {
-    background-image: radial-gradient(var(--ae-border) 1px, transparent 1px);
-    background-size: 16px 16px;
   }
 }

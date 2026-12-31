@@ -17,7 +17,7 @@ import { linkableThread } from './model';
 
 function PromptBox({ text }: { readonly text: string }) {
   return (
-    <div className="schedule-prompt-wrap rounded-lg border border-border bg-surface-elevated p-3">
+    <Card variant="inset" padding="sm" className="schedule-prompt-wrap gap-0">
       <div className="schedule-prompt-header mb-[0.4rem] flex items-center justify-between">
         <span className="prompt-lbl text-xs font-bold tracking-wide text-ink-muted">
           PROMPT DIRECTIVE
@@ -31,7 +31,7 @@ function PromptBox({ text }: { readonly text: string }) {
       <div className="schedule-prompt-body max-h-[110px] overflow-y-auto text-sm leading-normal whitespace-pre-wrap break-words text-ink">
         <QueryHighlight text={text} />
       </div>
-    </div>
+    </Card>
   );
 }
 

@@ -1,4 +1,4 @@
-import { Card, CardBody, CardHeader, cn, EmptyState, Skeleton, Spinner, StatusDot } from '@aerial/ui';
+import { Banner, Card, CardBody, CardHeader, cn, EmptyState, Skeleton, Spinner, StatusDot } from '@aerial/ui';
 import { memo } from 'react';
 import {
   isExternalHref,
@@ -118,9 +118,9 @@ function NativeWidgetBody({
   }
   if (widget.status !== 'ok') {
     return (
-      <div role="alert" className="rounded-lg border border-danger-border bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
+      <Banner tone="danger" size="sm" role="alert">
         {widget.error ?? 'Widget unavailable'}
-      </div>
+      </Banner>
     );
   }
   const rows = widget.rows ?? [];
@@ -135,12 +135,12 @@ function NativeWidgetBody({
       )}
     >
       {rows.map((row, idx) => (
-        <div key={`${row.label}-${idx}`} className="flex min-w-0 flex-col gap-0.5 rounded-md border border-border bg-surface-muted px-2 py-1.5">
+        <Card key={`${row.label}-${idx}`} variant="inset" padding="xs" className="gap-0.5">
           <dt className="truncate text-xs font-medium text-ink-muted">{row.label}</dt>
           <dd className={`truncate font-mono font-semibold tabular-nums ${rowValueClass(row.tone)}`}>
             {row.value === '' ? '—' : row.value}
           </dd>
-        </div>
+        </Card>
       ))}
     </dl>
   );

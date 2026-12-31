@@ -33,8 +33,8 @@ function Comment({ comment }: { readonly comment: DocketTaskCommentDTO }) {
         </span>
         <CommentAge at={comment.created_at} />
       </div>
-      <div className="docket-markdown markdown-body min-w-0 text-sm leading-normal text-ink-muted [overflow-wrap:anywhere]">
-        <Markdown source={comment.comment} />
+      <div className="docket-markdown markdown-body min-w-0 text-sm leading-relaxed text-ink-muted [overflow-wrap:anywhere] break-words [&>:last-child]:mb-0">
+        <Markdown source={comment.comment} compact />
       </div>
     </li>
   );
@@ -57,8 +57,8 @@ const TaskDetailContent = memo(function TaskDetailContent({ task }: { readonly t
         <span className="docket-section-label font-mono text-xs font-bold tracking-wider text-ink-muted">
           DESCRIPTION
         </span>
-        <div className="docket-markdown markdown-body min-w-0 text-sm leading-normal text-ink-muted [overflow-wrap:anywhere]">
-          <Markdown source={task.description || 'No description provided'} />
+        <div className="docket-markdown markdown-body min-w-0 text-sm leading-relaxed text-ink-muted [overflow-wrap:anywhere] break-words [&>:last-child]:mb-0">
+          <Markdown source={task.description || 'No description provided'} compact />
         </div>
       </section>
       <section className="docket-detail-section flex min-w-0 flex-col gap-2">

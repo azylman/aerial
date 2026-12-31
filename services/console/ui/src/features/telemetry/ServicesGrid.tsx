@@ -1,5 +1,5 @@
-import { cn, StatusDot, type StatusDotTone } from '@aerial/ui';
-import { type KeyboardEvent, memo } from 'react';
+import { Card, cn, StatusDot, type StatusDotTone } from '@aerial/ui';
+import { memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { formatUptime } from '../../lib/formatters';
 import { useFirstPassLimit } from '../../hooks/useFirstPassLimit';
@@ -23,13 +23,6 @@ const SERVICE_BADGE_CLASS: Readonly<Record<string, string>> = {
   unhealthy: 'border border-danger-border bg-danger-soft text-danger',
 };
 
-/** Enter/Space activate a `role="button"` element, matching native button semantics. */
-export function onActivateKey(event: KeyboardEvent, activate: () => void): void {
-  if (event.key !== 'Enter' && event.key !== ' ') return;
-  event.preventDefault();
-  activate();
-}
-
 /**
  * One service card, subscribed to its own service by name: a poll that changes one service
  * re-renders exactly one card, and an unchanged poll re-renders none.
@@ -39,13 +32,17 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
   if (svc === undefined) return null;
   const open = (): void => openDrawerFor(svc.name);
   return (
-    <div
-      className="service-card relative box-border flex cursor-pointer flex-row items-center justify-between gap-2 rounded-lg border border-border bg-surface-elevated px-2.5 py-2 transition-[background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-accent-border hover:bg-surface hover:shadow-md motion-reduce:transition-none"
-      role="button"
-      tabIndex={0}
-      aria-label={`${svc.name} diagnostics`}
-      onClick={open}
-      onKeyDown={(e) => onActivateKey(e, open)}
+    <Card
+      interactive
+      padding="xs"
+      render={
+        <button
+          type="button"
+          aria-label={`${svc.name} diagnostics`}
+          onClick={open}
+        />
+      }
+      className="service-card w-full flex-row items-center justify-between gap-2"
     >
       <span className="title min-w-0 truncate font-sans text-sm font-bold tracking-wide text-ink">
         {svc.name}
@@ -70,7 +67,7 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
           </span>
         )}
       </div>
-    </div>
+    </Card>
   );
 });
 
