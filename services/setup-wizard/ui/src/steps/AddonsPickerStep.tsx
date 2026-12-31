@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Icon, IconBadge } from '@aerial/ui';
+import { Badge, Button, Card, Heading, Icon, IconBadge, Text } from '@aerial/ui';
 import { useEffect, useState } from 'react';
 import { isRecord, type AddonCatalogEntry, type StatusResponse } from '../api/schemas';
 import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
@@ -20,9 +20,6 @@ const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
 };
 
 const CARD_SHELL_CLASS = 'w-full';
-
-const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 
 const APPS_HERO_ICON = <Icon name="package" size={30} strokeWidth={1.75} />;
 
@@ -154,22 +151,24 @@ export default function AddonsPickerStep() {
           <IconBadge size="md" tone="info" className="mx-auto mb-4 flex" aria-hidden="true">
             {APPS_HERO_ICON}
           </IconBadge>
-          <h1 id="step-addons-picker-heading" className={HERO_TITLE_CLASS}>
+          <Heading level={1} id="step-addons-picker-heading" className="mb-3">
             Connect Your Apps
-          </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
+          </Heading>
+          <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
             Select any apps you want to set up now — you can change this at any time, or ask{' '}
             {assistantName.trim() || 'Aerial'} to set it up for you when we finish. We&apos;ll walk
             through them one by one.
-          </p>
+          </Text>
         </div>
 
         {loadView.kind === 'loading' ? (
           <div
-            className="flex items-center justify-center px-4 py-12 text-base text-ink-muted"
+            className="flex items-center justify-center px-4 py-12"
             role="status"
           >
-            Loading available integrations...
+            <Text size="base" tone="muted">
+              Loading available integrations...
+            </Text>
           </div>
         ) : null}
 
@@ -217,10 +216,10 @@ export default function AddonsPickerStep() {
                     >
                       {icon}
                     </span>
-                    <span className="text-sm font-semibold tracking-tight">
+                    <Text as="span" weight="semibold">
                       {addon.display_name}
-                    </span>
-                    <span className="text-xs text-ink-muted">{sub}</span>
+                    </Text>
+                    <Text as="span" size="xs" tone="muted">{sub}</Text>
                     {configured ? (
                       <Badge tone="ok" dot>
                         Configured
@@ -260,12 +259,12 @@ export default function AddonsPickerStep() {
                 {ADDON_LOGOS['custom']}
               </span>
               <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm font-semibold tracking-tight">
+                <Text as="span" weight="semibold">
                   Add your own
-                </span>
-                <span className="text-xs text-ink-muted">
+                </Text>
+                <Text as="span" size="xs" tone="muted">
                   Custom app or integration
-                </span>
+                </Text>
               </span>
             </Card>
           </div>

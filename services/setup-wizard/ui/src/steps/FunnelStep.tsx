@@ -3,12 +3,14 @@ import {
   Button,
   Card,
   Field,
+  Heading,
   Icon,
   IconBadge,
   InlineCode,
   Link,
   PasswordField,
   StatusDot,
+  Text,
   Toggle,
   ToggleGroup,
 } from '@aerial/ui';
@@ -45,9 +47,6 @@ const CLOUDFLARED_FQDN_RE =
 const MAX_FQDN_LENGTH = 253;
 
 const CARD_SHELL_CLASS = 'w-full';
-
-const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 
 const COMPARE_LIST_CLASS =
   'm-0 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-snug text-ink-muted';
@@ -377,9 +376,9 @@ export default function FunnelStep() {
       <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-5 text-center">
           {!isConfigured ? (
-            <span className="text-xs font-semibold text-info">
+            <Text as="span" size="xs" weight="semibold" tone="info">
               Optional · Recommended
-            </span>
+            </Text>
           ) : null}
           <IconBadge
             size="md"
@@ -389,16 +388,16 @@ export default function FunnelStep() {
           >
             {FUNNEL_HERO_ICON}
           </IconBadge>
-          <h1 id="step-funnel-heading" className={HERO_TITLE_CLASS}>
+          <Heading level={1} id="step-funnel-heading" className="mb-3">
             Public Webhooks
-          </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
+          </Heading>
+          <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
             {isCollapsedSaved
               ? 'Your assistant has a secure public HTTPS address for incoming webhooks without exposing private dashboards.'
               : provider === 'cloudflared'
                 ? 'Cloudflare Tunnel gives your assistant a secure public HTTPS address for incoming webhooks — without opening inbound firewall ports or exposing private dashboards.'
                 : 'Tailscale Funnel gives your assistant a secure public HTTPS address for incoming webhooks — without ever exposing this setup wizard or your private dashboards.'}
-          </p>
+          </Text>
         </div>
 
         {!isCollapsedSaved ? (
@@ -426,9 +425,9 @@ export default function FunnelStep() {
         {!isConfigured && provider === 'tailscale' ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Card variant="recessed" className="gap-2">
-              <h2 className="m-0 text-sm font-semibold tracking-tight text-ink">
+              <Heading level={2} size="sm">
                 Works without Funnel
-              </h2>
+              </Heading>
               <ul className={COMPARE_LIST_CLASS}>
                 <li>Discord chat, threads, and scheduled reminders</li>
                 <li>AI conversations and background tasks</li>
@@ -437,9 +436,9 @@ export default function FunnelStep() {
               </ul>
             </Card>
             <Card variant="recessed" className="gap-2">
-              <h2 className="m-0 text-sm font-semibold tracking-tight text-ink">
+              <Heading level={2} size="sm">
                 Unlocks with Funnel
-              </h2>
+              </Heading>
               <ul className={COMPARE_LIST_CLASS}>
                 <li>Instant GitHub PR, CI, and deployment updates</li>
                 <li>Account sign-ins requiring a public callback URL (such as X)</li>
@@ -492,21 +491,21 @@ export default function FunnelStep() {
                 }
               >
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-ok">
+                  <Text as="span" weight="semibold" tone="ok">
                     {provider === 'cloudflared'
                       ? 'Cloudflare Tunnel enabled'
                       : 'Tailscale Funnel enabled'}
-                  </span>
+                  </Text>
                   {provider === 'cloudflared' ? (
                     savedCloudflaredHostname ? (
-                      <span className="font-mono text-sm font-medium text-ink-muted">
+                      <Text as="span" weight="medium" tone="muted" mono>
                         {savedCloudflaredHostname}
-                      </span>
+                      </Text>
                     ) : null
                   ) : savedHostname !== DEFAULT_HOSTNAME ? (
-                    <span className="font-mono text-sm font-medium text-ink-muted">
+                    <Text as="span" weight="medium" tone="muted" mono>
                       {savedHostname}
-                    </span>
+                    </Text>
                   ) : null}
                 </div>
               </Banner>
@@ -514,11 +513,11 @@ export default function FunnelStep() {
               {submitState.kind === 'success' ? (
                 submitState.response.pr_skipped ? (
                   <Banner tone="warn" role="status" aria-live="polite" className="mt-2">
-                    <p className="m-0 min-w-0">
+                    <Text className="min-w-0">
                       {provider === 'cloudflared'
                         ? 'Tunnel token saved, though automatic repository setup was skipped. Finish applying the Cloudflare Tunnel settings in your repository to bring the public address online.'
                         : 'Auth key saved, though automatic repository setup was skipped. Finish applying the Tailscale Funnel settings in your repository to bring the public address online.'}
-                    </p>
+                    </Text>
                   </Banner>
                 ) : !submitState.response.pr?.direct_commit &&
                   Boolean(submitState.response.pr?.html_url ?? submitState.response.pr?.url) ? (
@@ -546,7 +545,7 @@ export default function FunnelStep() {
                 />
               ) : provider === 'cloudflared' && !prSkipped ? (
                 <Banner tone="info" role="status" aria-live="polite" className="mt-2">
-                  <p className="m-0 min-w-0">
+                  <Text className="min-w-0">
                     Cloudflare Tunnel does not auto-update GitHub webhooks. Set your GitHub App
                     webhook URL to{' '}
                     <InlineCode>
@@ -554,7 +553,7 @@ export default function FunnelStep() {
                     </InlineCode>{' '}
                     using the same webhook secret configured in your cluster (
                     <InlineCode>GITHUB_WEBHOOK_SECRET</InlineCode>).
-                  </p>
+                  </Text>
                 </Banner>
               ) : null}
             </>
@@ -589,10 +588,10 @@ export default function FunnelStep() {
                     Public Webhook Hostname
                   </Field.Label>
                   {cloudflaredHostnameValidation.kind === 'valid' ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ok">
+                    <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
                       <StatusDot tone="ok" />
                       Valid hostname
-                    </span>
+                    </Text>
                   ) : null}
                 </div>
                 <Field.Control
@@ -662,10 +661,10 @@ export default function FunnelStep() {
                     Tailscale Auth Key
                   </Field.Label>
                   {keyValidation.kind === 'valid' ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ok">
+                    <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
                       <StatusDot tone="ok" />
                       Valid format
-                    </span>
+                    </Text>
                   ) : null}
                 </div>
                 <PasswordField.Root>
@@ -705,9 +704,9 @@ export default function FunnelStep() {
               </Field.Root>
 
               <Disclosure summary="Need help getting a Tailscale auth key?">
-                <p className="mt-2.5 mb-0 text-sm leading-normal text-ink-muted">
+                <Text tone="muted" className="mt-2.5">
                   New to Tailscale? A free account works out of the box.
-                </p>
+                </Text>
                 <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-ink-muted">
                   <li>
                     <strong>Sign in &amp; enable HTTPS:</strong> Open{' '}
@@ -753,9 +752,9 @@ export default function FunnelStep() {
                       <Field.Label htmlFor="tailscale-hostname">
                         Funnel Hostname (optional)
                       </Field.Label>
-                      <span className="text-xs text-ink-muted">
+                      <Text as="span" size="xs" tone="muted">
                         Defaults to {DEFAULT_HOSTNAME}
-                      </span>
+                      </Text>
                     </div>
                     <Field.Control
                       id="tailscale-hostname"

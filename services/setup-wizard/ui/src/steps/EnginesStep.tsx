@@ -5,6 +5,7 @@ import {
   Card,
   CopyButton,
   Field,
+  Heading,
   Icon,
   IconBadge,
   PasswordField,
@@ -12,6 +13,7 @@ import {
   RadioGroup,
   Select,
   Spinner,
+  Text,
   Tooltip,
 } from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -60,8 +62,6 @@ const CHECK_CIRCLE_ICON = (
 );
 
 const CARD_SHELL_CLASS = 'w-full';
-const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 
 const TERMINAL_LOGIN_STATUSES = new Set(['completed', 'failed', 'cancelled', 'error']);
 const AGY_LOGIN_WINDOW_SECONDS = 60;
@@ -536,13 +536,13 @@ export default function EnginesStep() {
           <IconBadge size="md" tone="accent" className="mx-auto mb-4 flex" aria-hidden="true">
             {BRAIN_HERO_ICON}
           </IconBadge>
-          <h1 id="step-engines-heading" className={HERO_TITLE_CLASS}>
+          <Heading level={1} id="step-engines-heading" className="mb-3">
             Choose Your AI Brain
-          </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
+          </Heading>
+          <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
             Pick your default AI engine and sign in with your browser, or paste a credential manually.
             Your credentials are saved securely and never shown again.
-          </p>
+          </Text>
         </div>
 
         {feedback ? (
@@ -555,10 +555,12 @@ export default function EnginesStep() {
 
         {loading ? (
           <div
-            className="flex items-center justify-center px-4 py-12 text-base text-ink-muted"
+            className="flex items-center justify-center px-4 py-12"
             role="status"
           >
-            Loading available engines…
+            <Text size="base" tone="muted">
+              Loading available engines…
+            </Text>
           </div>
         ) : (
           <>
@@ -607,9 +609,9 @@ export default function EnginesStep() {
                               </Badge>
                             ) : null}
                           </div>
-                          <div className="text-xs text-ink-muted">
+                          <Text as="div" size="xs" tone="muted">
                             {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
-                          </div>
+                          </Text>
                         </div>
                       </div>
                       <Radio.Root value={engine.id} className="mt-0.5">
@@ -629,14 +631,14 @@ export default function EnginesStep() {
                     className="gap-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
-                      <span className="flex items-center gap-2 text-sm font-semibold tracking-tight text-ink">
+                      <Text as="span" weight="semibold" className="flex items-center gap-2">
                         {isSelectedSignedIn ? CHECK_CIRCLE_ICON : null}
                         {isSelectedSignedIn
                           ? isSelectedBrowserSignedIn
                             ? `Signed in with ${selectedEngine.display_name}`
                             : `Configured for ${selectedEngine.display_name}`
                           : `Sign in with ${selectedEngine.display_name}`}
-                      </span>
+                      </Text>
                       {isSelectedSignedIn ? (
                         <Badge tone="ok">
                           {isSelectedBrowserSignedIn ? 'Signed in' : 'Configured'}
@@ -644,13 +646,16 @@ export default function EnginesStep() {
                       ) : isLoginInProgress && activeLogin ? (
                         <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
                           {isAgyCountdownActive && agySecondsLeft !== null ? (
-                            <span
-                              className={`inline-flex items-center whitespace-nowrap text-xs font-semibold tabular-nums ${
-                                agySecondsLeft <= 15 ? 'text-warn' : 'text-info'
-                              }`}
+                            <Text
+                              as="span"
+                              size="xs"
+                              weight="semibold"
+                              tone={agySecondsLeft <= 15 ? 'warn' : 'info'}
+                              tabular
+                              className="inline-flex items-center whitespace-nowrap"
                             >
                               Expires in {formatCountdown(agySecondsLeft)}
-                            </span>
+                            </Text>
                           ) : null}
                           <Button
                             variant="secondary"
@@ -666,11 +671,11 @@ export default function EnginesStep() {
 
                     {isSelectedSignedIn ? (
                       <>
-                        <p className="m-0 text-sm leading-normal text-ink-muted">
+                        <Text tone="muted">
                           {isSelectedBrowserSignedIn
                             ? `Browser sign-in completed for ${selectedEngine.display_name}. Your credentials are saved securely.`
                             : `Credentials are saved securely for ${selectedEngine.display_name}.`}
-                        </p>
+                        </Text>
                         <div className="flex flex-wrap items-center gap-2.5">
                           <Button
                             variant="secondary"
@@ -698,14 +703,14 @@ export default function EnginesStep() {
                             title={expired ? 'Sign-in link expired' : 'Sign-in could not be completed'}
                           >
                             <div className="flex flex-col gap-2">
-                              <p className="m-0 text-sm leading-normal text-ink-muted">
+                              <Text tone="muted">
                                 {expired
                                   ? selectedEngine.id === 'agy'
                                     ? 'Antigravity sign-in links expire after 60 seconds. Start a fresh sign-in link to continue.'
                                     : 'This sign-in session expired before it was completed. Start a fresh sign-in link to continue.'
                                   : activeLogin.error ||
                                     'The sign-in process ended unexpectedly. Please try again.'}
-                              </p>
+                              </Text>
                               <div className="flex flex-wrap items-center gap-2.5">
                                 <Button
                                   variant="primary"
@@ -759,13 +764,13 @@ export default function EnginesStep() {
                                 {openedAuthPage ? (
                                   <Icon name="check" size={14} strokeWidth={2} />
                                 ) : (
-                                  <span className="text-xs font-bold tabular-nums">1</span>
+                                  <Text as="span" size="xs" weight="bold" tone="accent" tabular>1</Text>
                                 )}
                               </IconBadge>
                               <div className="flex min-w-0 flex-1 flex-col gap-2">
-                                <p className="m-0 text-sm leading-normal text-ink-muted">
+                                <Text tone="muted">
                                   Open the sign-in page and approve access in the new tab.
-                                </p>
+                                </Text>
                                 <div className="flex flex-wrap items-center gap-2.5">
                                   <Button
                                     size="sm"
@@ -794,14 +799,14 @@ export default function EnginesStep() {
                               tone={openedAuthPage || !activeLogin.auth_url ? 'accent' : 'neutral'}
                               aria-hidden="true"
                             >
-                              <span className="text-xs font-bold tabular-nums">
+                              <Text as="span" size="xs" weight="bold" tone={openedAuthPage || !activeLogin.auth_url ? 'accent' : 'muted'} tabular>
                                 {activeLogin.auth_url ? '2' : '1'}
-                              </span>
+                              </Text>
                             </IconBadge>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
-                              <p className="m-0 text-sm leading-normal text-ink-muted">
+                              <Text tone="muted">
                                 Copy the authorization code shown after signing in and paste it here:
-                              </p>
+                              </Text>
                               <form
                                 className="flex flex-col gap-3"
                                 onSubmit={(e) => void handleSubmitLoginCode(e, activeLogin.id)}
@@ -845,13 +850,13 @@ export default function EnginesStep() {
                               {copiedDeviceStep ? (
                                 <Icon name="check" size={14} strokeWidth={2} />
                               ) : (
-                                <span className="text-xs font-bold tabular-nums">1</span>
+                                <Text as="span" size="xs" weight="bold" tone="accent" tabular>1</Text>
                               )}
                             </IconBadge>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
-                              <p className="m-0 text-sm leading-normal text-ink-muted">
+                              <Text tone="muted">
                                 Copy this one-time code:
-                              </p>
+                              </Text>
                               <Card variant="recessed" className="flex-row flex-wrap items-center justify-between">
                                 <span className="font-mono text-xl font-bold tracking-widest text-ink">
                                   {deviceCode}
@@ -877,12 +882,12 @@ export default function EnginesStep() {
                               tone={copiedDeviceStep ? 'accent' : 'neutral'}
                               aria-hidden="true"
                             >
-                              <span className="text-xs font-bold tabular-nums">2</span>
+                              <Text as="span" size="xs" weight="bold" tone={copiedDeviceStep ? 'accent' : 'muted'} tabular>2</Text>
                             </IconBadge>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
-                              <p className="m-0 text-sm leading-normal text-ink-muted">
+                              <Text tone="muted">
                                 Open the sign-in page and enter the code above.
-                              </p>
+                              </Text>
                               {activeLogin.auth_url ? (
                                 <div className="flex flex-wrap items-center gap-2.5">
                                   <Button
@@ -918,12 +923,12 @@ export default function EnginesStep() {
                         <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
                           <li className="flex min-w-0 items-start gap-2.5 sm:gap-3">
                             <IconBadge size="sm" tone="accent" aria-hidden="true">
-                              <span className="text-xs font-bold tabular-nums">1</span>
+                              <Text as="span" size="xs" weight="bold" tone="accent" tabular>1</Text>
                             </IconBadge>
                             <div className="flex min-w-0 flex-1 flex-col gap-2">
-                              <p className="m-0 text-sm leading-normal text-ink-muted">
+                              <Text tone="muted">
                                 Open the sign-in page and approve access in the new tab.
-                              </p>
+                              </Text>
                               {activeLogin.auth_url ? (
                                 <div className="flex flex-wrap items-center gap-2.5">
                                   <Button
@@ -958,10 +963,10 @@ export default function EnginesStep() {
                       )
                     ) : (
                       <>
-                        <p className="m-0 text-sm leading-normal text-ink-muted">
+                        <Text tone="muted">
                           Sign in directly in your browser. Your credentials are saved securely and
                           never shown again.
-                        </p>
+                        </Text>
                         <div className="flex flex-wrap items-center gap-2.5">
                           <Button
                             variant="primary"
@@ -993,9 +998,9 @@ export default function EnginesStep() {
                               <Field.Label htmlFor={`secret-${selectedEngine.id}-${key}`}>
                                 {label}
                               </Field.Label>
-                              <span className="text-xs text-ink-muted">
+                              <Text as="span" size="xs" tone="muted">
                                 Saved securely
-                              </span>
+                              </Text>
                             </div>
                             <PasswordField.Root>
                               <PasswordField.Group>

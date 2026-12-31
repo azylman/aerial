@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, Combobox, Field, Icon, IconBadge, Link } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Combobox, Field, Heading, Icon, IconBadge, Link, Text } from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { BootstrapRequest, GitHubInstallationsResponse } from '../api/schemas';
@@ -16,8 +16,6 @@ const CONNECTED_CHECK_ICON = (
 const MINI_CHECK_ICON = <Icon name="check" size={15} strokeWidth={1.75} />;
 
 const CARD_SHELL_CLASS = 'w-full';
-const HERO_TITLE_CLASS =
-  "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 const STEP_SECTION_CLASS =
   'flex flex-col gap-2.5 border-t border-border first:border-t-0 first:pt-0';
 
@@ -162,12 +160,12 @@ export default function RepoStep() {
             <IconBadge size="md" tone="ok" className="mx-auto mb-4 flex" aria-hidden="true">
               {GITHUB_HERO_ICON}
             </IconBadge>
-            <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
+            <Heading level={1} id="step-repo-heading" className="mb-3">
               Connect GitHub
-            </h1>
-            <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
+            </Heading>
+            <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
               Your private GitHub repository is already connected and syncing automatically.
-            </p>
+            </Text>
           </div>
 
           <Banner
@@ -177,13 +175,13 @@ export default function RepoStep() {
             title="GitHub Repository Connected"
           >
             {status?.mode_info?.config_repo_url ? (
-              <span className="break-all font-mono text-sm text-ink">
+              <Text as="span" mono className="break-all">
                 {status.mode_info.config_repo_url}
-              </span>
+              </Text>
             ) : (
-              <span className="m-0 text-sm text-ink-muted">
+              <Text as="span" tone="muted">
                 Automatic sync is active.
-              </span>
+              </Text>
             )}
           </Banner>
 
@@ -314,16 +312,16 @@ export default function RepoStep() {
           <IconBadge size="md" tone="accent" className="mx-auto mb-4 flex" aria-hidden="true">
             {GITHUB_HERO_ICON}
           </IconBadge>
-          <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
+          <Heading level={1} id="step-repo-heading" className="mb-3">
             Connect GitHub
-          </h1>
-          <p className="mx-auto my-0 max-w-[480px] text-base text-ink-muted">
+          </Heading>
+          <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
             Create a private repository from{' '}
             <Link href="https://github.com/azylman/aerial-config-example" external>
               azylman/aerial-config-example
             </Link>
             , connect a GitHub App, and select your repository.
-          </p>
+          </Text>
         </div>
 
         {pendingManifest ? (
@@ -340,24 +338,24 @@ export default function RepoStep() {
         <form className="flex flex-col gap-3.5" onSubmit={(e) => void handleBootstrap(e)}>
           {reposReady ? (
             <Banner tone="ok" role="status" icon={MINI_CHECK_ICON}>
-              <span className="font-semibold text-ok">Private repository ready</span>
+              <Text as="span" weight="semibold" tone="ok">Private repository ready</Text>
             </Banner>
           ) : (
             <div className={`${STEP_SECTION_CLASS} py-4`}>
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <IconBadge size="sm" tone="accent" aria-hidden="true">
-                    <span className="text-xs font-bold tabular-nums">1</span>
+                    <Text as="span" size="xs" weight="bold" tone="accent" tabular>1</Text>
                   </IconBadge>
-                  <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
+                  <Heading level={2} size="md">
                     Create your private repository
-                  </h2>
+                  </Heading>
                 </div>
               </div>
-              <p className="m-0 text-sm leading-normal text-ink-muted">
+              <Text tone="muted">
                 Your assistant&apos;s settings, persona, and schedules live here. Already have one?
                 Skip to step 2.
-              </p>
+              </Text>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="secondary"
@@ -402,7 +400,7 @@ export default function RepoStep() {
                   }
                 : {})}
             >
-              <span className="font-semibold text-ok">GitHub App connected</span>
+              <Text as="span" weight="semibold" tone="ok">GitHub App connected</Text>
             </Banner>
           ) : (
             <div
@@ -411,18 +409,18 @@ export default function RepoStep() {
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <IconBadge size="sm" tone={appConfigured ? 'ok' : 'accent'} aria-hidden="true">
-                    <span className="text-xs font-bold tabular-nums">2</span>
+                    <Text as="span" size="xs" weight="bold" tone={appConfigured ? 'ok' : 'accent'} tabular>2</Text>
                   </IconBadge>
-                  <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
+                  <Heading level={2} size="md">
                     {appConfigured ? 'Install GitHub App on your repo' : 'Connect GitHub App'}
-                  </h2>
+                  </Heading>
                 </div>
               </div>
-              <p className="m-0 text-sm leading-normal text-ink-muted">
+              <Text tone="muted">
                 {appConfigured
                   ? 'Choose "Only select repositories" and pick your private repository.'
                   : 'Grants scoped access only to your private repository.'}
-              </p>
+              </Text>
               <div className="flex flex-wrap items-center gap-2">
                 {appConfigured && installationsData?.install_url ? (
                   <Button
@@ -477,12 +475,12 @@ export default function RepoStep() {
                     {bootstrapState.kind === 'done' ? (
                       MINI_CHECK_ICON
                     ) : (
-                      <span className="text-xs font-bold tabular-nums">3</span>
+                      <Text as="span" size="xs" weight="bold" tone="accent" tabular>3</Text>
                     )}
                   </IconBadge>
-                  <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
+                  <Heading level={2} size="md">
                     Select your repository
-                  </h2>
+                  </Heading>
                   {bootstrapState.kind === 'done' ? (
                     <Badge tone="ok">
                       Connected
@@ -502,9 +500,9 @@ export default function RepoStep() {
               </div>
 
               {loadingInstallations ? (
-                <p className="m-0 text-sm text-ink-muted" role="status">
+                <Text tone="muted" role="status">
                   Loading GitHub repositories…
-                </p>
+                </Text>
               ) : null}
 
               {reposReady && installationsData ? (
@@ -581,17 +579,17 @@ export default function RepoStep() {
                     autoComplete="off"
                   />
                   {manualUrlOpen && !appConfigured ? (
-                    <p className="m-0 text-sm text-ink-muted">
+                    <Text tone="muted">
                       Requires connecting a GitHub App in Step 2 to authenticate.
-                    </p>
+                    </Text>
                   ) : null}
                 </Field.Root>
               )}
 
               {bootstrapState.kind === 'running' ? (
-                <div className="mt-2 text-sm text-ink-muted" role="status">
+                <Text tone="muted" role="status" className="mt-2">
                   Connecting your repository and saving initial settings…
-                </div>
+                </Text>
               ) : bootstrapState.kind === 'done' ? (
                 <div className="mt-2 flex flex-col gap-2" role="status">
                   <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -605,9 +603,9 @@ export default function RepoStep() {
                       </li>
                     ))}
                   </ul>
-                  <p className="m-0 text-sm text-ink-muted">
+                  <Text tone="muted">
                     Moving to AI Engines…
-                  </p>
+                  </Text>
                 </div>
               ) : null}
             </div>
@@ -616,16 +614,16 @@ export default function RepoStep() {
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <IconBadge size="sm" tone="neutral" aria-hidden="true">
-                    <span className="text-xs font-bold tabular-nums">3</span>
+                    <Text as="span" size="xs" weight="bold" tone="muted" tabular>3</Text>
                   </IconBadge>
-                  <h2 className="m-0 text-base font-semibold tracking-tight text-ink">
+                  <Heading level={2} size="md">
                     Select your repository
-                  </h2>
+                  </Heading>
                 </div>
                 {loadingInstallations ? (
-                  <span className="m-0 text-sm text-ink-muted" role="status">
+                  <Text as="span" tone="muted" role="status">
                     Loading…
-                  </span>
+                  </Text>
                 ) : (
                   <Button
                     variant="ghost"
