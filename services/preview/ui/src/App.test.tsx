@@ -24,7 +24,7 @@ describe('App routing and theme toggle', () => {
   it('renders IndexView on /preview/ and syncs theme toggle to cookie, localStorage, and DOM', async () => {
     const meta = document.createElement('meta');
     meta.name = 'theme-color';
-    meta.content = '#171324';
+    meta.content = '#181825';
     document.head.appendChild(meta);
 
     vi.stubGlobal(

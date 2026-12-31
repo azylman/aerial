@@ -4,19 +4,19 @@ import { lintHtml } from './html-ast';
 
 describe('lintHtml', () => {
   it('passes canonical theme-color, 1-line FOUC style, scripts, comments, and canonical SVG favicons', () => {
-    const validSvg = encodeURIComponent('<svg><rect fill="#171324" stroke="#c5a3ff"/></svg>');
+    const validSvg = encodeURIComponent('<svg><rect fill="#181825" stroke="#cba6f7"/></svg>');
     const b64Svg = Buffer.from('<svg><rect fill="#eff1f5"/></svg>').toString('base64');
     const html = [
       '<!doctype html>',
       '<html><head>',
-      '<meta name="theme-color" content="#171324">',
+      '<meta name="theme-color" content="#181825">',
       '<meta name="theme-color" content="#eff1f5">',
       '<meta name="theme-color" content="#EFF1F5">',
       '<meta name="description" content="Aerial">',
       `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${validSvg}">`,
       `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,${b64Svg}">`,
       '<link rel="icon" href="./favicon.svg">',
-      '<style>:root { color-scheme: dark; background: #171324; } :root[data-theme="light"] { color-scheme: light; background: #eff1f5; }</style>',
+      '<style>:root { color-scheme: dark; background: #181825; } :root[data-theme="light"] { color-scheme: light; background: #eff1f5; }</style>',
       '<script>const x = "<link href=https://fonts.googleapis.com><style>body{color:red}</style>";</script>',
       '<!-- <link href="https://fonts.gstatic.com/x"> <meta name="theme-color" content="#211c30"> -->',
       '</head><body class="min-h-screen"><div id="root"></div></body></html>',
@@ -26,7 +26,7 @@ describe('lintHtml', () => {
 
   it('allows single dark-only canonical 1-line FOUC style rule', () => {
     const html =
-      '<!doctype html><html><head><style>:root { color-scheme: dark; background: #171324; }</style></head><body></body></html>\n';
+      '<!doctype html><html><head><style>:root { color-scheme: dark; background: #181825; }</style></head><body></body></html>\n';
     expect(lintHtml('app/index.html', html)).toEqual([]);
   });
 
@@ -42,7 +42,7 @@ describe('lintHtml', () => {
       '<meta content=purple name=theme-color>',
       '<meta name="theme-color">',
       '<style>body { color: red; }</style>',
-      '<style>\n:root { color-scheme: dark; background: #171324; }\n</style>',
+      '<style>\n:root { color-scheme: dark; background: #181825; }\n</style>',
       '<link rel="icon" href="data:image/svg+xml,%E0%A4%A#123456">',
       '</head><body class="min-h-screen ae-ambient-backdrop"></body></html>',
     ].join('\n');
@@ -58,7 +58,7 @@ describe('lintHtml', () => {
   });
 
   it('handles unquoted/boolean attributes, stray < characters, and multiline tags cleanly', () => {
-    const html = '<!doctype html><html><head><meta disabled name\n =\n \'description\' content = ok><meta name="theme-color" content="#171324" /></head><body class=""> < 3</body></html>';
+    const html = '<!doctype html><html><head><meta disabled name\n =\n \'description\' content = ok><meta name="theme-color" content="#181825" /></head><body class=""> < 3</body></html>';
     expect(lintHtml('app/index.html', html)).toEqual([]);
     expect(lintHtml('app/index.html', '<!-- unclosed')).toEqual([]);
     expect(lintHtml('app/index.html', '<script>var x = 1')).toEqual([]);

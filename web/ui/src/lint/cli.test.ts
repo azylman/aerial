@@ -56,12 +56,12 @@ describe('runLint', () => {
     mkdirSync(join(root, 'deploy/examples'), { recursive: true });
 
     writeFileSync(join(root, '.aerial-ui-lint.json'), JSON.stringify({ tokenDirs: ['app/src/tokens'] }));
-    writeFileSync(join(root, 'app/src/tokens/tokens.css'), ':root { --ae-canvas: #171324; }\n');
+    writeFileSync(join(root, 'app/src/tokens/tokens.css'), ':root { --ae-canvas: #181825; }\n');
     writeFileSync(join(root, 'app/src/index.css'), '@import "tailwindcss";\n.a { color: var(--ae-ink); }\n');
-    writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head><meta name="theme-color" content="#171324"></head><body></body></html>\n');
+    writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head><meta name="theme-color" content="#181825"></head><body></body></html>\n');
     writeFileSync(join(root, 'app/src/App.tsx'), 'export const App = () => <div className="bg-surface text-ink" />;\n');
     writeFileSync(join(root, 'app/src/App.test.tsx'), 'export const t = <div className="bg-[#ff0000]" />;\n');
-    writeFileSync(join(root, 'app/dist/app.css'), ':root{--ae-canvas:#171324}.btn{color:var(--ae-ink)}\n');
+    writeFileSync(join(root, 'app/dist/app.css'), ':root{--ae-canvas:#181825}.btn{color:var(--ae-ink)}\n');
     writeFileSync(join(root, 'coverage/index.html'), '<html><head><style>body{color:red}</style></head></html>\n');
     writeFileSync(join(root, 'node_modules/pkg/bad.tsx'), 'export const Bad = () => <div className="bg-[#ff0000]" />;\n');
     writeFileSync(join(root, 'deploy/examples/bad.tsx'), 'export const x = <div className="bg-[#ff0000]" />;\n');
@@ -149,7 +149,7 @@ describe('runLint', () => {
     const root = makeRepo();
     mkdirSync(join(root, 'app/src/lint'), { recursive: true });
     mkdirSync(join(root, 'app/src/features/vendor'), { recursive: true });
-    writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head><meta name="theme-color" content="#171324"></head><body></body></html>\n');
+    writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head><meta name="theme-color" content="#181825"></head><body></body></html>\n');
     writeFileSync(join(root, 'app/src/index.css'), '@import "tailwindcss";\n');
     writeFileSync(join(root, 'app/src/lint/Panel.tsx'), 'export const P = () => <div className="bg-[#ff0000]" />;\n');
     writeFileSync(join(root, 'app/src/features/vendor/Card.tsx'), 'export const C = () => <div className="bg-[#123456]" />;\n');
@@ -173,9 +173,9 @@ describe('runLint', () => {
         canonicalThemeHexFiles: ['src/theme.ts'],
       }),
     );
-    writeFileSync(join(root, 'index.html'), '<!doctype html><html><head><meta name="theme-color" content="#171324"></head><body></body></html>\n');
+    writeFileSync(join(root, 'index.html'), '<!doctype html><html><head><meta name="theme-color" content="#181825"></head><body></body></html>\n');
     writeFileSync(join(root, 'src/styles.css'), '@import "tailwindcss";\n');
-    writeFileSync(join(root, 'src/theme.ts'), 'export const C = "#171324";\n');
+    writeFileSync(join(root, 'src/theme.ts'), 'export const C = "#181825";\n');
     writeFileSync(join(root, 'src/types.d.ts'), 'export type X = "#ff0000";\n');
     writeFileSync(join(root, 'src/App.stories.tsx'), 'export const S = "#ff0000";\n');
     writeFileSync(join(root, 'src/lint/go_ast_guard.go'), '// marker\n');
