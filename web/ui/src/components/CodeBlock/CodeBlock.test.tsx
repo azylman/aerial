@@ -156,4 +156,29 @@ describe('CodeBlock', () => {
     });
     expect(writeText).toHaveBeenCalledWith('override text');
   });
+
+  it('forwards copyFailedLabel and copyTestId to the CopyButton', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+      writable: true,
+    });
+
+    render(
+      <CodeBlock
+        code="echo nope"
+        copyLabel="Copy"
+        copyFailedLabel="Copy failed manually"
+        copyTestId="custom-copy-btn"
+      />,
+    );
+
+    const copyBtn = screen.getByTestId('custom-copy-btn');
+    await act(async () => {
+      fireEvent.click(copyBtn);
+      await Promise.resolve();
+    });
+    expect(copyBtn.textContent).toBe('Copy failed manually');
+  });
 });

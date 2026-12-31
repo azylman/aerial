@@ -1,6 +1,18 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import aerialTileSvg from '@aerial-theme/aerial-tile.svg';
-import { Badge, Button, cn, IconButton, Kbd, ThemeToggle, Toggle, ToggleGroup } from '@aerial/ui';
+import {
+  AppHeader,
+  Badge,
+  Button,
+  cn,
+  Icon,
+  IconButton,
+  Kbd,
+  Link,
+  ThemeToggle,
+  Toggle,
+  ToggleGroup,
+} from '@aerial/ui';
 import '@aerial-theme/aerial-theme.js';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
@@ -343,278 +355,238 @@ export function App() {
 
   return (
     <div className="flex min-h-screen flex-col" data-testid="site-shell">
-      <a
+      <Link
+        variant="skip"
         href="#main-content"
-        className="fixed -top-full left-3 z-[1000] rounded-md border-2 border-accent bg-surface px-4 py-2 text-sm font-bold text-ink no-underline shadow-md focus-visible:top-3 focus-visible:no-underline"
         onClick={handleSkipToMain}
       >
         Skip to main content
-      </a>
+      </Link>
       {/* Top Navigation Bar */}
-      <header
+      <AppHeader
         ref={headerRef}
-        className="sticky top-0 z-[100] border-b border-border bg-canvas shadow-sm sm:bg-surface sm:backdrop-blur-md"
+        variant="bar"
+        sticky
+        maxWidth="full"
         role="banner"
       >
-        <div className="mx-auto flex w-full max-w-[1600px] flex-nowrap items-center justify-between gap-1.5 px-2 py-2 sm:gap-4 sm:px-5 sm:py-[0.65rem] max-[380px]:gap-[0.3rem]">
-          <a
-            href="#/"
-            className="flex shrink-0 items-center gap-1.5 text-base font-bold tracking-wide text-ink no-underline visited:text-ink hover:text-ink hover:no-underline focus-visible:text-ink focus-visible:no-underline sm:gap-2"
-            aria-label="Aerial Home"
-            onClick={() => handleLandingNavClick()}
-          >
-            <span className="inline-flex size-[1.625rem] shrink-0 items-center justify-center rounded-lg sm:size-8" aria-hidden="true">
-              <img
-                className="block size-[1.625rem] sm:size-8"
-                src={aerialTileSvg}
-                alt=""
-                width={32}
-                height={32}
-                aria-hidden="true"
-              />
-            </span>
-            <span className="hidden font-mono font-bold min-[440px]:inline">AERIAL</span>
-            <Badge tone="neutral" size="sm" className="hidden sm:inline-flex">
-              v2.0
-            </Badge>
-          </a>
-
-          <nav className="flex min-w-0 items-center gap-1" aria-label="Main Navigation">
-            <a
+        <div className="-mx-4 flex w-[calc(100%+2rem)] flex-col sm:-mx-5 sm:w-[calc(100%+2.5rem)]">
+          <div className="mx-auto flex w-full max-w-[1600px] flex-nowrap items-center justify-between gap-1.5 px-2 py-2 sm:gap-4 sm:px-5 sm:py-[0.65rem] max-[380px]:gap-[0.3rem]">
+            <Link
+              variant="subtle"
               href="#/"
-              className={cn(
-                'inline-flex items-center whitespace-nowrap rounded-md border-b-2 px-1.5 py-[0.3rem] text-sm font-semibold no-underline transition-[color,background-color,border-color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem]',
-                route.view === 'landing'
-                  ? 'active border-current bg-surface-elevated text-accent'
-                  : 'border-transparent text-ink-muted',
-              )}
-              aria-current={route.view === 'landing' ? 'page' : undefined}
+              className="flex shrink-0 items-center gap-1.5 sm:gap-2"
+              aria-label="Aerial Home"
               onClick={() => handleLandingNavClick()}
             >
-              Overview
-            </a>
-            <a
-              href="#/docs"
-              className={cn(
-                'inline-flex items-center whitespace-nowrap rounded-md border-b-2 px-1.5 py-[0.3rem] text-sm font-semibold no-underline transition-[color,background-color,border-color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem]',
-                route.view === 'docs'
-                  ? 'active border-current bg-surface-elevated text-accent'
-                  : 'border-transparent text-ink-muted',
-              )}
-              aria-current={route.view === 'docs' ? 'page' : undefined}
-              data-testid="nav-link-handbook"
-            >
-              Docs
-            </a>
-            <a
-              href="#/changelog"
-              className={cn(
-                'inline-flex items-center whitespace-nowrap rounded-md border-b-2 px-1.5 py-[0.3rem] text-sm font-semibold no-underline transition-[color,background-color,border-color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem]',
-                route.view === 'changelog'
-                  ? 'active border-current bg-surface-elevated text-accent'
-                  : 'border-transparent text-ink-muted',
-              )}
-              aria-current={route.view === 'changelog' ? 'page' : undefined}
-              data-testid="nav-link-changelog"
-            >
-              Changelog
-            </a>
-          </nav>
+              <span className="inline-flex size-[1.625rem] shrink-0 items-center justify-center rounded-lg sm:size-8" aria-hidden="true">
+                <img
+                  className="block size-[1.625rem] sm:size-8"
+                  src={aerialTileSvg}
+                  alt=""
+                  width={32}
+                  height={32}
+                  aria-hidden="true"
+                />
+              </span>
+              <span className="hidden font-mono text-base font-bold text-ink min-[440px]:inline">AERIAL</span>
+              <Badge tone="neutral" size="sm" className="hidden sm:inline-flex">
+                v2.0
+              </Badge>
+            </Link>
 
-          <div className="flex shrink-0 items-center gap-1.5 max-[380px]:gap-1 sm:gap-2">
-            <IconButton
-              variant="secondary"
-              size="sm"
-              className="sm:hidden"
-              onClick={() => setIsSearchOpen(true)}
-              aria-label="Search docs"
-            >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+            <nav className="flex min-w-0 items-center gap-1" aria-label="Main Navigation">
+              <Link
+                variant="nav"
+                active={route.view === 'landing'}
+                href="#/"
+                className={cn('whitespace-nowrap', route.view === 'landing' && 'active')}
+                onClick={() => handleLandingNavClick()}
               >
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-            </IconButton>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="hidden sm:inline-flex sm:min-w-[12rem] sm:justify-start lg:min-w-[18rem]"
-              onClick={() => setIsSearchOpen(true)}
-              aria-label="Search docs"
-              data-testid="navbar-search-btn"
-            >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+                Overview
+              </Link>
+              <Link
+                variant="nav"
+                active={route.view === 'docs'}
+                href="#/docs"
+                className={cn('whitespace-nowrap', route.view === 'docs' && 'active')}
+                data-testid="nav-link-handbook"
               >
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <span>Search docs...</span>
-              <Kbd size="sm" className="ml-auto inline-flex" aria-hidden="true">
-                {isMac ? '⌘K' : 'Ctrl K'}
-              </Kbd>
-            </Button>
-            <IconButton
-              variant="secondary"
-              size="sm"
-              className="sm:hidden"
-              nativeButton={false}
-              role="link"
-              aria-label="GitHub Repository"
-              render={
-                <a
-                  href="https://github.com/azylman/aerial"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                />
-              }
-            >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
+                Docs
+              </Link>
+              <Link
+                variant="nav"
+                active={route.view === 'changelog'}
+                href="#/changelog"
+                className={cn('whitespace-nowrap', route.view === 'changelog' && 'active')}
+                data-testid="nav-link-changelog"
               >
-                <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
-              </svg>
-            </IconButton>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="hidden sm:inline-flex"
-              nativeButton={false}
-              role="link"
-              render={
-                <a
-                  href="https://github.com/azylman/aerial"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="GitHub Repository"
-                />
-              }
-            >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
+                Changelog
+              </Link>
+            </nav>
+
+            <div className="flex shrink-0 items-center gap-1.5 max-[380px]:gap-1 sm:gap-2">
+              <IconButton
+                variant="secondary"
+                size="sm"
+                className="sm:hidden"
+                onClick={() => setIsSearchOpen(true)}
+                aria-label="Search docs"
               >
-                <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
-              </svg>
-              <span>GitHub</span>
-            </Button>
-            <ThemeToggle variant="icon" size="sm" />
+                <Icon name="search" size={15} />
+              </IconButton>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="hidden sm:inline-flex sm:min-w-[12rem] sm:justify-start lg:min-w-[18rem]"
+                onClick={() => setIsSearchOpen(true)}
+                aria-label="Search docs"
+                data-testid="navbar-search-btn"
+              >
+                <Icon name="search" size={15} />
+                <span>Search docs...</span>
+                <Kbd size="sm" className="ml-auto inline-flex" aria-hidden="true">
+                  {isMac ? '⌘K' : 'Ctrl K'}
+                </Kbd>
+              </Button>
+              <IconButton
+                variant="secondary"
+                size="sm"
+                className="sm:hidden"
+                nativeButton={false}
+                role="link"
+                aria-label="GitHub Repository"
+                render={
+                  <a
+                    href="https://github.com/azylman/aerial"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  />
+                }
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
+                </svg>
+              </IconButton>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="hidden sm:inline-flex"
+                nativeButton={false}
+                role="link"
+                render={
+                  <a
+                    href="https://github.com/azylman/aerial"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="GitHub Repository"
+                  />
+                }
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
+                </svg>
+                <span>GitHub</span>
+              </Button>
+              <ThemeToggle variant="icon" size="sm" />
+            </div>
           </div>
-        </div>
 
-        {/* Contextual Sub-Bar */}
-        <div className="border-t border-border">
-          <div
-            ref={subbarRef}
-            className="mx-auto w-full max-w-[1600px] overflow-x-auto px-3 py-1 [scrollbar-width:none] sm:px-5 sm:py-[0.35rem] [&::-webkit-scrollbar]:hidden"
-          >
-            {route.view === 'landing' ? (
-              <nav className="flex min-w-max items-center gap-1" aria-label="Overview sections">
-                {LANDING_SUBBAR_LINKS.map((item) => {
-                  const isIntro = item.id === 'intro';
-                  const isActive = isIntro
-                    ? !activeSection || activeSection === 'intro'
-                    : activeSection === item.id;
-                  return (
-                    <a
+          {/* Contextual Sub-Bar */}
+          <div className="border-t border-border">
+            <div
+              ref={subbarRef}
+              className="mx-auto w-full max-w-[1600px] overflow-x-auto px-3 py-1 [scrollbar-width:none] sm:px-5 sm:py-[0.35rem] [&::-webkit-scrollbar]:hidden"
+            >
+              {route.view === 'landing' ? (
+                <nav className="flex min-w-max items-center gap-1" aria-label="Overview sections">
+                  {LANDING_SUBBAR_LINKS.map((item) => {
+                    const isIntro = item.id === 'intro';
+                    const isActive = isIntro
+                      ? !activeSection || activeSection === 'intro'
+                      : activeSection === item.id;
+                    return (
+                      <Link
+                        key={item.id}
+                        variant="nav"
+                        active={isActive}
+                        href={isIntro ? '#/' : `#${item.id}`}
+                        className={cn('subbar-tab whitespace-nowrap', isActive && 'active')}
+                        aria-current={isActive ? 'location' : undefined}
+                        data-testid={item.testId}
+                        onClick={() => handleLandingNavClick(isIntro ? undefined : item.id)}
+                      >
+                        {item.label}
+                      </Link>
+                    );
+                  })}
+                </nav>
+              ) : route.view === 'changelog' ? (
+                <ToggleGroup
+                  variant="segmented"
+                  size="sm"
+                  value={[changelogFilter]}
+                  onValueChange={(values) => {
+                    const next = values[0] as ChangelogFilter | undefined;
+                    if (next) {
+                      setChangelogFilter(next);
+                    }
+                  }}
+                  aria-label="Changelog filters"
+                  className="min-w-max"
+                >
+                  {(
+                    [
+                      { id: 'all', label: 'All Updates' },
+                      { id: 'day', label: 'Daily (Last 7d)' },
+                      { id: 'week', label: 'Weekly Rollups' },
+                    ] as const
+                  ).map((item) => (
+                    <Toggle
                       key={item.id}
-                      href={isIntro ? '#/' : `#${item.id}`}
-                      className={cn(
-                        'subbar-tab inline-flex items-center whitespace-nowrap rounded-md border-b-2 px-[0.6rem] py-[0.3rem] text-sm font-semibold no-underline transition-[color,background-color,border-color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
-                        isActive
-                          ? 'active border-current bg-surface-elevated text-accent'
-                          : 'border-transparent text-ink-muted',
-                      )}
-                      aria-current={isActive ? 'location' : undefined}
-                      data-testid={item.testId}
-                      onClick={() => handleLandingNavClick(isIntro ? undefined : item.id)}
+                      value={item.id}
+                      data-testid={`subbar-changelog-${item.id}`}
+                      className="subbar-tab"
                     >
                       {item.label}
-                    </a>
-                  );
-                })}
-              </nav>
-            ) : route.view === 'changelog' ? (
-              <ToggleGroup
-                variant="segmented"
-                size="sm"
-                value={[changelogFilter]}
-                onValueChange={(values) => {
-                  const next = values[0] as ChangelogFilter | undefined;
-                  if (next) {
-                    setChangelogFilter(next);
-                  }
-                }}
-                aria-label="Changelog filters"
-                className="min-w-max"
-              >
-                {(
-                  [
-                    { id: 'all', label: 'All Updates' },
-                    { id: 'day', label: 'Daily (Last 7d)' },
-                    { id: 'week', label: 'Weekly Rollups' },
-                  ] as const
-                ).map((item) => (
-                  <Toggle
-                    key={item.id}
-                    value={item.id}
-                    data-testid={`subbar-changelog-${item.id}`}
-                    className="subbar-tab"
-                  >
-                    {item.label}
-                  </Toggle>
-                ))}
-              </ToggleGroup>
-            ) : (
-              <nav className="flex min-w-max items-center gap-1" aria-label="Docs sections">
-                {HANDBOOK_CATEGORIES.map((cat) => {
-                  const isActive = cat.id === activeCategoryId;
-                  return (
-                    <a
-                      key={cat.id}
-                      href={`#/docs/${cat.id}/${cat.pages[0]!.id}`}
-                      className={cn(
-                        'subbar-tab inline-flex items-center whitespace-nowrap rounded-md border-b-2 px-[0.6rem] py-[0.3rem] text-sm font-semibold no-underline transition-[color,background-color,border-color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
-                        isActive
-                          ? 'active border-current bg-surface-elevated text-accent'
-                          : 'border-transparent text-ink-muted',
-                      )}
-                      aria-current={isActive ? 'page' : undefined}
-                      data-testid={`subbar-cat-${cat.id}`}
-                    >
-                      {cat.title}
-                    </a>
-                  );
-                })}
-              </nav>
-            )}
+                    </Toggle>
+                  ))}
+                </ToggleGroup>
+              ) : (
+                <nav className="flex min-w-max items-center gap-1" aria-label="Docs sections">
+                  {HANDBOOK_CATEGORIES.map((cat) => {
+                    const isActive = cat.id === activeCategoryId;
+                    return (
+                      <Link
+                        key={cat.id}
+                        variant="nav"
+                        active={isActive}
+                        href={`#/docs/${cat.id}/${cat.pages[0]!.id}`}
+                        className={cn('subbar-tab whitespace-nowrap', isActive && 'active')}
+                        data-testid={`subbar-cat-${cat.id}`}
+                      >
+                        {cat.title}
+                      </Link>
+                    );
+                  })}
+                </nav>
+              )}
+            </div>
           </div>
         </div>
-      </header>
+      </AppHeader>
 
       {/* Main Content Area */}
       <main
@@ -646,12 +618,18 @@ export function App() {
         <div className="mx-auto flex max-w-[1280px] flex-col items-center gap-3 text-sm text-ink-muted">
           <p>AERIAL // Self-Hosted Personal AI Agent in Discord — Apache-2.0</p>
           <div className="flex gap-6">
-            <a href="#/" onClick={() => handleLandingNavClick()}>Overview</a>
-            <a href="#/docs">Docs</a>
-            <a href="#/changelog">Changelog</a>
-            <a href="https://github.com/azylman/aerial" target="_blank" rel="noopener noreferrer">
+            <Link variant="subtle" href="#/" onClick={() => handleLandingNavClick()}>
+              Overview
+            </Link>
+            <Link variant="subtle" href="#/docs">
+              Docs
+            </Link>
+            <Link variant="subtle" href="#/changelog">
+              Changelog
+            </Link>
+            <Link variant="subtle" href="https://github.com/azylman/aerial" external>
               GitHub
-            </a>
+            </Link>
           </div>
         </div>
       </footer>

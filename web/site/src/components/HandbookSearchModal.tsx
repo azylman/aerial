@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Combobox, Dialog, EmptyState, Kbd, cn } from '@aerial/ui';
+import { Combobox, Dialog, EmptyState, Icon, Kbd, cn } from '@aerial/ui';
 import {
   type HandbookSearchDocument,
   type HandbookSearchHit,
@@ -104,21 +104,9 @@ export function HandbookSearchModal({
             }}
           >
             <div className="flex items-center gap-[0.65rem] border-b border-border bg-surface px-4 py-[0.85rem]">
-              <svg
-                className="shrink-0 text-ink-muted"
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
+              <span className="inline-flex shrink-0 text-ink-muted">
+                <Icon name="search" size={18} />
+              </span>
               <Combobox.Input
                 ref={inputRef}
                 autoFocus

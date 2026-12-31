@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Badge, Card, IconBadge, cn } from '@aerial/ui';
+import { Badge, Card, Icon, IconBadge, cn } from '@aerial/ui';
 
 export interface TechStackLayer {
   id: string;
@@ -56,52 +56,13 @@ export const TECH_STACK_LAYERS: readonly TechStackLayer[] = [
 ];
 
 const TECH_STACK_ICONS: Readonly<Record<string, ReactNode>> = {
-  'application-ui': (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polygon points="12 2 2 7 12 12 22 7 12 2" />
-      <polyline points="2 17 12 22 22 17" />
-      <polyline points="2 12 12 17 22 12" />
-    </svg>
-  ),
-  'cluster-delivery': (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="2" y="3" width="20" height="7" rx="2" />
-      <rect x="2" y="14" width="20" height="7" rx="2" />
-      <line x1="6" y1="6.5" x2="6.01" y2="6.5" />
-      <line x1="6" y1="17.5" x2="6.01" y2="17.5" />
-    </svg>
-  ),
-  'state-messaging': (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <ellipse cx="12" cy="5" rx="9" ry="3" />
-      <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
-      <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
-    </svg>
-  ),
-  'software-factory-ci': (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="16 18 22 12 16 6" />
-      <polyline points="8 6 2 12 8 18" />
-    </svg>
-  ),
-  'secrets-isolation': (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-    </svg>
-  ),
-  observability: (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-    </svg>
-  ),
-  'agent-tools': (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="2" y="4" width="20" height="16" rx="2" />
-      <line x1="2" y1="10" x2="22" y2="10" />
-      <line x1="6" y1="7" x2="6.01" y2="7" />
-      <line x1="10" y1="7" x2="10.01" y2="7" />
-    </svg>
-  ),
+  'application-ui': <Icon name="layers" size={18} />,
+  'cluster-delivery': <Icon name="server" size={18} />,
+  'state-messaging': <Icon name="database" size={18} />,
+  'software-factory-ci': <Icon name="code" size={18} />,
+  'secrets-isolation': <Icon name="shield" size={18} />,
+  observability: <Icon name="pulse" size={18} />,
+  'agent-tools': <Icon name="terminal" size={18} />,
 };
 
 export function TechStackSection() {

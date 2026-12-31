@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Card, IconBadge, InlineCode, Tabs } from '@aerial/ui';
+import { Badge, Card, Icon, IconBadge, InlineCode, Link, Tabs } from '@aerial/ui';
 
 export interface SkillEvalStage {
   id: string;
@@ -165,33 +165,10 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
 ];
 
 const SKILL_EVAL_ICONS: Readonly<Record<string, ReactNode>> = {
-  'sterile-sandbox': (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-      <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-      <line x1="12" y1="22.08" x2="12" y2="12" />
-    </svg>
-  ),
-  'chaos-grading': (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-    </svg>
-  ),
-  'targeted-revision': (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="18" cy="18" r="3" />
-      <circle cx="6" cy="6" r="3" />
-      <path d="M13 6h3a2 2 0 0 1 2 2v7" />
-      <line x1="6" y1="9" x2="6" y2="21" />
-    </svg>
-  ),
-  'pareto-promotion': (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <line x1="18" y1="20" x2="18" y2="10" />
-      <line x1="12" y1="20" x2="12" y2="4" />
-      <line x1="6" y1="20" x2="6" y2="14" />
-    </svg>
-  ),
+  'sterile-sandbox': <Icon name="package" size={20} />,
+  'chaos-grading': <Icon name="pulse" size={20} />,
+  'targeted-revision': <Icon name="git-branch" size={20} />,
+  'pareto-promotion': <Icon name="bar-chart" size={20} />,
 };
 
 export function SkillEvalSection() {
@@ -209,15 +186,13 @@ export function SkillEvalSection() {
         <p className="mb-8 max-w-[760px] text-base leading-relaxed text-ink-muted">
           Aerial ships eight engineering skills for coding, system design, frontend UI, MCP servers, docs, and
           operations. Built on{' '}
-          <a
+          <Link
             href="https://github.com/google-research/rrsi"
-            className="font-medium text-accent underline underline-offset-[3px] hover:opacity-85"
-            target="_blank"
-            rel="noopener noreferrer"
+            external
             data-testid="skill-eval-rrsi-link"
           >
             Google&apos;s RRSI process ↗
-          </a>
+          </Link>
           , each skill is refined through clean-room A/B trials and bounded edits that generalize across engines.
         </p>
       </div>
@@ -237,15 +212,13 @@ export function SkillEvalSection() {
             <div className="flex min-w-0 max-w-[38rem] flex-col gap-[0.35rem]">
               <span className="font-mono text-xs font-bold uppercase tracking-wider text-accent">
                 Built-in Skills · 31 Active Benchmark Suites in{' '}
-                <a
+                <Link
                   href="https://github.com/azylman/aerial-rrsi-domains"
-                  className="font-medium text-accent underline underline-offset-[3px] hover:opacity-85"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  external
                   data-testid="skill-eval-domains-link"
                 >
                   aerial-rrsi-domains ↗
-                </a>
+                </Link>
               </span>
               <p className="text-sm leading-normal text-ink-muted">
                 Every worker loads these skills on demand via progressive disclosure — inspect any{' '}
@@ -308,7 +281,7 @@ export function SkillEvalSection() {
                           {skill.categoryLabel}
                         </span>
                         <h3 className="text-base font-extrabold leading-tight text-ink">{skill.name}</h3>
-                        <code className="break-words font-mono text-xs text-ink-muted">{skill.id}</code>
+                        <InlineCode variant="plain" className="break-words">{skill.id}</InlineCode>
                       </div>
                       <Badge tone="accent" size="sm" className="shrink-0">
                         {skill.suites}
@@ -317,25 +290,21 @@ export function SkillEvalSection() {
 
                     <p className="text-sm leading-normal text-ink-muted">{skill.summary}</p>
 
-                    <div className="mt-auto flex flex-wrap items-center gap-4 border-t border-border pt-[0.35rem]">
-                      <a
+                    <div className="mt-auto flex flex-wrap items-center gap-4 border-t border-border pt-[0.35rem] font-mono text-xs">
+                      <Link
                         href={skill.skillUrl}
-                        className="font-mono text-xs font-semibold text-accent no-underline hover:underline hover:underline-offset-[3px]"
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        external
                         data-testid={`skill-doc-link-${skill.id}`}
                       >
                         Read SKILL.md ↗
-                      </a>
-                      <a
+                      </Link>
+                      <Link
                         href={skill.benchmarksUrl}
-                        className="font-mono text-xs font-semibold text-accent no-underline hover:underline hover:underline-offset-[3px]"
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        external
                         data-testid={`skill-bench-link-${skill.id}`}
                       >
                         Benchmark suites ↗
-                      </a>
+                      </Link>
                     </div>
                   </Card>
                 ))}
@@ -353,15 +322,13 @@ export function SkillEvalSection() {
           </span>
           <p className="text-sm leading-normal text-ink-muted">
             Aerial also ships a built-in{' '}
-            <a
+            <Link
               href="https://github.com/azylman/aerial/tree/main/rrsi"
-              className="font-medium text-accent underline underline-offset-[3px] hover:opacity-85"
-              target="_blank"
-              rel="noopener noreferrer"
+              external
               data-testid="skill-eval-harness-link"
             >
               RRSI harness ↗
-            </a>{' '}
+            </Link>{' '}
             so you can run this same sandboxed A/B loop to evolve your own custom skills against your own benchmark
             suites.
           </p>

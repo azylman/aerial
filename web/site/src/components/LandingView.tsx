@@ -1,5 +1,17 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Card, CopyButton, IconBadge, Toggle, ToggleGroup, cn } from '@aerial/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CopyButton,
+  Icon,
+  IconBadge,
+  InlineCode,
+  Link,
+  Toggle,
+  ToggleGroup,
+  cn,
+} from '@aerial/ui';
 import { FactoryStepper } from './FactoryStepper';
 import {
   ENGINEERING_SKILLS,
@@ -54,9 +66,9 @@ export const PILLAR_CARDS: readonly PillarCard[] = [
 ] as const;
 
 const PILLAR_ICONS: Readonly<Record<string, ReactNode>> = {
-  platform: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7" /><path d="M3.5 15.5c2 2.5 8.5 1.5 14-2s7.5-8.5 5.5-11" /></svg>,
-  factory: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>,
-  agent: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" x2="12" y1="19" y2="22" /></svg>,
+  platform: <Icon name="globe" size={18} />,
+  factory: <Icon name="bolt" size={18} />,
+  agent: <Icon name="mic" size={18} />,
 };
 
 export {
@@ -86,12 +98,6 @@ interface InstallPillProps {
   jumpHref?: string;
   jumpTestId?: string;
 }
-
-const CTA_PRIMARY_CLASS =
-  'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-6 py-3 font-bold text-canvas no-underline shadow-sm transition-[transform,opacity] duration-150 ease-out hover:-translate-y-px hover:text-canvas hover:no-underline hover:opacity-90 sm:w-auto';
-
-const CTA_SECONDARY_CLASS =
-  'inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface px-6 py-3 font-bold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline sm:w-auto';
 
 function InstallPill({
   pillTestId,
@@ -163,23 +169,25 @@ function InstallPill({
           <span className="install-pill-prompt shrink-0 select-none font-mono text-sm font-bold text-accent" aria-hidden="true">
             {activePlatform.prompt}
           </span>
-          <code
-            className="install-pill-code min-w-0 flex-1 whitespace-normal break-words text-left font-mono text-sm text-ink"
+          <InlineCode
+            variant="plain"
+            className="install-pill-code min-w-0 flex-1 whitespace-normal break-words text-left"
             title={activePlatform.command}
           >
             {activePlatform.shortLabel}
-          </code>
+          </InlineCode>
         </Card>
         <div className="hidden min-w-0 flex-1 items-center gap-2 sm:flex">
           <span className="install-pill-prompt shrink-0 select-none font-mono text-sm font-bold text-accent" aria-hidden="true">
             {activePlatform.prompt}
           </span>
-          <code
-            className="install-pill-code min-w-0 flex-1 truncate whitespace-nowrap text-left font-mono text-sm text-ink"
+          <InlineCode
+            variant="plain"
+            className="install-pill-code min-w-0 flex-1 truncate whitespace-nowrap text-left"
             title={activePlatform.command}
           >
             {activePlatform.shortLabel}
-          </code>
+          </InlineCode>
         </div>
         <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-start">
           <CopyButton
@@ -194,13 +202,16 @@ function InstallPill({
             data-testid={copyBtnTestId}
           />
           {jumpHref && (
-            <a
+            <Link
+              variant="subtle"
               href={jumpHref}
-              className="whitespace-nowrap rounded-full px-[0.6rem] py-[0.35rem] text-xs font-semibold text-ink-muted no-underline transition-[color] duration-150 ease-out hover:text-accent hover:underline"
+              className="whitespace-nowrap"
               data-testid={jumpTestId}
             >
-              Setup Guide ↓
-            </a>
+              <span className="inline-block px-[0.6rem] py-[0.35rem] text-xs font-semibold">
+                Setup Guide ↓
+              </span>
+            </Link>
           )}
         </div>
       </div>
@@ -252,27 +263,47 @@ export function LandingView() {
         />
 
         <div className="flex flex-col flex-wrap items-stretch justify-center gap-3 sm:flex-row sm:items-center sm:gap-4">
-          <a
-            href="https://github.com/azylman/aerial"
-            className={CTA_PRIMARY_CLASS}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="hero-cta-github"
+          <Button
+            nativeButton={false}
+            variant="primary"
+            size="md"
+            className="w-full sm:w-auto"
+            render={
+              <a
+                href="https://github.com/azylman/aerial"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="hero-cta-github"
+              />
+            }
           >
             GitHub Repository ↗
-          </a>
-          <a
-            href={CLOUD_SHELL_URL}
-            className={CTA_SECONDARY_CLASS}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="hero-cta-gcp"
+          </Button>
+          <Button
+            nativeButton={false}
+            variant="secondary"
+            size="md"
+            className="w-full sm:w-auto"
+            render={
+              <a
+                href={CLOUD_SHELL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="hero-cta-gcp"
+              />
+            }
           >
             Deploy on Google Cloud ↗
-          </a>
-          <a href="#/docs" className={CTA_SECONDARY_CLASS} data-testid="hero-cta-handbook">
+          </Button>
+          <Button
+            nativeButton={false}
+            variant="secondary"
+            size="md"
+            className="w-full sm:w-auto"
+            render={<a href="#/docs" data-testid="hero-cta-handbook" />}
+          >
             Read the Docs →
-          </a>
+          </Button>
         </div>
       </div>
 
@@ -416,18 +447,31 @@ export function LandingView() {
         />
 
         <div className="flex w-full flex-col flex-wrap items-center justify-center gap-4 sm:w-auto sm:flex-row">
-          <a
-            href="https://github.com/azylman/aerial"
-            className={CTA_PRIMARY_CLASS}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="bottom-cta-github"
+          <Button
+            nativeButton={false}
+            variant="primary"
+            size="md"
+            className="w-full sm:w-auto"
+            render={
+              <a
+                href="https://github.com/azylman/aerial"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="bottom-cta-github"
+              />
+            }
           >
             View on GitHub ↗
-          </a>
-          <a href="#/docs" className={CTA_SECONDARY_CLASS} data-testid="bottom-cta-handbook">
+          </Button>
+          <Button
+            nativeButton={false}
+            variant="secondary"
+            size="md"
+            className="w-full sm:w-auto"
+            render={<a href="#/docs" data-testid="bottom-cta-handbook" />}
+          >
             Read the Docs →
-          </a>
+          </Button>
         </div>
       </Card>
     </section>

@@ -35,6 +35,8 @@ export interface CodeBlockProps extends Omit<ComponentPropsWithRef<'div'>, 'chil
   copyText?: string;
   copyLabel?: string;
   copiedLabel?: string;
+  copyFailedLabel?: string;
+  copyTestId?: string;
   onCopy?: (success: boolean) => void;
   wrap?: boolean;
   maxHeight?: number | string;
@@ -87,6 +89,8 @@ export function CodeBlock({
   copyText,
   copyLabel,
   copiedLabel,
+  copyFailedLabel,
+  copyTestId,
   onCopy,
   wrap = false,
   maxHeight,
@@ -143,6 +147,8 @@ export function CodeBlock({
               className="-my-1 -mr-1.5"
               {...(copyLabel === undefined ? { 'aria-label': copyAriaLabel } : { label: copyLabel })}
               {...(copiedLabel !== undefined ? { copiedLabel } : {})}
+              {...(copyFailedLabel !== undefined ? { failedLabel: copyFailedLabel } : {})}
+              {...(copyTestId !== undefined ? { 'data-testid': copyTestId } : {})}
               {...(onCopy !== undefined ? { onCopy } : {})}
             />
           ) : null}

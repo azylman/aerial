@@ -743,7 +743,7 @@ describe('UseCaseGallery Component', () => {
     }
   });
 
-  it('renders satin gradient check badges with distinct tones for tagged steps', () => {
+  it('renders check-circle icons with distinct tones for tagged steps', () => {
     render(<UseCaseGallery />);
     fireEvent.click(screen.getByTestId('usecase-tab-web-checkout'));
 
@@ -755,24 +755,11 @@ describe('UseCaseGallery Component', () => {
     expect(warnBadges.length).toBeGreaterThan(0);
 
     for (const badge of [...okBadges, ...warnBadges]) {
-      const gradient = badge.querySelector('linearGradient');
-      const gradientId = gradient?.getAttribute('id');
-      expect(gradientId).toBeTruthy();
-
-      const circle = badge.querySelector('circle');
-      expect(circle?.getAttribute('fill')).toBe(`url(#${gradientId})`);
+      const icon = badge.querySelector('[data-slot="icon"]');
+      expect(icon?.getAttribute('data-name')).toBe('check-circle');
+      expect(icon?.getAttribute('aria-hidden')).toBe('true');
     }
 
-    const getStops = (badge: Element) =>
-      Array.from(badge.querySelectorAll('stop')).map((el) => el.getAttribute('stop-color'));
-
-    const okStops = getStops(okBadges[0]!);
-    const warnStops = getStops(warnBadges[0]!);
-
-    expect(okStops.length).toBeGreaterThanOrEqual(2);
-    expect(warnStops.length).toBeGreaterThanOrEqual(2);
-    expect(okStops).toEqual(['currentColor', 'currentColor']);
-    expect(warnStops).toEqual(['currentColor', 'currentColor']);
     expect(okBadges[0]!.classList.contains('text-ok')).toBe(true);
     expect(okBadges[0]!.classList.contains('text-warn')).toBe(false);
     expect(warnBadges[0]!.classList.contains('text-warn')).toBe(true);
