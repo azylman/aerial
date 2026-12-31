@@ -1,7 +1,7 @@
 import type { ComponentPropsWithRef } from 'react';
 import { cn } from '../../lib/cn';
 
-export type SpinnerSize = 'xs' | 'sm' | 'md' | 'lg';
+export type SpinnerSize = 'sm' | 'md';
 
 export interface SpinnerProps extends ComponentPropsWithRef<'span'> {
   size?: SpinnerSize;
@@ -10,17 +10,13 @@ export interface SpinnerProps extends ComponentPropsWithRef<'span'> {
 }
 
 const SIZE_CLASSES: Record<SpinnerSize, string> = {
-  xs: 'size-3',
   sm: 'size-4',
   md: 'size-5',
-  lg: 'size-7',
 };
 
 const LABEL_SIZE_CLASSES: Record<SpinnerSize, string> = {
-  xs: 'text-xs',
   sm: 'text-xs',
   md: 'text-sm',
-  lg: 'text-base',
 };
 
 export function Spinner({

@@ -8,7 +8,8 @@ import { serveFixtures, trackDisallowedRequests } from './fixtures.ts';
 import { CONSOLE_ROWS, CONTEXT_OPTIONS, type Expectation, type Step, VIEWPORTS } from './console.ts';
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const tabByLabel = (page: Page, label: string) => page.getByRole('tab', { name: new RegExp(escapeRegExp(label)) });
+const tabByLabel = (page: Page, label: string) =>
+  page.locator('.view-tab-btn:visible', { hasText: new RegExp(escapeRegExp(label)) });
 
 async function runStep(page: Page, step: Step): Promise<void> {
   switch (step.kind) {
@@ -23,7 +24,7 @@ async function runStep(page: Page, step: Step): Promise<void> {
       await page.getByPlaceholder(step.placeholder).fill(step.text);
       return;
     case 'pill':
-      await page.locator('.cat-pill, button[data-variant="pill"][aria-pressed]', { hasText: step.label }).first().click();
+      await page.locator('.view-panel.active button[data-variant="segmented"][aria-pressed]', { hasText: step.label }).first().click();
       return;
     case 'openDrawer':
       await page.getByText(step.text, { exact: true }).first().click();
@@ -47,7 +48,7 @@ async function runStep(page: Page, step: Step): Promise<void> {
 
 async function assertExpectation(page: Page, want: Expectation): Promise<void> {
   await expect(page).toHaveURL(new RegExp(`${escapeRegExp(want.hash)}$`));
-  const selected = page.getByRole('tab', { selected: true });
+  const selected = page.locator('.view-tab-btn[aria-current="page"]:visible');
   await expect(selected).toHaveCount(1);
   await expect(selected).toContainText(want.activeTab);
   for (const [label, count] of Object.entries(want.badges)) {

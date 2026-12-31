@@ -49,7 +49,6 @@ function HealthDot({
       <StatusDot
         role="status"
         tone={healthy ? 'ok' : 'danger'}
-        size="md"
         ring
         aria-label={label}
         title={label}
@@ -58,14 +57,13 @@ function HealthDot({
     );
   }
   if (loading) {
-    return <Spinner size="xs" label={`Checking ${name} health`} />;
+    return <Spinner size="sm" label={`Checking ${name} health`} />;
   }
   const unavailableLabel = `${name}: unavailable`;
   return (
     <StatusDot
       role="status"
       tone="danger"
-      size="md"
       ring
       aria-label={unavailableLabel}
       title={unavailableLabel}
@@ -121,7 +119,7 @@ function NativeWidgetBody({
   }
   if (widget.status !== 'ok') {
     return (
-      <Banner tone="danger" size="sm" role="alert">
+      <Banner tone="danger" role="alert">
         {widget.error ?? 'Widget unavailable'}
       </Banner>
     );
@@ -142,7 +140,7 @@ function NativeWidgetBody({
       )}
     >
       {rows.map((row, idx) => (
-        <Card key={`${row.label}-${idx}`} variant="inset" padding="xs" className="gap-0.5">
+        <Card key={`${row.label}-${idx}`} variant="recessed" className="gap-0.5">
           <dt className="truncate text-xs font-medium text-ink-muted">{row.label}</dt>
           <dd className={`truncate font-mono font-semibold tabular-nums ${rowValueClass(row.tone)}`}>
             {row.value === '' ? '—' : row.value}
@@ -185,7 +183,6 @@ export const ServiceCard = memo(function ServiceCard({
   if (isTile) {
     return (
       <Card
-        size="sm"
         interactive
         data-card-id={card.id}
         data-layout="tile"
@@ -248,21 +245,20 @@ export const ServiceCard = memo(function ServiceCard({
 
   return (
     <Card
-      size="sm"
       interactive
       data-card-id={card.id}
       data-layout="widget"
       className="group h-full motion-reduce:transition-none"
     >
       {hasBody ? (
-        <CardHeader size="sm">{headerContent}</CardHeader>
+        <CardHeader>{headerContent}</CardHeader>
       ) : (
         <div className="flex min-w-0 items-center justify-between gap-2 font-semibold text-ink">
           {headerContent}
         </div>
       )}
       {hasBody ? (
-        <CardBody size="sm" className="flex flex-col gap-2.5">
+        <CardBody className="flex flex-col gap-2.5">
           {card.description !== undefined ? (
             <p className="m-0 text-xs leading-5 text-ink-muted">{card.description}</p>
           ) : null}

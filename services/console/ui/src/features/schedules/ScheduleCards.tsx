@@ -16,15 +16,13 @@ import { linkableThread } from './model';
 
 function PromptBox({ text }: { readonly text: string }) {
   return (
-    <Card variant="inset" padding="sm" className="schedule-prompt-wrap gap-0">
+    <Card variant="recessed" className="schedule-prompt-wrap gap-0">
       <div className="schedule-prompt-header mb-[0.4rem] flex items-center justify-between">
         <span className="prompt-lbl text-xs font-bold tracking-wide text-ink-muted">
           PROMPT DIRECTIVE
         </span>
         <CopyButton
           value={text}
-          variant="ghost"
-          size="sm"
           label="COPY"
           copiedLabel="COPIED"
           failedLabel="COPY"
@@ -47,7 +45,7 @@ const CARD_CLASS =
 
 export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSchedule }) {
   return (
-    <Card size="md" interactive className={`${CARD_CLASS} cron-card`}>
+    <Card interactive className={`${CARD_CLASS} cron-card`}>
       <div className="schedule-card-header flex items-center justify-between [&>*]:min-w-0">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
           <Badge tone="accent" size="sm" className="schedule-type-badge cron">
@@ -61,7 +59,6 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
         <div className="schedule-status-group flex items-center gap-2">
           <StatusDot
             tone={cron.enabled ? 'ok' : 'danger'}
-            size="sm"
             pulse={!cron.enabled}
             title={cron.enabled ? 'Active & Enabled' : 'Disabled'}
           />
@@ -94,7 +91,7 @@ function ThreadRef({ threadId }: { readonly threadId: string }) {
   const linkable = linkableThread(threadId);
   if (linkable === null) return <InlineCode>{threadId}</InlineCode>;
   return (
-    <InlineCode tone="accent" className="schedule-thread-link">
+    <InlineCode className="schedule-thread-link">
       <strong className="font-bold">#{linkable.slice(0, 8)}</strong>
     </InlineCode>
   );
@@ -102,7 +99,7 @@ function ThreadRef({ threadId }: { readonly threadId: string }) {
 
 export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly oneShot: OneShotSchedule }) {
   return (
-    <Card size="md" interactive className={`${CARD_CLASS} oneshot-card`}>
+    <Card interactive className={`${CARD_CLASS} oneshot-card`}>
       <div className="schedule-card-header flex items-center justify-between [&>*]:min-w-0">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
           <Badge tone="info" size="sm" className="schedule-type-badge oneshot">
@@ -111,7 +108,7 @@ export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly one
           <AgentBadge agent={oneShot.agent} />
         </div>
         <div className="schedule-status-group flex items-center gap-2">
-          <StatusDot tone="ok" size="sm" title="Pending execution" />
+          <StatusDot tone="ok" title="Pending execution" />
           <CountdownBadge target={oneShot.run_at} />
         </div>
       </div>

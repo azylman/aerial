@@ -208,8 +208,6 @@ function renderInline(nodes: readonly MdInline[], compact: boolean): ReactNode[]
         return (
           <InlineCode
             key={i}
-            variant={compact ? 'plain' : 'inline'}
-            tone="accent"
             className="md-inline-code"
           >
             {n.text}

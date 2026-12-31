@@ -234,8 +234,6 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
         {QUICKSTART_STEPS.map((step) => (
           <Card
             key={step.id}
-            size="md"
-            padding="lg"
             data-testid={`step-card-${step.id}`}
           >
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -283,7 +281,6 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                   >
                     <Card
                       variant="recessed"
-                      size="md"
                       tone={platform.id === 'gcp' ? 'accent' : 'default'}
                       className="gap-[0.85rem]"
                     >
@@ -298,8 +295,6 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                           <CopyButton
                             key={platform.id}
                             value={platform.command}
-                            variant="secondary"
-                            size="sm"
                             label="Copy Command"
                             copiedLabel="Copied to Clipboard!"
                             failedLabel="Copy failed, select manually"
@@ -310,7 +305,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                       </div>
 
                       <p className="m-0 text-sm leading-normal text-ink-muted">{platform.summary}</p>
-                      <Banner tone="info" size="sm" icon={null} role="note">
+                      <Banner tone="info" icon={null} role="note">
                         <strong>Requirements:</strong> {platform.requirements}
                       </Banner>
 
@@ -394,7 +389,6 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
       {/* Scaling Callout */}
       <Banner
         tone="info"
-        size="md"
         icon={LIGHTBULB_ICON}
         className="items-center"
         data-testid="scaling-callout"

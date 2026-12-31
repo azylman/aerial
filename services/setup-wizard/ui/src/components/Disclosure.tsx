@@ -23,7 +23,7 @@ export function Disclosure({
   panelClassName,
 }: DisclosureProps) {
   return (
-    <Card variant="inset" padding="none" className={className}>
+    <Card variant="recessed" padding="none" className={className}>
       <Accordion.Root
         {...(defaultOpen !== undefined ? { defaultValue: defaultOpen ? [ITEM_VALUE] : [] } : {})}
         {...(open !== undefined ? { value: open ? [ITEM_VALUE] : [] } : {})}

@@ -157,9 +157,9 @@ export default function RepoStep() {
   if (isAlreadyConnected && bootstrapState.kind === 'idle') {
     return (
       <section aria-labelledby="step-repo-heading">
-        <Card padding="lg" className={CARD_SHELL_CLASS}>
+        <Card className={CARD_SHELL_CLASS}>
           <div className="my-2 mb-[22px] text-center">
-            <IconBadge size="xl" tone="ok" className="mx-auto mb-[18px] flex" aria-hidden="true">
+            <IconBadge size="md" tone="ok" className="mx-auto mb-[18px] flex" aria-hidden="true">
               {GITHUB_HERO_ICON}
             </IconBadge>
             <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
@@ -309,7 +309,7 @@ export default function RepoStep() {
     <section aria-labelledby="step-repo-heading">
       <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
-          <IconBadge size="xl" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
+          <IconBadge size="md" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
             {GITHUB_HERO_ICON}
           </IconBadge>
           <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
@@ -337,7 +337,7 @@ export default function RepoStep() {
 
         <form className="flex flex-col gap-3.5" onSubmit={(e) => void handleBootstrap(e)}>
           {reposReady ? (
-            <Banner tone="ok" size="sm" role="status" icon={MINI_CHECK_ICON}>
+            <Banner tone="ok" role="status" icon={MINI_CHECK_ICON}>
               <span className="font-semibold text-ok">Private repository ready</span>
             </Banner>
           ) : (
@@ -382,7 +382,6 @@ export default function RepoStep() {
           {reposReady ? (
             <Banner
               tone="ok"
-              size="sm"
               role="status"
               icon={MINI_CHECK_ICON}
               {...(installationsData?.install_url

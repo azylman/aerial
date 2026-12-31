@@ -3,14 +3,9 @@ import { cn } from '../../lib/cn';
 import { useCopyToClipboard } from '../../lib/useCopyToClipboard';
 import { Button } from '../Button/Button';
 
-export type CopyButtonVariant = 'ghost' | 'secondary';
-export type CopyButtonSize = 'sm' | 'md';
-
 export interface CopyButtonProps
   extends Omit<ComponentPropsWithRef<'button'>, 'value' | 'children' | 'onCopy'> {
   value: string | (() => string | Promise<string>);
-  variant?: CopyButtonVariant;
-  size?: CopyButtonSize;
   label?: string;
   copiedLabel?: string;
   failedLabel?: string;
@@ -73,8 +68,6 @@ function ErrorIcon() {
 
 export function CopyButton({
   value,
-  variant = 'ghost',
-  size = 'md',
   label,
   copiedLabel = 'Copied',
   failedLabel = 'Copy failed',
@@ -112,8 +105,8 @@ export function CopyButton({
   if (label !== undefined) {
     return (
       <Button
-        variant={variant}
-        size={size}
+        variant="ghost"
+        size="sm"
         onClick={handleClick}
         aria-label={statusAriaLabel ?? ariaLabel}
         data-copied={copied ? 'true' : undefined}
@@ -132,8 +125,8 @@ export function CopyButton({
   return (
     <Button
       iconOnly
-      variant={variant}
-      size={size}
+      variant="ghost"
+      size="sm"
       onClick={handleClick}
       aria-label={computedAriaLabel}
       data-copied={copied ? 'true' : undefined}

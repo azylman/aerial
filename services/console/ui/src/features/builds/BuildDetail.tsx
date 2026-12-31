@@ -206,7 +206,6 @@ export function BuildDagGraph({
                     {node.dependsOn.length > 0 ? (
                       <StatusDot
                         tone={nodeColors.port}
-                        size="xs"
                         className="dag-node-port port-in pointer-events-none absolute -top-1 left-1/2 z-[3] -translate-x-1/2"
                         aria-hidden="true"
                       />
@@ -215,7 +214,6 @@ export function BuildDagGraph({
                       interactive
                       padding="none"
                       tone={nodeColors.tone}
-                      surface={nodeColors.surface}
                       selected={isActive}
                       className={cn(
                         'build-dag-node',
@@ -243,7 +241,6 @@ export function BuildDagGraph({
                     {node.hasOutEdge ? (
                       <StatusDot
                         tone={nodeColors.port}
-                        size="xs"
                         className="dag-node-port port-out pointer-events-none absolute -bottom-1 left-1/2 z-[3] -translate-x-1/2"
                         aria-hidden="true"
                       />
@@ -278,7 +275,7 @@ export const ChunkCard = memo(function ChunkCard({
   const symbols = chunk.target_symbols ?? [];
   const criteria = chunk.acceptance_criteria ?? [];
   return (
-    <Card size="sm" className="chunk-card gap-2" data-chunk-index={number}>
+    <Card className="chunk-card gap-2" data-chunk-index={number}>
       <div className="chunk-header flex flex-wrap items-start justify-between gap-2 max-md:flex-col max-md:gap-1.5">
         <div className="chunk-header-left flex min-w-0 items-center gap-2">
           <span className="chunk-index-badge font-mono text-xs font-extrabold text-accent">
@@ -313,7 +310,7 @@ export const ChunkCard = memo(function ChunkCard({
       </div>
       <div className="chunk-body mt-1 flex flex-col gap-2">
         {chunk.instructions ? (
-          <Card variant="inset" padding="none" className="chunk-section">
+          <Card variant="recessed" padding="none" className="chunk-section">
             <Accordion.Root
               defaultValue={defaultOpen ? ['instructions'] : []}
             >
@@ -334,7 +331,7 @@ export const ChunkCard = memo(function ChunkCard({
                   </Accordion.Trigger>
                 </Accordion.Header>
                 <Accordion.Panel className="overflow-visible transition-none">
-                  <Card padding="sm" className="chunk-instructions-box mt-1.5">
+                  <Card className="chunk-instructions-box mt-1.5">
                     <div className="markdown-body font-sans text-sm leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
                       <Markdown source={chunk.instructions} />
                     </div>
@@ -407,7 +404,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
             <span className="build-drawer-section-label mb-[0.35rem] block font-mono text-xs font-bold tracking-wide text-info">
               SHARED BUILD CONTEXT
             </span>
-            <Card variant="inset" padding="xs" className="build-context-box">
+            <Card variant="recessed" className="build-context-box">
               <div className="markdown-body max-h-[240px] overflow-y-auto font-sans text-sm leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
                 <Markdown source={build.shared_context} />
               </div>
@@ -474,7 +471,7 @@ export function BuildDetail({ id, chunkId }: { readonly id: string; readonly chu
   }
   return (
     <div className="drawer-loading-box flex items-center gap-2 font-mono text-xs text-ink-muted">
-      <StatusDot tone="ok" size="sm" /> <span>LOADING BUILD TELEMETRY // {id}...</span>
+      <StatusDot tone="ok" /> <span>LOADING BUILD TELEMETRY // {id}...</span>
     </div>
   );
 }

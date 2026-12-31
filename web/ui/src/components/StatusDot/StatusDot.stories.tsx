@@ -6,7 +6,6 @@ const meta: Meta<typeof StatusDot> = {
   component: StatusDot,
   args: {
     tone: 'ok',
-    size: 'sm',
     pulse: false,
     ring: false,
   },
@@ -14,10 +13,6 @@ const meta: Meta<typeof StatusDot> = {
     tone: {
       control: 'select',
       options: ['neutral', 'accent', 'ok', 'info', 'warn', 'danger'],
-    },
-    size: {
-      control: 'select',
-      options: ['xs', 'sm', 'md'],
     },
   },
 };
@@ -44,9 +39,9 @@ export const Tones: Story = {
 export const PulseAndRing: Story = {
   render: () => (
     <div className="flex items-center gap-4">
-      <StatusDot tone="ok" size="md" pulse aria-label="Live" />
-      <StatusDot tone="warn" size="md" ring aria-label="Degraded" />
-      <StatusDot tone="accent" size="md" pulse ring aria-label="Syncing" />
+      <StatusDot tone="ok" pulse aria-label="Live" />
+      <StatusDot tone="warn" ring aria-label="Degraded" />
+      <StatusDot tone="accent" pulse ring aria-label="Syncing" />
     </div>
   ),
 };

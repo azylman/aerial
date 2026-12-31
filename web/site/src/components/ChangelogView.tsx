@@ -159,7 +159,6 @@ export function ChangelogView({
                 render={<article />}
                 tone={isHighlighted ? 'accent' : 'default'}
                 selected={isHighlighted}
-                padding="md"
                 className={cn(
                   'scroll-mt-[7.5rem] gap-0',
                   isHighlighted && 'changelog-entry-active'
@@ -216,8 +215,6 @@ export function ChangelogView({
                         render={<section />}
                         variant="recessed"
                         tone="warn"
-                        surface="soft"
-                        padding="sm"
                         className="changelog-section-breaking gap-0"
                       >
                         {content}

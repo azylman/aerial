@@ -70,49 +70,6 @@ function buildSliderTicks(
   return ticks;
 }
 
-interface ZoneTrackWidths {
-  readonly okPct: number;
-  readonly accentPct: number;
-  readonly infoPct: number;
-}
-
-function buildZoneTrackWidths(
-  min: number,
-  max: number,
-  lightDevStop: number,
-  heavyStop: number,
-): ZoneTrackWidths {
-  const z1 = clampPct(lightDevStop, min, max);
-  const z2 = Math.max(z1, clampPct(heavyStop, min, max));
-  return {
-    okPct: z1,
-    accentPct: z2 - z1,
-    infoPct: 100 - z2,
-  };
-}
-
-function ResourceZoneTrack({ widths }: { readonly widths: ZoneTrackWidths }) {
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 top-1/2 flex h-1.5 -translate-y-1/2 overflow-hidden rounded-full border border-border"
-    >
-      {widths.okPct > 0 ? (
-        <span className="h-full bg-ok-soft" style={{ width: `${widths.okPct.toFixed(2)}%` }} />
-      ) : null}
-      {widths.accentPct > 0 ? (
-        <span
-          className="h-full bg-accent-soft"
-          style={{ width: `${widths.accentPct.toFixed(2)}%` }}
-        />
-      ) : null}
-      {widths.infoPct > 0 ? (
-        <span className="h-full bg-info-soft" style={{ width: `${widths.infoPct.toFixed(2)}%` }} />
-      ) : null}
-    </div>
-  );
-}
-
 const PERFORMANCE_ICON = <Icon name="gauge" size={13} strokeWidth={1.75} />;
 
 const CONCURRENCY_ICON = <Icon name="menu" size={13} strokeWidth={1.75} />;
@@ -192,9 +149,6 @@ export function ResourceSettingsSection({
 
   const cpuSliderMax = Math.max(limits.min_cpus + 1, limits.max_cpus);
   const memSliderMax = Math.max(limits.min_memory_gib + 1, limits.max_memory_gib);
-
-  const cpuZoneWidths = buildZoneTrackWidths(limits.min_cpus, limits.max_cpus, 4, 8);
-  const memZoneWidths = buildZoneTrackWidths(limits.min_memory_gib, limits.max_memory_gib, 12, 24);
 
   const cpuTicks = buildSliderTicks(limits.min_cpus, limits.max_cpus, CPU_TIER_STOPS, (v) => `${v}`);
   const memTicks = buildSliderTicks(
@@ -298,12 +252,12 @@ export function ResourceSettingsSection({
   return (
     <section className="flex flex-col gap-1.5" aria-label="Performance">
       <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Performance</h2>
-      <Card size="sm" padding="none">
+      <Card padding="none">
         {supportsResourceProfile ? (
           <div className="flex min-w-0 flex-col items-stretch gap-2.5 px-3.5 py-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <IconBadge tone="info" size="xs" aria-hidden="true">
+                <IconBadge tone="info" size="sm" aria-hidden="true">
                   {PERFORMANCE_ICON}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -376,8 +330,7 @@ export function ResourceSettingsSection({
                   </Slider.Value>
                 </div>
                 <Slider.Control>
-                  <ResourceZoneTrack widths={cpuZoneWidths} />
-                  <Slider.Track variant="transparent">
+                  <Slider.Track>
                     <Slider.Indicator />
                     {cpuPips.map((pip) => (
                       <span
@@ -436,8 +389,7 @@ export function ResourceSettingsSection({
                   </Slider.Value>
                 </div>
                 <Slider.Control>
-                  <ResourceZoneTrack widths={memZoneWidths} />
-                  <Slider.Track variant="transparent">
+                  <Slider.Track>
                     <Slider.Indicator />
                     {memPips.map((pip) => (
                       <span
@@ -510,7 +462,7 @@ export function ResourceSettingsSection({
               className="gap-2.5"
             >
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <IconBadge tone="accent" size="xs" aria-hidden="true">
+                <IconBadge tone="accent" size="sm" aria-hidden="true">
                   {CONCURRENCY_ICON}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -524,7 +476,7 @@ export function ResourceSettingsSection({
                         }}
                       </Slider.Value>
                     ) : concurrencyState.kind === 'loading' ? (
-                      <Spinner size="xs" label="Loading..." srOnly={false} />
+                      <Spinner size="sm" label="Loading..." srOnly={false} />
                     ) : (
                       <span className="shrink-0 text-xs font-semibold text-ink tabular-nums">
                         Unavailable
@@ -552,7 +504,7 @@ export function ResourceSettingsSection({
 
             {concurrencyState.kind === 'ready' && concurrencyState.saving ? (
               <p className="m-0 inline-flex items-center gap-1.5 text-xs text-ink-muted" role="status">
-                <Spinner size="xs" />
+                <Spinner size="sm" />
                 <span>Saving build concurrency...</span>
               </p>
             ) : null}

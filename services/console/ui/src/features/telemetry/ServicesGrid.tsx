@@ -34,7 +34,6 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
   return (
     <Card
       interactive
-      padding="xs"
       render={
         <button
           type="button"
@@ -53,7 +52,6 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
         </span>
         <StatusDot
           tone={SERVICE_DOT_TONE[svc.status] ?? 'neutral'}
-          size="sm"
           pulse={svc.status === 'unhealthy' || svc.status === 'down'}
         />
         {svc.status !== 'healthy' && (

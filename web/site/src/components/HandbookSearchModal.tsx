@@ -205,16 +205,16 @@ export function HandbookSearchModal({
             aria-hidden="true"
           >
             <span className="inline-flex items-center gap-1">
-              <Kbd size="sm">&uarr;</Kbd>
-              <Kbd size="sm">&darr;</Kbd>
+              <Kbd>&uarr;</Kbd>
+              <Kbd>&darr;</Kbd>
               <span>Navigate</span>
             </span>
             <span className="inline-flex items-center gap-1">
-              <Kbd size="sm">&crarr;</Kbd>
+              <Kbd>&crarr;</Kbd>
               <span>Open section</span>
             </span>
             <span className="inline-flex items-center gap-1">
-              <Kbd size="sm">Esc</Kbd>
+              <Kbd>Esc</Kbd>
               <span>Close</span>
             </span>
           </div>

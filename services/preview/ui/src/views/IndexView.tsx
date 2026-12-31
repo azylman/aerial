@@ -103,9 +103,7 @@ export function IndexView() {
   return (
     <main className="mx-auto w-full max-w-[960px] px-4 py-6 pb-12 sm:px-6">
       <AppHeader
-        variant="transparent"
         sticky={false}
-        blur={false}
         maxWidth="full"
         className="-mx-4 mb-6 w-auto max-w-none sm:-mx-5"
       >
@@ -132,7 +130,7 @@ export function IndexView() {
             >
               {REFRESH_ICON}
             </Button>
-            <ThemeToggle size="sm" title="Toggle color theme" />
+            <ThemeToggle title="Toggle color theme" />
           </div>
         </div>
       </AppHeader>
@@ -140,7 +138,7 @@ export function IndexView() {
       {state.status === 'loading' ? (
         <div role="status" aria-live="polite" className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
           {[0, 1, 2].map((slot) => (
-            <Card key={slot} size="sm" aria-hidden="true">
+            <Card key={slot} aria-hidden="true">
               <Skeleton variant="line" className="w-2/3" />
               <Skeleton variant="line" className="w-1/3" />
               <div className="mt-auto flex justify-between pt-2">
@@ -171,7 +169,6 @@ export function IndexView() {
         <div className="space-y-4">
           {state.data.has_storybook ? (
             <Card
-              size="md"
               tone="accent"
               interactive
               render={<a href="/preview/storybook/" />}
@@ -203,7 +200,6 @@ export function IndexView() {
                 return (
                   <Card
                     key={item.slug}
-                    size="sm"
                     interactive
                     render={<a href={item.url} />}
                     className="group h-full motion-reduce:transition-none"

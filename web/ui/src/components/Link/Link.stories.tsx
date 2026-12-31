@@ -33,10 +33,10 @@ export const Variants: Story = {
       <Link href="#subtle" variant="subtle">
         Subtle link
       </Link>
-      <Link href="#nav" variant="nav">
+      <Link href="#nav" variant="subtle">
         Nav link
       </Link>
-      <Link href="#nav-active" variant="nav" active>
+      <Link href="#nav-active" variant="subtle" active>
         Active nav link
       </Link>
       <Link href="https://example.com" external>
@@ -50,7 +50,7 @@ export const SkipLink: Story = {
   render: () => (
     <div className="space-y-2 text-sm text-ink-muted">
       <p>Focus the skip link with Tab to reveal it.</p>
-      <Link href="#main-content" variant="skip">
+      <Link href="#main-content" variant="subtle">
         Skip to main content
       </Link>
     </div>

@@ -1,7 +1,6 @@
 import type { ComponentPropsWithRef } from 'react';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { cn, mergeClassName } from '../../lib/cn';
-import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
 import {
   MODAL_BACKDROP_ANIMATED_CLASSES,
@@ -20,16 +19,11 @@ import {
 
 export type DialogSize = 'sm' | 'md' | 'lg' | 'fullscreen';
 
-export interface DialogRootProps extends BaseDialog.Root.Props {
-  animated?: boolean;
-}
+export type DialogRootProps = BaseDialog.Root.Props;
 export type DialogTriggerProps = BaseDialog.Trigger.Props;
 export type DialogPortalProps = BaseDialog.Portal.Props;
-export interface DialogBackdropProps extends BaseDialog.Backdrop.Props {
-  animated?: boolean;
-}
+export type DialogBackdropProps = BaseDialog.Backdrop.Props;
 export interface DialogPopupProps extends BaseDialog.Popup.Props {
-  animated?: boolean;
   size?: DialogSize;
   flush?: boolean;
 }
@@ -40,12 +34,16 @@ export type DialogTitleProps = BaseDialog.Title.Props;
 export type DialogDescriptionProps = BaseDialog.Description.Props;
 export type DialogCloseProps = BaseDialog.Close.Props;
 
-const BACKDROP_CLASSES = cn(MODAL_BACKDROP_BASE_CLASSES, MODAL_BACKDROP_DIALOG_CLASSES);
+const BACKDROP_CLASSES = cn(
+  MODAL_BACKDROP_BASE_CLASSES,
+  MODAL_BACKDROP_DIALOG_CLASSES,
+  MODAL_BACKDROP_ANIMATED_CLASSES,
+);
 
 const POPUP_CLASSES = cn(
   MODAL_POPUP_BASE_CLASSES,
   MODAL_CENTERED_POPUP_CLASSES,
-  'rounded-dialog shadow-[var(--ae-glass-dialog-shadow)] data-[closed]:scale-95',
+  'rounded-dialog border-[var(--ae-glass-dialog-border)] bg-[image:var(--ae-glass-dialog-bg)] shadow-[var(--ae-glass-dialog-shadow)] backdrop-blur-[26px] backdrop-saturate-[185%] backdrop-brightness-105 transition-[opacity,scale] duration-250 ease-[var(--ae-ease-spring)] data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none',
 );
 
 const POPUP_SIZE_CLASSES: Record<DialogSize, string> = {
@@ -54,11 +52,6 @@ const POPUP_SIZE_CLASSES: Record<DialogSize, string> = {
   lg: 'w-[min(760px,calc(100vw-2rem))]',
   fullscreen: 'h-[100dvh] max-h-[100dvh] w-screen max-w-none rounded-none border-0',
 };
-
-const POPUP_ANIMATED_CLASSES =
-  'border-[var(--ae-glass-dialog-border)] bg-[image:var(--ae-glass-dialog-bg)] backdrop-blur-[26px] backdrop-saturate-[185%] backdrop-brightness-105 transition-[opacity,scale] duration-250 ease-[var(--ae-ease-spring)] data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
-
-const POPUP_INSTANT_CLASSES = 'border-border bg-surface transition-none';
 
 const HEADER_CLASSES = cn(
   MODAL_HEADER_BASE_CLASSES,
@@ -83,12 +76,8 @@ function CloseIcon() {
   );
 }
 
-function DialogRoot({ animated = true, ...props }: DialogRootProps) {
-  return (
-    <OverlayAnimatedProvider animated={animated}>
-      <BaseDialog.Root {...props} />
-    </OverlayAnimatedProvider>
-  );
+function DialogRoot(props: DialogRootProps) {
+  return <BaseDialog.Root {...props} />;
 }
 
 function DialogTrigger(props: DialogTriggerProps) {
@@ -105,36 +94,20 @@ function DialogPortal({ container, ...props }: DialogPortalProps) {
   );
 }
 
-function DialogBackdrop({ animated, className, ...props }: DialogBackdropProps) {
-  const isAnimated = useOverlayAnimated(animated);
-  const baseClasses = cn(BACKDROP_CLASSES, isAnimated ? MODAL_BACKDROP_ANIMATED_CLASSES : 'transition-none');
-  return (
-    <BaseDialog.Backdrop
-      data-animated={isAnimated ? undefined : 'false'}
-      className={mergeClassName(baseClasses, className)}
-      {...props}
-    />
-  );
+function DialogBackdrop({ className, ...props }: DialogBackdropProps) {
+  return <BaseDialog.Backdrop className={mergeClassName(BACKDROP_CLASSES, className)} {...props} />;
 }
 
 function DialogPopup({
-  animated,
   size = 'md',
   flush = false,
   className,
   ...props
 }: DialogPopupProps) {
-  const isAnimated = useOverlayAnimated(animated);
-  const baseClasses = cn(
-    POPUP_CLASSES,
-    POPUP_SIZE_CLASSES[size],
-    flush && 'overflow-hidden p-0',
-    isAnimated ? POPUP_ANIMATED_CLASSES : POPUP_INSTANT_CLASSES,
-  );
+  const baseClasses = cn(POPUP_CLASSES, POPUP_SIZE_CLASSES[size], flush && 'overflow-hidden p-0');
   return (
     <BaseDialog.Popup
       data-prevent-screen-swipe="true"
-      data-animated={isAnimated ? undefined : 'false'}
       data-size={size}
       data-flush={flush ? 'true' : undefined}
       className={mergeClassName(baseClasses, className)}

@@ -113,7 +113,6 @@ function InstallPill({
 
   return (
     <Card
-      size="sm"
       interactive
       className={cn(
         'mx-auto mb-8 max-w-[760px] gap-[0.65rem] sm:gap-[0.55rem]',
@@ -132,7 +131,7 @@ function InstallPill({
           </Badge>
         )}
         <ToggleGroup
-          variant="pill"
+          variant="segmented"
           size="sm"
           value={[activePlatform.id]}
           onValueChange={(values) => {
@@ -163,14 +162,12 @@ function InstallPill({
       <div className="flex min-w-0 flex-col items-stretch justify-between gap-[0.65rem] sm:flex-row sm:items-center sm:gap-3">
         <Card
           variant="recessed"
-          padding="xs"
           className="min-w-0 flex-1 flex-row items-center gap-2 sm:hidden"
         >
           <span className="install-pill-prompt shrink-0 select-none font-mono text-sm font-bold text-accent" aria-hidden="true">
             {activePlatform.prompt}
           </span>
           <InlineCode
-            variant="plain"
             className="install-pill-code min-w-0 flex-1 whitespace-normal break-words text-left"
             title={activePlatform.command}
           >
@@ -182,7 +179,6 @@ function InstallPill({
             {activePlatform.prompt}
           </span>
           <InlineCode
-            variant="plain"
             className="install-pill-code min-w-0 flex-1 truncate whitespace-nowrap text-left"
             title={activePlatform.command}
           >
@@ -193,8 +189,6 @@ function InstallPill({
           <CopyButton
             key={activePlatform.id}
             value={activePlatform.command}
-            variant="secondary"
-            size="sm"
             label="Copy"
             copiedLabel="Copied!"
             failedLabel="Copy failed"
@@ -315,7 +309,6 @@ export function LandingView() {
         {PILLAR_CARDS.map((pillar) => (
           <Card
             key={pillar.id}
-            size="md"
             interactive
             className="gap-0"
             data-testid={`pillar-card-${pillar.id}`}
@@ -332,7 +325,6 @@ export function LandingView() {
                 <Card
                   key={spec.id}
                   variant="recessed"
-                  padding="xs"
                   className="gap-1"
                   data-testid={`pillar-spec-${spec.id}`}
                 >
@@ -355,8 +347,6 @@ export function LandingView() {
 
       {/* Works With Compatibility Strip */}
       <Card
-        size="sm"
-        padding="md"
         className="mt-6 flex-col flex-wrap items-start justify-between gap-4 sm:flex-row sm:items-center sm:gap-x-6 sm:gap-y-4"
         data-testid="works-with-strip"
         role="group"
@@ -428,8 +418,6 @@ export function LandingView() {
 
       {/* Closing Bottom CTA Band */}
       <Card
-        size="md"
-        padding="lg"
         tone="accent"
         className="mt-14 items-center text-center sm:mt-20"
         data-testid="bottom-cta"

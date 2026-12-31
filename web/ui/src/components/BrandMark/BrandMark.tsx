@@ -1,8 +1,8 @@
 import { useId, type ComponentPropsWithRef } from 'react';
 import { cn } from '../../lib/cn';
 
-export type BrandMarkVariant = 'gradient' | 'flat' | 'monochrome';
-export type BrandMarkSize = 'xs' | 'sm' | 'md' | 'lg';
+export type BrandMarkVariant = 'gradient' | 'monochrome';
+export type BrandMarkSize = 'sm' | 'md' | 'lg';
 
 export interface BrandMarkProps extends ComponentPropsWithRef<'svg'> {
   variant?: BrandMarkVariant;
@@ -10,7 +10,6 @@ export interface BrandMarkProps extends ComponentPropsWithRef<'svg'> {
 }
 
 const SIZE_CLASSES: Record<BrandMarkSize, string> = {
-  xs: 'size-5',
   sm: 'size-6',
   md: 'size-8',
   lg: 'size-12',
@@ -85,23 +84,6 @@ export function BrandMark({
           />
           <rect x="42" y="12" width="44" height="3.5" rx="1.75" fill={`url(#${accentId})`} />
           <g transform="translate(6, 24) scale(0.90625)" fill={`url(#${accentId})`}>
-            <EmblemPolygons />
-          </g>
-        </>
-      ) : variant === 'flat' ? (
-        <>
-          <rect
-            x="2"
-            y="2"
-            width="124"
-            height="124"
-            rx="24"
-            fill="var(--ae-surface-elevated)"
-            stroke="var(--ae-border)"
-            strokeWidth="2"
-          />
-          <rect x="42" y="12" width="44" height="3.5" rx="1.75" fill="var(--ae-accent)" />
-          <g transform="translate(6, 24) scale(0.90625)" fill="var(--ae-accent)">
             <EmblemPolygons />
           </g>
         </>

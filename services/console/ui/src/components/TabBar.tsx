@@ -1,5 +1,5 @@
-import { Badge, cn, Icon, type IconName, StatusDot, Tabs } from '@aerial/ui';
-import { memo, useCallback } from 'react';
+import { Badge, Button, cn, Icon, type IconName, StatusDot } from '@aerial/ui';
+import { type KeyboardEvent, memo, useCallback } from 'react';
 import { type ConsoleState, type TabId, useConsoleStore } from '../store/store';
 import { buildsBadgeCount, memoryBadgeCount, schedulesBadgeCount, tasksBadgeCount } from '../store/selectors';
 
@@ -59,19 +59,20 @@ const TabButton = memo(function TabButton({
   const count = useConsoleStore(tab.badge ?? noBadge);
   const collapsedTitle = count === null ? tab.label : `${tab.label} (${count})`;
   return (
-    <Tabs.Tab
-      value={tab.id}
+    <Button
+      variant={active ? 'secondary' : 'ghost'}
+      size="sm"
       id={tabButtonId(tab.id, mobile)}
-      aria-controls={tabPanelId(tab.id)}
+      aria-current={active ? 'page' : undefined}
       {...(!mobile && collapsed ? { title: collapsedTitle } : {})}
       className={cn(
         'view-tab-btn',
         active && 'active',
         mobile
-          ? 'min-w-0'
+          ? 'min-w-0 flex-col gap-0.5'
           : collapsed
             ? 'w-full justify-center gap-0'
-            : 'w-full',
+            : 'w-full justify-start',
       )}
       onClick={() => onSelect(tab.id)}
     >
@@ -84,8 +85,7 @@ const TabButton = memo(function TabButton({
             {count === null ? null : (
               <Badge
                 tone={active ? 'accent' : 'neutral'}
-                size="xs"
-                shape="square"
+                size="sm"
                 title={count >= 1000 ? String(count) : undefined}
                 className="tab-badge"
               >
@@ -104,8 +104,7 @@ const TabButton = memo(function TabButton({
           {count === null ? null : (
             <Badge
               tone={active ? 'accent' : 'neutral'}
-              size="xs"
-              shape="square"
+              size="sm"
               className={cn('tab-badge', collapsed ? 'sr-only' : 'ml-auto shrink-0')}
             >
               {count}
@@ -114,13 +113,12 @@ const TabButton = memo(function TabButton({
           {collapsed && count !== null && count > 0 ? (
             <StatusDot
               tone="accent"
-              size="xs"
               className="tab-badge-dot absolute top-1.5 right-1.5"
             />
           ) : null}
         </>
       )}
-    </Tabs.Tab>
+    </Button>
   );
 });
 
@@ -132,51 +130,78 @@ export interface TabBarProps {
 }
 
 export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }: TabBarProps) {
-  const activeTab = useConsoleStore((s) => s.ui.activeTab);
   const selectTab = useCallback((id: TabId) => {
     useConsoleStore.getState().setActiveTab(id);
     if (window.scrollY !== 0) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, []);
 
-  const handleValueChange = useCallback(
-    (next: unknown) => {
-      if (typeof next === 'string') {
-        selectTab(next as TabId);
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLElement>) => {
+      const nextKey = mobile ? 'ArrowRight' : 'ArrowDown';
+      const prevKey = mobile ? 'ArrowLeft' : 'ArrowUp';
+      if (
+        event.key !== nextKey &&
+        event.key !== prevKey &&
+        event.key !== 'Home' &&
+        event.key !== 'End'
+      ) {
+        return;
       }
+      const activeId = useConsoleStore.getState().ui.activeTab;
+      const currentIdx = Math.max(
+        0,
+        TABS.findIndex((t) => t.id === activeId),
+      );
+      let nextIdx = currentIdx;
+      if (event.key === nextKey) nextIdx = (currentIdx + 1) % TABS.length;
+      else if (event.key === prevKey) nextIdx = (currentIdx - 1 + TABS.length) % TABS.length;
+      else if (event.key === 'Home') nextIdx = 0;
+      else if (event.key === 'End') nextIdx = TABS.length - 1;
+      const targetTab = TABS[nextIdx]!;
+      event.preventDefault();
+      selectTab(targetTab.id);
+      document.getElementById(tabButtonId(targetTab.id, mobile))?.focus();
     },
-    [selectTab],
+    [mobile, selectTab],
   );
 
-  return (
-    <Tabs.Root
-      value={activeTab}
-      orientation={mobile ? 'horizontal' : 'vertical'}
-      size={mobile ? 'sm' : 'md'}
-      onValueChange={handleValueChange}
-      className={mobile ? 'flex min-w-0 flex-col md:hidden' : 'flex w-full min-w-0 flex-col max-md:hidden'}
-    >
-      <Tabs.List
-        variant={mobile ? 'bottom-bar' : 'rail'}
-        activateOnFocus
-        id={mobile ? undefined : 'command-rail-nav'}
-        className={
-          mobile
-            ? 'hud-view-tabs hud-view-tabs-mobile grid w-full grid-cols-6 md:hidden'
-            : 'hud-view-tabs w-full'
-        }
-        aria-label={mobile ? 'Command Center Views (Mobile)' : 'Command Center Views'}
+  if (mobile) {
+    return (
+      <nav
+        className="hud-view-tabs hud-view-tabs-mobile fixed inset-x-0 bottom-0 z-40 grid w-full grid-cols-6 items-stretch gap-1 border-t border-border bg-surface px-2 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md backdrop-saturate-150 md:hidden"
+        aria-label="Command Center Views (Mobile)"
+        onKeyDown={handleKeyDown}
       >
-        <Tabs.Indicator />
         {TABS.map((tab) => (
           <TabButton
             key={tab.id}
             tab={tab}
-            mobile={mobile}
-            collapsed={mobile ? false : collapsed}
+            mobile
+            collapsed={false}
             onSelect={selectTab}
           />
         ))}
-      </Tabs.List>
-    </Tabs.Root>
+      </nav>
+    );
+  }
+
+  return (
+    <nav
+      id="command-rail-nav"
+      aria-orientation="vertical"
+      className="hud-view-tabs flex w-full min-w-0 flex-col items-stretch gap-1 p-2 max-md:hidden"
+      aria-label="Command Center Views"
+      onKeyDown={handleKeyDown}
+    >
+      {TABS.map((tab) => (
+        <TabButton
+          key={tab.id}
+          tab={tab}
+          mobile={false}
+          collapsed={collapsed}
+          onSelect={selectTab}
+        />
+      ))}
+    </nav>
   );
 });

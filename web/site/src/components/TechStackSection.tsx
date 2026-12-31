@@ -85,7 +85,6 @@ export function TechStackSection() {
         {TECH_STACK_LAYERS.map((layer) => (
           <Card
             key={layer.id}
-            size="md"
             interactive
             role="article"
             className={cn('gap-3', layer.featured && 'col-span-full')}

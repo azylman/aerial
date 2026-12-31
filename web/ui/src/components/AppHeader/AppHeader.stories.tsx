@@ -8,21 +8,15 @@ const meta: Meta<typeof AppHeader> = {
   title: 'Layout/AppHeader',
   component: AppHeader,
   args: {
-    variant: 'bar',
     sticky: true,
-    maxWidth: 'xl',
+    maxWidth: 'default',
   },
   argTypes: {
-    variant: {
-      control: 'select',
-      options: ['bar', 'floating', 'transparent'],
-    },
     maxWidth: {
       control: 'select',
-      options: ['sm', 'md', 'lg', 'xl', 'full'],
+      options: ['default', 'full'],
     },
     sticky: { control: 'boolean' },
-    blur: { control: 'boolean' },
   },
   parameters: {
     layout: 'fullscreen',
@@ -44,7 +38,7 @@ export const Default: Story = {
           <Button variant="secondary" size="sm">
             Docs
           </Button>
-          <ThemeToggle variant="icon" size="sm" />
+          <ThemeToggle />
         </div>
       </AppHeader>
     </div>
@@ -54,13 +48,13 @@ export const Default: Story = {
 export const Variants: Story = {
   render: () => (
     <div className="space-y-6 p-4">
-      <AppHeader variant="bar" sticky={false} maxWidth="full">
+      <AppHeader sticky={false} maxWidth="full">
         <span className="text-sm font-semibold">Bar Header</span>
       </AppHeader>
-      <AppHeader variant="floating" sticky={false} maxWidth="lg">
+      <AppHeader sticky={false} maxWidth="default">
         <span className="text-sm font-semibold">Floating Header</span>
       </AppHeader>
-      <AppHeader variant="transparent" sticky={false} maxWidth="md">
+      <AppHeader sticky={false} maxWidth="default">
         <span className="text-sm font-semibold">Transparent Header</span>
       </AppHeader>
     </div>

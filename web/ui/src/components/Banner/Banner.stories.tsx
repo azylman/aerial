@@ -7,7 +7,6 @@ const meta: Meta<typeof Banner> = {
   component: Banner,
   args: {
     tone: 'info',
-    size: 'md',
     title: 'Sync complete',
     children: 'All configuration changes are now live on the cluster.',
   },
@@ -15,10 +14,6 @@ const meta: Meta<typeof Banner> = {
     tone: {
       control: 'select',
       options: ['accent', 'info', 'ok', 'warn', 'danger'],
-    },
-    size: {
-      control: 'select',
-      options: ['sm', 'md'],
     },
   },
 };
@@ -60,7 +55,6 @@ export const AllTones: Story = {
 
 export const Compact: Story = {
   args: {
-    size: 'sm',
     tone: 'warn',
     title: 'Compact banner',
     children: 'Useful inside dense cards and side panels.',

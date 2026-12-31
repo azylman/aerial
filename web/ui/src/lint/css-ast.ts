@@ -27,6 +27,8 @@ const COLOR_FN_RE =
   /(^|[^a-z0-9_-])((?:rgb|rgba|hsl|hsla|oklch|oklab|lch|lab)\s*\(\s*(?:[0-9]|\.[0-9]))/gi;
 const HEX_COLOR_RE = /(^|[^a-zA-Z0-9_-])(#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3}))(?=[^a-zA-Z0-9_-]|$)/g;
 const REDUCED_MOTION_RE = /^@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)$/i;
+const DATA_MOTION_REDUCED_SELECTOR_RE =
+  /^\[data-motion\s*=\s*(?:["']reduced["']|reduced)\](?:\s+\*?(?:::?(?:before|after))?)?$/i;
 
 interface BlockContext {
   readonly isHtmlOrBody: boolean;
@@ -228,7 +230,10 @@ function isTokenOwnerSelector(prelude: string): boolean {
 const HIDDEN_PREFLIGHT_RE = /\[hidden\]:where\(:not\(\[hidden=until-found\]\)\)/i;
 
 function isReducedMotionPrelude(prelude: string): boolean {
-  return REDUCED_MOTION_RE.test(prelude.trim().replace(/\s+/g, ' '));
+  const normalized = prelude.trim().replace(/\s+/g, ' ');
+  if (REDUCED_MOTION_RE.test(normalized)) return true;
+  const parts = normalized.split(',').map((part) => part.trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((part) => DATA_MOTION_REDUCED_SELECTOR_RE.test(part));
 }
 
 function isHiddenPreflightPrelude(prelude: string): boolean {
@@ -497,6 +502,7 @@ function nextContext(
   stack: readonly BlockContext[],
   isGlanceShimScope = false,
   overrideClassSelector?: string,
+  rawPrelude?: string,
 ): BlockContext {
   const trimmed = prelude.trim();
   const parent = stack[stack.length - 1];
@@ -504,7 +510,7 @@ function nextContext(
   const layerMatch = LAYER_BLOCK_RE.exec(trimmed);
   const layerName = layerMatch ? layerMatch[1]!.toLowerCase() : parent?.layerName;
   const isReducedMotion =
-    Boolean(parent?.isReducedMotion) || isReducedMotionPrelude(trimmed);
+    Boolean(parent?.isReducedMotion) || isReducedMotionPrelude(rawPrelude ?? trimmed);
   const isTokenOwner =
     Boolean(parent?.isTokenOwnerSelector) || isTokenOwnerSelector(trimmed);
   const isThemeBranchSelector =
@@ -815,7 +821,7 @@ export function lintCompiledCss(file: string, content: string): LintViolation[] 
   const out: LintViolation[] = [];
   walkCssBlocks(
     content,
-    (prelude, _line, stack) => nextContext(prelude, stack),
+    (prelude, _line, stack, rawPrelude) => nextContext(prelude, stack, false, undefined, rawPrelude),
     (stmt, line, stack) => {
       const trimmed = stmt.trim();
       if (!trimmed || trimmed.startsWith('@')) return;

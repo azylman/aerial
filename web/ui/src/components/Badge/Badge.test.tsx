@@ -47,41 +47,34 @@ describe('Badge', () => {
     expect(plainBadge.querySelector('[data-dot]')).toBeNull();
   });
 
-  it('supports xs size and pill/square shapes', () => {
+  it('supports sm and md pill badges', () => {
     render(
       <>
-        <Badge size="xs" tone="accent">
+        <Badge size="sm" tone="accent">
           12
         </Badge>
-        <Badge size="xs" shape="square" tone="info">
+        <Badge size="md" tone="info">
           NEW
         </Badge>
       </>,
     );
 
     const counter = screen.getByText('12');
-    expect(counter.getAttribute('data-size')).toBe('xs');
-    expect(counter.getAttribute('data-shape')).toBe('pill');
+    expect(counter.getAttribute('data-size')).toBe('sm');
     expect(counter.className).toContain('rounded-full');
-    expect(counter.className).toContain('px-1.5');
-    expect(counter.className).toContain('text-[10px]');
+    expect(counter.className).toContain('px-2');
 
-    const square = screen.getByText('NEW');
-    expect(square.getAttribute('data-size')).toBe('xs');
-    expect(square.getAttribute('data-shape')).toBe('square');
-    expect(square.className).toContain('rounded-md');
-    expect(square.className).not.toContain('rounded-full');
+    const pill = screen.getByText('NEW');
+    expect(pill.getAttribute('data-size')).toBe('md');
+    expect(pill.className).toContain('rounded-full');
   });
 
-  it('supports default, media, and media-strong surfaces using media overlay tokens', () => {
+  it('supports default and media surfaces using media overlay tokens', () => {
     render(
       <>
         <Badge tone="ok">Standard</Badge>
         <Badge surface="media" tone="danger" dot="pulse">
           LIVE
-        </Badge>
-        <Badge surface="media-strong" size="sm">
-          4K
         </Badge>
       </>,
     );
@@ -93,11 +86,9 @@ describe('Badge', () => {
 
     const media = screen.getByText('LIVE');
     expect(media.getAttribute('data-surface')).toBe('media');
+    expect(media.className).toContain('bg-[rgb(var(--ae-media-scrim-rgb)/0.80)]');
     expect(media.className).not.toContain('bg-surface');
     expect(media.className).not.toContain('dark:bg-danger-soft');
     expect(media.querySelector('[data-dot="pulse"]')).toBeTruthy();
-
-    const strong = screen.getByText('4K');
-    expect(strong.getAttribute('data-surface')).toBe('media-strong');
   });
 });

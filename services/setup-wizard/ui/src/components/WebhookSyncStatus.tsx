@@ -17,7 +17,6 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
     return (
       <Banner
         tone="info"
-        size="sm"
         role="status"
         aria-live="polite"
         icon={<Spinner size="sm" />}
@@ -39,7 +38,6 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
     return (
       <Banner
         tone="ok"
-        size="sm"
         role="status"
         aria-live="polite"
         className={SYNC_BANNER_CLASS}
@@ -48,7 +46,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
           <p className="m-0 min-w-0">
             GitHub webhooks wired to{' '}
             <span className="inline-block max-w-full min-w-0 break-words [overflow-wrap:anywhere]">
-              <InlineCode variant="plain">{state.webhookUrl}</InlineCode>
+              <InlineCode>{state.webhookUrl}</InlineCode>
             </span>
           </p>
           {state.synapseSyncPending ? (
@@ -65,7 +63,6 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
     return (
       <Banner
         tone="warn"
-        size="sm"
         role="status"
         aria-live="polite"
         className={SYNC_BANNER_CLASS}
@@ -91,7 +88,6 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
     return (
       <Banner
         tone="info"
-        size="sm"
         role="status"
         aria-live="polite"
         className={SYNC_BANNER_CLASS}
@@ -109,7 +105,6 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
     return (
       <Banner
         tone="warn"
-        size="sm"
         role="status"
         aria-live="polite"
         className={SYNC_BANNER_CLASS}
@@ -134,7 +129,6 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
     return (
       <Banner
         tone="danger"
-        size="sm"
         role="alert"
         className={SYNC_BANNER_CLASS}
       >
@@ -187,7 +181,6 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
   return (
     <Banner
       tone="danger"
-      size="sm"
       role="alert"
       className={SYNC_BANNER_CLASS}
     >

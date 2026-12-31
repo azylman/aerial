@@ -164,7 +164,7 @@ export default function SettingsView({
   return (
     <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 pb-6">
       <div className="sticky top-0 z-10 -mx-5 [-webkit-app-region:drag] [--wails-draggable:drag]">
-        <AppHeader variant="bar" sticky={false} maxWidth="full">
+        <AppHeader sticky={false} maxWidth="full">
           <div className="flex w-full min-w-0 select-none items-center justify-center px-16">
             <h1 className="m-0 truncate text-sm font-semibold leading-tight tracking-tight">
               Aerial Settings
@@ -176,7 +176,6 @@ export default function SettingsView({
       {activeSelfUpdateError ? (
         <Banner
           tone="danger"
-          size="sm"
           dismissLabel="Dismiss update error"
           onDismiss={() => {
             if (onDismissSelfUpdateError) {
@@ -199,8 +198,8 @@ export default function SettingsView({
               </Button>
               {desktopReleaseURL ? (
                 <Button
-                  variant="link"
-                  size="xs"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => onOpenURL(desktopReleaseURL)}
                 >
                   Download manually
@@ -214,7 +213,6 @@ export default function SettingsView({
       {errorMessage ? (
         <Banner
           tone="danger"
-          size="sm"
           dismissLabel="Dismiss error"
           onDismiss={() => useDesktopStore.getState().setErrorMessage(null)}
         >
@@ -235,10 +233,10 @@ export default function SettingsView({
 
       <section className="flex flex-col gap-1.5" aria-label="Preferences">
         <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">General</h2>
-        <Card size="sm" padding="none">
+        <Card padding="none">
           <div className={ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <IconBadge tone="accent" size="xs" aria-hidden="true">
+              <IconBadge tone="accent" size="sm" aria-hidden="true">
                 {SETTINGS_ICONS.launch}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -266,7 +264,7 @@ export default function SettingsView({
 
           <div className={DIVIDED_ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <IconBadge tone="ok" size="xs" aria-hidden="true">
+              <IconBadge tone="ok" size="sm" aria-hidden="true">
                 {SETTINGS_ICONS.autostart}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -295,7 +293,7 @@ export default function SettingsView({
           {supportsKeepAwake ? (
             <div className={DIVIDED_ROW_CLASSES}>
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <IconBadge tone="warn" size="xs" aria-hidden="true">
+                <IconBadge tone="warn" size="sm" aria-hidden="true">
                   {SETTINGS_ICONS.keepAwake}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -325,7 +323,7 @@ export default function SettingsView({
           {configRepoURL ? (
             <div className={DIVIDED_ROW_CLASSES}>
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <IconBadge tone="info" size="xs" aria-hidden="true">
+                <IconBadge tone="info" size="sm" aria-hidden="true">
                   {SETTINGS_ICONS.repo}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -349,10 +347,10 @@ export default function SettingsView({
 
       <section className="flex flex-col gap-1.5" aria-label="Updates and maintenance">
         <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Updates &amp; Maintenance</h2>
-        <Card size="sm" padding="none">
+        <Card padding="none">
           <div className="flex min-w-0 items-start justify-between gap-3 px-3.5 py-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <IconBadge tone="info" size="xs" aria-hidden="true">
+              <IconBadge tone="info" size="sm" aria-hidden="true">
                 {SETTINGS_ICONS.version}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -431,7 +429,7 @@ export default function SettingsView({
 
           <div className={DIVIDED_ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <IconBadge tone="neutral" size="xs" aria-hidden="true">
+              <IconBadge tone="neutral" size="sm" aria-hidden="true">
                 {SETTINGS_ICONS.refresh}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -453,7 +451,7 @@ export default function SettingsView({
 
           <div className={DIVIDED_ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <IconBadge tone="neutral" size="xs" aria-hidden="true">
+              <IconBadge tone="neutral" size="sm" aria-hidden="true">
                 {SETTINGS_ICONS.logs}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -487,10 +485,10 @@ export default function SettingsView({
 
       <section className="flex flex-col gap-1.5" aria-label="Reset">
         <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Reset</h2>
-        <Card size="sm" padding="none">
+        <Card padding="none">
           <div className={ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <IconBadge tone="danger" size="xs" aria-hidden="true">
+              <IconBadge tone="danger" size="sm" aria-hidden="true">
                 {SETTINGS_ICONS.reset}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">

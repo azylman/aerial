@@ -172,8 +172,6 @@ export function FactoryStepper() {
       {/* Remediation Flow Callout Banner */}
       {remediationMode ? (
         <Card
-          size="md"
-          padding="md"
           tone="accent"
           className="flex-row gap-4"
           data-testid="remediation-banner"
@@ -234,9 +232,7 @@ export function FactoryStepper() {
                   <Card
                     interactive
                     selected={isActive}
-                    padding="xs"
                     tone={isDone ? 'ok' : isActive ? 'accent' : 'default'}
-                    surface={isDone || isActive ? 'soft' : 'default'}
                     className="w-full gap-1.5 text-left"
                     render={
                       <button
@@ -277,14 +273,12 @@ export function FactoryStepper() {
 
       {/* Stage Inspection Details Card */}
       <Card
-        size="md"
-        padding="lg"
         className="gap-7"
         data-testid="stage-detail-content"
       >
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex items-center gap-4">
-            <IconBadge tone="accent" size="lg" aria-hidden="true">
+            <IconBadge tone="accent" size="md" aria-hidden="true">
               {STAGE_ICONS[currentStage.id]}
             </IconBadge>
             <div>
@@ -336,7 +330,6 @@ export function FactoryStepper() {
 
           <Card
             variant="recessed"
-            padding="sm"
             className="min-w-0"
             data-testid="stage-guardrails"
           >

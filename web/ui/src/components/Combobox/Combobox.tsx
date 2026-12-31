@@ -1,7 +1,6 @@
 import { Children, createContext, isValidElement, useContext, type ReactNode } from 'react';
 import { Combobox as BaseCombobox } from '@base-ui/react/combobox';
 import { cn, mergeClassName } from '../../lib/cn';
-import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
 import {
   INPUT_DISABLED_CLASSES,
@@ -34,7 +33,6 @@ export interface ComboboxRootProps<
   Item = Value,
 > extends BaseCombobox.Root.Props<Value, Multiple, Item> {
   size?: ComboboxSize;
-  animated?: boolean;
 }
 export interface ComboboxInputProps extends Omit<BaseCombobox.Input.Props, 'size'> {
   size?: ComboboxSize;
@@ -45,9 +43,7 @@ export interface ComboboxTriggerProps extends BaseCombobox.Trigger.Props {
 export type ComboboxClearProps = BaseCombobox.Clear.Props;
 export type ComboboxPortalProps = BaseCombobox.Portal.Props;
 export type ComboboxPositionerProps = BaseCombobox.Positioner.Props;
-export interface ComboboxPopupProps extends BaseCombobox.Popup.Props {
-  animated?: boolean;
-}
+export type ComboboxPopupProps = BaseCombobox.Popup.Props;
 export type ComboboxListProps = BaseCombobox.List.Props;
 export interface ComboboxItemProps extends BaseCombobox.Item.Props {
   size?: ComboboxSize;
@@ -88,6 +84,7 @@ const CLEAR_CLASSES = cn(
 const POPUP_CLASSES = cn(
   POPUP_SURFACE_CLASSES,
   POPUP_OPEN_CLOSED_CLASSES,
+  POPUP_ANIMATED_CLASSES,
   'flex min-w-[var(--anchor-width)] flex-col overflow-hidden',
 );
 
@@ -151,13 +148,11 @@ function ComboboxRoot<
   Value = unknown,
   Multiple extends boolean | undefined = false,
   Item = Value,
->({ size = 'md', animated = true, ...props }: ComboboxRootProps<Value, Multiple, Item>) {
+>({ size = 'md', ...props }: ComboboxRootProps<Value, Multiple, Item>) {
   return (
-    <OverlayAnimatedProvider animated={animated}>
-      <ComboboxSizeContext.Provider value={size}>
-        <BaseCombobox.Root {...props} />
-      </ComboboxSizeContext.Provider>
-    </OverlayAnimatedProvider>
+    <ComboboxSizeContext.Provider value={size}>
+      <BaseCombobox.Root {...props} />
+    </ComboboxSizeContext.Provider>
   );
 }
 
@@ -240,14 +235,11 @@ function ComboboxPositioner({ sideOffset = 6, className, ...props }: ComboboxPos
   );
 }
 
-function ComboboxPopup({ animated, className, ...props }: ComboboxPopupProps) {
-  const isAnimated = useOverlayAnimated(animated);
-  const baseClasses = cn(POPUP_CLASSES, isAnimated ? POPUP_ANIMATED_CLASSES : 'transition-none');
+function ComboboxPopup({ className, ...props }: ComboboxPopupProps) {
   return (
     <BaseCombobox.Popup
       data-prevent-screen-swipe="true"
-      data-animated={isAnimated ? undefined : 'false'}
-      className={mergeClassName(baseClasses, className)}
+      className={mergeClassName(POPUP_CLASSES, className)}
       {...props}
     />
   );

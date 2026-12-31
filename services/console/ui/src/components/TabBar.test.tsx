@@ -107,6 +107,9 @@ describe('TabBar', () => {
     const overviewTab = document.getElementById(tabButtonId('telemetry'))!;
     overviewTab.focus();
 
+    await pressKey(overviewTab, 'Enter');
+    expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
+
     await pressKey(overviewTab, 'ArrowDown');
     expect(useConsoleStore.getState().ui.activeTab).toBe('tasks');
     expect(document.activeElement?.id).toBe(tabButtonId('tasks'));

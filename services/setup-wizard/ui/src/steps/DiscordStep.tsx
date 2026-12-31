@@ -544,7 +544,7 @@ export default function DiscordStep() {
       : 'Paste your Discord bot token so your assistant can join your server and reply to messages.';
 
   const readinessChecklist = (
-    <Card variant="inset" padding="none">
+    <Card variant="recessed" padding="none">
       <ul
         className="m-0 flex list-none flex-col p-0"
         aria-label="Discord setup readiness"
@@ -683,7 +683,7 @@ export default function DiscordStep() {
           Loading Discord servers and channels…
         </div>
       ) : isConfigured && channelsLoaded && !hasChannelId && activeBot?.invite_url ? (
-        <Card variant="inset" padding="sm" tone="warn" className="mt-2 gap-2.5" role="status">
+        <Card variant="recessed" tone="warn" className="mt-2 gap-2.5" role="status">
           <div className="flex min-w-0 flex-col gap-1">
             <p className="m-0 text-sm leading-snug font-semibold text-ink">
               {botName} isn&apos;t in any Discord server yet.
@@ -727,14 +727,14 @@ export default function DiscordStep() {
           Checking channel…
         </div>
       ) : channelLookup.kind === 'resolved' && isFirstBoot && !hasChannelOptions ? (
-        <Banner tone="ok" size="sm" role="status" icon={STRIP_CHECK_ICON} className="mt-2">
+        <Banner tone="ok" role="status" icon={STRIP_CHECK_ICON} className="mt-2">
           <span className="font-semibold text-ok">
             #{channelLookup.name}
             {channelLookup.guildName ? ` in ${channelLookup.guildName}` : ''}
           </span>
         </Banner>
       ) : channelLookup.kind === 'error' ? (
-        <Card variant="inset" padding="sm" tone="warn" className="mt-2 gap-2.5" role="status">
+        <Card variant="recessed" tone="warn" className="mt-2 gap-2.5" role="status">
           <div className="flex min-w-0 flex-col gap-1">
             <p className="m-0 text-sm leading-snug font-semibold text-ink">
               {botName} isn&apos;t in that server or can&apos;t access this channel yet.
@@ -784,10 +784,10 @@ export default function DiscordStep() {
 
   return (
     <section aria-labelledby="step-discord-heading">
-      <Card padding="lg" className={CARD_SHELL_CLASS}>
+      <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           <IconBadge
-            size="xl"
+            size="md"
             tone={isDiscordReady ? 'ok' : 'info'}
             className="mx-auto mb-[18px] flex"
             aria-hidden="true"
@@ -806,7 +806,7 @@ export default function DiscordStep() {
           {isConfigured ? (
             <>
               {activeBot ? (
-                <Banner tone="ok" size="sm" role="status" icon={null}>
+                <Banner tone="ok" role="status" icon={null}>
                   <div className="flex min-w-0 items-center gap-2.5">
                     {activeBot.avatar_url ? (
                       <Avatar
@@ -832,7 +832,6 @@ export default function DiscordStep() {
               ) : (
                 <Banner
                   tone="ok"
-                  size="sm"
                   role="status"
                   icon={STRIP_CHECK_ICON}
                   action={
@@ -853,7 +852,6 @@ export default function DiscordStep() {
                 resolvedChannel !== null && !channelEditorOpen ? (
                   <Banner
                     tone="ok"
-                    size="sm"
                     role="status"
                     icon={STRIP_CHECK_ICON}
                     action={
@@ -900,7 +898,6 @@ export default function DiscordStep() {
                   {resolvedChannel !== null ? (
                     <Banner
                       tone="ok"
-                      size="sm"
                       role="status"
                       icon={STRIP_CHECK_ICON}
                       action={

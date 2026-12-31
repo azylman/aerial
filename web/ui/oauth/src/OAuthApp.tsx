@@ -310,35 +310,33 @@ export function OAuthApp({ state }: OAuthAppProps) {
   return (
     <div className="relative flex min-h-dvh w-full items-center justify-center bg-canvas px-[max(1rem,env(safe-area-inset-left))] py-[max(1.5rem,env(safe-area-inset-top))] font-sans text-ink antialiased ae-ambient-backdrop">
       <ThemeToggle
-        variant="icon"
-        size="md"
         aria-label="Toggle color theme"
         className="fixed top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] z-10"
       />
 
       <main className="w-full max-w-[420px]">
-        <Card padding="lg">
+        <Card>
           <section className="flex flex-col items-center gap-3 text-center">
             {state.variant === 'start' ? (
               <div className="mb-1 inline-flex items-center justify-center gap-2.5" aria-hidden="true">
-                <IconBadge tone="neutral" size="lg">
-                  <BrandMark variant="flat" size="sm" />
+                <IconBadge tone="neutral" size="md">
+                  <BrandMark variant="monochrome" size="sm" />
                 </IconBadge>
                 <span className="inline-flex text-ink-muted opacity-75">
                   <Icon name="arrow-left-right" size={16} strokeWidth={1.75} />
                 </span>
-                <IconBadge tone="neutral" size="lg">
+                <IconBadge tone="neutral" size="md">
                   <span className="inline-flex text-ink">
                     <ProviderMark providerKey={state.providerKey} label={state.providerLabel} />
                   </span>
                 </IconBadge>
               </div>
             ) : state.variant === 'success' ? (
-              <IconBadge tone="ok" size="lg" className="mb-1">
+              <IconBadge tone="ok" size="md" className="mb-1">
                 <Icon name="check" size={24} strokeWidth={1.75} />
               </IconBadge>
             ) : (
-              <IconBadge tone="danger" size="lg" className="mb-1">
+              <IconBadge tone="danger" size="md" className="mb-1">
                 <Icon name="alert" size={24} strokeWidth={1.75} />
               </IconBadge>
             )}
@@ -363,11 +361,11 @@ export function OAuthApp({ state }: OAuthAppProps) {
                 {state.message}
               </p>
             ) : state.variant === 'success' ? (
-              <Banner tone="ok" size="sm" className="text-left">
+              <Banner tone="ok" className="text-left">
                 <span className="[overflow-wrap:anywhere]">{state.message}</span>
               </Banner>
             ) : (
-              <Banner tone="danger" size="sm" className="text-left">
+              <Banner tone="danger" className="text-left">
                 <span className="[overflow-wrap:anywhere]">{state.message}</span>
               </Banner>
             )}
@@ -375,8 +373,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
 
           {state.variant === 'start' && state.scopeRows.length > 0 ? (
             <Card
-              variant="inset"
-              padding="sm"
+              variant="recessed"
               render={<section aria-label="Permissions requested" />}
               className="gap-2 text-left"
             >
@@ -400,7 +397,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
                         <ul className="flex flex-wrap gap-1.5 border-t border-border pt-2">
                           {state.rawScopes.map((scope) => (
                             <li key={scope} className="[overflow-wrap:anywhere]">
-                              <InlineCode variant="plain">{scope}</InlineCode>
+                              <InlineCode>{scope}</InlineCode>
                             </li>
                           ))}
                         </ul>
@@ -422,7 +419,8 @@ export function OAuthApp({ state }: OAuthAppProps) {
                 <Button
                   type="submit"
                   variant="primary"
-                  size="touch"
+                  size="md"
+                  touchTarget
                   loading={submitting}
                   className="w-full"
                 >
@@ -436,7 +434,8 @@ export function OAuthApp({ state }: OAuthAppProps) {
                     nativeButton={false}
                     render={<a href={state.returnUrl} />}
                     variant="primary"
-                    size="touch"
+                    size="md"
+                    touchTarget
                     className="w-full"
                   >
                     {state.returnLabel}
@@ -451,7 +450,8 @@ export function OAuthApp({ state }: OAuthAppProps) {
                     nativeButton={false}
                     render={<a href={state.tryAgainUrl} />}
                     variant="primary"
-                    size="touch"
+                    size="md"
+                    touchTarget
                     className="w-full"
                   >
                     Try Again

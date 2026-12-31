@@ -149,9 +149,9 @@ export default function AddonsPickerStep() {
 
   return (
     <section aria-labelledby="step-addons-picker-heading">
-      <Card padding="lg" className={CARD_SHELL_CLASS}>
+      <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
-          <IconBadge size="xl" tone="info" className="mx-auto mb-[18px] flex" aria-hidden="true">
+          <IconBadge size="md" tone="info" className="mx-auto mb-[18px] flex" aria-hidden="true">
             {APPS_HERO_ICON}
           </IconBadge>
           <h1 id="step-addons-picker-heading" className={HERO_TITLE_CLASS}>
@@ -190,11 +190,9 @@ export default function AddonsPickerStep() {
                   <Card
                     key={addon.name}
                     interactive
-                    variant="inset"
-                    padding="sm"
+                    variant="recessed"
                     selected={selected}
                     tone={selected ? 'accent' : 'default'}
-                    surface={selected ? 'soft' : 'default'}
                     className="group items-center gap-1.5 text-center"
                     render={
                       <button
@@ -223,7 +221,7 @@ export default function AddonsPickerStep() {
                     </span>
                     <span className="text-xs text-ink-muted">{sub}</span>
                     {configured ? (
-                      <Badge tone="ok" size="xs" dot>
+                      <Badge tone="ok" size="sm" dot>
                         Configured
                       </Badge>
                     ) : null}
@@ -233,11 +231,9 @@ export default function AddonsPickerStep() {
             </div>
             <Card
               interactive
-              variant="inset"
-              padding="sm"
+              variant="recessed"
               selected={customSelected}
               tone={customSelected ? 'accent' : 'default'}
-              surface={customSelected ? 'soft' : 'default'}
               className="group flex-row items-center justify-start gap-3 text-left"
               render={
                 <button

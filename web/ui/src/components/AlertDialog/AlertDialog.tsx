@@ -1,7 +1,6 @@
 import type { ComponentPropsWithRef } from 'react';
 import { AlertDialog as BaseAlertDialog } from '@base-ui/react/alert-dialog';
 import { cn, mergeClassName } from '../../lib/cn';
-import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
 import {
   MODAL_BACKDROP_ANIMATED_CLASSES,
@@ -19,17 +18,11 @@ import {
   MODAL_TITLE_CLASSES,
 } from '../../lib/styles/modalStyles';
 
-export interface AlertDialogRootProps extends BaseAlertDialog.Root.Props {
-  animated?: boolean;
-}
+export type AlertDialogRootProps = BaseAlertDialog.Root.Props;
 export type AlertDialogTriggerProps = BaseAlertDialog.Trigger.Props;
 export type AlertDialogPortalProps = BaseAlertDialog.Portal.Props;
-export interface AlertDialogBackdropProps extends BaseAlertDialog.Backdrop.Props {
-  animated?: boolean;
-}
-export interface AlertDialogPopupProps extends BaseAlertDialog.Popup.Props {
-  animated?: boolean;
-}
+export type AlertDialogBackdropProps = BaseAlertDialog.Backdrop.Props;
+export type AlertDialogPopupProps = BaseAlertDialog.Popup.Props;
 export type AlertDialogHeaderProps = ComponentPropsWithRef<'div'>;
 export type AlertDialogBodyProps = ComponentPropsWithRef<'div'>;
 export type AlertDialogFooterProps = ComponentPropsWithRef<'div'>;
@@ -37,17 +30,18 @@ export type AlertDialogTitleProps = BaseAlertDialog.Title.Props;
 export type AlertDialogDescriptionProps = BaseAlertDialog.Description.Props;
 export type AlertDialogCloseProps = BaseAlertDialog.Close.Props;
 
-const BACKDROP_CLASSES = cn(MODAL_BACKDROP_BASE_CLASSES, MODAL_BACKDROP_DIALOG_CLASSES);
+const BACKDROP_CLASSES = cn(
+  MODAL_BACKDROP_BASE_CLASSES,
+  MODAL_BACKDROP_DIALOG_CLASSES,
+  MODAL_BACKDROP_ANIMATED_CLASSES,
+);
 
 const POPUP_CLASSES = cn(
   MODAL_POPUP_BASE_CLASSES,
   MODAL_CENTERED_POPUP_CLASSES,
   MODAL_GLASS_CARD_SURFACE_CLASSES,
-  'w-[min(460px,calc(100vw-2rem))] rounded-xl',
+  'w-[min(460px,calc(100vw-2rem))] rounded-xl backdrop-blur-md transition-[opacity,scale] duration-200 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none',
 );
-
-const POPUP_ANIMATED_CLASSES =
-  'backdrop-blur-md transition-[opacity,scale] duration-200 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const HEADER_CLASSES = cn(
   MODAL_HEADER_BASE_CLASSES,
@@ -72,12 +66,8 @@ function CloseIcon() {
   );
 }
 
-function AlertDialogRoot({ animated = true, ...props }: AlertDialogRootProps) {
-  return (
-    <OverlayAnimatedProvider animated={animated}>
-      <BaseAlertDialog.Root {...props} />
-    </OverlayAnimatedProvider>
-  );
+function AlertDialogRoot(props: AlertDialogRootProps) {
+  return <BaseAlertDialog.Root {...props} />;
 }
 
 function AlertDialogTrigger(props: AlertDialogTriggerProps) {
@@ -94,26 +84,17 @@ function AlertDialogPortal({ container, ...props }: AlertDialogPortalProps) {
   );
 }
 
-function AlertDialogBackdrop({ animated, className, ...props }: AlertDialogBackdropProps) {
-  const isAnimated = useOverlayAnimated(animated);
-  const baseClasses = cn(BACKDROP_CLASSES, isAnimated ? MODAL_BACKDROP_ANIMATED_CLASSES : 'transition-none');
+function AlertDialogBackdrop({ className, ...props }: AlertDialogBackdropProps) {
   return (
-    <BaseAlertDialog.Backdrop
-      data-animated={isAnimated ? undefined : 'false'}
-      className={mergeClassName(baseClasses, className)}
-      {...props}
-    />
+    <BaseAlertDialog.Backdrop className={mergeClassName(BACKDROP_CLASSES, className)} {...props} />
   );
 }
 
-function AlertDialogPopup({ animated, className, ...props }: AlertDialogPopupProps) {
-  const isAnimated = useOverlayAnimated(animated);
-  const baseClasses = cn(POPUP_CLASSES, isAnimated ? POPUP_ANIMATED_CLASSES : 'transition-none');
+function AlertDialogPopup({ className, ...props }: AlertDialogPopupProps) {
   return (
     <BaseAlertDialog.Popup
       data-prevent-screen-swipe="true"
-      data-animated={isAnimated ? undefined : 'false'}
-      className={mergeClassName(baseClasses, className)}
+      className={mergeClassName(POPUP_CLASSES, className)}
       {...props}
     />
   );

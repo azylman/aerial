@@ -98,8 +98,8 @@ describe('Drawer', () => {
     ).toBe('false');
   });
 
-  it('preserves transitions and backdrop blur by default and disables them via animated={false}', () => {
-    const { unmount } = render(
+  it('applies transitions and backdrop blur by default', () => {
+    render(
       <Drawer.Root open>
         <Drawer.Portal>
           <Drawer.Backdrop data-testid="drawer-bd" />
@@ -110,7 +110,6 @@ describe('Drawer', () => {
       </Drawer.Root>,
     );
     const defaultBd = screen.getByTestId('drawer-bd');
-    expect(defaultBd.getAttribute('data-animated')).toBeNull();
     expect(defaultBd.className).toContain('backdrop-blur-sm');
     expect(defaultBd.className).toContain('transition-opacity');
     expect(defaultBd.className).toContain('duration-200');
@@ -119,65 +118,12 @@ describe('Drawer', () => {
     expect(defaultBd.className).toContain('data-[ending-style]:');
 
     const defaultPopup = screen.getByTestId('drawer-popup');
-    expect(defaultPopup.getAttribute('data-animated')).toBeNull();
     expect(defaultPopup.className).toContain('backdrop-blur-md');
     expect(defaultPopup.className).toContain('transition-[translate,opacity,visibility]');
     expect(defaultPopup.className).toContain('duration-300');
     expect(defaultPopup.className).toContain('ease-[cubic-bezier(0.16,1,0.3,1)]');
     expect(defaultPopup.className).toContain('data-[starting-style]:translate-x-full');
     expect(defaultPopup.className).toContain('data-[ending-style]:translate-x-full');
-    unmount();
-
-    const { unmount: unmountInstant } = render(
-      <Drawer.Root open animated={false}>
-        <Drawer.Portal>
-          <Drawer.Backdrop data-testid="drawer-bd-instant" />
-          <Drawer.Popup side="bottom" data-testid="drawer-popup-instant">
-            <Drawer.Title>Instant drawer</Drawer.Title>
-          </Drawer.Popup>
-        </Drawer.Portal>
-      </Drawer.Root>,
-    );
-    const instantBd = screen.getByTestId('drawer-bd-instant');
-    expect(instantBd.getAttribute('data-animated')).toBe('false');
-    expect(instantBd.classList.contains('transition-none')).toBe(true);
-    expect(instantBd.className).not.toContain('backdrop-blur-sm');
-    expect(instantBd.className).not.toContain('transition-opacity');
-    expect(instantBd.className).not.toContain('duration-');
-    expect(instantBd.className).not.toContain('ease-');
-    expect(instantBd.className).not.toContain('data-[starting-style]:');
-    expect(instantBd.className).not.toContain('data-[ending-style]:');
-
-    const instantPopup = screen.getByTestId('drawer-popup-instant');
-    expect(instantPopup.getAttribute('data-animated')).toBe('false');
-    expect(instantPopup.getAttribute('data-prevent-screen-swipe')).toBe('true');
-    expect(instantPopup.classList.contains('transition-none')).toBe(true);
-    expect(instantPopup.className).not.toContain('backdrop-blur-md');
-    expect(instantPopup.className).not.toContain('transition-[');
-    expect(instantPopup.className).not.toContain('duration-');
-    expect(instantPopup.className).not.toContain('ease-');
-    expect(instantPopup.className).not.toContain('data-[starting-style]:');
-    expect(instantPopup.className).not.toContain('data-[ending-style]:');
-    expect(instantPopup.className).toContain('data-[closed]:translate-y-full');
-    unmountInstant();
-
-    render(
-      <Drawer.Root open>
-        <Drawer.Portal>
-          <Drawer.Backdrop animated={false} data-testid="drawer-bd-override" />
-          <Drawer.Popup animated={false} side="left" data-testid="drawer-popup-override">
-            <Drawer.Title>Override drawer</Drawer.Title>
-          </Drawer.Popup>
-        </Drawer.Portal>
-      </Drawer.Root>,
-    );
-    expect(screen.getByTestId('drawer-bd-override').getAttribute('data-animated')).toBe('false');
-    expect(screen.getByTestId('drawer-bd-override').className).not.toContain('backdrop-blur-sm');
-    const overridePopup = screen.getByTestId('drawer-popup-override');
-    expect(overridePopup.getAttribute('data-animated')).toBe('false');
-    expect(overridePopup.classList.contains('transition-none')).toBe(true);
-    expect(overridePopup.className).not.toContain('backdrop-blur-md');
-    expect(overridePopup.className).not.toContain('data-[starting-style]:');
   });
 
   it('renders a grabber handle only when showHandle is true on a bottom drawer', () => {

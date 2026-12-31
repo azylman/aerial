@@ -8,12 +8,11 @@ import {
   CONTROL_SECONDARY_SURFACE_CLASSES,
   CONTROL_SPECULAR_CLASS,
   CONTROL_SPRING_TRANSITION_CLASSES,
-  CONTROL_TOUCH_MANIPULATION_CLASSES,
   CONTROL_TOUCH_TARGET_CENTERED_CLASSES,
 } from '../../lib/styles/buttonStyles';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'link';
-export type ButtonSize = 'xs' | 'sm' | 'md' | 'touch';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+export type ButtonSize = 'sm' | 'md';
 
 export interface ButtonProps extends BaseButton.Props {
   variant?: ButtonVariant;
@@ -42,30 +41,23 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   ghost: cn(CONTROL_GHOST_CLASSES, 'no-underline hover:no-underline'),
   danger:
     'border-[var(--ae-control-danger-border)] bg-[var(--ae-control-danger-bg)] text-canvas no-underline hover:no-underline shadow-[var(--ae-control-danger-shadow)] hover:scale-[1.025] hover:opacity-95 active:scale-[0.96] active:opacity-85 data-[disabled]:border-transparent data-[disabled]:bg-danger data-[disabled]:shadow-none data-[disabled]:hover:scale-100 data-[disabled]:active:scale-100 motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
-  link: 'h-auto rounded-sm border-transparent bg-transparent px-0 text-accent underline underline-offset-4 hover:opacity-80 active:opacity-70',
 };
 
 const TOUCH_TARGET_CLASSES = cn(CONTROL_TOUCH_TARGET_CENTERED_CLASSES, 'after:size-full');
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  xs: 'h-7 px-2.5 text-xs',
   sm: 'h-8 px-3 text-xs',
   md: 'h-9 px-4 text-sm',
-  touch: cn('h-12 px-5 text-base', CONTROL_TOUCH_MANIPULATION_CLASSES),
 };
 
 const ICON_ONLY_SIZE_CLASSES: Record<ButtonSize, string> = {
-  xs: 'size-6 p-0',
   sm: 'size-8 p-0',
   md: 'size-9 p-0',
-  touch: cn('size-12 p-0', CONTROL_TOUCH_MANIPULATION_CLASSES),
 };
 
 const SPINNER_SIZE_CLASSES: Record<ButtonSize, string> = {
-  xs: 'size-3',
   sm: 'size-3.5',
   md: 'size-4',
-  touch: 'size-4.5',
 };
 
 function LoadingSpinner({ size }: { size: ButtonSize }) {

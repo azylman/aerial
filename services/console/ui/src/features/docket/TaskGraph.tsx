@@ -18,8 +18,7 @@ const NODE_BASE =
 function GraphNode({ node, isRelated }: { readonly node: DocketTaskSummaryDTO; readonly isRelated: boolean }) {
   return (
     <Card
-      variant="inset"
-      padding="xs"
+      variant="recessed"
       interactive
       render={
         <button

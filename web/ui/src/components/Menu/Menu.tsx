@@ -1,6 +1,5 @@
 import { Menu as BaseMenu } from '@base-ui/react/menu';
 import { cn, mergeClassName } from '../../lib/cn';
-import { OverlayAnimatedProvider, useOverlayAnimated } from '../../lib/OverlayAnimated';
 import { usePortalContainer } from '../../lib/PortalContainer';
 import {
   POPUP_ANIMATED_CLASSES,
@@ -12,15 +11,11 @@ import {
   POPUP_SURFACE_CLASSES,
 } from '../../lib/styles/popupStyles';
 
-export interface MenuRootProps<Payload = unknown> extends BaseMenu.Root.Props<Payload> {
-  animated?: boolean;
-}
+export type MenuRootProps<Payload = unknown> = BaseMenu.Root.Props<Payload>;
 export type MenuTriggerProps<Payload = unknown> = BaseMenu.Trigger.Props<Payload>;
 export type MenuPortalProps = BaseMenu.Portal.Props;
 export type MenuPositionerProps = BaseMenu.Positioner.Props;
-export interface MenuPopupProps extends BaseMenu.Popup.Props {
-  animated?: boolean;
-}
+export type MenuPopupProps = BaseMenu.Popup.Props;
 export type MenuItemProps = BaseMenu.Item.Props;
 export type MenuSeparatorProps = BaseMenu.Separator.Props;
 export type MenuGroupProps = BaseMenu.Group.Props;
@@ -33,6 +28,7 @@ export type MenuCheckboxItemIndicatorProps = BaseMenu.CheckboxItemIndicator.Prop
 
 const POPUP_CLASSES = cn(
   POPUP_SURFACE_CLASSES,
+  POPUP_ANIMATED_CLASSES,
   'min-w-[10rem] overflow-y-auto p-1 overscroll-contain',
 );
 
@@ -69,12 +65,8 @@ function CheckIcon() {
   );
 }
 
-function MenuRoot<Payload = unknown>({ animated = true, ...props }: MenuRootProps<Payload>) {
-  return (
-    <OverlayAnimatedProvider animated={animated}>
-      <BaseMenu.Root {...props} />
-    </OverlayAnimatedProvider>
-  );
+function MenuRoot<Payload = unknown>(props: MenuRootProps<Payload>) {
+  return <BaseMenu.Root {...props} />;
 }
 
 function MenuTrigger<Payload = unknown>(props: MenuTriggerProps<Payload>) {
@@ -101,14 +93,11 @@ function MenuPositioner({ className, sideOffset = 6, ...props }: MenuPositionerP
   );
 }
 
-function MenuPopup({ animated, className, ...props }: MenuPopupProps) {
-  const isAnimated = useOverlayAnimated(animated);
-  const baseClasses = cn(POPUP_CLASSES, isAnimated ? POPUP_ANIMATED_CLASSES : 'transition-none');
+function MenuPopup({ className, ...props }: MenuPopupProps) {
   return (
     <BaseMenu.Popup
       data-prevent-screen-swipe="true"
-      data-animated={isAnimated ? undefined : 'false'}
-      className={mergeClassName(baseClasses, className)}
+      className={mergeClassName(POPUP_CLASSES, className)}
       {...props}
     />
   );

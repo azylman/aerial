@@ -68,8 +68,8 @@ export const WeatherStrip = memo(function WeatherStrip() {
 
   if (loading && weather === null) {
     return (
-      <Card padding="xs" className="flex-row items-center gap-2">
-        <Spinner size="xs" label="Loading weather" />
+      <Card className="flex-row items-center gap-2">
+        <Spinner size="sm" label="Loading weather" />
         <Skeleton variant="line" className="h-3 w-24" />
       </Card>
     );
@@ -85,7 +85,6 @@ export const WeatherStrip = memo(function WeatherStrip() {
 
   return (
     <Card
-      padding="xs"
       aria-label="Current weather"
       className="flex-row flex-wrap items-center gap-2.5"
     >
@@ -191,7 +190,7 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
                   return (
                     <li key={`${group.name}-${item.name}-${item.href}`}>
                       <Link
-                        variant="nav"
+                        variant="subtle"
                         href={item.href}
                         external={external}
                         title={item.description}
@@ -345,7 +344,6 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
       {staleError !== null ? (
         <Banner
           tone="warn"
-          size="sm"
           title="Showing last known startpage data"
           action={
             <Button variant="secondary" size="sm" loading={refreshing} onClick={handleRetry}>

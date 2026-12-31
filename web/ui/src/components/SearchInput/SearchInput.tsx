@@ -12,13 +12,11 @@ import {
   INPUT_FOCUS_WITHIN_CLASSES,
   INPUT_SIZE_CLASSES,
   INPUT_SURFACE_CLASSES,
-  INPUT_TOUCH_SIZE_CLASSES,
 } from '../../lib/styles/inputStyles';
 import { Button } from '../Button/Button';
 import { Kbd } from '../Kbd/Kbd';
 
-export type SearchInputShape = 'default' | 'pill';
-export type SearchInputSize = 'sm' | 'md' | 'touch';
+export type SearchInputSize = 'sm' | 'md';
 
 export interface SearchInputProps
   extends Omit<ComponentPropsWithRef<'input'>, 'size' | 'type' | 'value' | 'defaultValue'> {
@@ -27,7 +25,6 @@ export interface SearchInputProps
   onValueChange?: (value: string) => void;
   onClear?: () => void;
   shortcut?: ReactNode;
-  shape?: SearchInputShape;
   size?: SearchInputSize;
   clearLabel?: string;
   inputClassName?: string;
@@ -36,30 +33,22 @@ export interface SearchInputProps
 const WRAPPER_BASE_CLASSES = cn(
   INPUT_SURFACE_CLASSES,
   INPUT_FOCUS_WITHIN_CLASSES,
-  'flex w-full items-center transition-[border-color,background-color,box-shadow,opacity] duration-150 ease-out has-[input:disabled]:pointer-events-none has-[input:disabled]:opacity-50 has-[input[aria-invalid=true]]:border-danger has-[input[aria-invalid=true]]:focus-within:ring-danger-ring',
+  'flex w-full items-center rounded-lg transition-[border-color,background-color,box-shadow,opacity] duration-150 ease-out has-[input:disabled]:pointer-events-none has-[input:disabled]:opacity-50 has-[input[aria-invalid=true]]:border-danger has-[input[aria-invalid=true]]:focus-within:ring-danger-ring',
 );
-
-const SHAPE_CLASSES: Record<SearchInputShape, string> = {
-  default: 'rounded-lg',
-  pill: 'rounded-full',
-};
 
 const SIZE_CLASSES: Record<SearchInputSize, string> = {
   sm: cn(INPUT_SIZE_CLASSES.sm, 'gap-1.5'),
   md: cn(INPUT_SIZE_CLASSES.md, 'gap-2'),
-  touch: cn(INPUT_TOUCH_SIZE_CLASSES, 'gap-2.5'),
 };
 
 const ICON_SIZE_CLASSES: Record<SearchInputSize, string> = {
   sm: 'size-3.5',
   md: 'size-4',
-  touch: 'size-5',
 };
 
 const CLEAR_BUTTON_CLASSES: Record<SearchInputSize, string> = {
   sm: '-mr-1 size-6',
   md: '-mr-1.5 size-7',
-  touch: '-mr-2 size-9',
 };
 
 const INPUT_CLASSES =
@@ -105,7 +94,6 @@ export function SearchInput({
   onClear,
   onChange,
   shortcut,
-  shape = 'default',
   size = 'md',
   clearLabel = 'Clear search',
   className,
@@ -174,10 +162,9 @@ export function SearchInput({
   return (
     <div
       data-slot="search-input"
-      data-shape={shape}
       data-size={size}
       data-has-value={hasValue ? 'true' : undefined}
-      className={cn(WRAPPER_BASE_CLASSES, SHAPE_CLASSES[shape], SIZE_CLASSES[size], className)}
+      className={cn(WRAPPER_BASE_CLASSES, SIZE_CLASSES[size], className)}
     >
       <SearchIcon size={size} />
       <input
@@ -206,7 +193,7 @@ export function SearchInput({
           {isValidElement(shortcut) && shortcut.type === Kbd ? (
             shortcut
           ) : (
-            <Kbd size={size === 'sm' ? 'sm' : 'md'}>{shortcut}</Kbd>
+            <Kbd>{shortcut}</Kbd>
           )}
         </span>
       ) : null}

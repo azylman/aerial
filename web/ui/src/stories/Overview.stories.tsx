@@ -99,7 +99,7 @@ function KitchenSinkPreview() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <CopyButton value="pnpm --filter @aerial/ui storybook" size="sm" variant="secondary" />
+          <CopyButton value="pnpm --filter @aerial/ui storybook" />
           <Tooltip.Provider>
             <Tooltip.Root>
               <Tooltip.Trigger
@@ -140,7 +140,7 @@ function KitchenSinkPreview() {
                 <Toggle value="list">List</Toggle>
                 <Toggle value="compact">Compact</Toggle>
               </ToggleGroup>
-              <ToggleGroup aria-label="Severities" variant="pill" size="sm" multiple defaultValue={['warn']}>
+              <ToggleGroup aria-label="Severities" variant="segmented" size="sm" multiple defaultValue={['warn']}>
                 <Toggle value="ok">Healthy</Toggle>
                 <Toggle value="warn">Warning</Toggle>
                 <Toggle value="danger">Critical</Toggle>
@@ -175,13 +175,13 @@ function KitchenSinkPreview() {
                 <Badge tone="danger">Failed</Badge>
               </div>
               <div className="flex flex-col gap-2.5">
-                <Banner tone="info" size="sm" title="Scheduled maintenance">
+                <Banner tone="info" title="Scheduled maintenance">
                   Rolling upgrades will begin during the next low-traffic window.
                 </Banner>
-                <Banner tone="ok" size="sm" title="All checks passing">
+                <Banner tone="ok" title="All checks passing">
                   Cluster workloads reconciled with zero drift.
                 </Banner>
-                <Banner tone="warn" size="sm" title="High memory pressure">
+                <Banner tone="warn" title="High memory pressure">
                   Worker pool utilization is above 80% on one node.
                 </Banner>
               </div>
@@ -330,7 +330,7 @@ function KitchenSinkPreview() {
                 </Slider.Control>
               </Slider.Root>
 
-              <RadioGroup aria-label="Rollout mode" variant="card" defaultValue="canary">
+              <RadioGroup aria-label="Rollout mode" defaultValue="canary">
                 <Radio.Root value="canary">
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium text-ink">Canary rollout</div>
@@ -587,7 +587,7 @@ function BentoSnapshotPreview() {
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
-      <Card variant="default" padding="md">
+      <Card variant="default">
         <div className="flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-lg font-semibold tracking-tight text-ink">Core Component Bento</h1>
@@ -617,7 +617,6 @@ function BentoSnapshotPreview() {
 
       <Banner
         tone="accent"
-        size="sm"
         icon={null}
         action={
           <Badge tone="ok" dot size="sm">
@@ -641,8 +640,6 @@ function BentoSnapshotPreview() {
             >
               <Card
                 variant="default"
-                size="sm"
-                padding="md"
                 interactive
                 selected={isSelected}
                 className="h-full gap-1.5"
@@ -657,7 +654,7 @@ function BentoSnapshotPreview() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-        <Card variant="default" size="md" padding="md" className="lg:col-span-3">
+        <Card variant="default" className="lg:col-span-3">
           <CardHeader className="flex-wrap border-b-0 pb-0">
             <span className="text-sm font-semibold text-ink">Service Fleet</span>
             <ToggleGroup
@@ -675,7 +672,7 @@ function BentoSnapshotPreview() {
 
           <CardBody className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {BENTO_SERVICES.map((service) => (
-              <Card key={service.id} variant="recessed" size="sm" padding="sm" className="gap-2">
+              <Card key={service.id} variant="recessed" className="gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-semibold text-ink">{service.name}</span>
                   <Badge tone={service.tone} dot size="sm">
@@ -700,7 +697,7 @@ function BentoSnapshotPreview() {
           </CardFooter>
         </Card>
 
-        <Card variant="default" size="md" padding="md" className="lg:col-span-2">
+        <Card variant="default" className="lg:col-span-2">
           <CardHeader className="border-b-0 pb-0">
             <span className="text-sm font-semibold text-ink">Scheduled Routines</span>
             <Badge tone="accent" size="sm">
@@ -715,8 +712,6 @@ function BentoSnapshotPreview() {
                 <Card
                   key={routine.id}
                   variant="recessed"
-                  size="sm"
-                  padding="sm"
                   className="flex-row items-center justify-between gap-3"
                 >
                   <div className="min-w-0">

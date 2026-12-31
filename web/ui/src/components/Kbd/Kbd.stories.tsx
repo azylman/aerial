@@ -5,14 +5,7 @@ const meta: Meta<typeof Kbd> = {
   title: 'Primitives/Kbd',
   component: Kbd,
   args: {
-    size: 'md',
     children: 'K',
-  },
-  argTypes: {
-    size: {
-      control: 'select',
-      options: ['sm', 'md'],
-    },
   },
 };
 
@@ -30,10 +23,10 @@ export const ShortcutCombo: Story = {
         <Kbd>K</Kbd>
       </span>
       <span className="inline-flex items-center gap-1">
-        <Kbd size="sm">/</Kbd>
+        <Kbd>/</Kbd>
         <span>Search</span>
       </span>
-      <Kbd size="sm">Esc</Kbd>
+      <Kbd>Esc</Kbd>
     </div>
   ),
 };

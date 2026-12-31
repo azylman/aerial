@@ -81,7 +81,7 @@ function SettingsPanelPreview() {
       </header>
 
       <main className="mx-auto flex max-w-4xl flex-col gap-6 px-6 py-6">
-        <Banner tone="info" size="sm" title="Declarative configuration">
+        <Banner tone="info" title="Declarative configuration">
           Saved changes generate a reviewable pull request before rolling out to nodes.
         </Banner>
 
@@ -174,7 +174,7 @@ function SettingsPanelPreview() {
                       </Accordion.Trigger>
                     </Accordion.Header>
                     <Accordion.Panel>
-                      <RadioGroup aria-label="Rollout policy" variant="card" defaultValue="canary">
+                      <RadioGroup aria-label="Rollout policy" defaultValue="canary">
                         <Radio.Root value="canary">
                           <div className="min-w-0 flex-1">
                             <div className="text-sm font-medium text-ink">Canary verification</div>
@@ -304,7 +304,7 @@ export const OperationsDashboard: Story = {
                     <Drawer.Close />
                   </Drawer.Header>
                   <Drawer.Body className="space-y-4">
-                    <Banner tone="ok" size="sm" title="All probes healthy">
+                    <Banner tone="ok" title="All probes healthy">
                       Zero container restarts across the last 24 hours.
                     </Banner>
                     <Progress.Root value={41} tone="accent">

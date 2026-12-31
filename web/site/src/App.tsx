@@ -356,17 +356,18 @@ export function App() {
 
   return (
     <div className="flex min-h-screen flex-col" data-testid="site-shell">
-      <Link
-        variant="skip"
-        href="#main-content"
-        onClick={handleSkipToMain}
-      >
-        Skip to main content
-      </Link>
+      <div className="sr-only focus-within:not-sr-only focus-within:fixed focus-within:top-3 focus-within:left-3 focus-within:z-50 focus-within:inline-flex focus-within:items-center focus-within:rounded-md focus-within:border focus-within:border-border focus-within:bg-surface-elevated focus-within:px-3 focus-within:py-2 focus-within:shadow-sm">
+        <Link
+          variant="subtle"
+          href="#main-content"
+          onClick={handleSkipToMain}
+        >
+          Skip to main content
+        </Link>
+      </div>
       {/* Top Navigation Bar */}
       <AppHeader
         ref={headerRef}
-        variant="bar"
         sticky
         maxWidth="full"
         role="banner"
@@ -398,7 +399,7 @@ export function App() {
 
             <nav className="flex min-w-0 items-center gap-1" aria-label="Main Navigation">
               <Link
-                variant="nav"
+                variant="subtle"
                 active={route.view === 'landing'}
                 href="#/"
                 className={cn('whitespace-nowrap', route.view === 'landing' && 'active')}
@@ -407,7 +408,7 @@ export function App() {
                 Overview
               </Link>
               <Link
-                variant="nav"
+                variant="subtle"
                 active={route.view === 'docs'}
                 href="#/docs"
                 className={cn('whitespace-nowrap', route.view === 'docs' && 'active')}
@@ -416,7 +417,7 @@ export function App() {
                 Docs
               </Link>
               <Link
-                variant="nav"
+                variant="subtle"
                 active={route.view === 'changelog'}
                 href="#/changelog"
                 className={cn('whitespace-nowrap', route.view === 'changelog' && 'active')}
@@ -447,7 +448,7 @@ export function App() {
               >
                 <Icon name="search" size={15} />
                 <span>Search docs...</span>
-                <Kbd size="sm" className="ml-auto inline-flex" aria-hidden="true">
+                <Kbd className="ml-auto inline-flex" aria-hidden="true">
                   {isMac ? '⌘K' : 'Ctrl K'}
                 </Kbd>
               </Button>
@@ -487,7 +488,7 @@ export function App() {
                 <MaskIcon src={githubLogoSvg} size={15} />
                 <span>GitHub</span>
               </Button>
-              <ThemeToggle variant="icon" size="sm" />
+              <ThemeToggle />
             </div>
           </div>
 
@@ -507,7 +508,7 @@ export function App() {
                     return (
                       <Link
                         key={item.id}
-                        variant="nav"
+                        variant="subtle"
                         active={isActive}
                         href={isIntro ? '#/' : `#${item.id}`}
                         className={cn('subbar-tab whitespace-nowrap', isActive && 'active')}
@@ -558,7 +559,7 @@ export function App() {
                     return (
                       <Link
                         key={cat.id}
-                        variant="nav"
+                        variant="subtle"
                         active={isActive}
                         href={`#/docs/${cat.id}/${cat.pages[0]!.id}`}
                         className={cn('subbar-tab whitespace-nowrap', isActive && 'active')}

@@ -93,18 +93,17 @@ describe('Toolbar', () => {
     await waitFor(() => expect(document.activeElement).toBe(italic));
   });
 
-  it('omits floating glass surface and specular sheen for plain variant', () => {
+  it('renders floating glass surface and specular sheen', () => {
     render(
-      <Toolbar.Root variant="plain" aria-label="Plain actions">
+      <Toolbar.Root aria-label="Glass actions">
         <Toolbar.Button>One</Toolbar.Button>
       </Toolbar.Root>,
     );
 
-    const toolbar = screen.getByRole('toolbar', { name: 'Plain actions' });
-    expect(toolbar.getAttribute('data-variant')).toBe('plain');
-    expect(toolbar.className).not.toContain('ae-glass-specular');
-    expect(toolbar.className).not.toContain('--ae-glass-toolbar-bg');
-    expect(toolbar.className).not.toContain('--ae-glass-toolbar-shadow');
-    expect(toolbar.className).not.toContain('backdrop-blur');
+    const toolbar = screen.getByRole('toolbar', { name: 'Glass actions' });
+    expect(toolbar.className).toContain('ae-glass-specular');
+    expect(toolbar.className).toContain('--ae-glass-toolbar-bg');
+    expect(toolbar.className).toContain('--ae-glass-toolbar-shadow');
+    expect(toolbar.className).toContain('backdrop-blur');
   });
 });

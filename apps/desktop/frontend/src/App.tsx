@@ -114,9 +114,7 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
 
   return (
     <AppHeader
-      variant="transparent"
       sticky={false}
-      blur={false}
       className="-mx-4 w-auto max-w-none sm:-mx-5"
     >
       <div className="flex w-full items-center justify-between gap-2">
@@ -139,7 +137,6 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
                     ? 'danger'
                     : 'neutral'
             }
-            size="sm"
           />
           <span>{badgeLabel}</span>
         </span>
@@ -648,7 +645,6 @@ export function App({
       {showUpdateBanner && allUpdates ? (
         <Banner
           tone="info"
-          size="sm"
           role="status"
           aria-label="Updates available"
           title="Updates available"
@@ -704,7 +700,6 @@ export function App({
       {activeSelfUpdateError ? (
         <Banner
           tone="danger"
-          size="sm"
           dismissLabel="Dismiss update error"
           onDismiss={handleDismissSelfUpdateError}
         >
@@ -721,8 +716,8 @@ export function App({
               </Button>
               {desktopReleaseURL ? (
                 <Button
-                  variant="link"
-                  size="xs"
+                  variant="ghost"
+                  size="sm"
                   onClick={() =>
                     void openLink('open release notes', () => bridge.openURL(desktopReleaseURL))
                   }
@@ -738,7 +733,6 @@ export function App({
       {errorMessage ? (
         <Banner
           tone="danger"
-          size="sm"
           dismissLabel="Dismiss error"
           onDismiss={() => useDesktopStore.getState().setErrorMessage(null)}
         >
@@ -754,7 +748,7 @@ export function App({
       {statusLoaded ? (
         <section className="flex flex-col gap-2" aria-label="Primary actions">
           {isFreshInstall ? (
-            <Card size="sm" padding="sm" tone="accent">
+            <Card tone="accent">
               <nav aria-label="Setup steps" className="min-w-0">
                 <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
                   {freshInstallSteps.map((step, index) => (
@@ -798,10 +792,7 @@ export function App({
                     )}
                   >
                     <Card
-                      size="sm"
-                      padding="xs"
                       tone="accent"
-                      surface="soft"
                       interactive
                       render={
                         <button
@@ -816,7 +807,7 @@ export function App({
                       }
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <IconBadge tone="accent" size="xs" aria-hidden="true">
+                        <IconBadge tone="accent" size="sm" aria-hidden="true">
                           {CONSOLE_GRID_ICON}
                         </IconBadge>
                         <span
@@ -835,8 +826,6 @@ export function App({
                     </Card>
                     {hasDiscordLink ? (
                       <Card
-                        size="sm"
-                        padding="xs"
                         interactive
                         render={
                           <button
@@ -851,7 +840,7 @@ export function App({
                         }
                       >
                         <div className="flex items-center justify-between gap-1.5">
-                          <IconBadge tone="info" size="xs" aria-hidden="true">
+                          <IconBadge tone="info" size="sm" aria-hidden="true">
                             {DISCORD_CHAT_ICON}
                           </IconBadge>
                           <span
@@ -873,8 +862,6 @@ export function App({
                     ) : null}
                   </div>
                   <Card
-                    size="sm"
-                    padding="xs"
                     interactive
                     className="w-full"
                     render={
@@ -889,7 +876,7 @@ export function App({
                   >
                     <div className="flex w-full min-w-0 items-center justify-between gap-2.5">
                       <span className="inline-flex min-w-0 items-center gap-2">
-                        <IconBadge tone="ok" size="xs" aria-hidden="true">
+                        <IconBadge tone="ok" size="sm" aria-hidden="true">
                           {PLUG_ICON}
                         </IconBadge>
                         <span className="truncate text-sm font-medium text-ink">
@@ -903,7 +890,7 @@ export function App({
                   </Card>
                 </>
               ) : (
-                <Card size="sm" padding="sm" tone="accent">
+                <Card tone="accent">
                   <nav aria-label="Setup steps" className="min-w-0">
                     <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
                       {finishSetupSteps.map((step, index) => (
@@ -940,7 +927,7 @@ export function App({
                   </Button>
                 </Card>
               )}
-              <Card variant="inset" size="sm" padding="xs">
+              <Card variant="recessed">
                 <div
                   role="toolbar"
                   aria-label="Service controls"
@@ -952,7 +939,7 @@ export function App({
                       <Button
                         key="confirm-stop"
                         variant="danger"
-                        size="xs"
+                        size="sm"
                         className="w-full"
                         tabIndex={serviceFocusIndex === 0 ? 0 : -1}
                         onFocus={() => setServiceFocusIndex(0)}
@@ -963,7 +950,7 @@ export function App({
                       <Button
                         key="cancel-stop"
                         variant="ghost"
-                        size="xs"
+                        size="sm"
                         className="w-full"
                         autoFocus
                         tabIndex={serviceFocusIndex === 1 ? 0 : -1}
@@ -981,7 +968,7 @@ export function App({
                       <Button
                         key="restart"
                         variant="ghost"
-                        size="xs"
+                        size="sm"
                         className="w-full"
                         tabIndex={serviceFocusIndex === 0 ? 0 : -1}
                         onFocus={() => setServiceFocusIndex(0)}
@@ -993,7 +980,7 @@ export function App({
                       <Button
                         key="stop"
                         variant="secondary"
-                        size="xs"
+                        size="sm"
                         className="w-full"
                         tabIndex={serviceFocusIndex === 1 ? 0 : -1}
                         onFocus={() => setServiceFocusIndex(1)}
@@ -1043,7 +1030,7 @@ export function App({
             </span>
             <span>Settings</span>
           </span>
-          <Kbd size="sm" aria-hidden="true">
+          <Kbd aria-hidden="true">
             ⌘,
           </Kbd>
         </Button>
@@ -1062,7 +1049,7 @@ export function App({
             </span>
             <span className="group-hover:text-danger">Quit Aerial</span>
           </span>
-          <Kbd size="sm" aria-hidden="true">
+          <Kbd aria-hidden="true">
             ⌘Q
           </Kbd>
         </Button>

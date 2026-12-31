@@ -691,9 +691,9 @@ export default function AddonConfigStep() {
   if (selectedAddons.length === 0) {
     return (
       <section aria-labelledby="step-addon-config-heading">
-        <Card padding="lg" className={CARD_SHELL_CENTERED_CLASS}>
+        <Card className={CARD_SHELL_CENTERED_CLASS}>
           <div className="my-2 mb-[22px] text-center">
-            <IconBadge size="xl" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
+            <IconBadge size="md" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
               {DEFAULT_ADDON_LOGO}
             </IconBadge>
             <h1 id="step-addon-config-heading" className={HERO_TITLE_CLASS}>
@@ -1042,7 +1042,7 @@ export default function AddonConfigStep() {
 
   return (
     <section aria-labelledby="step-addon-config-heading">
-      <Card padding="lg" className={CARD_SHELL_CLASS}>
+      <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
           <nav
             className="mb-1 flex max-w-full flex-wrap items-center justify-center gap-1.5"
@@ -1056,7 +1056,7 @@ export default function AddonConfigStep() {
               return (
                 <Toggle
                   key={addon}
-                  variant="pill"
+                  variant="segmented"
                   size="sm"
                   pressed={isActive}
                   aria-current={isActive ? 'step' : undefined}
@@ -1096,7 +1096,7 @@ export default function AddonConfigStep() {
               );
             })}
           </nav>
-          <IconBadge size="xl" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
+          <IconBadge size="md" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
             {heroIcon}
           </IconBadge>
           <h1 id="step-addon-config-heading" className={HERO_TITLE_CLASS}>
@@ -1110,7 +1110,7 @@ export default function AddonConfigStep() {
         {status?.oauth_status_error &&
         currentAddon === 'x' &&
         (submitState.kind === 'success' || Boolean(configuredKeys['X_OAUTH_CLIENT_SECRET'])) ? (
-          <Card variant="inset" padding="sm">
+          <Card variant="recessed">
             <span className="text-ink-muted">OAuth status check note: {status.oauth_status_error}</span>
           </Card>
         ) : null}
@@ -1213,9 +1213,9 @@ export default function AddonConfigStep() {
                     , click <strong>Create client</strong>, choose <strong>Web application</strong>, add
                     the redirect URI below under <strong>Authorized redirect URIs</strong>, and copy the{' '}
                     <strong>Client ID</strong> and <strong>Client Secret</strong> above.
-                    <Card variant="inset" padding="xs" className="mt-2 flex-row flex-wrap items-center justify-between gap-2">
+                    <Card variant="recessed" className="mt-2 flex-row flex-wrap items-center justify-between gap-2">
                       <span className="min-w-0 break-all text-xs">
-                        <InlineCode variant="plain">{googleRedirectUri}</InlineCode>
+                        <InlineCode>{googleRedirectUri}</InlineCode>
                       </span>
                       <Button
                         variant="secondary"
@@ -1270,7 +1270,7 @@ export default function AddonConfigStep() {
                   />
                 </Field.Root>
               </div>
-              <Card variant="inset" padding="none">
+              <Card variant="recessed" padding="none">
                 <div className={SWITCH_ROW_WRAPPER_CLASS}>
                   <Field.Root>
                     <Field.Label className={SWITCH_ROW_CLASS}>
@@ -1301,7 +1301,7 @@ export default function AddonConfigStep() {
                 </div>
               </Card>
               {showGoogleAuthPanel ? (
-                <Card variant="inset" padding="sm">
+                <Card variant="recessed">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <strong className="text-ink-muted">Authorize Google Account</strong>
                     {submitState.kind === 'success' || googleOAuthConnected ? (
@@ -1344,7 +1344,6 @@ export default function AddonConfigStep() {
                   {googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting' ? (
                     <Banner
                       tone="info"
-                      size="sm"
                       role="status"
                       aria-live="polite"
                       icon={<Spinner size="sm" />}
@@ -1431,7 +1430,7 @@ export default function AddonConfigStep() {
                 </Button>
               </div>
               {bskyAccounts.map((acct, idx) => (
-                <Card key={acct.id} variant="inset" padding="sm">
+                <Card key={acct.id} variant="recessed">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold tracking-tight text-ink tabular-nums">
                       Bluesky Account {idx + 1}
@@ -1539,7 +1538,7 @@ export default function AddonConfigStep() {
                       </li>
                     </ol>
                   </Disclosure>
-                  <Card variant="inset" padding="none">
+                  <Card variant="recessed" padding="none">
                     <div className={SWITCH_ROW_WRAPPER_CLASS}>
                       <Field.Root>
                         <Field.Label className={SWITCH_ROW_CLASS}>
@@ -1666,9 +1665,9 @@ export default function AddonConfigStep() {
                 )}
                 {xCallbackFullUrl ? (
                   <>
-                    <Card variant="inset" padding="xs" className="mt-2 flex-row flex-wrap items-center justify-between gap-2">
+                    <Card variant="recessed" className="mt-2 flex-row flex-wrap items-center justify-between gap-2">
                       <span className="min-w-0 break-all text-xs">
-                        <InlineCode variant="plain">{xCallbackFullUrl}</InlineCode>
+                        <InlineCode>{xCallbackFullUrl}</InlineCode>
                       </span>
                       <Button
                         variant="secondary"
@@ -1717,7 +1716,7 @@ export default function AddonConfigStep() {
                   </Button>
                 </div>
                 {xAccounts.map((acct, idx) => (
-                  <Card key={acct.id} variant="inset" padding="sm">
+                  <Card key={acct.id} variant="recessed">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-semibold tracking-tight text-ink tabular-nums">
                         X Account {idx + 1}
@@ -2074,7 +2073,7 @@ export default function AddonConfigStep() {
           ) : null}
 
           {currentAddon === 'custom' ? (
-            <Card variant="inset" padding="sm" className="gap-2.5 text-left">
+            <Card variant="recessed" className="gap-2.5 text-left">
               <div className="flex items-center justify-between gap-2 text-sm">
                 <strong>Ask {assistantName} to add it</strong>
                 <span className="text-xs font-semibold text-info">
@@ -2129,7 +2128,7 @@ export default function AddonConfigStep() {
                 />
               ) : null}
               {currentAddon === 'x' && validXCallbackBase && activeXAccounts.length > 0 ? (
-                <Card variant="inset" padding="sm">
+                <Card variant="recessed">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <strong className="text-ink-muted">Authorize X Accounts</strong>
                     <span className={CONFIGURED_STATUS_CLASS}>
@@ -2139,7 +2138,6 @@ export default function AddonConfigStep() {
                   {hasUnregisteredXAccount ? (
                     <Banner
                       tone="info"
-                      size="sm"
                       role="status"
                       aria-live="polite"
                       icon={<Spinner size="sm" />}
@@ -2197,7 +2195,7 @@ export default function AddonConfigStep() {
                 </Card>
               ) : null}
               {submitState.response.pr?.url ? (
-                <Card variant="inset" padding="sm" className="gap-1.5 break-words">
+                <Card variant="recessed" className="gap-1.5 break-words">
                   <div>
                     <strong>Config Pull Request:</strong>{' '}
                     <Link href={submitState.response.pr.url} external>

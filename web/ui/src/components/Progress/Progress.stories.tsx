@@ -37,7 +37,7 @@ export const Determinate: Story = {
 export const SizesAndIndeterminate: Story = {
   render: () => (
     <div className="flex max-w-md flex-col gap-5">
-      <Progress.Root value={52} size="xs" tone="info">
+      <Progress.Root value={52} size="sm" tone="info">
         <div className="flex items-center justify-between">
           <Progress.Label>Extra small info</Progress.Label>
           <Progress.Value />

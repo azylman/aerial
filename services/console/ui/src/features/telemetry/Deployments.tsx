@@ -96,10 +96,9 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
   const tone = CHIP_TONE[styleKey] ?? 'default';
   return (
     <Card
-      variant="inset"
+      variant="recessed"
       padding="none"
       tone={tone}
-      surface={tone === 'default' ? 'default' : 'soft'}
       interactive
       render={
         <button
@@ -134,10 +133,8 @@ function StepPanel({ step }: { readonly step: StepModel }) {
   const tone = STEP_PANEL_TONE[statusKey] ?? 'default';
   return (
     <Card
-      variant="inset"
-      padding="sm"
+      variant="recessed"
       tone={tone}
-      surface={tone === 'default' ? 'default' : 'soft'}
       className={cn(
         step.className,
         statusKey === 'step-active' && 'motion-ready:animate-[pulse-panel_1.5s_infinite_alternate]',
@@ -177,7 +174,6 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
   return (
     <Card
       tone={DEPLOY_CARD_TONE[stageKey] ?? 'default'}
-      padding="md"
       interactive
       className={cn(
         m.className,
@@ -281,7 +277,6 @@ export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { read
   const badgeKey = suffixToken(m.badgeClass);
   return (
     <Card
-      size="md"
       padding="none"
       interactive
       tone={COMPACT_CARD_TONE[stageKey] ?? 'default'}
@@ -320,7 +315,7 @@ export const Deployments = memo(function Deployments() {
         <div className="deploy-idle-card flex min-w-0 flex-row items-center justify-between gap-3.5 rounded-xl border border-dashed border-border px-4 py-3.5 text-left text-sm">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <span aria-hidden="true" className="inline-flex shrink-0 items-center text-ink-muted">
-              <StatusDot tone="ok" size="sm" />
+              <StatusDot tone="ok" />
             </span>
             <div className="min-w-0 flex-1 text-sm font-normal text-ok">
               ALL SERVICES IN SYNC // NO PENDING DEPLOYS

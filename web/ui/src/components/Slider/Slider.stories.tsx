@@ -63,7 +63,7 @@ export const Range: Story = {
 export const Touch: Story = {
   render: () => (
     <div className="max-w-md">
-      <Slider.Root defaultValue={72} min={50} max={90} size="touch">
+      <Slider.Root defaultValue={72} min={50} max={90} size="md" touchTarget>
         <div className="flex items-center justify-between">
           <Slider.Label>Target temperature</Slider.Label>
           <Slider.Value />

@@ -36,7 +36,6 @@ export const EntityInspector = memo(function EntityInspector({
     return (
       <Card
         render={<section role="complementary" aria-label="Entity inspector" />}
-        padding="sm"
         className={INSPECTOR_CLASS}
       >
         <div className="entity-inspector-empty flex h-full min-w-0 flex-col items-start justify-center gap-3 px-4 py-3.5 text-left text-sm">
@@ -56,7 +55,6 @@ export const EntityInspector = memo(function EntityInspector({
   return (
     <Card
       render={<section role="complementary" aria-label={`Inspector for ${entity.canonical_name}`} />}
-      padding="sm"
       className={INSPECTOR_CLASS}
     >
       <div className="entity-inspector-header flex flex-col gap-2 border-b border-border pb-[0.85rem]">
@@ -111,14 +109,14 @@ export const EntityInspector = memo(function EntityInspector({
           <ul className="entity-relation-list m-0 flex list-none flex-col gap-2 p-0">
             {neighborhood.outgoing.map((edge) => (
               <li key={edge.id}>
-                <Card variant="inset" padding="xs" className="entity-relation-item gap-[0.3rem]">
+                <Card variant="recessed" className="entity-relation-item gap-[0.3rem]">
                   <div className="entity-relation-row flex flex-wrap items-center gap-[0.4rem]">
                     <Badge tone="info" size="sm" className="entity-relation-tag">
                       {edge.relation}
                     </Badge>
                     <Button
                       variant="secondary"
-                      size="xs"
+                      size="sm"
                       className="entity-neighbor-btn"
                       onClick={() => onNavigateEntity(edge.target_entity_id)}
                     >
@@ -143,11 +141,11 @@ export const EntityInspector = memo(function EntityInspector({
           <ul className="entity-relation-list m-0 flex list-none flex-col gap-2 p-0">
             {neighborhood.incoming.map((edge) => (
               <li key={edge.id}>
-                <Card variant="inset" padding="xs" className="entity-relation-item gap-[0.3rem]">
+                <Card variant="recessed" className="entity-relation-item gap-[0.3rem]">
                   <div className="entity-relation-row flex flex-wrap items-center gap-[0.4rem]">
                     <Button
                       variant="secondary"
-                      size="xs"
+                      size="sm"
                       className="entity-neighbor-btn"
                       onClick={() => onNavigateEntity(edge.source_entity_id)}
                     >
@@ -175,7 +173,7 @@ export const EntityInspector = memo(function EntityInspector({
           <ul className="entity-facts-list m-0 flex list-none flex-col gap-2 p-0">
             {entity.facts.map((fact) => (
               <li key={fact.id}>
-                <Card variant="inset" padding="xs" className="entity-fact-item gap-[0.3rem]">
+                <Card variant="recessed" className="entity-fact-item gap-[0.3rem]">
                   <span className="entity-fact-id text-xs font-bold text-ink-muted tabular-nums">
                     #{fact.fact_id}
                   </span>

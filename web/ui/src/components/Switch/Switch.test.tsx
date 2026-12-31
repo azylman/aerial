@@ -41,29 +41,24 @@ describe('Switch', () => {
     expect(onCheckedChange).not.toHaveBeenCalled();
   });
 
-  it('supports touch size tier with 48px target on both standalone and labeled switches', () => {
+  it('supports touchTarget with 48px hit area on both standalone and labeled switches', () => {
     render(
       <>
-        <Switch aria-label="Kiosk lock" size="touch" />
-        <Switch label="Touch alerts" size="touch" />
+        <Switch aria-label="Kiosk lock" size="md" touchTarget />
+        <Switch label="Touch alerts" size="md" touchTarget />
       </>,
     );
 
     const standalone = screen.getByRole('switch', { name: 'Kiosk lock' });
-    expect(standalone.getAttribute('data-size')).toBe('touch');
+    expect(standalone.getAttribute('data-size')).toBe('md');
+    expect(standalone.getAttribute('data-touch-target')).toBe('true');
     expect(standalone.className).toContain('relative');
-    expect(standalone.className).toContain('h-8');
-    expect(standalone.className).toContain('w-14');
-    expect(standalone.className).toContain('before:absolute');
-    expect(standalone.className).toContain('before:inset-x-0');
-    expect(standalone.className).toContain('before:-inset-y-[9px]');
-    expect(standalone.className).toContain("before:content-['']");
+    expect(standalone.className).toContain('after:min-h-12');
     expect(standalone.className).toContain('touch-manipulation');
     expect(standalone.className).toContain('[-webkit-tap-highlight-color:transparent]');
-    expect(standalone.querySelector('span')?.className).toContain('size-6.5');
-    expect(standalone.querySelector('span')?.className).toContain('data-[checked]:translate-x-6');
 
     const labeled = screen.getByRole('switch', { name: 'Touch alerts' });
+    expect(labeled.getAttribute('data-touch-target')).toBe('true');
     const label = labeled.closest('label');
     expect(label?.className).toContain('min-h-12');
     expect(label?.className).toContain('touch-manipulation');

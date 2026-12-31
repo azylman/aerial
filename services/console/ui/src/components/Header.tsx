@@ -106,7 +106,7 @@ export const AgentSelector = memo(function AgentSelector() {
 
   return (
     <ToggleGroup
-      variant="segmented-pill"
+      variant="segmented"
       size="sm"
       value={groupValue}
       onValueChange={(next) => {
@@ -124,7 +124,7 @@ export const AgentSelector = memo(function AgentSelector() {
           <Toggle
             key={agent}
             value={agent}
-            variant="segmented-pill"
+            variant="segmented"
             size="sm"
             className={cn('agent-pill', isSelected && 'active')}
             data-agent={agent}
@@ -220,11 +220,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
           compact={collapsed}
           {...(collapsed ? {} : { className: 'w-full justify-start' })}
         />
-        <ThemeToggle
-          variant={collapsed ? 'icon' : 'pill'}
-          size="sm"
-          className={collapsed ? 'justify-center' : 'w-full justify-start'}
-        />
+        <ThemeToggle className={collapsed ? 'justify-center' : 'w-full justify-center'} />
       </div>
     </Sidebar>
   );
@@ -238,7 +234,6 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }:
   if (mobile) {
     return (
       <AppHeader
-        variant="bar"
         sticky
         maxWidth="full"
         className="hud-header workspace-utility-bar"
@@ -253,7 +248,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }:
           <div className="cmd-right flex flex-wrap items-center gap-2">
             <AgentSelector />
             <PermetGauge />
-            <ThemeToggle variant="pill" size="sm" />
+            <ThemeToggle />
           </div>
         </div>
       </AppHeader>
@@ -261,7 +256,6 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }:
   }
   return (
     <AppHeader
-      variant="bar"
       sticky
       maxWidth="full"
       className="hud-header workspace-utility-bar"

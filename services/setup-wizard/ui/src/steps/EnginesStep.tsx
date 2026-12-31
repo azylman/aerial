@@ -535,9 +535,9 @@ export default function EnginesStep() {
 
   return (
     <section aria-labelledby="step-engines-heading">
-      <Card padding="lg" className={CARD_SHELL_CLASS}>
+      <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-[22px] text-center">
-          <IconBadge size="xl" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
+          <IconBadge size="md" tone="accent" className="mx-auto mb-[18px] flex" aria-hidden="true">
             {BRAIN_HERO_ICON}
           </IconBadge>
           <h1 id="step-engines-heading" className={HERO_TITLE_CLASS}>
@@ -567,8 +567,7 @@ export default function EnginesStep() {
         ) : (
           <>
             <RadioGroup
-              variant="card"
-              className="mb-3.5 grid-cols-1 gap-2.5 sm:grid-cols-2"
+              className="mb-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2"
               aria-label="AI Engine"
               value={selectedEngine?.id ?? ''}
               onValueChange={(nextId) => {
@@ -586,41 +585,43 @@ export default function EnginesStep() {
                   engine.supports_cli_login ||
                   engine.auth_modes.includes('oauth') ||
                   engine.auth_modes.includes('device_code');
+                const isSelected = selectedEngine?.id === engine.id;
 
                 return (
-                  <Radio.Root
-                    key={engine.id}
-                    value={engine.id}
-                    className="group justify-between gap-2.5"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span
-                        className="grid size-9 shrink-0 place-items-center rounded-lg bg-transparent text-sm font-semibold text-accent"
-                        aria-hidden="true"
-                      >
-                        {ENGINE_LOGOS[engine.id] ?? engine.display_name.slice(0, 1).toUpperCase()}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 text-base font-semibold tracking-tight">
-                          <span>{engine.display_name}</span>
-                          {configured ? (
-                            <Badge tone="ok" size="sm">
-                              Configured
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <div className="text-xs text-ink-muted">
-                          {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
+                  <Field.Root key={engine.id} className="gap-0">
+                    <Card
+                      interactive
+                      selected={isSelected}
+                      tone={isSelected ? 'accent' : 'default'}
+                      render={<Field.Label />}
+                      className="h-full flex-row items-start justify-between gap-2.5"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className="grid size-9 shrink-0 place-items-center rounded-lg bg-transparent text-sm font-semibold text-accent"
+                          aria-hidden="true"
+                        >
+                          {ENGINE_LOGOS[engine.id] ?? engine.display_name.slice(0, 1).toUpperCase()}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-base font-semibold tracking-tight">
+                            <span>{engine.display_name}</span>
+                            {configured ? (
+                              <Badge tone="ok" size="sm">
+                                Configured
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <div className="text-xs text-ink-muted">
+                            {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <span
-                      className="mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full border-2 border-border group-data-[checked]:border-accent"
-                      aria-hidden="true"
-                    >
-                      <Radio.Indicator />
-                    </span>
-                  </Radio.Root>
+                      <Radio.Root value={engine.id} className="mt-0.5 shrink-0">
+                        <Radio.Indicator />
+                      </Radio.Root>
+                    </Card>
+                  </Field.Root>
                 );
               })}
             </RadioGroup>
@@ -629,10 +630,8 @@ export default function EnginesStep() {
               <div className="flex flex-col gap-3.5">
                 {supportsBrowserLogin ? (
                   <Card
-                    variant="inset"
-                    padding="sm"
+                    variant="recessed"
                     tone={isSelectedSignedIn ? 'ok' : 'accent'}
-                    surface="soft"
                     className="gap-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -701,7 +700,6 @@ export default function EnginesStep() {
                           <Banner
                             key="login-failed"
                             tone="warn"
-                            size="sm"
                             role="alert"
                             title={expired ? 'Sign-in link expired' : 'Sign-in could not be completed'}
                           >
@@ -738,7 +736,6 @@ export default function EnginesStep() {
                         !activeLogin.needs_code) ? (
                         <Banner
                           tone="info"
-                          size="sm"
                           role="status"
                           aria-live="polite"
                           icon={<Spinner size="sm" />}
@@ -750,7 +747,6 @@ export default function EnginesStep() {
                         (!activeLogin.needs_code && !activeLogin.auth_url && !deviceCode) ? (
                         <Banner
                           tone="info"
-                          size="sm"
                           role="status"
                           aria-live="polite"
                           icon={<Spinner size="sm" />}
@@ -852,14 +848,12 @@ export default function EnginesStep() {
                               <p className="m-0 text-sm leading-normal text-ink-muted">
                                 Copy this one-time code:
                               </p>
-                              <Card variant="inset" padding="sm" className="flex-row flex-wrap items-center justify-between">
+                              <Card variant="recessed" className="flex-row flex-wrap items-center justify-between">
                                 <span className="font-mono text-xl font-bold tracking-widest text-ink">
                                   {deviceCode}
                                 </span>
                                 <CopyButton
                                   value={deviceCode}
-                                  variant="secondary"
-                                  size="sm"
                                   label="Copy Code"
                                   copiedLabel="Copied"
                                   failedLabel="Copy Code"
@@ -905,7 +899,6 @@ export default function EnginesStep() {
                               ) : null}
                               <Banner
                                 tone="info"
-                                size="sm"
                                 role="status"
                                 aria-live="polite"
                                 icon={<Spinner size="sm" />}
@@ -946,7 +939,6 @@ export default function EnginesStep() {
                               ) : null}
                               <Banner
                                 tone="info"
-                                size="sm"
                                 role="status"
                                 aria-live="polite"
                                 icon={<Spinner size="sm" />}

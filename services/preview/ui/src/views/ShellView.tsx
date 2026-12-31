@@ -156,7 +156,7 @@ export function ShellView({ slug }: ShellViewProps) {
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden">
-      <AppHeader variant="bar" sticky={false} maxWidth="full">
+      <AppHeader sticky={false} maxWidth="full">
         <div className="flex w-full min-w-0 items-center gap-2.5">
           <Button
             variant="secondary"
@@ -194,13 +194,13 @@ export function ShellView({ slug }: ShellViewProps) {
             </>
           ) : null}
 
-          <ThemeToggle size="sm" title="Toggle color theme" />
+          <ThemeToggle title="Toggle color theme" />
         </div>
       </AppHeader>
 
       {pickBanner ? (
         <div className="shrink-0 border-b border-border bg-surface px-3 py-2">
-          <Banner tone={pickBanner.tone} size="sm" onDismiss={dismissBanner} dismissLabel="Dismiss pick status">
+          <Banner tone={pickBanner.tone} onDismiss={dismissBanner} dismissLabel="Dismiss pick status">
             {pickBanner.message}
           </Banner>
         </div>

@@ -1,18 +1,26 @@
 import { createContext, useContext } from 'react';
 import { Checkbox as BaseCheckbox } from '@base-ui/react/checkbox';
 import { CheckboxGroup as BaseCheckboxGroup } from '@base-ui/react/checkbox-group';
-import { cn } from '../../lib/cn';
+import { cn, mergeClassName } from '../../lib/cn';
+import { CONTROL_TOUCH_TARGET_CENTERED_CLASSES } from '../../lib/styles/buttonStyles';
 
-export type CheckboxSize = 'sm' | 'md' | 'touch';
+export type CheckboxSize = 'sm' | 'md';
 
-const CheckboxSizeContext = createContext<CheckboxSize>('md');
+interface CheckboxContextValue {
+  size: CheckboxSize;
+  touchTarget: boolean;
+}
+
+const CheckboxContext = createContext<CheckboxContextValue>({ size: 'md', touchTarget: false });
 
 export interface CheckboxGroupProps extends BaseCheckboxGroup.Props {
   size?: CheckboxSize;
+  touchTarget?: boolean;
 }
 
 export interface CheckboxRootProps extends BaseCheckbox.Root.Props {
   size?: CheckboxSize;
+  touchTarget?: boolean;
 }
 
 export type CheckboxIndicatorProps = BaseCheckbox.Indicator.Props;
@@ -20,12 +28,11 @@ export type CheckboxIndicatorProps = BaseCheckbox.Indicator.Props;
 const GROUP_CLASSES = 'flex min-w-0 flex-col gap-2';
 
 const ROOT_BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center justify-center border border-border bg-surface text-accent-fg transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-accent-solid data-[checked]:bg-accent-solid data-[checked]:text-accent-fg data-[indeterminate]:border-accent-solid data-[indeterminate]:bg-accent-solid data-[indeterminate]:text-accent-fg data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm border border-border bg-surface text-accent-fg transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-accent-solid data-[checked]:bg-accent-solid data-[checked]:text-accent-fg data-[indeterminate]:border-accent-solid data-[indeterminate]:bg-accent-solid data-[indeterminate]:text-accent-fg data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const ROOT_SIZE_CLASSES: Record<CheckboxSize, string> = {
-  sm: 'size-4 rounded-sm',
-  md: 'size-4.5 rounded-sm',
-  touch: 'size-6 rounded-md touch-manipulation [-webkit-tap-highlight-color:transparent]',
+  sm: 'size-4',
+  md: 'size-4.5',
 };
 
 const INDICATOR_CLASSES =
@@ -34,7 +41,6 @@ const INDICATOR_CLASSES =
 const ICON_SIZE_CLASSES: Record<CheckboxSize, string> = {
   sm: 'size-3',
   md: 'size-3.5',
-  touch: 'size-4',
 };
 
 function CheckIcon({ size }: { size: CheckboxSize }) {
@@ -59,42 +65,47 @@ function IndeterminateIcon({ size }: { size: CheckboxSize }) {
   );
 }
 
-function mergeClassName<S>(
-  base: string,
-  className: string | ((state: S) => string | undefined) | undefined,
-): string | ((state: S) => string) {
-  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
-}
-
-export function CheckboxGroup({ size = 'md', className, ...props }: CheckboxGroupProps) {
+export function CheckboxGroup({
+  size = 'md',
+  touchTarget = false,
+  className,
+  ...props
+}: CheckboxGroupProps) {
   return (
-    <CheckboxSizeContext.Provider value={size}>
+    <CheckboxContext.Provider value={{ size, touchTarget }}>
       <BaseCheckboxGroup
         data-size={size}
+        data-touch-target={touchTarget ? 'true' : undefined}
         className={mergeClassName(GROUP_CLASSES, className)}
         {...props}
       />
-    </CheckboxSizeContext.Provider>
+    </CheckboxContext.Provider>
   );
 }
 
-function CheckboxRoot({ size, className, ...props }: CheckboxRootProps) {
-  const inheritedSize = useContext(CheckboxSizeContext);
-  const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(ROOT_BASE_CLASSES, ROOT_SIZE_CLASSES[resolvedSize]);
+function CheckboxRoot({ size, touchTarget, className, ...props }: CheckboxRootProps) {
+  const ctx = useContext(CheckboxContext);
+  const resolvedSize = size ?? ctx.size;
+  const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
+  const baseClasses = cn(
+    ROOT_BASE_CLASSES,
+    ROOT_SIZE_CLASSES[resolvedSize],
+    resolvedTouchTarget && CONTROL_TOUCH_TARGET_CENTERED_CLASSES,
+  );
   return (
-    <CheckboxSizeContext.Provider value={resolvedSize}>
+    <CheckboxContext.Provider value={{ size: resolvedSize, touchTarget: resolvedTouchTarget }}>
       <BaseCheckbox.Root
         data-size={resolvedSize}
+        data-touch-target={resolvedTouchTarget ? 'true' : undefined}
         className={mergeClassName(baseClasses, className)}
         {...props}
       />
-    </CheckboxSizeContext.Provider>
+    </CheckboxContext.Provider>
   );
 }
 
 function CheckboxIndicator({ className, children, render, ...props }: CheckboxIndicatorProps) {
-  const resolvedSize = useContext(CheckboxSizeContext);
+  const { size: resolvedSize } = useContext(CheckboxContext);
   const isDefaultIcon = children === undefined && render === undefined;
   return (
     <BaseCheckbox.Indicator

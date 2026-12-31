@@ -92,9 +92,9 @@ describe('Slider', () => {
     expect(document.querySelector('.thumb-disabled')).not.toBeNull();
   });
 
-  it('propagates touch size tier via context and supports per-slot overrides', () => {
+  it('propagates touchTarget via context and supports per-slot overrides', () => {
     render(
-      <Slider.Root defaultValue={50} size="touch">
+      <Slider.Root defaultValue={50} size="md" touchTarget>
         <Slider.Label>Thermostat</Slider.Label>
         <Slider.Control className="touch-control">
           <Slider.Track className="touch-track">
@@ -102,10 +102,10 @@ describe('Slider', () => {
             <Slider.Thumb className="touch-thumb" />
           </Slider.Track>
         </Slider.Control>
-        <Slider.Control size="md" className="md-control">
-          <Slider.Track size="md" className="md-track">
+        <Slider.Control size="sm" touchTarget={false} className="sm-override-control">
+          <Slider.Track size="sm" className="sm-override-track">
             <Slider.Indicator />
-            <Slider.Thumb size="md" className="md-thumb" />
+            <Slider.Thumb size="sm" touchTarget={false} className="sm-override-thumb" />
           </Slider.Track>
         </Slider.Control>
       </Slider.Root>,
@@ -114,36 +114,29 @@ describe('Slider', () => {
     const control = document.querySelector('.touch-control');
     const track = document.querySelector('.touch-track');
     const thumb = document.querySelector('.touch-thumb');
-    expect(control?.getAttribute('data-size')).toBe('touch');
+    expect(control?.getAttribute('data-size')).toBe('md');
+    expect(control?.getAttribute('data-touch-target')).toBe('true');
     expect(control?.className).toContain('min-h-12');
     expect(control?.className).toContain('py-4');
     expect(control?.className).toContain('[-webkit-tap-highlight-color:transparent]');
-    expect(track?.getAttribute('data-size')).toBe('touch');
-    expect(track?.className).toContain('h-3');
-    expect(thumb?.getAttribute('data-size')).toBe('touch');
-    expect(thumb?.className).toContain('h-7');
-    expect(thumb?.className).toContain('w-10');
-    expect(thumb?.className).toContain('[-webkit-tap-highlight-color:transparent]');
+    expect(track?.getAttribute('data-size')).toBe('md');
+    expect(thumb?.getAttribute('data-size')).toBe('md');
+    expect(thumb?.getAttribute('data-touch-target')).toBe('true');
+    expect(thumb?.className).toContain('after:min-h-12');
 
-    expect(document.querySelector('.md-control')?.getAttribute('data-size')).toBe('md');
-    expect(document.querySelector('.md-track')?.getAttribute('data-size')).toBe('md');
-    expect(document.querySelector('.md-thumb')?.getAttribute('data-size')).toBe('md');
+    expect(document.querySelector('.sm-override-control')?.getAttribute('data-size')).toBe('sm');
+    expect(document.querySelector('.sm-override-track')?.getAttribute('data-size')).toBe('sm');
+    expect(document.querySelector('.sm-override-thumb')?.getAttribute('data-size')).toBe('sm');
   });
 
-  it('supports sm size tier and transparent track variant', () => {
+  it('supports sm size tier with standard track well', () => {
     render(
       <Slider.Root defaultValue={35} size="sm">
         <Slider.Label>Sensitivity</Slider.Label>
         <Slider.Control className="sm-control">
-          <Slider.Track variant="transparent" className="sm-track">
+          <Slider.Track className="sm-track">
             <Slider.Indicator />
             <Slider.Thumb className="sm-thumb" />
-          </Slider.Track>
-        </Slider.Control>
-        <Slider.Control className="default-track-control">
-          <Slider.Track className="default-track">
-            <Slider.Indicator />
-            <Slider.Thumb />
           </Slider.Track>
         </Slider.Control>
       </Slider.Root>,
@@ -152,25 +145,17 @@ describe('Slider', () => {
     const control = document.querySelector('.sm-control');
     const track = document.querySelector('.sm-track');
     const thumb = document.querySelector('.sm-thumb');
-    const defaultTrack = document.querySelector('.default-track');
 
     expect(control?.getAttribute('data-size')).toBe('sm');
     expect(control?.className).toContain('py-1.5');
     expect(track?.getAttribute('data-size')).toBe('sm');
-    expect(track?.getAttribute('data-variant')).toBe('transparent');
     expect(track?.className).toContain('h-1.5');
-    expect(track?.className).toContain('bg-transparent');
-    expect(track?.className).not.toContain('bg-[var(--ae-control-well-bg)]');
-    expect(track?.className).not.toContain('border-[var(--ae-control-well-border)]');
-    expect(track?.className).not.toContain('shadow-[var(--ae-control-well-shadow)]');
+    expect(track?.className).toContain('bg-[var(--ae-control-well-bg)]');
+    expect(track?.className).toContain('border-[var(--ae-control-well-border)]');
+    expect(track?.className).toContain('shadow-[var(--ae-control-well-shadow)]');
     expect(thumb?.getAttribute('data-size')).toBe('sm');
     expect(thumb?.className).toContain('h-3.5');
     expect(thumb?.className).toContain('w-5');
-
-    expect(defaultTrack?.getAttribute('data-variant')).toBe('default');
-    expect(defaultTrack?.className).toContain('bg-[var(--ae-control-well-bg)]');
-    expect(defaultTrack?.className).toContain('border-[var(--ae-control-well-border)]');
-    expect(defaultTrack?.className).toContain('shadow-[var(--ae-control-well-shadow)]');
   });
 
   it('defaults to accent tone and supports danger tone on root, indicator, and thumb', () => {

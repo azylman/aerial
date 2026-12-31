@@ -8,29 +8,10 @@ import {
 import { cn } from '../../lib/cn';
 import { CopyButton } from '../CopyButton/CopyButton';
 
-export type InlineCodeVariant = 'inline' | 'plain';
-export type InlineCodeTone = 'neutral' | 'accent';
+export type InlineCodeProps = ComponentPropsWithRef<'code'>;
 
-export interface InlineCodeProps extends ComponentPropsWithRef<'code'> {
-  variant?: InlineCodeVariant;
-  tone?: InlineCodeTone;
-}
-
-const INLINE_CODE_VARIANT_CLASSES: Record<InlineCodeVariant, string> = {
-  inline: 'rounded-sm border px-1.5 py-0.5 font-medium',
-  plain: '',
-};
-
-const INLINE_CODE_TONE_CLASSES: Record<InlineCodeVariant, Record<InlineCodeTone, string>> = {
-  inline: {
-    neutral: 'border-border bg-surface-elevated text-ink',
-    accent: 'border-accent-border bg-accent-soft text-accent',
-  },
-  plain: {
-    neutral: 'text-ink',
-    accent: 'text-accent',
-  },
-};
+const INLINE_CODE_CLASSES =
+  'rounded-sm border border-border bg-surface-elevated px-1.5 py-0.5 font-mono text-[0.875em] font-medium text-ink';
 
 export interface CodeBlockProps extends Omit<ComponentPropsWithRef<'div'>, 'children' | 'onCopy'> {
   code?: string;
@@ -67,23 +48,11 @@ function extractNodeText(node: ReactNode): string {
   return '';
 }
 
-export function InlineCode({
-  variant = 'inline',
-  tone = 'neutral',
-  className,
-  ...props
-}: InlineCodeProps) {
+export function InlineCode({ className, ...props }: InlineCodeProps) {
   return (
     <code
       data-slot="inline-code"
-      data-variant={variant}
-      data-tone={tone}
-      className={cn(
-        'font-mono text-[0.875em]',
-        INLINE_CODE_VARIANT_CLASSES[variant],
-        INLINE_CODE_TONE_CLASSES[variant][tone],
-        className,
-      )}
+      className={cn(INLINE_CODE_CLASSES, className)}
       {...props}
     />
   );
@@ -155,8 +124,6 @@ export function CodeBlock({
           {showCopyButton ? (
             <CopyButton
               value={resolvedCopyText}
-              variant="ghost"
-              size="sm"
               className="-my-1 -mr-1.5"
               {...(copyLabel === undefined
                 ? { 'aria-label': copyAriaLabel }

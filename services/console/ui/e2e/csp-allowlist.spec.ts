@@ -43,7 +43,7 @@ test.describe('CSP request allowlist', () => {
         await page.clock.setFixedTime(FIXTURE_NOW);
 
         await page.goto(routeEntry.path, { waitUntil: 'networkidle' });
-        await expect(page.getByRole('tab', { selected: true })).toHaveCount(1);
+        await expect(page.locator('.view-tab-btn[aria-current="page"]:visible')).toHaveCount(1);
 
         expect(disallowed, 'disallowed external requests').toEqual([]);
         expect(unexpected, 'requests without a fixture').toEqual([]);

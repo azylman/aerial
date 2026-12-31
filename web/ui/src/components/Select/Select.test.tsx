@@ -50,9 +50,9 @@ describe('Select', () => {
     expect(onValueChange).toHaveBeenCalledWith('light', expect.anything());
   });
 
-  it('supports touch size tier and sets data-prevent-screen-swipe="true" by default with override support', () => {
+  it('supports touchTarget and sets data-prevent-screen-swipe="true" by default with override support', () => {
     const { unmount } = render(
-      <Select.Root size="touch" defaultValue="one" open>
+      <Select.Root size="md" touchTarget defaultValue="one" open>
         <Select.Trigger aria-label="Room">
           <Select.Value />
         </Select.Trigger>
@@ -67,8 +67,9 @@ describe('Select', () => {
     );
 
     const trigger = screen.getByRole('combobox', { name: 'Room' });
-    expect(trigger.getAttribute('data-size')).toBe('touch');
-    expect(trigger.className).toContain('h-12');
+    expect(trigger.getAttribute('data-size')).toBe('md');
+    expect(trigger.getAttribute('data-touch-target')).toBe('true');
+    expect(trigger.className).toContain('min-h-12');
     expect(trigger.className).toContain('touch-manipulation');
     expect(trigger.className).toContain('[-webkit-tap-highlight-color:transparent]');
 
@@ -76,7 +77,8 @@ describe('Select', () => {
     expect(popup?.getAttribute('data-prevent-screen-swipe')).toBe('true');
 
     const item = screen.getByRole('option', { name: 'Living room' });
-    expect(item.getAttribute('data-size')).toBe('touch');
+    expect(item.getAttribute('data-size')).toBe('md');
+    expect(item.getAttribute('data-touch-target')).toBe('true');
     expect(item.className).toContain('min-h-12');
     expect(item.className).toContain('touch-manipulation');
     expect(item.className).toContain('[-webkit-tap-highlight-color:transparent]');
@@ -103,8 +105,8 @@ describe('Select', () => {
     ).toBe('false');
   });
 
-  it('preserves transitions by default and disables them via animated={false} on Root or Popup', () => {
-    const { unmount } = render(
+  it('applies transitions by default on popup', () => {
+    render(
       <Select.Root defaultValue="one" open>
         <Select.Trigger aria-label="Default select">
           <Select.Value />
@@ -119,7 +121,6 @@ describe('Select', () => {
       </Select.Root>,
     );
     const defaultPopup = screen.getByTestId('select-default');
-    expect(defaultPopup.getAttribute('data-animated')).toBeNull();
     expect(defaultPopup.className).toContain('backdrop-blur-md');
     expect(defaultPopup.className).toContain('transition-[opacity,scale]');
     expect(defaultPopup.className).toContain('duration-150');
@@ -127,50 +128,5 @@ describe('Select', () => {
     expect(defaultPopup.className).toContain('data-[starting-style]:');
     expect(defaultPopup.className).toContain('data-[ending-style]:');
     expect(defaultPopup.classList.contains('transition-none')).toBe(false);
-    unmount();
-
-    const { unmount: unmountInstant } = render(
-      <Select.Root defaultValue="one" open animated={false}>
-        <Select.Trigger aria-label="Instant select">
-          <Select.Value />
-        </Select.Trigger>
-        <Select.Portal>
-          <Select.Positioner>
-            <Select.Popup data-testid="select-instant">
-              <Select.Item value="one">One</Select.Item>
-            </Select.Popup>
-          </Select.Positioner>
-        </Select.Portal>
-      </Select.Root>,
-    );
-    const instantPopup = screen.getByTestId('select-instant');
-    expect(instantPopup.getAttribute('data-animated')).toBe('false');
-    expect(instantPopup.getAttribute('data-prevent-screen-swipe')).toBe('true');
-    expect(instantPopup.classList.contains('transition-none')).toBe(true);
-    expect(instantPopup.className).not.toContain('transition-[');
-    expect(instantPopup.className).not.toContain('duration-');
-    expect(instantPopup.className).not.toContain('ease-');
-    expect(instantPopup.className).not.toContain('data-[starting-style]:');
-    expect(instantPopup.className).not.toContain('data-[ending-style]:');
-    unmountInstant();
-
-    render(
-      <Select.Root defaultValue="one" open>
-        <Select.Trigger aria-label="Override select">
-          <Select.Value />
-        </Select.Trigger>
-        <Select.Portal>
-          <Select.Positioner>
-            <Select.Popup animated={false} data-testid="select-override">
-              <Select.Item value="one">One</Select.Item>
-            </Select.Popup>
-          </Select.Positioner>
-        </Select.Portal>
-      </Select.Root>,
-    );
-    const overridePopup = screen.getByTestId('select-override');
-    expect(overridePopup.getAttribute('data-animated')).toBe('false');
-    expect(overridePopup.classList.contains('transition-none')).toBe(true);
-    expect(overridePopup.className).not.toContain('transition-[');
   });
 });

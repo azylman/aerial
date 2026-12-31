@@ -25,7 +25,6 @@ export interface FactCardProps {
 export const FactCard = memo(function FactCard({ fact, count, query, now }: FactCardProps) {
   return (
     <Card
-      size="md"
       interactive
       tone={count >= 2 ? 'accent' : 'default'}
       className={cn(
@@ -55,8 +54,6 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
         </span>
         <CopyButton
           value={fact.fact_text}
-          variant="ghost"
-          size="sm"
           label="COPY"
           copiedLabel="COPIED"
           failedLabel="COPY"

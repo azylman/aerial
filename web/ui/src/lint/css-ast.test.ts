@@ -465,6 +465,8 @@ describe('lintCompiledCss', () => {
       '[data-theme="light"] { --ae-canvas: #eff1f5; }',
       'html.dark { --ae-ink: #cdd6f4; }',
       '@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }',
+      '[data-motion=reduced],[data-motion=reduced] *,[data-motion=reduced] :before,[data-motion=reduced] :after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }',
+      '[data-motion="reduced"] *::before { animation: none !important; }',
       '[hidden]:where(:not([hidden=until-found])) { display: none !important; }',
       '*, ::backdrop { --tw-shadow: 0 0 #0000; --tw-ring-offset-color: #fff; }',
       '.bg-transparent { background-color: #0000; }',

@@ -54,7 +54,7 @@ export default function OnboardingView({
               : 'Aerial runs privately on your Mac. Initial setup downloads the runtime once (~2–5 minutes).'}
         </p>
 
-        <Card size="sm" padding="sm" className="w-full text-left">
+        <Card className="w-full text-left">
           <nav aria-label="Setup checklist" className="min-w-0">
             <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
               {checklistSteps.map((step, index) => {
@@ -68,8 +68,7 @@ export default function OnboardingView({
                     >
                       <IconBadge
                         tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'}
-                        size="xs"
-                        shape="circle"
+                        size="sm"
                         aria-hidden="true"
                       >
                         {isDone ? (
@@ -92,7 +91,6 @@ export default function OnboardingView({
         {errorMessage ? (
           <Banner
             tone="danger"
-            size="sm"
             dismissLabel="Dismiss error"
             onDismiss={() => useDesktopStore.getState().setErrorMessage(null)}
             className="text-left"

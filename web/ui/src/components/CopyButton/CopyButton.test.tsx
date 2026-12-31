@@ -24,7 +24,7 @@ describe('CopyButton', () => {
     render(<CopyButton value="npm test" resetDelay={1500} onCopy={onCopy} className="copy-el" />);
     const button = screen.getByRole('button', { name: 'Copy to clipboard' });
     expect(button.getAttribute('data-variant')).toBe('ghost');
-    expect(button.getAttribute('data-size')).toBe('md');
+    expect(button.getAttribute('data-size')).toBe('sm');
     expect(button.className).toContain('copy-el');
 
     await act(async () => {
@@ -63,8 +63,6 @@ describe('CopyButton', () => {
     render(
       <CopyButton
         value="kubectl get pods"
-        variant="secondary"
-        size="sm"
         label="Copy command"
         copiedLabel="Done!"
         failedLabel="Oops"
@@ -74,7 +72,7 @@ describe('CopyButton', () => {
     );
 
     const button = screen.getByRole('button', { name: 'Copy command' });
-    expect(button.getAttribute('data-variant')).toBe('secondary');
+    expect(button.getAttribute('data-variant')).toBe('ghost');
     expect(button.getAttribute('data-size')).toBe('sm');
 
     await act(async () => {

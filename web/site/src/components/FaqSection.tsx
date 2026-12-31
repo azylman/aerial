@@ -67,7 +67,6 @@ export function FaqSection() {
       </div>
 
       <Accordion.Root
-        variant="separated"
         defaultValue={[FAQ_ITEMS[0]!.id]}
         aria-label="Frequently Asked Questions"
         className="gap-4"

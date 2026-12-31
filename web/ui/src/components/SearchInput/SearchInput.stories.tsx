@@ -7,17 +7,12 @@ const meta: Meta<typeof SearchInput> = {
   component: SearchInput,
   args: {
     placeholder: 'Search docs...',
-    shape: 'default',
     size: 'md',
   },
   argTypes: {
-    shape: {
-      control: 'select',
-      options: ['default', 'pill'],
-    },
     size: {
       control: 'select',
-      options: ['sm', 'md', 'touch'],
+      options: ['sm', 'md'],
     },
   },
 };
@@ -37,9 +32,9 @@ export const WithShortcut: Story = {
 export const PillAndSizes: Story = {
   render: () => (
     <div className="flex max-w-md flex-col gap-3">
-      <SearchInput size="sm" placeholder="Small search" shortcut={<Kbd size="sm">/</Kbd>} />
+      <SearchInput size="sm" placeholder="Small search" shortcut={<Kbd>/</Kbd>} />
       <SearchInput size="md" placeholder="Medium search" defaultValue="mocha" />
-      <SearchInput size="touch" shape="pill" placeholder="Touch pill search" shortcut="⌘K" />
+      <SearchInput size="md" placeholder="Touch pill search" shortcut="⌘K" />
     </div>
   ),
 };

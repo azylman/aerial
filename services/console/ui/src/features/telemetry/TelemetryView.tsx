@@ -62,7 +62,6 @@ interface KpiCardProps {
 function KpiCard({ kpiId, label, value, sublabel, icon, iconClassName }: KpiCardProps) {
   return (
     <Card
-      size="sm"
       interactive
       data-kpi={kpiId}
       className="overview-kpi-card gap-2.5 motion-reduce:transition-none"
@@ -240,17 +239,17 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
       </div>
       <div className="overview-bento-body flex flex-col gap-[0.6rem]">
         {panel === 'builds' && listError !== null ? (
-          <Banner tone="danger" size="sm" role="alert" className="overview-build-error overview-builds-stale">
+          <Banner tone="danger" role="alert" className="overview-build-error overview-builds-stale">
             Unable to reach Vanadis — showing last snapshot: {listError}
           </Banner>
         ) : null}
         {panel === 'error' ? (
-          <Banner tone="danger" size="sm" role="alert" className="overview-build-error">
+          <Banner tone="danger" role="alert" className="overview-build-error">
             Unable to reach Vanadis: {listError}
           </Banner>
         ) : panel === 'loading' ? (
-          <Card variant="inset" padding="xs" className="overview-build-loading flex-row items-center justify-center gap-2">
-            <StatusDot tone="ok" size="sm" />
+          <Card variant="recessed" className="overview-build-loading flex-row items-center justify-center gap-2">
+            <StatusDot tone="ok" />
             <span className="font-mono text-sm text-ink-muted">Loading builds...</span>
           </Card>
         ) : panel === 'idle' ? (
@@ -264,7 +263,6 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
           </div>
         ) : (
           <Accordion.Root
-            variant="separated"
             value={expandedId === null ? [] : [expandedId]}
             onValueChange={(next) => {
               setExpandedId(next[0] ?? null);
@@ -321,12 +319,12 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                       {resolvedChunks.length > 0 ? (
                         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
                       ) : isPending ? (
-                        <Card variant="inset" padding="xs" className="overview-build-loading flex-row items-center justify-center gap-2">
-                          <StatusDot tone="ok" size="sm" />
+                        <Card variant="recessed" className="overview-build-loading flex-row items-center justify-center gap-2">
+                          <StatusDot tone="ok" />
                           <span className="font-mono text-sm text-ink-muted">Loading build chunks...</span>
                         </Card>
                       ) : hasFailed ? (
-                        <Banner tone="danger" size="sm" role="alert" className="overview-build-error">
+                        <Banner tone="danger" role="alert" className="overview-build-error">
                           Failed to load build chunks: {failed.error}
                         </Banner>
                       ) : (
@@ -432,7 +430,6 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
           </div>
         ) : (
           <Accordion.Root
-            variant="separated"
             value={expandedId === null ? [] : [expandedId]}
             onValueChange={(next) => setExpandedId(next[0] ?? null)}
             className="gap-[0.6rem]"
@@ -470,7 +467,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                     </Accordion.Trigger>
                   </Accordion.Header>
                   <Accordion.Panel className="overflow-visible transition-none">
-                    <Card variant="inset" padding="sm" className="overview-schedule-prompt gap-[0.35rem]">
+                    <Card variant="recessed" className="overview-schedule-prompt gap-[0.35rem]">
                       <span className="overview-schedule-prompt-label font-mono text-xs font-bold tracking-wide text-ink-muted">
                         PROMPT DIRECTIVE
                       </span>

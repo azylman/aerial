@@ -14,7 +14,6 @@ const meta: Meta<typeof IconBadge> = {
   args: {
     tone: 'accent',
     size: 'md',
-    shape: 'rounded',
     children: BELL_ICON,
   },
   argTypes: {
@@ -24,11 +23,7 @@ const meta: Meta<typeof IconBadge> = {
     },
     size: {
       control: 'select',
-      options: ['xs', 'sm', 'md', 'lg', 'xl'],
-    },
-    shape: {
-      control: 'select',
-      options: ['rounded', 'circle'],
+      options: ['sm', 'md'],
     },
   },
 };
@@ -54,11 +49,11 @@ export const Tones: Story = {
 export const CirclesAndSizes: Story = {
   render: () => (
     <div className="flex items-center gap-3">
-      <IconBadge tone="accent" shape="circle" size="xs">{BELL_ICON}</IconBadge>
-      <IconBadge tone="ok" shape="circle" size="sm">{BELL_ICON}</IconBadge>
-      <IconBadge tone="info" shape="circle" size="md">{BELL_ICON}</IconBadge>
-      <IconBadge tone="warn" shape="circle" size="lg">{BELL_ICON}</IconBadge>
-      <IconBadge tone="accent" size="xl">{BELL_ICON}</IconBadge>
+      <IconBadge tone="accent" size="sm">{BELL_ICON}</IconBadge>
+      <IconBadge tone="ok" size="sm">{BELL_ICON}</IconBadge>
+      <IconBadge tone="info" size="md">{BELL_ICON}</IconBadge>
+      <IconBadge tone="warn" size="md">{BELL_ICON}</IconBadge>
+      <IconBadge tone="accent" size="md">{BELL_ICON}</IconBadge>
     </div>
   ),
 };

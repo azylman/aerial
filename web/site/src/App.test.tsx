@@ -167,7 +167,7 @@ describe('App component', () => {
 
       const shell = screen.getByTestId('site-shell');
       const skipLink = screen.getByRole('link', { name: 'Skip to main content' });
-      expect(shell.firstElementChild).toBe(skipLink);
+      expect(shell.firstElementChild?.contains(skipLink)).toBe(true);
 
       const main = document.getElementById('main-content');
       expect(main).toBeTruthy();

@@ -180,7 +180,7 @@ export function HandbookView({
                     return (
                       <li key={page.id}>
                         <Link
-                          variant="nav"
+                          variant="subtle"
                           active={isActive}
                           href={`#/docs/${cat.id}/${page.id}`}
                           className={cn('handbook-nav-link w-full', isActive && 'active')}
@@ -222,7 +222,6 @@ export function HandbookView({
             {/* Optional Inline Section Table of Contents (shown below 1280px) */}
             {showToc && (
               <Card
-                padding="md"
                 render={<nav aria-label="Section table of contents" />}
                 className="my-6 mb-10 gap-3 xl:hidden"
               >
@@ -394,7 +393,6 @@ export function HandbookView({
 
           {displayPage.relatedPages && displayPage.relatedPages.length > 0 && (
             <Card
-              padding="md"
               render={<nav aria-label="Related docs pages" />}
               className="mt-10 gap-3"
               data-testid="handbook-related"
@@ -407,7 +405,6 @@ export function HandbookView({
                   <li key={`${link.categoryId}/${link.pageId}`}>
                     <Card
                       variant="recessed"
-                      padding="xs"
                       interactive
                       render={
                         <a
@@ -438,7 +435,6 @@ export function HandbookView({
           >
             {prevEntry ? (
               <Card
-                padding="sm"
                 interactive
                 render={
                   <a
@@ -457,7 +453,6 @@ export function HandbookView({
             )}
             {nextEntry ? (
               <Card
-                padding="sm"
                 interactive
                 render={
                   <a
@@ -497,7 +492,7 @@ export function HandbookView({
                 return (
                   <li key={sec.id}>
                     <Link
-                      variant="nav"
+                      variant="subtle"
                       active={isActive}
                       href={`#/docs/${displayCategory.id}/${displayPage.id}#section-${sec.id}`}
                       className={cn('w-full', isActive && 'active')}
