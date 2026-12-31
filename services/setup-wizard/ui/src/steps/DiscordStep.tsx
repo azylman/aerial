@@ -110,7 +110,7 @@ const CARD_SHELL_CLASS = 'w-full';
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-sans text-2xl leading-tight font-semibold tracking-tight text-ink sm:text-3xl";
 const STEP_SECTION_CLASS =
-  'flex flex-col gap-2.5 border-t border-glass-hairline first:border-t-0 first:pt-0';
+  'flex flex-col gap-2.5 border-t border-border first:border-t-0 first:pt-0';
 const STEP_DONE_ROW_CLASS =
   'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-4 border-l-ok bg-ok-soft px-3.5 py-2.5';
 const STEP_DONE_BADGE_CLASS =
@@ -121,8 +121,6 @@ const STEP_INPUT_CLASS = 'flex-1 min-w-0';
 const SECRET_GROUP_CLASS = 'flex-1 min-w-0';
 const LINK_BTN_SM_OK =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok-border bg-ok-soft px-3.5 text-xs font-semibold text-ok no-underline transition-[background-color,border-color] duration-150 ease-out hover:border-ok hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
-const INVITE_CALLOUT_CLASS =
-  'mt-2 flex flex-col gap-2.5 rounded-xl border border-warn-border bg-glass-inset px-3.5 py-3';
 const READINESS_ITEM_CLASS =
   'flex min-w-0 flex-wrap items-center gap-2 px-3.5 py-2.5 text-sm leading-snug text-ink';
 
@@ -615,10 +613,11 @@ export default function DiscordStep() {
       : 'Paste your Discord bot token so your assistant can join your server and reply to messages.';
 
   const readinessChecklist = (
-    <ul
-      className="m-0 flex list-none flex-col overflow-hidden rounded-xl border border-glass-hairline bg-glass-inset p-0"
-      aria-label="Discord setup readiness"
-    >
+    <Card variant="inset" padding="none">
+      <ul
+        className="m-0 flex list-none flex-col p-0"
+        aria-label="Discord setup readiness"
+      >
       <li className={READINESS_ITEM_CLASS} data-state="done">
         <span className="inline-flex shrink-0 items-center justify-center text-ok" aria-hidden="true">
           {STRIP_CHECK_ICON}
@@ -626,7 +625,7 @@ export default function DiscordStep() {
         <span className="font-medium">Bot connected</span>
       </li>
       <li
-        className={`${READINESS_ITEM_CLASS} border-t border-glass-hairline`}
+        className={`${READINESS_ITEM_CLASS} border-t border-border`}
         data-state={isIntentDisabled ? 'warn' : 'done'}
       >
         <span
@@ -665,7 +664,7 @@ export default function DiscordStep() {
         ) : null}
       </li>
       <li
-        className={`${READINESS_ITEM_CLASS} border-t border-glass-hairline`}
+        className={`${READINESS_ITEM_CLASS} border-t border-border`}
         data-state={resolvedChannel !== null ? 'done' : 'pending'}
       >
         <span
@@ -682,7 +681,8 @@ export default function DiscordStep() {
             : 'Default channel selected'}
         </span>
       </li>
-    </ul>
+      </ul>
+    </Card>
   );
 
   const channelField = (
@@ -755,7 +755,7 @@ export default function DiscordStep() {
           Loading Discord servers and channels…
         </div>
       ) : isConfigured && channelsLoaded && !hasChannelId && activeBot?.invite_url ? (
-        <div className={INVITE_CALLOUT_CLASS} role="status">
+        <Card variant="inset" padding="sm" tone="warn" className="mt-2 gap-2.5" role="status">
           <div className="flex min-w-0 flex-col gap-1">
             <p className="m-0 text-sm leading-snug font-semibold text-ink">
               {botName} isn&apos;t in any Discord server yet.
@@ -782,7 +782,7 @@ export default function DiscordStep() {
               {channelsLoading ? 'Refreshing…' : 'Refresh'}
             </Button>
           </div>
-        </div>
+        </Card>
       ) : null}
       {channelLookup.kind === 'loading' ? (
         <div
@@ -803,7 +803,7 @@ export default function DiscordStep() {
           </span>
         </div>
       ) : channelLookup.kind === 'error' ? (
-        <div className={INVITE_CALLOUT_CLASS} role="status">
+        <Card variant="inset" padding="sm" tone="warn" className="mt-2 gap-2.5" role="status">
           <div className="flex min-w-0 flex-col gap-1">
             <p className="m-0 text-sm leading-snug font-semibold text-ink">
               {botName} isn&apos;t in that server or can&apos;t access this channel yet.
@@ -833,7 +833,7 @@ export default function DiscordStep() {
               Check again
             </Button>
           </div>
-        </div>
+        </Card>
       ) : null}
       <p className="m-0 text-sm text-ink-muted">
         Used for system alerts, test messages, starter routines, and app notifications.
