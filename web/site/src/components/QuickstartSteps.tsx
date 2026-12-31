@@ -339,7 +339,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                         <div className="mt-auto pt-1">
                           <a
                             href={platform.ctaUrl}
-                            className="inline-flex items-center gap-[0.4rem] rounded-lg bg-accent px-6 py-3 font-bold text-canvas no-underline shadow-glass-sm transition-[transform,opacity] duration-150 ease-out hover:-translate-y-px hover:text-canvas hover:no-underline hover:opacity-[0.92]"
+                            className="inline-flex items-center gap-[0.4rem] rounded-lg bg-accent px-6 py-3 font-bold text-canvas no-underline shadow-sm transition-[transform,opacity] duration-150 ease-out hover:-translate-y-px hover:text-canvas hover:no-underline hover:opacity-[0.92]"
                             target="_blank"
                             rel="noopener noreferrer"
                             data-testid="quickstart-gcp-cta"
