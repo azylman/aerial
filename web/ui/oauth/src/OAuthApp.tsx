@@ -6,8 +6,10 @@ import { Button } from '../../src/components/Button/Button';
 import { Card } from '../../src/components/Card/Card';
 import { InlineCode } from '../../src/components/CodeBlock/CodeBlock';
 import { Accordion } from '../../src/components/Accordion/Accordion';
+import { Heading } from '../../src/components/Heading/Heading';
 import { Icon, type IconName, MaskIcon } from '../../src/components/Icon/Icon';
 import { IconBadge } from '../../src/components/IconBadge/IconBadge';
+import { Text } from '../../src/components/Text/Text';
 import { ThemeToggle } from '../../src/components/ThemeToggle/ThemeToggle';
 import anthropicLogo from './assets/anthropic.svg';
 import blueskyLogo from './assets/bluesky.svg';
@@ -226,9 +228,9 @@ function ProviderMark({ providerKey, label }: { providerKey: string; label: stri
     return <img src={logo.src} alt="" className="size-5" aria-hidden="true" />;
   }
   return (
-    <span className="font-sans text-sm font-bold text-ink" aria-hidden="true">
+    <Text as="span" size="sm" weight="bold" aria-hidden="true">
       {getProviderInitial(label)}
-    </span>
+    </Text>
   );
 }
 
@@ -351,14 +353,16 @@ export function OAuthApp({ state }: OAuthAppProps) {
               ) : null}
             </div>
 
-            <h1 className="text-xl leading-tight font-semibold tracking-tight text-ink">
+            <Heading level={1} size="xl">
               {state.heading}
-            </h1>
+            </Heading>
 
             {state.variant === 'start' ? (
-              <p className="max-w-[34ch] text-sm text-ink-muted [overflow-wrap:anywhere]">
-                {state.message}
-              </p>
+              <div className="max-w-[34ch] [overflow-wrap:anywhere]">
+                <Text size="sm" tone="muted">
+                  {state.message}
+                </Text>
+              </div>
             ) : state.variant === 'success' ? (
               <Banner tone="ok" className="text-left">
                 <span className="[overflow-wrap:anywhere]">{state.message}</span>
@@ -376,12 +380,16 @@ export function OAuthApp({ state }: OAuthAppProps) {
               render={<section aria-label="Permissions requested" />}
               className="gap-2 text-left"
             >
-              <span className="text-xs font-semibold text-ink-muted">Aerial will be able to</span>
+              <Text as="span" size="xs" weight="semibold" tone="muted">
+                Aerial will be able to
+              </Text>
               <ul className="divide-y divide-border">
                 {state.scopeRows.map((row) => (
-                  <li key={row.label} className="flex items-center gap-2.5 py-2 text-sm text-ink">
+                  <li key={row.label} className="flex items-center gap-2.5 py-2">
                     <ScopeIcon iconKey={row.iconKey} />
-                    <span>{row.label}</span>
+                    <Text as="span" size="sm">
+                      {row.label}
+                    </Text>
                   </li>
                 ))}
               </ul>
@@ -440,7 +448,9 @@ export function OAuthApp({ state }: OAuthAppProps) {
                     {state.returnLabel}
                   </Button>
                 ) : null}
-                <p className="text-center text-xs text-ink-muted">{closeHint}</p>
+                <Text size="xs" tone="muted" align="center">
+                  {closeHint}
+                </Text>
               </>
             ) : (
               <>
@@ -456,9 +466,9 @@ export function OAuthApp({ state }: OAuthAppProps) {
                     Try Again
                   </Button>
                 ) : null}
-                <p className="text-center text-xs text-ink-muted">
+                <Text size="xs" tone="muted" align="center">
                   You can close this tab or retry from Aerial.
-                </p>
+                </Text>
               </>
             )}
           </div>

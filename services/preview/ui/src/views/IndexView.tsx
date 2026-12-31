@@ -4,9 +4,11 @@ import {
   Banner,
   Button,
   Card,
+  Heading,
   Icon,
   IconBadge,
   Skeleton,
+  Text,
   ThemeToggle,
   Tooltip,
 } from '@aerial/ui';
@@ -108,14 +110,18 @@ export function IndexView() {
         <div className="flex w-full flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-semibold tracking-tight text-ink">Previews</h1>
+              <Heading level={1} size="2xl">
+                Previews
+              </Heading>
               {state.status === 'ready' ? (
                 <Badge tone="neutral">
                   {state.data.items.length} active
                 </Badge>
               ) : null}
             </div>
-            <p className="text-sm text-ink-muted">Sandboxed live mockups and UI catalog</p>
+            <Text size="sm" tone="muted">
+              Sandboxed live mockups and UI catalog
+            </Text>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <Tooltip.Provider>
@@ -184,17 +190,23 @@ export function IndexView() {
               render={<a href="/preview/storybook/" />}
               className="group"
             >
-              <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
-                <span className="min-w-0 truncate text-base font-semibold text-ink">Component Library</span>
+              <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3">
+                <Text as="span" size="base" weight="semibold" truncate className="min-w-0">
+                  Component Library
+                </Text>
                 <Badge tone="accent">
                   Storybook
                 </Badge>
               </div>
               <div className="min-w-0 flex-1">
-                <p className="font-mono text-xs text-info">/preview/storybook/</p>
+                <Text size="xs" tone="info" mono>
+                  /preview/storybook/
+                </Text>
               </div>
               <footer className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-3">
-                <span className="text-xs text-ink-muted">@aerial/ui primitives &amp; stories</span>
+                <Text as="span" size="xs" tone="muted">
+                  @aerial/ui primitives &amp; stories
+                </Text>
                 <Badge tone="neutral">
                   Built-in
                 </Badge>
@@ -214,11 +226,15 @@ export function IndexView() {
                     render={<a href={item.url} />}
                     className="group h-full"
                   >
-                    <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3 font-semibold text-ink">
-                      <span className="min-w-0 truncate text-sm font-semibold text-ink">{item.title}</span>
+                    <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3">
+                      <Text as="span" size="sm" weight="semibold" truncate className="min-w-0">
+                        {item.title}
+                      </Text>
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-mono text-xs text-info">{item.slug}</p>
+                      <Text size="xs" tone="info" mono truncate>
+                        {item.slug}
+                      </Text>
                     </div>
                     <footer className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-3">
                       <Badge tone="neutral">
@@ -233,15 +249,17 @@ export function IndexView() {
               })}
             </section>
           ) : (
-            <div className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-ink">
+            <div className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center">
               <IconBadge tone="neutral" size="md" aria-hidden="true">
                 {PREVIEW_ICON}
               </IconBadge>
               <div className="max-w-md min-w-0 space-y-1">
-                <div className="text-sm font-semibold text-ink">No active previews</div>
-                <p className="text-sm leading-5 text-ink-muted">
+                <Text as="div" size="sm" weight="semibold">
+                  No active previews
+                </Text>
+                <Text size="sm" tone="muted">
                   Published mockups will appear here until they expire.
-                </p>
+                </Text>
               </div>
             </div>
           )}

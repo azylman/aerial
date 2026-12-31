@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Card, Field, Icon, IconBadge, Slider, Spinner, Toggle, ToggleGroup, cn } from '@aerial/ui';
+import { Card, Field, Heading, Icon, IconBadge, Slider, Spinner, Text, Toggle, ToggleGroup, cn } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 import type { BuildConcurrencySettings, ResourceLimits } from '../types';
 
@@ -251,7 +251,11 @@ export function ResourceSettingsSection({
 
   return (
     <section className="flex flex-col gap-1.5" aria-label="Performance">
-      <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Performance</h2>
+      <div className="px-1">
+        <Heading level={2} size="xs" tone="muted" className="m-0">
+          Performance
+        </Heading>
+      </div>
       <Card padding="none">
         {supportsResourceProfile ? (
           <div className="flex min-w-0 flex-col items-stretch gap-2.5 px-3.5 py-2.5">
@@ -261,12 +265,14 @@ export function ResourceSettingsSection({
                   {PERFORMANCE_ICON}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-sm font-medium text-ink">Resource Profile</span>
-                  <span className="text-xs leading-snug text-ink-muted tabular-nums">
+                  <Text as="span" size="sm" weight="medium">
+                    Resource Profile
+                  </Text>
+                  <Text as="span" size="xs" tone="muted" tabular>
                     {limits.host_cpus > 0 && limits.host_memory_gib > 0
                       ? `Host: ${limits.host_cpus} cores · ${limits.host_memory_gib} GB`
                       : 'Choose how much CPU and memory Aerial uses on this machine.'}
-                  </span>
+                  </Text>
                 </div>
               </div>
               <ToggleGroup
@@ -427,14 +433,14 @@ export function ResourceSettingsSection({
               </Slider.Root>
             </div>
 
-            <p className="m-0 text-xs leading-snug text-ink-muted">
+            <Text size="xs" tone="muted" className="m-0">
               Click a tier to snap both, or drag either bar.
-            </p>
+            </Text>
 
             {showRestartHint ? (
-              <p className="m-0 text-xs leading-snug text-warn" role="note">
+              <Text size="xs" tone="warn" className="m-0" role="note">
                 Restart Aerial to apply the new resource allocation.
-              </p>
+              </Text>
             ) : null}
           </div>
         ) : null}
@@ -478,9 +484,9 @@ export function ResourceSettingsSection({
                     ) : concurrencyState.kind === 'loading' ? (
                       <Spinner size="sm" label="Loading..." srOnly={false} />
                     ) : (
-                      <span className="shrink-0 text-xs font-semibold text-ink tabular-nums">
+                      <Text as="span" size="xs" weight="semibold" tabular className="shrink-0">
                         Unavailable
-                      </span>
+                      </Text>
                     )}
                   </div>
                   <Field.Description>
@@ -503,10 +509,12 @@ export function ResourceSettingsSection({
             </Slider.Root>
 
             {concurrencyState.kind === 'ready' && concurrencyState.saving ? (
-              <p className="m-0 inline-flex items-center gap-1.5 text-xs text-ink-muted" role="status">
+              <div className="inline-flex items-center gap-1.5" role="status">
                 <Spinner size="sm" />
-                <span>Saving build concurrency...</span>
-              </p>
+                <Text as="span" size="xs" tone="muted">
+                  Saving build concurrency...
+                </Text>
+              </div>
             ) : null}
             {concurrencyState.kind === 'ready' && concurrencyState.error ? (
               <Field.Error match role="alert">

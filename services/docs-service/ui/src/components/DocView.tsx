@@ -10,6 +10,7 @@ import {
   Link,
   Skeleton,
   Table,
+  Text,
   ThemeToggle,
   cn,
   type ResolvedAerialTheme,
@@ -397,10 +398,12 @@ export function DocView({
                 >
                   Aerial Docs
                 </Link>
-                <span aria-hidden="true" className="text-ink-subtle">
+                <Text as="span" size="sm" tone="subtle" aria-hidden="true">
                   /
-                </span>
-                <span className="min-w-0 truncate font-semibold text-ink">{pageTitle}</span>
+                </Text>
+                <Text as="span" size="sm" weight="semibold" truncate className="min-w-0">
+                  {pageTitle}
+                </Text>
               </nav>
             </div>
 
@@ -474,7 +477,9 @@ export function DocView({
                 <Badge tone="warn">
                   404
                 </Badge>
-                <span className="font-mono text-xs text-ink-muted">{state.filePath}</span>
+                <Text as="span" size="xs" tone="muted" mono>
+                  {state.filePath}
+                </Text>
               </div>
             ) : null}
 

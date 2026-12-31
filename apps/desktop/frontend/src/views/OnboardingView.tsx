@@ -1,4 +1,4 @@
-import { Banner, Button, Card, Icon, IconBadge, cn } from '@aerial/ui';
+import { Banner, Button, Card, Heading, Icon, IconBadge, Text } from '@aerial/ui';
 import aerialOnboardingLogo from '../assets/aerial-onboarding-logo.svg';
 import { ProgressBanner } from '../components/ProgressBanner';
 import { useDesktopStore } from '../store/desktopStore';
@@ -43,16 +43,16 @@ export default function OnboardingView({
       />
       <div className="flex w-full max-w-[400px] flex-col items-center gap-3 text-center">
         <div className="flex items-center justify-center">{ONBOARDING_LOGO}</div>
-        <h1 className="m-0 text-xl font-semibold tracking-tight">
+        <Heading level={1} size="xl" className="m-0">
           {isRunning ? 'Aerial is Ready' : 'Welcome to Aerial'}
-        </h1>
-        <p className="m-0 max-w-[340px] text-sm leading-normal text-ink-muted">
+        </Heading>
+        <Text size="sm" tone="muted" className="m-0 max-w-[340px]">
           {isRunning
             ? 'Finish setting up your personal assistant in your browser.'
             : isBusy
               ? 'Downloading and preparing Aerial on your Mac. This only happens once.'
               : 'Aerial runs privately on your Mac. Initial setup downloads the runtime once (~2–5 minutes).'}
-        </p>
+        </Text>
 
         <Card className="w-full text-left">
           <nav aria-label="Setup checklist" className="min-w-0">
@@ -77,9 +77,14 @@ export default function OnboardingView({
                           <span className="font-mono text-xs font-semibold tabular-nums">{index + 1}</span>
                         )}
                       </IconBadge>
-                      <span className={cn('text-sm leading-5', isActive ? 'font-semibold text-ink' : 'text-ink-muted')}>
+                      <Text
+                        as="span"
+                        size="sm"
+                        weight={isActive ? 'semibold' : 'normal'}
+                        tone={isActive ? 'default' : 'muted'}
+                      >
                         {step.label}
-                      </span>
+                      </Text>
                     </div>
                   </li>
                 );
@@ -117,9 +122,9 @@ export default function OnboardingView({
               >
                 Open Setup in Browser
               </Button>
-              <p className="m-0 text-xs text-ink-muted">
+              <Text size="xs" tone="muted" className="m-0">
                 Aerial stays accessible anytime from your menu bar.
-              </p>
+              </Text>
             </>
           ) : (
             <Button

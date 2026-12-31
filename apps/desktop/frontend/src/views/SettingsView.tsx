@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState } from 'react';
-import { AlertDialog, AppHeader, Banner, Button, Card, Icon, IconBadge, Spinner, Switch } from '@aerial/ui';
+import { AlertDialog, AppHeader, Banner, Button, Card, Heading, Icon, IconBadge, Spinner, Switch, Text } from '@aerial/ui';
 import { ProgressBanner } from '../components/ProgressBanner';
 import { ResourceSettingsSection } from '../components/ResourceSettingsSection';
 import { useDesktopStore } from '../store/desktopStore';
@@ -166,9 +166,9 @@ export default function SettingsView({
       <div className="sticky top-0 z-10 -mx-5 [-webkit-app-region:drag] [--wails-draggable:drag]">
         <AppHeader sticky={false} maxWidth="full">
           <div className="flex w-full min-w-0 select-none items-center justify-center px-16">
-            <h1 className="m-0 truncate text-sm font-semibold leading-tight tracking-tight">
+            <Heading level={1} size="sm" truncate className="m-0">
               Aerial Settings
-            </h1>
+            </Heading>
           </div>
         </AppHeader>
       </div>
@@ -232,7 +232,11 @@ export default function SettingsView({
       />
 
       <section className="flex flex-col gap-1.5" aria-label="Preferences">
-        <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">General</h2>
+        <div className="px-1">
+          <Heading level={2} size="xs" tone="muted" className="m-0">
+            General
+          </Heading>
+        </div>
         <Card padding="none">
           <div className={ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -240,12 +244,12 @@ export default function SettingsView({
                 {SETTINGS_ICONS.launch}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-sm font-medium text-ink" id="pref-launch-label">
+                <Text as="span" size="sm" weight="medium" id="pref-launch-label">
                   Launch at Login
-                </span>
-                <span className="text-xs leading-snug text-ink-muted">
+                </Text>
+                <Text as="span" size="xs" tone="muted">
                   Open Aerial in the menu bar when you sign in.
-                </span>
+                </Text>
               </div>
             </div>
             <Switch
@@ -268,12 +272,12 @@ export default function SettingsView({
                 {SETTINGS_ICONS.autostart}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-sm font-medium text-ink" id="pref-autostart-label">
+                <Text as="span" size="sm" weight="medium" id="pref-autostart-label">
                   Start automatically
-                </span>
-                <span className="text-xs leading-snug text-ink-muted">
+                </Text>
+                <Text as="span" size="xs" tone="muted">
                   Start Aerial services automatically when the app opens.
-                </span>
+                </Text>
               </div>
             </div>
             <Switch
@@ -297,12 +301,12 @@ export default function SettingsView({
                   {SETTINGS_ICONS.keepAwake}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-sm font-medium text-ink" id="pref-keep-awake-label">
+                  <Text as="span" size="sm" weight="medium" id="pref-keep-awake-label">
                     Keep Aerial awake on power
-                  </span>
-                  <span className="text-xs leading-snug text-ink-muted">
+                  </Text>
+                  <Text as="span" size="xs" tone="muted">
                     Prevents your Mac from sleeping on AC power while Aerial is running. Your display still sleeps normally.
-                  </span>
+                  </Text>
                 </div>
               </div>
               <Switch
@@ -327,10 +331,12 @@ export default function SettingsView({
                   {SETTINGS_ICONS.repo}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-sm font-medium text-ink">Configuration Repository</span>
-                  <span className="text-xs leading-snug text-ink-muted">
+                  <Text as="span" size="sm" weight="medium">
+                    Configuration Repository
+                  </Text>
+                  <Text as="span" size="xs" tone="muted">
                     {formatRepoLabel(configRepoURL)}
-                  </span>
+                  </Text>
                 </div>
               </div>
               <Button
@@ -346,7 +352,11 @@ export default function SettingsView({
       </section>
 
       <section className="flex flex-col gap-1.5" aria-label="Updates and maintenance">
-        <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Updates &amp; Maintenance</h2>
+        <div className="px-1">
+          <Heading level={2} size="xs" tone="muted" className="m-0">
+            Updates &amp; Maintenance
+          </Heading>
+        </div>
         <Card padding="none">
           <div className="flex min-w-0 items-start justify-between gap-3 px-3.5 py-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -354,10 +364,12 @@ export default function SettingsView({
                 {SETTINGS_ICONS.version}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-sm font-medium text-ink">Updates</span>
-                <span className="text-xs leading-snug text-ink-muted tabular-nums">
+                <Text as="span" size="sm" weight="medium">
+                  Updates
+                </Text>
+                <Text as="span" size="xs" tone="muted" tabular>
                   {versionSummary}
-                </span>
+                </Text>
                 {allUpdates?.any_update ? (
                   <>
                     <ul
@@ -369,15 +381,15 @@ export default function SettingsView({
                       ))}
                     </ul>
                     {hasCoreCheckpoint ? (
-                      <span className="shrink-0 text-xs font-medium text-ink-muted">
+                      <Text as="span" size="xs" weight="medium" tone="muted" className="shrink-0">
                         Run Update again once this rollout finishes to continue to the next step.
-                      </span>
+                      </Text>
                     ) : null}
                   </>
                 ) : (
-                  <span className="shrink-0 text-xs font-medium text-ink-muted">
+                  <Text as="span" size="xs" weight="medium" tone="muted" className="shrink-0">
                     {checkingUpdates ? 'Checking for updates...' : 'Up to date'}
-                  </span>
+                  </Text>
                 )}
               </div>
             </div>
@@ -433,10 +445,12 @@ export default function SettingsView({
                 {SETTINGS_ICONS.refresh}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-sm font-medium text-ink">Re-download VM Runtime</span>
-                <span className="text-xs leading-snug text-ink-muted">
+                <Text as="span" size="sm" weight="medium">
+                  Re-download VM Runtime
+                </Text>
+                <Text as="span" size="xs" tone="muted">
                   Troubleshooting: re-download the local runtime image without erasing your data.
-                </span>
+                </Text>
               </div>
             </div>
             <Button
@@ -455,10 +469,12 @@ export default function SettingsView({
                 {SETTINGS_ICONS.logs}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-sm font-medium text-ink">Activity Logs</span>
-                <span className="text-xs leading-snug text-ink-muted">
+                <Text as="span" size="sm" weight="medium">
+                  Activity Logs
+                </Text>
+                <Text as="span" size="xs" tone="muted">
                   Inspect recent logs or copy diagnostics for troubleshooting.
-                </span>
+                </Text>
               </div>
             </div>
             <Button
@@ -484,7 +500,11 @@ export default function SettingsView({
       ) : null}
 
       <section className="flex flex-col gap-1.5" aria-label="Reset">
-        <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Reset</h2>
+        <div className="px-1">
+          <Heading level={2} size="xs" tone="muted" className="m-0">
+            Reset
+          </Heading>
+        </div>
         <Card padding="none">
           <div className={ROW_CLASSES}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -492,10 +512,12 @@ export default function SettingsView({
                 {SETTINGS_ICONS.reset}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-sm font-medium text-ink">Reset Aerial</span>
-                <span className="text-xs leading-snug text-ink-muted">
+                <Text as="span" size="sm" weight="medium">
+                  Reset Aerial
+                </Text>
+                <Text as="span" size="xs" tone="muted">
                   Erase local runtime state and start fresh from onboarding.
-                </span>
+                </Text>
               </div>
             </div>
             <AlertDialog.Root open={resetDialogOpen} onOpenChange={setResetDialogOpen}>
