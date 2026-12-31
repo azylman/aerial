@@ -2,7 +2,7 @@
 // list entries (precomputed *_chunks counters) or detail payloads (full chunk arrays).
 
 import type { BuildsAPIResponse, VanadisBuildDTO, VanadisChunkDTO } from '../api/types';
-import type { IconName } from '../components/Icon';
+import type { IconName } from '@aerial/ui';
 import { formatUptime, parseValidTimestampMs } from './formatters';
 
 export type BuildQueueState = 'running' | 'queued' | 'completed';

@@ -1,4 +1,4 @@
-import { cn, IconButton, Toolbar } from '@aerial/ui';
+import { cn, Icon, IconButton, Toolbar } from '@aerial/ui';
 import {
   type KeyboardEvent,
   memo,
@@ -383,27 +383,21 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
           render={<IconButton variant="ghost" size="sm" aria-label="Zoom in" />}
           onClick={handleZoomIn}
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
+          <Icon name="plus" size={16} />
         </Toolbar.Button>
         <Toolbar.Button
           className={ZOOM_BTN_CLASS}
           render={<IconButton variant="ghost" size="sm" aria-label="Zoom out" />}
           onClick={handleZoomOut}
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M5 12h14" />
-          </svg>
+          <Icon name="minus" size={16} />
         </Toolbar.Button>
         <Toolbar.Button
           className={ZOOM_BTN_CLASS}
           render={<IconButton variant="ghost" size="sm" aria-label="Reset fit" />}
           onClick={handleResetFit}
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
-          </svg>
+          <Icon name="maximize" size={16} />
         </Toolbar.Button>
         <Toolbar.Button
           className={ZOOM_BTN_CLASS}
@@ -412,10 +406,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
           focusableWhenDisabled={false}
           onClick={handleFocusSelected}
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="6" />
-            <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
-          </svg>
+          <Icon name="target" size={16} />
         </Toolbar.Button>
         <span className="entity-graph-zoom-readout min-w-[3.1rem] px-[0.35rem] text-right text-xs font-bold text-ink-muted tabular-nums" aria-live="polite">
           {zoomPercent}%

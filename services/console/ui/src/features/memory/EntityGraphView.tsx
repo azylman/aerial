@@ -1,7 +1,6 @@
-import { Banner, Button, Card, cn, EmptyState, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Banner, Button, Card, cn, EmptyState, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { EntityGraphAPIResponse, EntityGraphEdge, EntityGraphNode } from '../../api/types';
-import { Icon } from '../../components/Icon';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
 import { syncEntityGraph } from './data';
 import { EntityGraphCanvas } from './EntityGraphCanvas';
@@ -140,7 +139,7 @@ export default function EntityGraphView() {
         <div className="toolbar-actions flex items-center gap-2">
           <Button variant="secondary" size="sm" title="Sync entity graph" onClick={refresh}>
             <span className="inline-flex items-center">
-              <Icon name="refresh" />
+              <Icon name="refresh" size={14} />
             </span>{' '}
             Sync
           </Button>

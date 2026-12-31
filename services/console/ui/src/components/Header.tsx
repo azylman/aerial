@@ -1,10 +1,9 @@
-import { Badge, type BadgeTone, cn, IconButton, Toggle, ToggleGroup } from '@aerial/ui';
+import { AppHeader, Badge, type BadgeTone, cn, Icon, IconButton, Sidebar, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { getAgentPaletteIndex } from '../lib/formatters';
 import { type PermetTone, permetScore } from '../store/selectors';
 import { useConsoleStore } from '../store/store';
 import { BrandMark } from './BrandMark';
-import { Icon } from './Icon';
 import { TabBar, TABS } from './TabBar';
 import { ThemeToggle } from './ThemeToggle';
 
@@ -156,14 +155,14 @@ export interface CommandRailProps {
 
 export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: CommandRailProps) {
   return (
-    <aside
+    <Sidebar
       id="command-rail"
+      side="left"
+      width="sm"
+      collapsed={collapsed}
+      sticky
       aria-label="Command Rail"
-      data-collapsed={collapsed ? 'true' : 'false'}
-      className={cn(
-        'command-rail sticky top-0 z-[100] flex h-dvh shrink-0 flex-col border-0 border-r border-solid border-r-border bg-surface shadow-sm backdrop-blur-lg transition-[width] duration-200 ease-out [contain:layout_style] motion-reduce:transition-none',
-        collapsed ? 'w-[68px]' : 'w-[236px]',
-      )}
+      className="command-rail"
     >
       <div
         className={cn(
@@ -226,7 +225,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
           className={collapsed ? 'justify-center' : 'w-full justify-start'}
         />
       </div>
-    </aside>
+    </Sidebar>
   );
 });
 
@@ -237,8 +236,13 @@ export interface WorkspaceHeaderProps {
 export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }: WorkspaceHeaderProps) {
   if (mobile) {
     return (
-      <header className="hud-header workspace-utility-bar sticky top-0 z-[100] mb-0 min-h-0 w-full shrink-0 rounded-none border-0 border-b border-solid border-b-border bg-surface px-3 py-2 shadow-sm backdrop-blur-lg [contain:layout_style]">
-        <div className="hud-header-inner flex w-full flex-wrap items-center justify-between gap-2">
+      <AppHeader
+        variant="bar"
+        sticky
+        maxWidth="full"
+        className="hud-header workspace-utility-bar"
+      >
+        <div className="hud-header-inner flex w-full flex-wrap items-center justify-between gap-2 py-2">
           <div className="brand-block flex min-w-0 items-center gap-2.5">
             <BrandMark />
             <h1 className="m-0 whitespace-nowrap font-sans text-sm font-bold tracking-tight text-ink">
@@ -251,14 +255,21 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }:
             <ThemeToggle variant="pill" size="sm" />
           </div>
         </div>
-      </header>
+      </AppHeader>
     );
   }
   return (
-    <header className="hud-header workspace-utility-bar sticky top-0 z-[90] mb-0 flex h-[54px] w-full shrink-0 items-center justify-between gap-4 rounded-none border-0 border-b border-solid border-b-border bg-surface px-5 shadow-sm backdrop-blur-lg [contain:layout_style]">
-      <WorkspaceTitle />
-      <AgentSelector />
-    </header>
+    <AppHeader
+      variant="bar"
+      sticky
+      maxWidth="full"
+      className="hud-header workspace-utility-bar"
+    >
+      <div className="flex w-full items-center justify-between gap-4">
+        <WorkspaceTitle />
+        <AgentSelector />
+      </div>
+    </AppHeader>
   );
 });
 

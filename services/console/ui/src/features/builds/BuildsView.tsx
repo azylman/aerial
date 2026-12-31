@@ -1,7 +1,6 @@
-import { Banner, Button, Card, cn, EmptyState, SearchInput, Skeleton, StatusDot, Toggle, ToggleGroup } from '@aerial/ui';
+import { Banner, Button, Card, cn, EmptyState, Icon, SearchInput, Skeleton, StatusDot, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildsAPIResponse, VanadisBuildDTO } from '../../api/types';
-import { Icon } from '../../components/Icon';
 import { useFirstPassLimit } from '../../hooks/useFirstPassLimit';
 import { useSearchShortcutTarget } from '../../hooks/useKeyboardShortcuts';
 import { usePollingSync } from '../../hooks/usePollingSync';
@@ -160,7 +159,7 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
           onClick={onRefresh}
         >
           <span className="inline-flex items-center">
-            <Icon name="refresh" />
+            <Icon name="refresh" size={14} />
           </span>{' '}
           Sync
         </Button>

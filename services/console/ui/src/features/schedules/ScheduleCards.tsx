@@ -1,8 +1,7 @@
-import { Badge, Card, StatusDot } from '@aerial/ui';
+import { Badge, Card, CopyButton, InlineCode, StatusDot } from '@aerial/ui';
 import { memo } from 'react';
 import type { CronSchedule, OneShotSchedule } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
-import { CopyButton } from '../../components/CopyButton';
 import { Glyph } from '../../components/Glyph';
 import { formatCronExpression } from '../../lib/cron';
 import { formatTimestamp } from '../../lib/formatters';
@@ -23,8 +22,16 @@ function PromptBox({ text }: { readonly text: string }) {
           PROMPT DIRECTIVE
         </span>
         <CopyButton
-          text={text}
-          ariaLabel="Copy prompt text"
+          value={text}
+          variant="ghost"
+          size="sm"
+          label="COPY"
+          copiedLabel="COPIED"
+          failedLabel="COPY"
+          failedAriaLabel="Copy prompt text"
+          resetDelay={1800}
+          disabled={!text}
+          aria-label="Copy prompt text"
           className="prompt-copy-btn"
         />
       </div>
@@ -72,9 +79,7 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
       <div className="schedule-meta-bar flex flex-wrap gap-2.5 text-xs text-ink-muted">
         <span className="schedule-meta-item">
           <strong>CRON:</strong>{' '}
-          <code className="rounded-sm border border-border bg-surface-elevated px-[5px] py-px text-ink">
-            {cron.cron_expr}
-          </code>
+          <InlineCode>{cron.cron_expr}</InlineCode>
         </span>
       </div>
       <PromptBox text={cron.prompt || ''} />
@@ -87,9 +92,12 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
 
 function ThreadRef({ threadId }: { readonly threadId: string }) {
   const linkable = linkableThread(threadId);
-  const codeClass = 'rounded-sm border border-border bg-surface-elevated px-[5px] py-px';
-  if (linkable === null) return <code className={`${codeClass} text-ink`}>{threadId}</code>;
-  return <code className={`schedule-thread-link ${codeClass} font-bold text-accent`}>#{linkable.slice(0, 8)}</code>;
+  if (linkable === null) return <InlineCode>{threadId}</InlineCode>;
+  return (
+    <InlineCode tone="accent" className="schedule-thread-link">
+      <strong className="font-bold">#{linkable.slice(0, 8)}</strong>
+    </InlineCode>
+  );
 }
 
 export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly oneShot: OneShotSchedule }) {

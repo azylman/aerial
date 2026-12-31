@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, cn, EmptyState, Skeleton, Spinner } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, EmptyState, Link, Skeleton, Spinner } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import {
   isExternalHref,
@@ -190,12 +190,11 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
                   const external = isExternalHref(item.href);
                   return (
                     <li key={`${group.name}-${item.name}-${item.href}`}>
-                      <a
+                      <Link
+                        variant="nav"
                         href={item.href}
-                        target={external ? '_blank' : undefined}
-                        rel={external ? 'noopener noreferrer' : undefined}
+                        external={external}
                         title={item.description}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-2.5 py-1 text-xs font-medium text-ink no-underline transition-[border-color,color,background-color] duration-150 ease-out hover:border-accent-border hover:text-accent motion-reduce:transition-none"
                       >
                         {item.icon !== undefined ? (
                           <StartpageIcon name={item.icon} size={13} className="shrink-0 text-accent" />
@@ -207,7 +206,7 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
                           <StartpageIcon name="link" size={13} className="shrink-0 text-accent" />
                         )}
                         <span>{item.name}</span>
-                      </a>
+                      </Link>
                     </li>
                   );
                 })}

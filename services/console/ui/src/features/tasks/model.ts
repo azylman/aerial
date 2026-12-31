@@ -1,5 +1,5 @@
 import type { ActiveTaskStatus } from '../../api/types';
-import type { IconName } from '../../components/Icon';
+import type { IconName } from '@aerial/ui';
 
 // Pure view models for the active task queue.
 // Components select primitives or reconciled task objects and derive everything else here.

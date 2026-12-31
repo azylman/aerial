@@ -96,7 +96,7 @@ describe('MemoryView filters', () => {
     fireEvent.change(search(), { target: { value: query } });
     expect(nodes()).toEqual(want);
     expect(text('#memory-results-count')).toBe(results);
-    expect([...document.querySelectorAll('mark.cyber-highlight')].map((m) => m.textContent)).toEqual(marks);
+    expect([...document.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(marks);
     expect(screen.getByRole('button', { name: new RegExp(`^${pill} `) }).getAttribute('aria-pressed')).toBe('true');
     expect(document.querySelectorAll('[data-variant="dashed"]')).toHaveLength(want.length === 0 ? 1 : 0);
   });

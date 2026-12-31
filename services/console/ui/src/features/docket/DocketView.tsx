@@ -1,7 +1,6 @@
-import { Button, Card, EmptyState, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Button, Card, EmptyState, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DocketScoredTaskDTO, DocketStatusFilter } from '../../api/types';
-import { Icon } from '../../components/Icon';
 import { useSearchShortcutTarget } from '../../hooks/useKeyboardShortcuts';
 import { usePollingSync } from '../../hooks/usePollingSync';
 import { useTabActive } from '../../hooks/useTabActive';
@@ -72,7 +71,7 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh,
           onClick={onRefresh}
         >
           <span className="inline-flex items-center">
-            <Icon name="refresh" />
+            <Icon name="refresh" size={14} />
           </span>{' '}
           Sync
         </Button>

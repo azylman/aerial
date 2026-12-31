@@ -1,4 +1,4 @@
-import { Icon, type IconName } from './Icon';
+import { Icon, type IconName } from '@aerial/ui';
 
 /**
  * Inline SVG prefix inside a badge or pill (`⚡ RUNNING`). The
@@ -6,7 +6,7 @@ import { Icon, type IconName } from './Icon';
  */
 export function Glyph({ name }: { readonly name: IconName }) {
   return (
-    <span className="glyph inline-flex flex-none align-[-0.125em] [&>.icon]:h-[1em] [&>.icon]:w-[1em]">
+    <span className="glyph inline-flex flex-none align-[-0.125em] [&>[data-slot=icon]]:h-[1em] [&>[data-slot=icon]]:w-[1em]">
       <Icon name={name} size={12} />
     </span>
   );

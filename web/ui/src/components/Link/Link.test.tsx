@@ -76,6 +76,21 @@ describe('Link', () => {
     expect(wizard.getAttribute('aria-current')).toBe('step');
   });
 
+  it('supports stretched variant for full-card links without inner underline or inner focus ring', () => {
+    render(
+      <Link href="/service" variant="stretched">
+        Service Card
+      </Link>,
+    );
+    const stretched = screen.getByRole('link', { name: 'Service Card' });
+    expect(stretched.getAttribute('data-variant')).toBe('stretched');
+    expect(stretched.className).toContain('no-underline');
+    expect(stretched.className).not.toContain('hover:underline');
+    expect(stretched.className).toContain('after:absolute');
+    expect(stretched.className).toContain('focus-visible:after:ring-2');
+    expect(stretched.className).not.toContain('focus-visible:ring-2');
+  });
+
   it('sets target and merges rel tokens for external links', () => {
     render(
       <>

@@ -1,7 +1,6 @@
-import { StatusDot } from '@aerial/ui';
+import { Card, Icon, StatusDot } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { DocketTaskCommentDTO, DocketTaskDTO } from '../../api/types';
-import { Icon } from '../../components/Icon';
 import { useLiveNow } from '../../hooks/useLiveNow';
 import { usePollingSync } from '../../hooks/usePollingSync';
 import { formatTimeAgo } from '../../lib/formatters';
@@ -26,16 +25,18 @@ function CommentAge({ at }: { readonly at: string }) {
 
 function Comment({ comment }: { readonly comment: DocketTaskCommentDTO }) {
   return (
-    <li className="docket-comment min-w-0 rounded-lg border border-border bg-surface-elevated px-[0.85rem] py-[0.7rem]">
-      <div className="docket-comment-head mb-[0.35rem] flex justify-between gap-2 font-mono text-xs">
-        <span className="docket-comment-author min-w-0 font-bold text-info [overflow-wrap:anywhere]">
-          {comment.author || 'unknown'}
-        </span>
-        <CommentAge at={comment.created_at} />
-      </div>
-      <div className="docket-markdown markdown-body min-w-0 text-sm leading-relaxed text-ink-muted [overflow-wrap:anywhere] break-words [&>:last-child]:mb-0">
-        <Markdown source={comment.comment} compact />
-      </div>
+    <li className="min-w-0">
+      <Card variant="inset" padding="sm" className="docket-comment min-w-0 gap-0">
+        <div className="docket-comment-head mb-[0.35rem] flex justify-between gap-2 font-mono text-xs">
+          <span className="docket-comment-author min-w-0 font-bold text-info [overflow-wrap:anywhere]">
+            {comment.author || 'unknown'}
+          </span>
+          <CommentAge at={comment.created_at} />
+        </div>
+        <div className="docket-markdown markdown-body min-w-0 text-sm leading-relaxed text-ink-muted [overflow-wrap:anywhere] break-words [&>:last-child]:mb-0">
+          <Markdown source={comment.comment} compact />
+        </div>
+      </Card>
     </li>
   );
 }
@@ -100,7 +101,7 @@ function TaskDetail({ id }: { readonly id: number }) {
     return (
       <div className="docket-state flex flex-col items-center gap-[0.4rem] px-4 py-8 text-center font-mono text-ink-muted">
         <span className="docket-state-icon">
-          <Icon name="ban" />
+          <Icon name="ban" size={14} />
         </span>
         <p>TASK #{id} NOT FOUND</p>
         <span className="docket-state-sub text-xs text-ink-muted [overflow-wrap:anywhere]">
@@ -113,7 +114,7 @@ function TaskDetail({ id }: { readonly id: number }) {
     return (
       <div className="docket-state flex flex-col items-center gap-[0.4rem] px-4 py-8 text-center font-mono text-ink-muted">
         <span className="docket-state-icon text-danger">
-          <Icon name="alert" />
+          <Icon name="alert" size={14} />
         </span>
         <p>FAILED TO LOAD TASK</p>
         <span className="docket-state-sub text-xs text-ink-muted [overflow-wrap:anywhere]">

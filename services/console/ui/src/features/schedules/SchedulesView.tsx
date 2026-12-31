@@ -1,8 +1,7 @@
-import { Badge, Banner, Button, Card, cn, EmptyState, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, EmptyState, Icon, SearchInput, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, ScheduleRun, ScheduleSummaryMetrics } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
-import { Icon } from '../../components/Icon';
 import { useFirstPassLimit } from '../../hooks/useFirstPassLimit';
 import { useSearchShortcutTarget } from '../../hooks/useKeyboardShortcuts';
 import { usePollingSync } from '../../hooks/usePollingSync';
@@ -252,7 +251,7 @@ function SchedulesError({ message, onRetry }: { readonly message: string; readon
       action={
         <Button variant="secondary" size="sm" onClick={onRetry}>
           <span className="inline-flex items-center">
-            <Icon name="bolt" />
+            <Icon name="bolt" size={14} />
           </span>{' '}
           Retry
         </Button>
@@ -386,7 +385,7 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
           onClick={onRefresh}
         >
           <span className="inline-flex items-center">
-            <Icon name="refresh" />
+            <Icon name="refresh" size={14} />
           </span>{' '}
           Sync
         </Button>
@@ -406,7 +405,7 @@ const SectionTitle = memo(function SectionTitle({
   return (
     <div className="flex items-center gap-2.5">
       <span className="text-lg">
-        <Icon name={icon} />
+        <Icon name={icon} size={14} />
       </span>
       <h2 className="font-sans text-lg font-bold tracking-wide text-ink">
         {title}

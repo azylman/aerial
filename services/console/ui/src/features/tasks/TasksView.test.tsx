@@ -9,7 +9,11 @@ import { iconRenders } from '../../test/icon';
 
 // Every Icon render is recorded by name, which pins down exactly which components re-rendered:
 // only the elapsed-ticker leaf renders the `timer` glyph, rows render trigger/status/chat glyphs.
-vi.mock('../../components/Icon', () => import('../../test/icon'));
+vi.mock('@aerial/ui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@aerial/ui')>();
+  const { Icon } = await import('../../test/icon');
+  return { ...actual, Icon };
+});
 
 const TASKS: readonly ActiveTaskStatus[] = [
   task('1'),
