@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-const amazonDeepLinkDenyReason = "Cold Amazon deep-link navigation (product, search, or cart URL) trips AWS WAF human-verification checkpoints. " +
-	"If already on Amazon, click the in-page link with browser_click. Otherwise navigate to https://www.amazon.com and search for the product or ASIN via the on-page search box."
+const amazonDeepLinkDenyReason = "Cold Amazon deep-link navigation (product, search, cart, or order-history URL) trips AWS WAF human-verification checkpoints. " +
+	"If already on Amazon, click the in-page link with browser_click. Otherwise navigate to https://www.amazon.com and click Returns & Orders or search for the product or ASIN via the on-page search box."
 
 var amazonRetailTLDs = map[string]bool{
 	"com": true, "ca": true, "co.uk": true, "de": true, "fr": true, "es": true, "it": true,
@@ -119,10 +119,10 @@ func isBlockedAmazonDeepLinkPath(p string) bool {
 		return false
 	}
 	p = path.Clean("/" + p)
-	if p == "/s" || p == "/cart" || strings.HasPrefix(p, "/s/") || strings.HasPrefix(p, "/cart/") {
+	if p == "/s" || p == "/cart" || p == "/your-orders" || strings.HasPrefix(p, "/s/") || strings.HasPrefix(p, "/cart/") || strings.HasPrefix(p, "/your-orders/") {
 		return true
 	}
-	for _, pre := range []string{"/gp/product/", "/gp/aw/d/", "/product-reviews/", "/gp/cart/", "/gp/aws/cart/"} {
+	for _, pre := range []string{"/gp/product/", "/gp/aw/d/", "/product-reviews/", "/gp/cart/", "/gp/aws/cart/", "/gp/your-account/order-history", "/gp/css/order-history"} {
 		if strings.HasPrefix(p, pre) {
 			return true
 		}
