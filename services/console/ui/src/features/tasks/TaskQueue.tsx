@@ -76,8 +76,8 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
           </Badge>
         </div>
       </div>
-      <div className="task-prompt-box my-3 line-clamp-3 max-h-[4.8rem] overflow-hidden rounded-r-md border border-l-4 border-glass-hairline border-l-accent bg-surface-elevated px-4 py-3 font-mono text-sm leading-normal text-ink [overflow-wrap:anywhere] break-words">
-        &gt; {m.summary}
+      <div className="task-prompt-box my-3 rounded-r-md border border-l-4 border-glass-hairline border-l-accent bg-surface-elevated px-4 py-3 font-mono text-sm leading-normal text-ink [overflow-wrap:anywhere] break-words">
+        <div className="line-clamp-3">&gt; {m.summary}</div>
       </div>
     </Card>
   );

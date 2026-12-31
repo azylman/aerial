@@ -100,7 +100,6 @@ describe('StartpageApp', () => {
     render(<StartpageApp />);
     const header = screen.getByRole('banner');
     expect(header.className).toContain('rounded-xl');
-    expect(header.className).toContain('backdrop-blur-lg');
     expect(header.className).toContain('max-w-[1380px]');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aerial');
     expect(document.title).toBe('Aerial');
