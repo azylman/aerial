@@ -5,7 +5,12 @@ import {
   createClassicTsSession,
   createTsParserSession,
   isAllowedStyleProp,
+  isArbitraryBackdrop,
+  isArbitraryBorderWidth,
+  isArbitraryShadow,
+  isArbitraryTypography,
   isColorOpacityModifier,
+  isRawGlassUtility,
   lintTsxSource,
   type TsParserSession,
 } from './tsx-ast';
@@ -815,5 +820,127 @@ describe('lintTsxSource', () => {
       'dark:hover:border-ok/45',
       'text-ink-muted/60',
     ]);
+  });
+
+  it('enforces arbitrary typography, border width, shadow, backdrop, and raw glass rules outside @aerial/ui', () => {
+    for (const bad of [
+      'text-[13px]',
+      'md:text-[0.85rem]',
+      '!text-[11px]',
+      'leading-[1.35]',
+      'hover:leading-[1.2]!',
+      'tracking-[0.04em]',
+      'dark:tracking-[-0.02em]',
+    ]) {
+      expect(isArbitraryTypography(bad), bad).toBe(true);
+    }
+    for (const ok of ['text-sm', 'text-xs/5', 'text-ink', 'leading-snug', 'tracking-wide']) {
+      expect(isArbitraryTypography(ok), ok).toBe(false);
+    }
+
+    for (const bad of [
+      'border-[1.5px]',
+      'border-t-[2px]',
+      'border-r-[1px]',
+      'border-b-[3px]',
+      'border-l-[4px]',
+      'border-x-[2px]',
+      'border-y-[1px]',
+      'border-s-[2px]',
+      'border-e-[2px]',
+      'border-bs-[2px]',
+      'border-be-[2px]',
+      'hover:!border-b-[2px]',
+      'md:border-[0.5px]!',
+    ]) {
+      expect(isArbitraryBorderWidth(bad), bad).toBe(true);
+    }
+    for (const ok of ['border', 'border-2', 'border-l-4', 'border-spacing-[4px]', 'border-border']) {
+      expect(isArbitraryBorderWidth(ok), ok).toBe(false);
+    }
+
+    for (const bad of [
+      'shadow-[inset_0_-2px_0_currentColor]',
+      'inset-shadow-[0_1px_2px_black]',
+      'drop-shadow-[0_4px_8px_black]',
+      'dark:shadow-[0_2px_6px_black]',
+      '!shadow-[none]',
+    ]) {
+      expect(isArbitraryShadow(bad), bad).toBe(true);
+    }
+    for (const ok of ['shadow-sm', 'shadow-md', 'shadow-none', 'drop-shadow-sm']) {
+      expect(isArbitraryShadow(ok), ok).toBe(false);
+    }
+
+    for (const bad of [
+      'backdrop-blur-[12px]',
+      'backdrop-brightness-[110%]',
+      'backdrop-contrast-[125%]',
+      'backdrop-grayscale-[50%]',
+      'backdrop-hue-rotate-[90deg]',
+      'backdrop-invert-[20%]',
+      'backdrop-opacity-[80%]',
+      'backdrop-saturate-[180%]',
+      'backdrop-sepia-[30%]',
+      'md:!backdrop-blur-[16px]',
+      'data-[state=open]:backdrop-saturate-[150%]',
+    ]) {
+      expect(isArbitraryBackdrop(bad), bad).toBe(true);
+    }
+    for (const ok of ['backdrop-blur-md', 'backdrop-blur-sm', 'backdrop-saturate-150']) {
+      expect(isArbitraryBackdrop(ok), ok).toBe(false);
+    }
+
+    for (const bad of [
+      'bg-glass-card',
+      'bg-glass-inset',
+      'bg-glass-hairline',
+      'border-glass-hairline',
+      'border-t-glass-hairline',
+      'border-b-glass-card',
+      'ring-glass-hairline',
+      'outline-glass-inset',
+      'divide-glass-hairline',
+      'shadow-glass',
+      'shadow-glass-sm',
+      'ae-glass-specular',
+      'hover:bg-glass-card',
+      '!border-glass-hairline',
+      'dark:shadow-glass-sm!',
+    ]) {
+      expect(isRawGlassUtility(bad), bad).toBe(true);
+    }
+    for (const ok of ['bg-surface', 'border-border', 'shadow-sm', 'rounded-xl', 'bg-glass-other']) {
+      expect(isRawGlassUtility(ok), ok).toBe(false);
+    }
+
+    const src = `
+      export const Visuals = () => (
+        <div className="text-sm text-xs/5 leading-snug tracking-wide border-l-4 border-spacing-[4px] shadow-sm backdrop-blur-md md:text-[13px] leading-[1.3] !tracking-[0.05em] hover:border-b-[2px] shadow-[inset_0_-2px_0_currentColor] dark:backdrop-blur-[12px] bg-glass-card border-glass-hairline shadow-glass shadow-glass-sm ae-glass-specular" />
+      );
+    `;
+    const appHits = lintTsxSource(session, 'services/console/ui/src/Visuals.tsx', src);
+    const byRule = (rule: string) =>
+      appHits.filter((v) => v.rule === rule).map((v) => v.message.match(/"([^"]+)"/)?.[1]);
+    expect(byRule('tsx-arbitrary-typography')).toEqual([
+      'md:text-[13px]',
+      'leading-[1.3]',
+      '!tracking-[0.05em]',
+    ]);
+    expect(byRule('tsx-arbitrary-border-width')).toEqual(['hover:border-b-[2px]']);
+    expect(byRule('tsx-arbitrary-shadow')).toEqual(['shadow-[inset_0_-2px_0_currentColor]']);
+    expect(byRule('tsx-arbitrary-backdrop')).toEqual(['dark:backdrop-blur-[12px]']);
+    expect(byRule('tsx-raw-glass-surface')).toEqual([
+      'bg-glass-card',
+      'border-glass-hairline',
+      'shadow-glass',
+      'shadow-glass-sm',
+      'ae-glass-specular',
+    ]);
+
+    const libHits = lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
+      isUiLibraryFile: true,
+    });
+    expect(libHits).toEqual([]);
   });
 });
