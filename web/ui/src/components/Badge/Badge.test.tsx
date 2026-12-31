@@ -46,18 +46,20 @@ describe('Badge', () => {
     expect(plainBadge.querySelector('[data-dot]')).toBeNull();
   });
 
-  it.each<[BadgeTone, string]>([
-    ['neutral', 'bg-surface-elevated'],
-    ['accent', 'text-accent'],
-    ['ok', 'text-ok'],
-    ['info', 'text-info'],
-    ['warn', 'text-warn'],
-    ['danger', 'text-danger'],
-    ['media', 'bg-[rgb(var(--ae-media-scrim-rgb)/0.80)]'],
-  ])('supports tone=%s', (tone, expectedClass) => {
+  it.each<[BadgeTone, string[]]>([
+    ['neutral', ['bg-surface-elevated']],
+    ['accent', ['bg-accent-soft', 'text-accent']],
+    ['ok', ['bg-ok-soft', 'text-ok']],
+    ['info', ['bg-info-soft', 'text-info']],
+    ['warn', ['bg-warn-soft', 'text-warn']],
+    ['danger', ['border-transparent', 'bg-danger', 'text-accent-fg']],
+    ['media', ['bg-[rgb(var(--ae-media-scrim-rgb)/0.80)]']],
+  ])('supports tone=%s', (tone, expectedClasses) => {
     render(<Badge tone={tone}>{tone}</Badge>);
     const badge = screen.getByText(tone);
     expect(badge.getAttribute('data-tone')).toBe(tone);
-    expect(badge.className).toContain(expectedClass);
+    for (const expectedClass of expectedClasses) {
+      expect(badge.classList.contains(expectedClass)).toBe(true);
+    }
   });
 });

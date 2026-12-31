@@ -75,7 +75,7 @@ Select the visual form directly from the data structure and question—never wai
 
 ## 4. Locked Aerial Theme Preset (Catppuccin Mocha Frosted Glass)
 
-Matches `pkg/oauthpage/page.go` and `web/theme/aerial-tokens.css` (`#181825` mantle canvas with ambient mauve/sapphire radial glow, `#1e1e2e` frosted card at `0.78` opacity, `#cdd6f4` ink, `#b4bcd0` / `#a6adc8` muted ink, `#cba6f7` / `#a6e3a1` / `#f38ba8` / `#fab387` / `#89b4fa` / `#94e2d5` accents).
+Uses a dark Catppuccin Mocha frosted-glass chart palette (`#181825` mantle canvas with ambient mauve/sapphire radial glow, `#1e1e2e` frosted card at `0.78` opacity, `#cdd6f4` ink, `#b4bcd0` / `#a6adc8` muted ink, `#cba6f7` / `#a6e3a1` / `#f38ba8` / `#fab387` / `#89b4fa` / `#94e2d5` accents), distinct from the UI's elevated `#313244` surface and neutral backdrop in `web/theme/aerial-tokens.css`.
 
 Read `references/themes.md` for the full copy-paste templates before authoring specs:
 - **Frosted Glass SVG Frame**: Render transparent chart SVG (`"background": "transparent"`, `"view": {"stroke": "transparent", "strokeWidth": 0}`), wrap in the `#181825` mantle + dual-glow + rounded `20px` `#1e1e2e` (`0.78` opacity) SVG frame, then rasterize via `vl-convert svg2png -i framed.svg -o chart.png --scale 2`.

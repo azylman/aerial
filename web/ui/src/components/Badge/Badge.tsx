@@ -13,11 +13,11 @@ const BASE_CLASSES =
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
   neutral: 'border-border bg-surface-elevated text-ink-muted',
-  accent: 'border-accent-border bg-surface text-accent dark:bg-accent-soft',
-  ok: 'border-ok-border bg-surface text-ok dark:bg-ok-soft',
-  info: 'border-info-border bg-surface text-info dark:bg-info-soft',
-  warn: 'border-warn-border bg-surface text-warn dark:bg-warn-soft',
-  danger: 'border-danger-border bg-surface text-danger dark:bg-danger-soft',
+  accent: 'border-accent-border bg-accent-soft text-accent',
+  ok: 'border-ok-border bg-ok-soft text-ok',
+  info: 'border-info-border bg-info-soft text-info',
+  warn: 'border-warn-border bg-warn-soft text-warn',
+  danger: 'border-transparent bg-danger text-accent-fg',
   media:
     'border-[rgb(var(--ae-media-ink-rgb)/0.24)] bg-[rgb(var(--ae-media-scrim-rgb)/0.80)] text-[rgb(var(--ae-media-ink-rgb)/0.96)] backdrop-blur-sm',
 };

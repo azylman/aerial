@@ -294,19 +294,21 @@ test('aerial-tokens.css text, status, and solid accent pairs meet WCAG AA 4.5:1 
     }
   }
 
-  const { light } = semanticBlocks();
-  for (const role of ['accent', 'ok', 'info', 'warn', 'danger']) {
-    const fgHex = resolveHexToken(`--ae-light-${role}`);
-    const fg = parseHexRgb(fgHex);
-    const soft = parseColorExpr(readBlockProp(light, `--ae-${role}-soft`, 'light'), 'light');
-    for (const bg of ['canvas', 'surface', 'surface-elevated']) {
-      const baseHex = resolveHexToken(`--ae-light-${bg}`);
-      const composited = blendRgb(soft.rgb, soft.alpha, parseHexRgb(baseHex));
-      const ratio = contrastRatioRgb(fg, composited);
-      assert.ok(
-        ratio >= 4.5,
-        `--ae-light-${role} (#${fgHex}) on --ae-${role}-soft over --ae-light-${bg} (#${baseHex}) contrast ${ratio.toFixed(2)}:1 is below 4.5:1`,
-      );
+  const blocks = semanticBlocks();
+  for (const mode of ['dark', 'light']) {
+    for (const role of ['accent', 'ok', 'info', 'warn', 'danger']) {
+      const fgHex = resolveHexToken(`--ae-${mode}-${role}`);
+      const fg = parseHexRgb(fgHex);
+      const soft = parseColorExpr(readBlockProp(blocks[mode], `--ae-${role}-soft`, mode), mode);
+      for (const bg of ['canvas', 'surface', 'surface-elevated']) {
+        const baseHex = resolveHexToken(`--ae-${mode}-${bg}`);
+        const composited = blendRgb(soft.rgb, soft.alpha, parseHexRgb(baseHex));
+        const ratio = contrastRatioRgb(fg, composited);
+        assert.ok(
+          ratio >= 4.5,
+          `--ae-${mode}-${role} (#${fgHex}) on --ae-${role}-soft over --ae-${mode}-${bg} (#${baseHex}) contrast ${ratio.toFixed(2)}:1 is below 4.5:1`,
+        );
+      }
     }
   }
 
