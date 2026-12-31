@@ -1,7 +1,6 @@
-import { Card, cn } from '@aerial/ui';
+import { Card, cn, Icon } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { ActiveTaskStatus, ServiceStatus } from '../../api/types';
-import { Icon } from '../../components/Icon';
 import { filterByAgent, permetScore } from '../../store/selectors';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
 import { queueKpis } from './model';
@@ -105,7 +104,7 @@ export default function TasksView() {
         <div className="mb-4 flex items-center justify-between border-b border-border pb-2">
           <div className="flex items-center gap-2.5">
             <span className="text-lg">
-              <Icon name="bolt" />
+              <Icon name="bolt" size={14} />
             </span>
             <h2 className="font-sans text-lg font-bold tracking-wide text-ink">
               Live Dispatch Stream

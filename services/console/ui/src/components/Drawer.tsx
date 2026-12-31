@@ -1,4 +1,4 @@
-import { cn, Drawer as UiDrawer } from '@aerial/ui';
+import { cn, Drawer as UiDrawer, Icon, type IconName } from '@aerial/ui';
 import {
   type ComponentType,
   Suspense,
@@ -13,7 +13,6 @@ import type { BuildDetailAPIResponse, DocketTaskLookup } from '../api/types';
 import { taskDrawerTitle } from '../features/docket/model';
 import { buildDrawerLabel } from '../store/selectors';
 import { type ConsoleState, type DrawerState, useConsoleStore } from '../store/store';
-import { Icon, type IconName } from './Icon';
 import { useIsDesktop } from './Header';
 
 export type OpenDrawer = Exclude<DrawerState, { readonly kind: 'closed' }>;
@@ -160,6 +159,7 @@ function DrawerPanel({
           ref={setPanelEl}
           side={isDesktop ? 'right' : 'bottom'}
           size="md"
+          showHandle
           initialFocus={false}
           finalFocus={false}
           className={cn(
@@ -176,10 +176,6 @@ function DrawerPanel({
           onTransitionEnd={onTransitionDone}
           onTransitionCancel={onTransitionDone}
         >
-          <div
-            className="sheet-handle hidden max-md:mx-auto max-md:mt-[10px] max-md:mb-1 max-md:block max-md:h-1 max-md:w-[38px] max-md:shrink-0 max-md:rounded-full max-md:bg-border"
-            aria-hidden="true"
-          />
           <UiDrawer.Header className="drawer-header">
             <div className="drawer-title flex min-w-0 items-center gap-[0.8rem]">
               <span className="drawer-icon inline-flex text-accent">

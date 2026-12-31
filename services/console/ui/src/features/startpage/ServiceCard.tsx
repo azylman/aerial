@@ -1,4 +1,4 @@
-import { Banner, Card, CardBody, CardHeader, cn, EmptyState, Skeleton, Spinner, StatusDot } from '@aerial/ui';
+import { Banner, Card, CardBody, CardHeader, cn, EmptyState, Link, Skeleton, Spinner, StatusDot } from '@aerial/ui';
 import { memo } from 'react';
 import {
   isExternalHref,
@@ -21,7 +21,7 @@ const ICON_ACCENT_CLASS: Readonly<Record<ServiceCardAccent, string>> = {
 };
 
 const CARD_LINK_CLASS =
-  "flex min-w-0 flex-1 items-center gap-2.5 text-ink no-underline transition-colors duration-150 ease-out after:absolute after:inset-0 after:content-[''] hover:text-accent group-hover:text-accent focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-accent focus-visible:after:ring-inset motion-reduce:transition-none";
+  "flex min-w-0 flex-1 items-center gap-2.5 after:absolute after:inset-0 after:content-['']";
 
 function isHealthyStatus(status: string): boolean {
   const normalized = status.toLowerCase();
@@ -184,10 +184,10 @@ export const ServiceCard = memo(function ServiceCard({
         data-layout="tile"
         className="group h-full flex-row items-center justify-between gap-2.5 motion-reduce:transition-none"
       >
-        <a
+        <Link
+          variant="subtle"
           href={card.href}
-          target={external ? '_blank' : undefined}
-          rel={external ? 'noopener noreferrer' : undefined}
+          external={external}
           className={CARD_LINK_CLASS}
         >
           <span
@@ -199,12 +199,14 @@ export const ServiceCard = memo(function ServiceCard({
             <StartpageIcon name={card.icon} size={15} />
           </span>
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm font-semibold leading-5">{card.name}</span>
+            <span className="truncate text-sm font-semibold leading-5 text-ink transition-colors duration-150 ease-out group-hover:text-accent motion-reduce:transition-none">
+              {card.name}
+            </span>
             {card.description !== undefined ? (
               <span className="truncate text-xs leading-4 text-ink-muted">{card.description}</span>
             ) : null}
           </span>
-        </a>
+        </Link>
         {card.has_health ? <HealthDot name={card.name} health={health} loading={widgetsLoading} /> : null}
       </Card>
     );
@@ -215,10 +217,10 @@ export const ServiceCard = memo(function ServiceCard({
 
   const headerContent = (
     <>
-      <a
+      <Link
+        variant="subtle"
         href={card.href}
-        target={external ? '_blank' : undefined}
-        rel={external ? 'noopener noreferrer' : undefined}
+        external={external}
         className={CARD_LINK_CLASS}
       >
         <span
@@ -229,8 +231,10 @@ export const ServiceCard = memo(function ServiceCard({
         >
           <StartpageIcon name={card.icon} size={16} />
         </span>
-        <span className="min-w-0 truncate text-sm font-semibold">{card.name}</span>
-      </a>
+        <span className="min-w-0 truncate text-sm font-semibold text-ink transition-colors duration-150 ease-out group-hover:text-accent motion-reduce:transition-none">
+          {card.name}
+        </span>
+      </Link>
       {card.has_health ? <HealthDot name={card.name} health={health} loading={widgetsLoading} /> : null}
     </>
   );

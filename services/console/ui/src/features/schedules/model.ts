@@ -1,5 +1,5 @@
 import type { CronSchedule, OneShotSchedule, ScheduleRun, ScheduleSummaryMetrics } from '../../api/types';
-import type { IconName } from '../../components/Icon';
+import type { IconName } from '@aerial/ui';
 
 // Pure view models for the schedules view: metrics, category pills, cards, runs and countdowns.
 // Components pass reconciled snapshots in; unchanged inputs come back as the same references so memoized

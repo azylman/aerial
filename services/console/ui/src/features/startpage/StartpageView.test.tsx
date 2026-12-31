@@ -15,7 +15,7 @@ import {
 import { TabActiveContext } from '../../hooks/useTabActive';
 import { useConsoleStore } from '../../store/store';
 import { GlanceShimWidget } from './GlanceShimWidget';
-import { resolveStartpageIconPath } from './icons';
+import { resolveStartpageIconName } from './icons';
 import { ServiceCard } from './ServiceCard';
 import { StartpageView } from './StartpageView';
 
@@ -332,14 +332,14 @@ describe('icons registry and GlanceShimWidget', () => {
   afterEach(cleanup);
 
   it('resolves aliases, strips extensions/prefixes, and falls back to default', () => {
-    const def = resolveStartpageIconPath();
-    const ha = resolveStartpageIconPath('mdi-home-assistant.svg');
-    const grafana = resolveStartpageIconPath('si-grafana.png');
+    const def = resolveStartpageIconName();
+    const ha = resolveStartpageIconName('mdi-home-assistant.svg');
+    const grafana = resolveStartpageIconName('si-grafana.png');
     expect(ha).not.toBe(def);
-    expect(ha).toBe(resolveStartpageIconPath('home'));
+    expect(ha).toBe(resolveStartpageIconName('home'));
     expect(grafana).not.toBe(def);
-    expect(grafana).toBe(resolveStartpageIconPath('metrics'));
-    expect(resolveStartpageIconPath('nonexistent')).toBe(def);
+    expect(grafana).toBe(resolveStartpageIconName('metrics'));
+    expect(resolveStartpageIconName('nonexistent')).toBe(def);
   });
 
   it('handles loading, empty, error, blank html, and sanitized html states', () => {
@@ -446,9 +446,9 @@ describe('ServiceCard states', () => {
     const link = screen.getByRole('link', { name: 'Plain' });
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(link.className).toContain('focus-visible:after:ring-2');
-    expect(link.className).toContain('focus-visible:after:ring-accent');
-    expect(link.className).toContain('focus-visible:after:ring-inset');
+    expect(link.className).toContain('focus-visible:ring-2');
+    expect(link.className).toContain('focus-visible:ring-accent');
+    expect(link.className).toContain('focus-visible:ring-offset-2');
     expect(screen.queryByRole('status')).toBeNull();
   });
 
@@ -520,9 +520,9 @@ describe('ServiceCard states', () => {
     const link = screen.getByRole('link', { name: /Quick App/ });
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(link.className).toContain('focus-visible:after:ring-2');
-    expect(link.className).toContain('focus-visible:after:ring-accent');
-    expect(link.className).toContain('focus-visible:after:ring-inset');
+    expect(link.className).toContain('focus-visible:ring-2');
+    expect(link.className).toContain('focus-visible:ring-accent');
+    expect(link.className).toContain('focus-visible:ring-offset-2');
     expect(within(link).queryByRole('status')).toBeNull();
     expect(link.querySelector('span')?.className).toContain('text-warn');
     const dot = screen.getByRole('status', { name: 'Quick App: ok (15ms)' });

@@ -15,7 +15,11 @@ import { iconRenders } from '../../test/icon';
 // Every Icon render is recorded by name, which pins down exactly which components re-rendered:
 // countdown leaves render only the `timer` glyph for the fixtures below, cards render the
 // alarm/calendar/clipboard/target glyphs and run cards their status glyphs.
-vi.mock('../../components/Icon', () => import('../../test/icon'));
+vi.mock('@aerial/ui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@aerial/ui')>();
+  const { Icon } = await import('../../test/icon');
+  return { ...actual, Icon };
+});
 
 const NOW = Date.parse(at(12, 0));
 
@@ -522,7 +526,7 @@ describe('SchedulesView filters', () => {
     seed(schedules(), runs());
     const input = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search schedules' });
     fireEvent.change(input, { target: { value: 'Garden' } });
-    expect(texts(container, 'mark.cyber-highlight')).toEqual(['Garden', 'garden', 'garden', 'garden']);
+    expect(texts(container, 'mark')).toEqual(['Garden', 'garden', 'garden', 'garden']);
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
     expect([
       input.value,
@@ -563,7 +567,7 @@ describe('SchedulesView filters', () => {
     expect({
       ids: ids(container),
       sameNode: cardFor('cron-b') === before,
-      marks: texts(container, '#schedules-grid mark.cyber-highlight'),
+      marks: texts(container, '#schedules-grid mark'),
       icons: iconRenders,
     }).toEqual({ ids: wantIds, sameNode: true, marks: wantMarks, icons: ['refresh'] });
   });

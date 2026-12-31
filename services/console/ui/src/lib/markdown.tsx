@@ -4,7 +4,7 @@
 // -/*/• and 1. lists, paragraphs (soft breaks become <br>), fenced code, `inline code`, **bold** /
 // __bold__, *italic* and [links](...) restricted to http(s) and same-origin absolute paths.
 
-import { Separator } from '@aerial/ui';
+import { CodeBlock, InlineCode, Link, Separator } from '@aerial/ui';
 import { Fragment, memo, type ReactNode } from 'react';
 
 export type MdInline =
@@ -206,16 +206,14 @@ function renderInline(nodes: readonly MdInline[], compact: boolean): ReactNode[]
         return <Fragment key={i}>{n.text}</Fragment>;
       case 'code':
         return (
-          <code
+          <InlineCode
             key={i}
-            className={
-              compact
-                ? 'md-inline-code rounded-sm bg-surface-elevated px-[5px] py-px font-mono text-xs text-accent'
-                : 'md-inline-code rounded-sm border border-border bg-surface-elevated px-[5px] py-px font-mono text-xs text-accent'
-            }
+            variant={compact ? 'plain' : 'inline'}
+            tone="accent"
+            className="md-inline-code"
           >
             {n.text}
-          </code>
+          </InlineCode>
         );
       case 'strong':
         return (
@@ -227,15 +225,14 @@ function renderInline(nodes: readonly MdInline[], compact: boolean): ReactNode[]
         return <em key={i}>{renderInline(n.children, compact)}</em>;
       case 'link':
         return (
-          <a
+          <Link
             key={i}
             href={n.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="md-link text-accent underline"
+            external
+            className="md-link"
           >
             {renderInline(n.children, compact)}
-          </a>
+          </Link>
         );
     }
   });
@@ -298,16 +295,13 @@ function renderBlock(node: MdNode, key: number, compact: boolean): ReactNode {
       );
     case 'code':
       return (
-        <pre
+        <CodeBlock
           key={key}
-          className={
-            compact
-              ? 'md-code-block my-1.5 overflow-x-auto whitespace-pre rounded-md border border-border bg-surface-elevated px-2.5 py-2 font-mono text-xs text-ink'
-              : 'md-code-block my-2 overflow-x-auto whitespace-pre rounded-md border border-border bg-surface-elevated px-2.5 py-2 font-mono text-xs text-ink'
-          }
-        >
-          <code {...(node.lang ? { 'data-lang': node.lang } : {})}>{node.text}</code>
-        </pre>
+          code={node.text}
+          {...(node.lang ? { language: node.lang } : {})}
+          copyable={false}
+          className={compact ? 'md-code-block my-1.5' : 'md-code-block my-2'}
+        />
       );
   }
 }

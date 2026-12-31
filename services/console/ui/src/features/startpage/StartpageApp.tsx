@@ -1,4 +1,4 @@
-import { Badge, BrandMark, Button, SearchInput, ThemeToggle } from '@aerial/ui';
+import { AppHeader, Badge, BrandMark, Button, SearchInput, ThemeToggle } from '@aerial/ui';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { TabActiveContext } from '../../hooks/useTabActive';
 import { useConsoleStore, type ConsoleStore } from '../../store/store';
@@ -98,8 +98,13 @@ export function StartpageApp() {
 
   return (
     <div className="startpage-shell relative z-[1] flex min-h-screen w-full flex-col gap-4 pt-3 pb-6 max-md:gap-3 max-md:pt-2 max-md:pb-5">
-      <header className="sticky top-3 z-[100] mx-auto w-[calc(100%-2rem)] max-w-[1380px] rounded-xl border border-solid border-border bg-surface px-4 py-2.5 shadow-sm backdrop-blur-lg [contain:layout_style] max-md:top-2 max-md:w-[calc(100%-1.5rem)] max-md:px-3 max-md:py-2">
-        <div className="flex w-full flex-wrap items-center justify-between gap-2.5 max-md:gap-2">
+      <AppHeader
+        variant="floating"
+        sticky
+        maxWidth="xl"
+        className="startpage-header"
+      >
+        <div className="flex w-full flex-wrap items-center justify-between gap-2.5 py-2 max-md:gap-2">
           <div className="flex min-w-0 shrink-0 items-center gap-2.5 max-md:order-1">
             <BrandMark size="sm" />
             <h1 className="m-0 truncate font-sans text-base font-bold tracking-tight text-ink">
@@ -136,7 +141,7 @@ export function StartpageApp() {
             </div>
           </div>
         </div>
-      </header>
+      </AppHeader>
       <main className="mx-auto flex w-[calc(100%-2rem)] max-w-[1380px] flex-col gap-5 max-md:w-[calc(100%-1.5rem)] max-md:gap-4">
         <TabActiveContext value={true}>
           <StartpageView showHeader={false} searchQuery={searchQuery} />

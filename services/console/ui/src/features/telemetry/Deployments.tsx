@@ -1,4 +1,4 @@
-import { Card, type CardProps, cn, EmptyState, Progress, StatusDot } from '@aerial/ui';
+import { Card, type CardProps, cn, EmptyState, Link, Progress, StatusDot } from '@aerial/ui';
 
 type CardTone = NonNullable<CardProps['tone']>;
 import { type MouseEvent, memo } from 'react';
@@ -199,15 +199,16 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
               {m.commit}
             </span>
           ) : (
-            <a
+            <Link
               href={m.commitUrl}
-              target="_blank"
-              rel="noopener"
-              className="deploy-commit-link inline-flex items-center gap-1 rounded-sm border border-accent-border bg-accent-soft px-2 py-0.5 text-sm font-bold text-accent no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-accent hover:bg-accent-soft hover:text-ink motion-reduce:transition-none"
+              external
+              className="deploy-commit-link"
               title="View commit on GitHub"
             >
-              {m.commit} ↗
-            </a>
+              <span className="inline-flex items-center gap-1 font-mono text-sm font-bold">
+                {m.commit} ↗
+              </span>
+            </Link>
           )}
           {m.commitTime === null ? null : (
             <span
@@ -218,15 +219,16 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
             </span>
           )}
           {m.runUrl === null ? null : (
-            <a
+            <Link
               href={m.runUrl}
-              target="_blank"
-              rel="noopener"
-              className="deploy-run-link inline-flex items-center gap-1 rounded-sm border border-warn-border bg-warn-soft px-2 py-0.5 text-xs font-bold text-warn no-underline transition-[background-color,border-color,color] duration-200 ease-out hover:border-warn hover:bg-warn-soft hover:text-ink motion-reduce:transition-none"
+              external
+              className="deploy-run-link"
               title="Open GitHub Actions Run"
             >
-              RUN LOGS ↗
-            </a>
+              <span className="inline-flex items-center gap-1 font-mono text-xs font-bold">
+                RUN LOGS ↗
+              </span>
+            </Link>
           )}
         </div>
         <div className="flex items-center gap-2">

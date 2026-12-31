@@ -1,8 +1,7 @@
-import { Badge, Card, cn } from '@aerial/ui';
+import { Badge, Card, cn, CopyButton } from '@aerial/ui';
 import { memo } from 'react';
 import type { FactItem } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
-import { CopyButton } from '../../components/CopyButton';
 import { Glyph } from '../../components/Glyph';
 import { formatTimeAgo } from '../../lib/formatters';
 import { Highlight } from '../../lib/search';
@@ -55,8 +54,16 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
           <Glyph name="timer" /> {formatTimeAgo(factAgeTimestamp(fact), now)}
         </span>
         <CopyButton
-          text={fact.fact_text}
-          ariaLabel="Copy fact text"
+          value={fact.fact_text}
+          variant="ghost"
+          size="sm"
+          label="COPY"
+          copiedLabel="COPIED"
+          failedLabel="COPY"
+          failedAriaLabel="Copy fact text"
+          resetDelay={1800}
+          disabled={!fact.fact_text}
+          aria-label="Copy fact text"
           className="fact-copy-btn"
         />
       </div>

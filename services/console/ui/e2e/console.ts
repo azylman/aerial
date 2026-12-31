@@ -191,7 +191,7 @@ const scheduleCounts = (crons: number, oneShots: number, runs: number, marks: nu
   { selector: '#schedules-view .schedule-card.cron-card:visible', count: crons },
   { selector: '#schedules-view .schedule-card.oneshot-card:visible', count: oneShots },
   { selector: '#schedules-view .run-card:visible', count: runs },
-  { selector: '#schedules-view mark.cyber-highlight:visible', count: marks },
+  { selector: '#schedules-view mark:visible', count: marks },
   { selector: '#schedules-view button[aria-pressed="true"]', count: 1 },
 ];
 
@@ -405,7 +405,7 @@ const BUILD_DRAWER_COUNTS: readonly CountExpectation[] = [
   { selector: '.diagnostic-drawer.active .chunk-instructions-details[data-open]', count: 1 },
   { selector: '.diagnostic-drawer.active .chunk-instructions-details[data-open] h2.md-heading', count: 1 },
   { selector: '.diagnostic-drawer.active .chunk-instructions-details[data-open] ul.md-list > li', count: 2 },
-  { selector: '.diagnostic-drawer.active .chunk-instructions-details[data-open] pre.md-code-block', count: 1 },
+  { selector: '.diagnostic-drawer.active .chunk-instructions-details[data-open] .md-code-block pre', count: 1 },
   { selector: '.diagnostic-drawer.active .chunk-tag.file-tag', count: 2 },
   { selector: '.diagnostic-drawer.active .chunk-tag.symbol-tag', count: 1 },
 ];

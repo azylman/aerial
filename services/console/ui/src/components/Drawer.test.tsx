@@ -221,7 +221,8 @@ describe('Drawer', () => {
     for (const step of steps) act(() => runStep(step));
 
     const panel = document.querySelector('.diagnostic-drawer') as HTMLElement;
-    expect(panel.querySelector('.sheet-handle')).toBeTruthy();
+    expect(panel.querySelector('.sheet-handle')).toBeNull();
+    expect(panel.querySelector('[data-slot="drawer-handle"]')).toBeTruthy();
     expect(document.querySelectorAll('.diagnostic-drawer.active, .drawer-overlay.active').length).toBe(wantActive ? 2 : 0);
     expect(screen.queryByRole('dialog')?.getAttribute('aria-modal') ?? null).toBe(wantTitle === null ? null : 'true');
     expect(wantTitle === null ? screen.queryByRole('dialog') : screen.getByRole('dialog', { name: wantTitle })).toBe(wantTitle === null ? null : panel);
@@ -258,5 +259,46 @@ describe('Drawer', () => {
     });
     expect(useConsoleStore.getState().drawer).toEqual(SERVICE);
     expect(panel.classList.contains('active')).toBe(true);
+  });
+
+  it('renders the built-in handle on mobile bottom drawer and omits it on desktop right drawer', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    const { unmount } = render(
+      <StrictMode>
+        <Trigger />
+        <Drawer panels={PANELS} />
+      </StrictMode>,
+    );
+    act(() => useConsoleStore.getState().openDrawer(SERVICE));
+    let panel = document.querySelector('.diagnostic-drawer') as HTMLElement;
+    expect(panel.getAttribute('data-side')).toBe('bottom');
+    expect(panel.getAttribute('data-show-handle')).toBe('true');
+    expect(panel.querySelector('[data-slot="drawer-handle"]')).toBeTruthy();
+    expect(panel.querySelector('.sheet-handle')).toBeNull();
+    unmount();
+
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(min-width: 48rem)',
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    render(
+      <StrictMode>
+        <Trigger />
+        <Drawer panels={PANELS} />
+      </StrictMode>,
+    );
+    act(() => useConsoleStore.getState().openDrawer(SERVICE));
+    panel = document.querySelector('.diagnostic-drawer') as HTMLElement;
+    expect(panel.getAttribute('data-side')).toBe('right');
+    expect(panel.getAttribute('data-show-handle')).toBeNull();
+    expect(panel.querySelector('[data-slot="drawer-handle"]')).toBeNull();
+    expect(panel.querySelector('.sheet-handle')).toBeNull();
   });
 });
