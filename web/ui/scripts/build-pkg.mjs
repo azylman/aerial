@@ -21,6 +21,7 @@ const THEME_DIR = resolve(UI_DIR, '../theme');
 const ROOT_LICENSE_PATH = resolve(UI_DIR, '../../LICENSE');
 const SRC_DIR = join(UI_DIR, 'src');
 const THEME_CSS_PATH = join(SRC_DIR, 'styles', 'theme.css');
+const PROSE_CSS_PATH = join(SRC_DIR, 'styles', 'prose.css');
 const TOKENS_CSS_PATH = join(THEME_DIR, 'aerial-tokens.css');
 const FONTS_SRC_DIR = join(SRC_DIR, 'assets', 'fonts');
 const FONT_LICENSE_PATH = join(FONTS_SRC_DIR, 'OFL.txt');
@@ -56,6 +57,7 @@ function buildPublishedExports() {
     './fonts.css': './dist/fonts.css',
     './tokens.css': './dist/tokens.css',
     './theme.css': './dist/theme.css',
+    './prose.css': './dist/prose.css',
   };
 
   const componentsDir = join(SRC_DIR, 'components');
@@ -137,6 +139,7 @@ Choose only what your application needs:
 - \`${PUBLISHED_PACKAGE_NAME}/styles.css\` — compiled design tokens and Tailwind v4 utilities used by the components (no embedded \`@font-face\` declarations or unconditional \`body\` ambient backdrop).
 - \`${PUBLISHED_PACKAGE_NAME}/theme.css\` — raw Tailwind v4 bridge (\`@import "./tokens.css"\`, \`@custom-variant dark\`, \`@theme inline\` mappings, opt-in backdrop/safe-area utilities, and \`@source\` directives for built components, without \`@font-face\` or base \`body\` resets).
 - \`${PUBLISHED_PACKAGE_NAME}/fonts.css\` — optional self-hosted Geist and Geist Mono \`@font-face\` declarations and \`.woff2\` files.
+- \`${PUBLISHED_PACKAGE_NAME}/prose.css\` — optional Markdown prose (\`.docs-prose*\`, \`.docs-heading-anchor*\`) and highlight.js (\`.hljs-*\`) styles mapped to \`--ae-*\` tokens.
 - \`${PUBLISHED_PACKAGE_NAME}/tokens.css\` — raw CSS custom property theme tokens only.
 
 \`\`\`ts
@@ -229,9 +232,13 @@ function findCssAsset(dir) {
 async function emitCssEntrypoints() {
   assert.ok(existsSync(TOKENS_CSS_PATH), `Missing ${TOKENS_CSS_PATH}`);
   assert.ok(existsSync(THEME_CSS_PATH), `Missing ${THEME_CSS_PATH}`);
+  assert.ok(existsSync(PROSE_CSS_PATH), `Missing ${PROSE_CSS_PATH}`);
 
   // 1. Raw tokens.css
   copyFileSync(TOKENS_CSS_PATH, join(DIST_DIR, 'tokens.css'));
+
+  // 1b. Optional Markdown prose + highlight.js stylesheet
+  copyFileSync(PROSE_CSS_PATH, join(DIST_DIR, 'prose.css'));
 
   // 2. Self-hosted fonts.css + copied .woff2 files
   const themeSource = readFileSync(THEME_CSS_PATH, 'utf8');

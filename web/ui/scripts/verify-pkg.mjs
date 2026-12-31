@@ -44,10 +44,13 @@ function buildExpectedExports() {
     './fonts.css': './dist/fonts.css',
     './tokens.css': './dist/tokens.css',
     './theme.css': './dist/theme.css',
+    './prose.css': './dist/prose.css',
   };
   const workspaceExportsMap = {
     '.': './src/index.ts',
+    './styles/prose.css': './src/styles/prose.css',
     './styles/theme.css': './src/styles/theme.css',
+    './prose.css': './src/styles/prose.css',
     './theme.css': './src/styles/theme.css',
   };
 
@@ -223,7 +226,7 @@ for (const rel of distFiles) {
 readNonEmptyFile(join(DIST_PKG_DIR, 'LICENSE'), 'dist-pkg/LICENSE');
 readNonEmptyFile(join(FONTS_DIST_DIR_PATH, 'OFL.txt'), 'dist/fonts/OFL.txt');
 
-// 4. Four CSS entrypoints
+// 4. Five CSS entrypoints
 const stylesCss = readNonEmptyFile(join(DIST_DIR, 'styles.css'), 'dist/styles.css');
 assert.ok(stylesCss.includes('--ae-canvas'), 'styles.css must include --ae-canvas');
 assert.ok(
@@ -277,6 +280,24 @@ assert.ok(
 );
 assert.ok(!themeCss.includes('@font-face'), 'theme.css must not include @font-face declarations');
 assert.ok(!/@layer\s+base/.test(themeCss), 'theme.css must not include @layer base body resets');
+assert.ok(
+  themeCss.includes('[data-cursor="none"]') && themeCss.includes('cursor: none'),
+  'theme.css must include unlayered [data-cursor="none"] kiosk cursor rule',
+);
+assert.ok(
+  /\[data-cursor=["']?none["']?\]/.test(stylesCss) && /cursor:\s*none/.test(stylesCss),
+  'styles.css must include [data-cursor="none"] kiosk cursor rule',
+);
+
+const proseCss = readNonEmptyFile(join(DIST_DIR, 'prose.css'), 'dist/prose.css');
+assert.ok(
+  proseCss.includes('.docs-prose') &&
+    proseCss.includes('.docs-heading-anchor') &&
+    proseCss.includes('.hljs-keyword') &&
+    proseCss.includes('--ae-ink'),
+  'prose.css must include .docs-prose, .docs-heading-anchor, .hljs-*, and --ae-* tokens',
+);
+assert.ok(!proseCss.includes('@font-face'), 'prose.css must not include @font-face declarations');
 
 const fontsCss = readNonEmptyFile(join(DIST_DIR, 'fonts.css'), 'dist/fonts.css');
 assert.ok(fontsCss.includes('@font-face'), 'fonts.css must include @font-face declarations');
@@ -653,6 +674,7 @@ for (const required of [
   'dist/fonts.css',
   'dist/tokens.css',
   'dist/theme.css',
+  'dist/prose.css',
   'dist/fonts/OFL.txt',
   ...fontRefs.map((fontFile) => `dist/fonts/${fontFile}`),
   ...expected.subpaths.flatMap(([, relBase]) => [`dist/${relBase}.js`, `dist/${relBase}.d.ts`]),
