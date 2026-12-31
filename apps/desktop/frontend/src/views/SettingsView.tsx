@@ -283,13 +283,13 @@ export default function SettingsView({
                 {busyAction === 'self_update' ? 'Updating...' : 'Retry Update'}
               </Button>
               {desktopReleaseURL ? (
-                <button
-                  type="button"
-                  className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-ink-muted underline underline-offset-2 transition-[color,opacity] duration-120 ease-out hover:not-disabled:text-ink focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
+                <Button
+                  variant="link"
+                  size="xs"
                   onClick={() => onOpenURL(desktopReleaseURL)}
                 >
                   Download manually
-                </button>
+                </Button>
               ) : null}
             </div>
           </div>
