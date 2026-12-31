@@ -15,6 +15,10 @@ const PRIVATE_AE_VAR_RE =
   /var\s*\(\s*(--ae-(?:glass|control|progress)-[a-zA-Z0-9_-]+)(?=[^a-zA-Z0-9_-]|$)/gi;
 const TW_PRIVATE_AE_VAR_RE =
   /-\(\s*(?:[a-z-]+:\s*)?(--ae-(?:glass|control|progress)-[a-zA-Z0-9_-]+)(?=[^a-zA-Z0-9_-]|$)/gi;
+const RAW_PALETTE_VAR_RE =
+  /var\s*\(\s*(--ae-(?:dark|light)-[a-zA-Z0-9_-]+)(?=[^a-zA-Z0-9_-]|$)/gi;
+const TW_RAW_PALETTE_VAR_RE =
+  /-\(\s*(?:[a-z-]+:\s*)?(--ae-(?:dark|light)-[a-zA-Z0-9_-]+)(?=[^a-zA-Z0-9_-]|$)/gi;
 const UI_SLOT_SELECTOR_RE = /\[\s*data-slot(?=[\s=~|^$*\]])/gi;
 const THEME_BRANCH_SELECTOR_RE =
   /\[\s*data-theme\s*[~|^$*]?=|\.(?:dark|light)(?=$|[^a-zA-Z0-9_-])/i;
@@ -290,6 +294,27 @@ function checkPrivateAeVars(
   }
 }
 
+function checkRawPaletteVars(
+  file: string,
+  text: string,
+  baseLine: number,
+  out: LintViolation[],
+): void {
+  for (const re of [RAW_PALETTE_VAR_RE, TW_RAW_PALETTE_VAR_RE]) {
+    re.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(text)) !== null) {
+      const token = match[1]!;
+      out.push({
+        file,
+        line: baseLine + countNewlines(text.slice(0, match.index)),
+        rule: 'css-raw-palette-var',
+        message: `raw palette CSS variable "${token}" is forbidden in app CSS (use adaptive semantic --ae-* tokens, or --ae-media-* tokens for photo/video overlays)`,
+      });
+    }
+  }
+}
+
 function checkUiSlotSelectors(file: string, prelude: string, baseLine: number, out: LintViolation[]): void {
   UI_SLOT_SELECTOR_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -418,6 +443,7 @@ function checkApply(
 
   checkLegacyAliases(file, body, bodyLine, out);
   checkPrivateAeVars(file, body, bodyLine, out, true);
+  checkRawPaletteVars(file, body, bodyLine, out);
   checkColorLiterals(file, colorBody, bodyLine, 'css-color-literal', '@apply', false, false, out);
   checkImportant(file, body, bodyLine, 'css-important', out);
 
@@ -519,6 +545,7 @@ export function lintSourceCss(file: string, content: string): LintViolation[] {
 
       checkLegacyAliases(file, stmt, line, out);
       checkPrivateAeVars(file, stmt, line, out);
+      checkRawPaletteVars(file, stmt, line, out);
       checkLegacyClasses(file, stmt, line, out);
       checkImportant(file, stmt, line, 'css-important', out);
 

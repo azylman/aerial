@@ -145,6 +145,52 @@ describe('lintSourceCss', () => {
     ]);
   });
 
+  it('forbids raw --ae-dark-* and --ae-light-* palette vars while allowing semantic and media tokens', () => {
+    const allowed = [
+      '@import "tailwindcss";',
+      '/* var(--ae-dark-canvas) var(--ae-light-surface) bg-(--ae-dark-ink) */',
+      '.overlay {',
+      '  background-color: var(--ae-media-stage);',
+      '  background-image: linear-gradient(transparent, rgb(var(--ae-media-scrim-rgb) / 0.8));',
+      '  border-color: var(--ae-media-scrim);',
+      '  color: var(--ae-media-ink);',
+      '  text-shadow: 0 1px 2px rgb(var(--ae-media-ink-rgb) / 0.2);',
+      '  box-shadow: 0 0 8px rgb(var(--ae-canvas-rgb) / 0.4);',
+      '  outline-color: var(--ae-ink);',
+      '  content: "var(--ae-dark-canvas) var(--ae-light-ink)";',
+      '  @apply bg-media-scrim text-media-ink border-(--ae-border) bg-(--ae-media-scrim);',
+      '}',
+    ].join('\n');
+    expect(lintSourceCss('app/src/index.css', allowed)).toEqual([]);
+
+    const bad = [
+      '@import "tailwindcss";',
+      '.card {',
+      '  background-color: var(--ae-dark-canvas);',
+      '  background: linear-gradient(transparent, rgb(var(--ae-dark-canvas-rgb) / 0.7));',
+      '  color: var( --ae-light-ink );',
+      '  border-color: var(--ae-light-border);',
+      '  @apply bg-[var(--ae-dark-surface)] text-[var(--ae-light-ink)];',
+      '  @apply bg-(--ae-dark-canvas) text-(--ae-dark-ink) border-(color:--ae-light-border);',
+      '  @apply hover:bg-(color:--ae-dark-surface-elevated);',
+      '}',
+    ].join('\n');
+    const hits = lintSourceCss('app/src/index.css', bad);
+    expect(hits.map((v) => `${v.line}:${v.rule}`)).toEqual([
+      '3:css-raw-palette-var',
+      '4:css-raw-palette-var',
+      '5:css-raw-palette-var',
+      '6:css-raw-palette-var',
+      '7:css-raw-palette-var',
+      '7:css-raw-palette-var',
+      '8:css-raw-palette-var',
+      '8:css-raw-palette-var',
+      '8:css-raw-palette-var',
+      '9:css-raw-palette-var',
+    ]);
+    expect(hits[0]?.message).toContain('--ae-media-*');
+  });
+
   it('forbids [data-slot...] selectors in app CSS without matching unrelated data attributes', () => {
     const allowed = [
       '@import "tailwindcss";',
