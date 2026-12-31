@@ -9,6 +9,7 @@ export type TableBodyProps = ComponentPropsWithRef<'tbody'>;
 export type TableRowProps = ComponentPropsWithRef<'tr'>;
 export type TableHeadProps = ComponentPropsWithRef<'th'>;
 export type TableCellProps = ComponentPropsWithRef<'td'>;
+export type TableCaptionProps = ComponentPropsWithRef<'caption'>;
 
 const CONTAINER_CLASSES =
   'relative w-full overflow-x-auto overscroll-x-contain rounded-xl border border-border bg-surface';
@@ -81,6 +82,10 @@ function TableCell({ className, ...props }: TableCellProps) {
   );
 }
 
+function TableCaption({ className, ...props }: TableCaptionProps) {
+  return <caption data-slot="table-caption" className={className} {...props} />;
+}
+
 export const Table = {
   Root: TableRoot,
   Header: TableHeader,
@@ -88,4 +93,5 @@ export const Table = {
   Row: TableRow,
   Head: TableHead,
   Cell: TableCell,
+  Caption: TableCaption,
 };

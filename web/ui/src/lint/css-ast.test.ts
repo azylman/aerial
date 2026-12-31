@@ -411,7 +411,9 @@ describe('lintSourceCss', () => {
       '@layer utilities {',
       '  .glance-shim .color-primary { color: var(--ae-accent); }',
       '  .glance-shim .list-with-separator > li + li { border-top: 1px solid var(--ae-border); }',
+      '  .glance-shim { .color-primary { color: var(--ae-accent); } }',
       '  .layout-only { display: flex; }',
+      '  .table-layout { @apply text-sm/6 text-xs/5 border-collapse border-separate; }',
       '}',
       '.unlayered-layout { display: block; width: 100%; }',
       '@layer components {',
@@ -425,6 +427,7 @@ describe('lintSourceCss', () => {
       '.app-card { background-color: var(--ae-surface); border: 1px solid var(--ae-border); }',
       '.app-chip { @apply bg-surface text-ink border border-border; }',
       '.app-chip-ok { @apply text-left text-sm flex; }',
+      '.app-nested { &:hover { background: var(--ae-canvas); } h2 { color: var(--ae-ink); } }',
       '@layer utilities {',
       '  .app-override { color: var(--ae-accent); }',
       '  .app-override-apply { @apply shadow-sm rounded-lg; }',
@@ -440,10 +443,12 @@ describe('lintSourceCss', () => {
       3,
       3,
       3,
-      6,
+      5,
+      5,
       7,
       8,
       9,
+      10,
     ]);
   });
 });

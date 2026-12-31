@@ -225,20 +225,26 @@ describe('OAuthApp start screen', () => {
       'anthropic',
       'stripe',
     ];
+    const getMarkKey = (badge: HTMLElement): string => {
+      const imgSrc = badge.querySelector('img')?.getAttribute('src');
+      if (imgSrc) return imgSrc;
+      const maskStyle = badge.querySelector('[data-slot="mask-icon"]')?.getAttribute('style') ?? '';
+      return maskStyle;
+    };
     const markByProvider = new Map<string, string>();
     for (const brand of distinctBrands) {
       const badge = getProviderBadge(brand, brand);
-      const imgSrc = badge.querySelector('img')?.getAttribute('src') ?? '';
-      expect(imgSrc, `missing SVG logo mark for "${brand}"`).not.toBe('');
-      markByProvider.set(brand, imgSrc);
+      const key = getMarkKey(badge);
+      expect(key, `missing logo mark for "${brand}"`).not.toBe('');
+      markByProvider.set(brand, key);
     }
     expect(new Set(markByProvider.values()).size).toBe(distinctBrands.length);
 
     const twitterBadge = getProviderBadge('twitter', 'twitter');
-    expect(twitterBadge.querySelector('img')?.getAttribute('src')).toBe(markByProvider.get('x'));
+    expect(getMarkKey(twitterBadge)).toBe(markByProvider.get('x'));
 
     const fallbackBadge = getProviderBadge('custom-app', '---');
-    expect(fallbackBadge.querySelector('img')).toBeNull();
+    expect(getMarkKey(fallbackBadge)).toBe('');
     expect(fallbackBadge.textContent?.trim()).toBe('A');
   });
 

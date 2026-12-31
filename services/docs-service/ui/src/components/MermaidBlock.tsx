@@ -66,7 +66,7 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
   }, [code, theme, safeId]);
 
   return (
-    <Card padding="none" className="my-5">
+    <Card padding="none" role="figure" aria-label="Mermaid diagram" className="my-5">
       <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-elevated px-3.5 py-2">
         <span className="font-mono text-xs font-semibold tracking-wider text-ink-muted uppercase">
           mermaid

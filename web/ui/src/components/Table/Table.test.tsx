@@ -15,7 +15,7 @@ describe('Table', () => {
         containerClassName="custom-container"
         className="custom-table"
       >
-        <caption>Service health</caption>
+        <Table.Caption className="custom-caption">Service health</Table.Caption>
         <Table.Header className="custom-header">
           <Table.Row className="custom-row">
             <Table.Head className="custom-head">Service</Table.Head>
@@ -37,6 +37,10 @@ describe('Table', () => {
     expect(tableRef.current).toBe(table);
     expect(table.getAttribute('data-slot')).toBe('table');
     expect(table.className).toContain('custom-table');
+
+    const caption = table.querySelector('caption');
+    expect(caption?.getAttribute('data-slot')).toBe('table-caption');
+    expect(caption?.className).toContain('custom-caption');
 
     const container = table.parentElement;
     expect(container?.getAttribute('data-slot')).toBe('table-container');

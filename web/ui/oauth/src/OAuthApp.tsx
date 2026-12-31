@@ -6,7 +6,7 @@ import { Button } from '../../src/components/Button/Button';
 import { Card } from '../../src/components/Card/Card';
 import { InlineCode } from '../../src/components/CodeBlock/CodeBlock';
 import { Collapsible } from '../../src/components/Collapsible/Collapsible';
-import { Icon, type IconName } from '../../src/components/Icon/Icon';
+import { Icon, type IconName, MaskIcon } from '../../src/components/Icon/Icon';
 import { IconBadge } from '../../src/components/IconBadge/IconBadge';
 import { ThemeToggle } from '../../src/components/ThemeToggle/ThemeToggle';
 import anthropicLogo from './assets/anthropic.svg';
@@ -204,23 +204,26 @@ function getProviderInitial(label: string): string {
   return 'A';
 }
 
-const PROVIDER_LOGOS: Readonly<Record<string, string>> = {
-  x: xLogo,
-  twitter: xLogo,
-  google: googleLogo,
-  github: githubLogo,
-  discord: discordLogo,
-  bsky: blueskyLogo,
-  bluesky: blueskyLogo,
-  openai: openaiLogo,
-  anthropic: anthropicLogo,
-  stripe: stripeLogo,
+const PROVIDER_LOGOS: Readonly<Record<string, { readonly src: string; readonly monochrome: boolean }>> = {
+  x: { src: xLogo, monochrome: true },
+  twitter: { src: xLogo, monochrome: true },
+  google: { src: googleLogo, monochrome: false },
+  github: { src: githubLogo, monochrome: true },
+  discord: { src: discordLogo, monochrome: false },
+  bsky: { src: blueskyLogo, monochrome: false },
+  bluesky: { src: blueskyLogo, monochrome: false },
+  openai: { src: openaiLogo, monochrome: true },
+  anthropic: { src: anthropicLogo, monochrome: true },
+  stripe: { src: stripeLogo, monochrome: false },
 };
 
 function ProviderMark({ providerKey, label }: { providerKey: string; label: string }): ReactNode {
-  const logoSrc = PROVIDER_LOGOS[providerKey];
-  if (logoSrc) {
-    return <img src={logoSrc} alt="" className="size-5" aria-hidden="true" />;
+  const logo = PROVIDER_LOGOS[providerKey];
+  if (logo) {
+    if (logo.monochrome) {
+      return <MaskIcon src={logo.src} size={20} />;
+    }
+    return <img src={logo.src} alt="" className="size-5" aria-hidden="true" />;
   }
   return (
     <span className="font-sans text-sm font-bold text-ink" aria-hidden="true">

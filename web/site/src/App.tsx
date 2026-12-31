@@ -10,6 +10,7 @@ import {
   IconButton,
   Kbd,
   Link,
+  MaskIcon,
   ThemeToggle,
   Toggle,
   ToggleGroup,
@@ -465,14 +466,7 @@ export function App() {
                   />
                 }
               >
-                <img
-                  src={githubLogoSvg}
-                  alt=""
-                  width={15}
-                  height={15}
-                  className="size-[15px]"
-                  aria-hidden="true"
-                />
+                <MaskIcon src={githubLogoSvg} size={15} />
               </IconButton>
               <Button
                 variant="secondary"
@@ -489,14 +483,7 @@ export function App() {
                   />
                 }
               >
-                <img
-                  src={githubLogoSvg}
-                  alt=""
-                  width={15}
-                  height={15}
-                  className="size-[15px]"
-                  aria-hidden="true"
-                />
+                <MaskIcon src={githubLogoSvg} size={15} />
                 <span>GitHub</span>
               </Button>
               <ThemeToggle variant="icon" size="sm" />

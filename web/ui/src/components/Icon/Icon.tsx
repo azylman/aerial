@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef } from 'react';
+import type { ComponentPropsWithRef, CSSProperties } from 'react';
 import { cn } from '../../lib/cn';
 
 // Canonical zero-dependency 24x24 SVG icon registry promoted from console chrome and extended
@@ -172,5 +172,39 @@ export function Icon({
     >
       <path d={PATHS[name]} />
     </svg>
+  );
+}
+
+export interface MaskIconProps {
+  /** Static image/SVG URL used as an alpha mask filled with `currentColor`. */
+  readonly src: string;
+  /** Rendered width/height in CSS pixels; defaults to 16px. */
+  readonly size?: number;
+  /** Accessible label. When provided, renders with role="img" and aria-label instead of aria-hidden. */
+  readonly label?: string;
+  readonly className?: string;
+}
+
+export function MaskIcon({ src, size = 16, label, className }: MaskIconProps) {
+  const isLabeled = label !== undefined && label.length > 0;
+
+  return (
+    <span
+      data-slot="mask-icon"
+      role={isLabeled ? 'img' : undefined}
+      aria-label={isLabeled ? label : undefined}
+      aria-hidden={isLabeled ? undefined : true}
+      className={cn(
+        'inline-block shrink-0 bg-current mask-no-repeat mask-center mask-contain [mask-image:var(--ae-mask-src)] [-webkit-mask-image:var(--ae-mask-src)]',
+        className,
+      )}
+      style={
+        {
+          width: `${size}px`,
+          height: `${size}px`,
+          '--ae-mask-src': `url("${src}")`,
+        } as CSSProperties
+      }
+    />
   );
 }

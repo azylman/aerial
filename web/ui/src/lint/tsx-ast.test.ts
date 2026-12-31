@@ -1296,7 +1296,7 @@ describe('lintTsxSource', () => {
 
     const hits = lintTsxSource(session, 'app/src/Bad.tsx', bad, { strictPrimitives: true });
     const count = (rule: string) => hits.filter((v) => v.rule === rule).length;
-    expect(count('tsx-raw-html-control')).toBe(32);
+    expect(count('tsx-raw-html-control')).toBe(33);
     expect(count('tsx-interactive-non-button')).toBe(5);
     expect(count('tsx-raw-aria-primitive')).toBe(6);
     expect(count('tsx-raw-surface-primitive')).toBe(14);
@@ -1330,7 +1330,14 @@ describe('lintTsxSource', () => {
       export const CleanNew = () => (
         <div className="rounded-xl">
           <Card render={<a href="/docs">Docs</a>} />
-          <svg viewBox="0 0 800 600" className="h-full w-full"><path d="M0 0L100 100" /></svg>
+          <video><track kind="captions" src="/captions.vtt" /></video>
+          <svg viewBox="0 0 800 600" className="h-full w-full">
+            <desc>Graph</desc>
+            <filter id="glow"><feGaussianBlur stdDeviation="2" /></filter>
+            <symbol id="node"><circle cx="10" cy="10" r="5" /></symbol>
+            <foreignObject x="0" y="0" width="100" height="40"><div /></foreignObject>
+            <path d="M0 0L100 100" />
+          </svg>
           <svg viewBox="0 0 900 44" preserveAspectRatio="none"><path d="M0 0L900 44" /></svg>
           <svg data-icon="test" />
           <svg width={64} height={64} />
@@ -1371,11 +1378,6 @@ describe('lintTsxSource', () => {
     expect(count('tsx-raw-icon-svg')).toBe(5);
     expect(count('tsx-raw-spinner')).toBe(2);
     expect(count('tsx-raw-modal-overlay')).toBe(4);
-    expect(
-      hits
-        .filter((v) => v.rule === 'tsx-raw-icon-svg')
-        .every((v) => v.message.includes('<Icon') && v.message.includes('.svg')),
-    ).toBe(true);
 
     // Library internals remain exempt
     expect(

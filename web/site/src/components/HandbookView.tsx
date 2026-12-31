@@ -311,12 +311,12 @@ export function HandbookView({
                         className="my-6"
                         data-testid={`table-${sec.id}-${tIdx}`}
                       >
-                        {table.caption && (
-                          <p className="mb-2 text-xs font-medium text-ink-muted">
-                            <RichInlineText text={table.caption} />
-                          </p>
-                        )}
                         <Table.Root>
+                          {table.caption && (
+                            <Table.Caption>
+                              <RichInlineText text={table.caption} />
+                            </Table.Caption>
+                          )}
                           <Table.Header>
                             <Table.Row>
                               {table.headers.map((header, hIdx) => (

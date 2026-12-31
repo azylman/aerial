@@ -57,7 +57,10 @@ describe('HandbookDiagramView', () => {
         expect(diagram?.innerHTML).not.toContain('onerror');
         expect(diagram?.innerHTML).not.toContain('<script');
       });
-      expect(figure.querySelector('[data-testid="diagram-caption"]')?.textContent).toContain(id);
+      const captionEl = figure.querySelector('[data-testid="diagram-caption"]');
+      expect(captionEl?.textContent).toContain(id);
+      expect(figure.getAttribute('role')).toBe('figure');
+      expect(figure.getAttribute('aria-labelledby')).toBe(captionEl?.id);
       expect(figure.querySelector('code.handbook-inline-code')?.textContent).toBe(id);
 
       unmount();
@@ -76,6 +79,8 @@ describe('HandbookDiagramView', () => {
       expect.objectContaining({ securityLevel: 'strict', theme: 'default' }),
     );
     expect(figure.querySelector('[data-testid="diagram-caption"]')).toBeNull();
+    expect(figure.getAttribute('role')).toBe('figure');
+    expect(figure.getAttribute('aria-label')).toBeTruthy();
   });
 
   it('shows error banner on Mermaid failure and handles non-Error rejections', async () => {
