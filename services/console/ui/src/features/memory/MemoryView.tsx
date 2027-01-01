@@ -1,7 +1,6 @@
-import { Badge, Banner, Button, Card, cn, Icon, SearchInput, Skeleton, Text, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Heading, Icon, IconBadge, SearchInput, Skeleton, Text, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
 import { lazy, memo, type RefObject, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { FactItem, FactsAPIResponse } from '../../api/types';
-import { Glyph } from '../../components/Glyph';
 import { VirtualList } from '../../components/VirtualList';
 import { useSearchShortcutTarget } from '../../hooks/useKeyboardShortcuts';
 import { useTabActive } from '../../hooks/useTabActive';
@@ -42,16 +41,13 @@ const OVERSCAN_ROWS = 2;
 const IDLE_CATEGORIES: readonly FactCategory[] = ['ALL'];
 
 const SUMMARY_CARD_CLASS = 'gap-0';
-
 const SUMMARY_LABEL_CLASS = 'mb-2 block';
-const SUMMARY_VALUE_CLASS =
-  'font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums';
 const SUMMARY_SUB_CLASS = 'mt-1.5 block';
 
 const GRAPH_LOADING_FALLBACK = (
-  <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" role="status" aria-busy="true">
-    <Skeleton variant="block" className="min-h-[540px] max-[900px]:min-h-[400px]" />
-    <Skeleton variant="block" className="min-h-[540px] max-[900px]:min-h-[400px]" />
+  <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-lg:grid-cols-1" role="status" aria-busy="true">
+    <Skeleton variant="block" className="min-h-100 lg:min-h-135" />
+    <Skeleton variant="block" className="min-h-100 lg:min-h-135" />
   </div>
 );
 
@@ -94,35 +90,31 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
   return (
     <section className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
       <Card interactive className={SUMMARY_CARD_CLASS}>
-        <div className="card-glow" />
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>TOTAL MEMORY NODES</Text>{' '}
-        <span className={SUMMARY_VALUE_CLASS} id="memory-total-count">
+        <Text as="span" size="lg" weight="bold" tabular id="memory-total-count">
           {metrics.total}
-        </span>{' '}
+        </Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>{metrics.reinforced}</Text>
       </Card>
       <Card interactive className={SUMMARY_CARD_CLASS}>
-        <div className="card-glow" />
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>PERMET SYNAPSE STORE</Text>{' '}
-        <span id="memory-store-status" className={cn(SUMMARY_VALUE_CLASS, failed ? 'text-danger' : 'text-ok')}>
+        <Text as="span" size="lg" weight="bold" tone={failed ? 'danger' : 'ok'} tabular id="memory-store-status">
           {failed ? 'DEGRADED' : 'OPTIMAL'}
-        </span>{' '}
+        </Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>
           {data === null ? 'SYNCED' : `SYNCED ${new Date(syncedAt).toLocaleTimeString()}`}
         </Text>
       </Card>
       <Card interactive className={SUMMARY_CARD_CLASS}>
-        <div className="card-glow" />
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>AVG REINFORCEMENTS</Text>{' '}
-        <span className={SUMMARY_VALUE_CLASS} id="memory-avg-importance">
+        <Text as="span" size="lg" weight="bold" tabular id="memory-avg-importance">
           {metrics.average}
-        </span>{' '}
+        </Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>EMPIRICAL ACTIVATION</Text>
       </Card>
       <Card interactive className={SUMMARY_CARD_CLASS}>
-        <div className="card-glow" />
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>VECTOR EMBEDDING MODEL</Text>{' '}
-        <span className={SUMMARY_VALUE_CLASS}>SENSES</span>{' '}
+        <Text as="span" size="lg" weight="bold" tabular>SENSES</Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>bge-small-en-v1.5 (384d)</Text>
       </Card>
     </section>
@@ -140,7 +132,7 @@ interface ToolbarProps {
 const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
     <Card
-      className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3"
+      className="mb-3 flex-row flex-wrap items-center gap-3"
     >
       <SearchInput
         ref={inputRef}
@@ -164,10 +156,7 @@ const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh,
           <Tooltip.Trigger
             render={
               <Button variant="secondary" size="sm" onClick={onRefresh}>
-                <span className="inline-flex items-center">
-                  <Icon name="refresh" size={14} />
-                </span>{' '}
-                Sync
+                <Icon name="refresh" size={14} /> Sync
               </Button>
             }
           />
@@ -233,10 +222,10 @@ function FactsSkeleton() {
           aria-busy="true"
           data-slot="fact-skeleton"
         >
-          <div className="flex h-[180px] flex-col justify-between">
-            <Skeleton variant="line" className="h-[18px] w-[32%]" />
-            <Skeleton variant="block" className="my-3 h-[50px] w-full" />
-            <Skeleton variant="line" className="h-[14px] w-[48%]" />
+          <div className="flex h-44 flex-col justify-between">
+            <Skeleton variant="line" className="h-4 w-1/3" />
+            <Skeleton variant="block" className="my-3 h-12 w-full" />
+            <Skeleton variant="line" className="h-3.5 w-1/2" />
           </div>
         </Card>
       ))}
@@ -250,17 +239,11 @@ function MemoryError({ message, onRetry }: { readonly message: string; readonly 
       <Banner
         tone="danger"
         role="alert"
-        title={
-          <>
-            <Glyph name="bolt" /> Unable to reach memory store
-          </>
-        }
+        icon={<Icon name="bolt" size={16} />}
+        title="Unable to reach memory store"
         action={
           <Button variant="secondary" size="sm" onClick={onRetry}>
-            <span className="inline-flex items-center">
-              <Icon name="bolt" size={14} />
-            </span>{' '}
-            Retry
+            <Icon name="bolt" size={14} /> Retry
           </Button>
         }
         className="col-span-full"
@@ -277,14 +260,16 @@ function NoMatches() {
       <Card
         variant="recessed"
         data-empty-state="true"
-        className="col-span-full items-center justify-center gap-3 text-center"
+        className="col-span-full items-center justify-center gap-3"
       >
-        <span aria-hidden="true" className="mb-2.5 inline-flex shrink-0 text-2xl text-ink-muted">
-          <Glyph name="sparkle" />
-        </span>
+        <IconBadge tone="neutral" size="md">
+          <Icon name="sparkle" size={18} />
+        </IconBadge>
         <div className="max-w-md min-w-0 space-y-1">
-          <Text as="div" size="sm" weight="bold">No memory facts match your filters</Text>
-          <Text size="xs" tone="muted" className="mt-1.5">
+          <Heading level={3} size="sm" align="center">
+            No memory facts match your filters
+          </Heading>
+          <Text size="xs" tone="muted" align="center" className="mt-1.5">
             Try adjusting your keyword filter or switching category pills.
           </Text>
         </div>
@@ -371,14 +356,13 @@ export default function MemoryView() {
           const value = next[0] as MemorySubView | undefined;
           if (value !== undefined) setSubView(value);
         }}
-        className="memory-subview-bar mb-4 self-start"
+        className="mb-4 self-start"
         aria-label="Memory view mode"
       >
         <Toggle
           value="facts"
           variant="segmented"
           size="sm"
-          className={cn('memory-subview-btn', subView === 'facts' && 'active')}
         >
           Facts
         </Toggle>
@@ -386,7 +370,6 @@ export default function MemoryView() {
           value="graph"
           variant="segmented"
           size="sm"
-          className={cn('memory-subview-btn', subView === 'graph' && 'active')}
         >
           Entity Graph
         </Toggle>
@@ -408,9 +391,9 @@ export default function MemoryView() {
             <Text as="span" size="xs" tone="muted" mono tabular id="memory-results-count" aria-live="polite">
               {resultsLabel(visible.length, index.length)}
             </Text>
-            <span className="opacity-70">
-              <Text as="span" size="xs" tone="muted" mono tabular>Press Esc to clear search</Text>
-            </span>
+            <Text as="span" size="xs" tone="subtle" mono tabular>
+              Press Esc to clear search
+            </Text>
           </div>
 
           {phase === 'loading' ? <FactsSkeleton /> : null}

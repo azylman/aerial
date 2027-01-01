@@ -16,9 +16,9 @@ import { linkableThread } from './model';
 
 function PromptBox({ text }: { readonly text: string }) {
   return (
-    <Card variant="recessed" className="schedule-prompt-wrap gap-0">
-      <div className="schedule-prompt-header mb-1.5 flex items-center justify-between">
-        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className="prompt-lbl">
+    <Card variant="recessed" className="gap-0">
+      <div className="mb-1.5 flex items-center justify-between">
+        <Text as="span" size="xs" tone="muted" weight="bold" uppercase>
           PROMPT DIRECTIVE
         </Text>
         <CopyButton
@@ -30,33 +30,34 @@ function PromptBox({ text }: { readonly text: string }) {
           resetDelay={1800}
           disabled={!text}
           aria-label="Copy prompt text"
-          className="prompt-copy-btn"
         />
       </div>
-      <div className="schedule-prompt-body max-h-[110px] overflow-y-auto text-sm leading-normal whitespace-pre-wrap break-words text-ink">
-        <QueryHighlight text={text} />
+      <div className="schedule-prompt-body max-h-28 overflow-y-auto">
+        <Text as="div" size="sm" className="whitespace-pre-wrap wrap-break-word">
+          <QueryHighlight text={text} />
+        </Text>
       </div>
     </Card>
   );
 }
 
-const CARD_CLASS = 'schedule-card relative min-w-0 justify-between gap-3.5 overflow-hidden';
+const CARD_CLASS = 'schedule-card justify-between gap-3.5';
 
 export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSchedule }) {
   const statusLabel = cron.enabled ? 'Active & Enabled' : 'Disabled';
   return (
     <Card interactive className={`${CARD_CLASS} cron-card`}>
-      <div className="schedule-card-header flex items-center justify-between [&>*]:min-w-0">
+      <div className="flex items-center justify-between gap-2">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
-          <Badge tone="accent" className="schedule-type-badge cron">
+          <Badge tone="accent">
             <Glyph name="alarm" /> CRON
           </Badge>
           <AgentBadge agent={cron.agent} />
-          <Badge tone="neutral" className="schedule-tz-badge">
+          <Badge tone="neutral">
             {cron.timezone || 'UTC'}
           </Badge>
         </div>
-        <div className="schedule-status-group flex items-center gap-2">
+        <div className="schedule-status-group flex min-w-0 items-center gap-2">
           <Tooltip.Root>
             <Tooltip.Trigger
               render={
@@ -75,7 +76,7 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
           <CountdownBadge target={cron.next_run_at} />
         </div>
       </div>
-      <div className="schedule-title-bar my-0.5">
+      <div className="my-0.5">
         <Heading level={3} size="md" className="schedule-title">
           <QueryHighlight text={cron.title_prefix || 'RECURRING ROUTINE'} />
         </Heading>
@@ -83,15 +84,15 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
           <Glyph name="calendar" /> {cron.cron_description || formatCronExpression(cron.cron_expr)}
         </Text>
       </div>
-      <Text as="div" size="xs" tone="muted" className="schedule-meta-bar flex flex-wrap gap-2.5">
+      <Text as="div" size="xs" tone="muted" className="flex flex-wrap gap-2.5">
         <span className="schedule-meta-item">
-          <strong>CRON:</strong>{' '}
+          <Text as="strong" size="xs" weight="bold" tone="muted">CRON:</Text>{' '}
           <InlineCode>{cron.cron_expr}</InlineCode>
         </span>
       </Text>
       <PromptBox text={cron.prompt || ''} />
-      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-2.5 [&>*]:min-w-0">
-        <Text as="span" size="xs" tone="muted">NEXT: {formatTimestamp(cron.next_run_at)}</Text>
+      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-2.5">
+        <Text as="span" size="xs" tone="muted" className="min-w-0">NEXT: {formatTimestamp(cron.next_run_at)}</Text>
       </div>
     </Card>
   );
@@ -102,7 +103,7 @@ function ThreadRef({ threadId }: { readonly threadId: string }) {
   if (linkable === null) return <InlineCode>{threadId}</InlineCode>;
   return (
     <InlineCode className="schedule-thread-link">
-      <strong className="font-bold">#{linkable.slice(0, 8)}</strong>
+      <Text as="strong" size="xs" weight="bold">#{linkable.slice(0, 8)}</Text>
     </InlineCode>
   );
 }
@@ -110,14 +111,14 @@ function ThreadRef({ threadId }: { readonly threadId: string }) {
 export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly oneShot: OneShotSchedule }) {
   return (
     <Card interactive className={`${CARD_CLASS} oneshot-card`}>
-      <div className="schedule-card-header flex items-center justify-between [&>*]:min-w-0">
+      <div className="flex items-center justify-between gap-2">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
-          <Badge tone="info" className="schedule-type-badge oneshot">
+          <Badge tone="info">
             <Glyph name="bolt" /> ONE-SHOT
           </Badge>
           <AgentBadge agent={oneShot.agent} />
         </div>
-        <div className="schedule-status-group flex items-center gap-2">
+        <div className="schedule-status-group flex min-w-0 items-center gap-2">
           <Tooltip.Root>
             <Tooltip.Trigger render={<StatusDot tone="ok" />} />
             <Tooltip.Portal>
@@ -129,7 +130,7 @@ export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly one
           <CountdownBadge target={oneShot.run_at} />
         </div>
       </div>
-      <div className="schedule-title-bar my-0.5">
+      <div className="my-0.5">
         <Heading level={3} size="md" className="schedule-title">
           ONE-TIME REMINDER
         </Heading>
@@ -137,14 +138,15 @@ export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly one
           <Glyph name="target" /> Single Execution Timer
         </Text>
       </div>
-      <Text as="div" size="xs" tone="muted" className="schedule-meta-bar flex flex-wrap gap-2.5">
+      <Text as="div" size="xs" tone="muted" className="flex flex-wrap gap-2.5">
         <span className="schedule-meta-item">
-          <strong>THREAD:</strong> <ThreadRef threadId={oneShot.thread_id || 'N/A'} />
+          <Text as="strong" size="xs" weight="bold" tone="muted">THREAD:</Text>{' '}
+          <ThreadRef threadId={oneShot.thread_id || 'N/A'} />
         </span>
       </Text>
       <PromptBox text={oneShot.prompt || ''} />
-      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-2.5 [&>*]:min-w-0">
-        <Text as="span" size="xs" tone="muted">RUN AT: {formatTimestamp(oneShot.run_at)}</Text>
+      <div className="schedule-card-footer flex items-center justify-between border-t border-border pt-2.5">
+        <Text as="span" size="xs" tone="muted" className="min-w-0">RUN AT: {formatTimestamp(oneShot.run_at)}</Text>
       </div>
     </Card>
   );
