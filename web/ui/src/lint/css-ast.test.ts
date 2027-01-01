@@ -554,6 +554,122 @@ describe('lintSourceCss', () => {
       '11:4px',
     ]);
   });
+
+  it('enforces css-invalid-theme-selector allowing only dark and light values', () => {
+    const allowed = [
+      '@import "tailwindcss";',
+      ':root[data-theme="dark"] { color-scheme: dark; }',
+      ':root[data-theme=\'light\'] { color-scheme: light; }',
+      '[data-theme=dark] { color-scheme: dark; }',
+      '[DATA-THEME=LIGHT] { color-scheme: light; }',
+      '[data-theme="Dark" i] { color-scheme: dark; }',
+      '[data-theme="light" s] { color-scheme: light; }',
+      '[data-theme] { color-scheme: dark; }',
+      '[data-theme-mode="day"] { display: block; }',
+      'a[title=\'[data-theme="day"]\'] { display: inline; }',
+      '/* [data-theme="night"] */',
+    ].join('\n');
+    expect(
+      lintSourceCss('app/src/index.css', allowed).filter(
+        (v) => v.rule === 'css-invalid-theme-selector',
+      ),
+    ).toEqual([]);
+
+    const bad = [
+      '@import "tailwindcss";',
+      '[data-theme="day"] { color-scheme: light; }',
+      ":root[data-theme='night'] { color-scheme: dark; }",
+      '[data-theme=night] { color-scheme: dark; }',
+      '[DATA-THEME="Midnight"] { color-scheme: dark; }',
+      '[data-theme=""] { color-scheme: dark; }',
+      ':where([data-theme="day"], [data-theme="dark"], [data-theme^="sepia"]) { color-scheme: light; }',
+      '[data-theme=] { color-scheme: dark; }',
+    ].join('\n');
+    const hits = lintSourceCss('app/src/index.css', bad).filter(
+      (v) => v.rule === 'css-invalid-theme-selector',
+    );
+    expect(hits.map((v) => `${v.line}:${v.message.match(/value "([^"]*)"/)?.[1]}`)).toEqual([
+      '2:day',
+      '3:night',
+      '4:night',
+      '5:Midnight',
+      '6:',
+      '7:day',
+      '7:sepia',
+      '8:',
+    ]);
+    expect(hits[0]?.message).toContain('dark');
+    expect(hits[0]?.message).toContain('light');
+  });
+
+  it('enforces css-disallowed-easing on timing functions and shorthands without false positives', () => {
+    const allowed = [
+      '@import "tailwindcss";',
+      '@layer base {',
+      '  .ok {',
+      '    transition-timing-function: ease-out;',
+      '    animation-timing-function: ease-in-out;',
+      '    transition-timing-function: linear;',
+      '    transition-timing-function: step-start;',
+      '    animation-timing-function: step-end;',
+      '    animation-timing-function: steps(4, end);',
+      '    transition-timing-function: var(--ease-out);',
+      '    transition-timing-function: var(--ease-in-out);',
+      '    animation-timing-function: var(--ease-spring);',
+      '    animation-timing-function: var(--ae-ease-spring);',
+      '    transition-timing-function: inherit;',
+      '    animation-timing-function: initial;',
+      '    transition-timing-function: unset;',
+      '    transition: opacity 200ms ease-out, transform 250ms var(--ease-spring);',
+      '    animation: step-enter-forward 220ms var(--ease-out) both;',
+      '    animation: my-ease-fade 200ms ease-in-out infinite;',
+      '    animation: ease-enter 200ms linear both;',
+      '    animation: release-pulse 2s steps(6) infinite;',
+      '    animation: easeIn-custom 200ms ease-out both;',
+      '    transition: --ease-in 200ms ease-out;',
+      '  }',
+      '}',
+    ].join('\n');
+    expect(
+      lintSourceCss('app/src/index.css', allowed).filter(
+        (v) => v.rule === 'css-disallowed-easing',
+      ),
+    ).toEqual([]);
+
+    const bad = [
+      '@import "tailwindcss";',
+      '@layer base {',
+      '  .bad {',
+      '    transition-timing-function: ease;',
+      '    transition-timing-function: ease-in;',
+      '    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);',
+      '    animation-timing-function: EASE;',
+      '    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);',
+      '    transition: opacity 200ms ease, transform 250ms ease-in;',
+      '    animation: step-enter-forward 220ms cubic-bezier(0.22, 1, 0.36, 1) both;',
+      '    transition:',
+      '      color 150ms ease-out,',
+      '      background-color 200ms ease !important;',
+      '  }',
+      '  .unclosed { transition-timing-function: cubic-bezier(0.22, 1; }',
+      '}',
+    ].join('\n');
+    const hits = lintSourceCss('app/src/index.css', bad).filter(
+      (v) => v.rule === 'css-disallowed-easing',
+    );
+    expect(hits.map((v) => `${v.line}:${v.message.match(/easing "([^"]+)"/)?.[1]}`)).toEqual([
+      '4:ease',
+      '5:ease-in',
+      '6:cubic-bezier(0.22, 1, 0.36, 1)',
+      '7:EASE',
+      '8:cubic-bezier(0.4, 0, 0.2, 1)',
+      '9:ease',
+      '9:ease-in',
+      '10:cubic-bezier(0.22, 1, 0.36, 1)',
+      '13:ease',
+      '15:cubic-bezier(0.22, 1...',
+    ]);
+  });
 });
 
 describe('lintCompiledCss', () => {

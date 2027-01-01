@@ -56,6 +56,13 @@ const LAYER_BLOCK_RE = /^@layer\s+([a-zA-Z0-9_-]+)\s*$/i;
 const CLASS_SELECTOR_RE = /\.[a-zA-Z_-][a-zA-Z0-9_-]*/;
 const RADIAL_GRADIENT_RE = /(^|[^a-z0-9_-])radial-gradient\s*\(/i;
 const SURFACE_HACK_EXEMPT_SELECTOR_RE = /^(?:\.docs-prose(?:$|[ >+~.:[#_-])|\.hljs-[a-zA-Z0-9_-])/;
+const DATA_THEME_ATTR_RE = /^\s*data-theme\s*[~|^$*]?=\s*([\s\S]*)$/i;
+const ATTR_VALUE_RE = /^(?:"([^"]*)"|'([^']*)'|([^\s"'=]+))(?:\s+[is])?$/i;
+const CSS_EASING_PROP_RE = /^(?:(?:transition|animation)-timing-function|transition|animation)$/;
+const CUBIC_BEZIER_RE = /(^|[^a-z0-9_-])(cubic-bezier\s*\()/gi;
+const DISALLOWED_EASING_KW_RE = /(^|[^a-z0-9_-])(ease-in|ease)(?=[^a-z0-9_-]|$)/gi;
+const ALLOWED_EASING_HINT =
+  'ease-out, ease-in-out, linear, step-start, step-end, steps(...), var(--ease-out), var(--ease-in-out), var(--ease-spring), var(--ae-ease-spring), inherit, initial, or unset';
 const CSS_RADIUS_PROP_RE = /^border-(?:[a-z-]+-)?radius$/;
 const ALLOWED_CSS_RADIUS_TOKEN_RE =
   /^(?:0|0px|inherit|initial|unset|50%|9999px|var\(\s*--ae-radius-(?:md|lg|full)\s*\))$/i;
@@ -317,6 +324,120 @@ function checkDisallowedRadius(
     }
   }
   flush(cleaned.length);
+}
+
+function checkInvalidThemeSelectors(
+  file: string,
+  rawPrelude: string,
+  baseLine: number,
+  out: LintViolation[],
+): void {
+  let i = 0;
+  let quote: string | undefined;
+  while (i < rawPrelude.length) {
+    const ch = rawPrelude[i]!;
+    if (quote) {
+      if (ch === '\\') i += 2;
+      else {
+        if (ch === quote) quote = undefined;
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      i += 1;
+      continue;
+    }
+    if (ch !== '[') {
+      i += 1;
+      continue;
+    }
+    const openIdx = i;
+    i += 1;
+    let attrQuote: string | undefined;
+    let closeIdx = -1;
+    while (i < rawPrelude.length) {
+      const ac = rawPrelude[i]!;
+      if (attrQuote) {
+        if (ac === '\\') i += 2;
+        else {
+          if (ac === attrQuote) attrQuote = undefined;
+          i += 1;
+        }
+        continue;
+      }
+      if (ac === '"' || ac === "'") {
+        attrQuote = ac;
+        i += 1;
+        continue;
+      }
+      if (ac === ']') {
+        closeIdx = i;
+        i += 1;
+        break;
+      }
+      i += 1;
+    }
+    if (closeIdx === -1) break;
+    const inner = rawPrelude.slice(openIdx + 1, closeIdx);
+    const attrMatch = DATA_THEME_ATTR_RE.exec(inner);
+    if (!attrMatch) continue;
+    const rawVal = attrMatch[1]!.trim();
+    const valMatch = ATTR_VALUE_RE.exec(rawVal);
+    const value = valMatch ? (valMatch[1] ?? valMatch[2] ?? valMatch[3] ?? '') : rawVal;
+    const normalized = value.trim().toLowerCase();
+    if (valMatch && (normalized === 'dark' || normalized === 'light')) continue;
+    out.push({
+      file,
+      line: baseLine + countNewlines(rawPrelude.slice(0, openIdx)),
+      rule: 'css-invalid-theme-selector',
+      message: `invalid data-theme selector value "${value}" (only "dark" or "light" are allowed)`,
+    });
+  }
+}
+
+function checkDisallowedEasing(
+  file: string,
+  prop: string,
+  val: string,
+  baseLine: number,
+  out: LintViolation[],
+): void {
+  if (!CSS_EASING_PROP_RE.test(prop)) return;
+  const cleaned = val.replace(/!\s*important\s*$/i, '');
+
+  CUBIC_BEZIER_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = CUBIC_BEZIER_RE.exec(cleaned)) !== null) {
+    const lead = match[1]!;
+    const startIdx = match.index + lead.length;
+    const closeIdx = cleaned.indexOf(')', startIdx);
+    const fnCall = (
+      closeIdx === -1
+        ? `${cleaned.slice(startIdx, startIdx + 32)}...`
+        : cleaned.slice(startIdx, closeIdx + 1)
+    ).replace(/\s+/g, ' ');
+    out.push({
+      file,
+      line: baseLine + countNewlines(cleaned.slice(0, startIdx)),
+      rule: 'css-disallowed-easing',
+      message: `disallowed ${prop} easing "${fnCall}" is forbidden (use ${ALLOWED_EASING_HINT})`,
+    });
+  }
+
+  DISALLOWED_EASING_KW_RE.lastIndex = 0;
+  while ((match = DISALLOWED_EASING_KW_RE.exec(cleaned)) !== null) {
+    const lead = match[1]!;
+    const token = match[2]!;
+    const startIdx = match.index + lead.length;
+    out.push({
+      file,
+      line: baseLine + countNewlines(cleaned.slice(0, startIdx)),
+      rule: 'css-disallowed-easing',
+      message: `disallowed ${prop} easing "${token}" is forbidden (use ${ALLOWED_EASING_HINT})`,
+    });
+  }
 }
 
 function checkColorLiterals(
@@ -712,6 +833,7 @@ export function lintSourceCss(
           });
         }
         checkUiSlotSelectors(file, prelude, line, out);
+        checkInvalidThemeSelectors(file, rawPrelude, line, out);
         checkLegacyClasses(file, prelude, line, out);
 
         const cleanParts = splitTopLevel(prelude, (ch) => ch === ',');
@@ -844,6 +966,7 @@ export function lintSourceCss(
         const valLine = line + countNewlines(stmt.slice(0, colonIdx + 1));
         checkColorLiterals(file, val, valLine, 'css-color-literal', prop, false, false, out);
         checkDisallowedRadius(file, prop, val, valLine, out);
+        checkDisallowedEasing(file, prop, val, valLine, out);
 
         if (top?.overrideClassSelector && CSS_SURFACE_COLOR_BORDER_PROP_RE.test(prop)) {
           const scopeLabel = top.layerName === 'utilities' ? '@layer utilities' : 'unlayered';
