@@ -36,7 +36,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     curl && \
     mkdir -p /out/usr/local/bin
 
-COPY --link --from=jdxcode/mise:2026.12.19 /usr/local/bin/mise /usr/local/bin/mise
+COPY --link --from=jdxcode/mise:2026.12.20 /usr/local/bin/mise /usr/local/bin/mise
 COPY mise.toml /tmp/mise/mise.toml
 
 RUN MISE_DATA_DIR=/opt/mise \
