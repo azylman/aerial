@@ -42,8 +42,9 @@ const SIZE_CLASSES: Record<SearchInputSize, string> = {
   md: cn(INPUT_SIZE_CLASSES.md, 'gap-2'),
 };
 
+// Keep the sm clear button inside the 30px content box of h-8 (1px borders); md (34px) fits Button size="sm" (32px) natively.
 const CLEAR_BUTTON_CLASSES: Record<SearchInputSize, string> = {
-  sm: '-mr-1',
+  sm: '-mr-1 size-6',
   md: '-mr-1.5',
 };
 

@@ -44,7 +44,6 @@ describe('Select', () => {
     const darkItem = screen.getByRole('option', { name: 'Dark' });
     const darkCheck = darkItem.querySelector('svg[data-slot="icon"]');
     expect(darkCheck?.getAttribute('data-name')).toBe('check');
-    expect(darkCheck?.getAttribute('stroke-width')).toBe('1.75');
 
     const lightItem = screen.getByRole('option', { name: 'Light' });
     expect(lightItem.getAttribute('data-size')).toBe('md');

@@ -47,8 +47,6 @@ describe('SearchInput', () => {
     expect(screen.queryByText('⌘K')).toBeNull();
 
     const clearBtn = screen.getByRole('button', { name: 'Clear search' });
-    expect(clearBtn.className).not.toContain('size-6');
-    expect(clearBtn.className).not.toContain('size-7');
     expect(clearBtn.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('x');
     fireEvent.click(clearBtn);
     expect((input as HTMLInputElement).value).toBe('');

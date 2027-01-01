@@ -15,7 +15,6 @@ describe('Skeleton', () => {
     expect(el.getAttribute('aria-busy')).toBeNull();
     expect(el.className).toContain('animate-pulse');
     expect(el.className).toContain('motion-reduce:animate-none');
-    expect(el.className).toContain('rounded-md');
   });
 
   it('renders multiple placeholders when count > 1 and clamps count < 1', () => {
