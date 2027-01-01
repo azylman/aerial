@@ -565,6 +565,42 @@ describe('ServiceCard states', () => {
     expect(screen.getByRole('link', { name: 'Bare Tile' }).getAttribute('target')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
   });
+
+  it('hides description on glance_custom_api widget cards while preserving it on non-Glance cards', () => {
+    const glanceCard: StartpageCard = {
+      id: 'glance-desc',
+      name: 'Glance Service',
+      href: '/glance/',
+      description: 'Hidden on glance card',
+      has_health: false,
+      widget_type: 'glance_custom_api',
+    };
+    const nativeCard: StartpageCard = {
+      id: 'native-desc',
+      name: 'Native Service',
+      href: '/native/',
+      description: 'Shown on native card',
+      has_health: false,
+      widget_type: 'json_api',
+    };
+    useConsoleStore.getState().setStartpageWidgets({
+      fetched_at: 't1',
+      health: {},
+      widgets: {
+        'glance-desc': { type: 'glance_custom_api', status: 'ok', html: '<div>Glance HTML</div>' },
+        'native-desc': { type: 'json_api', status: 'ok', rows: [{ label: 'State', value: 'ok' }] },
+      },
+    });
+
+    const { rerender } = render(<ServiceCard card={glanceCard} />);
+    expect(screen.getByRole('link', { name: 'Glance Service' })).toBeTruthy();
+    expect(screen.getByText('Glance HTML')).toBeTruthy();
+    expect(screen.queryByText('Hidden on glance card')).toBeNull();
+
+    rerender(<ServiceCard card={nativeCard} />);
+    expect(screen.getByRole('link', { name: 'Native Service' })).toBeTruthy();
+    expect(screen.getByText('Shown on native card')).toBeTruthy();
+  });
 });
 
 // Advance each test past syncResource's 2s freshness window so earlier tests never suppress fetches.
