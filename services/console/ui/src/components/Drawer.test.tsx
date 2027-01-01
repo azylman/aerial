@@ -3,7 +3,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BuildDetailAPIResponse, DocketTaskLookup, VanadisBuildDTO } from '../api/types';
 import { useConsoleStore } from '../store/store';
-import { Drawer, type DrawerPanels, drawerTitle, type OpenDrawer } from './Drawer';
+import { ConsoleDrawer, type DrawerPanels, drawerTitle, type OpenDrawer } from './Drawer';
 
 const PANELS: DrawerPanels = {
   service: ({ target }) => <p>service body {target.name}</p>,
@@ -59,7 +59,7 @@ const SERVICE: OpenDrawer = { kind: 'service', name: 'haro' };
 const BUILD: OpenDrawer = { kind: 'build', id: 'b-42' };
 const TASK: OpenDrawer = { kind: 'task', id: 42 };
 
-describe('Drawer', () => {
+describe('ConsoleDrawer', () => {
   beforeEach(() => {
     useConsoleStore.setState(useConsoleStore.getInitialState(), true);
   });
@@ -72,7 +72,7 @@ describe('Drawer', () => {
     render(
       <StrictMode>
         <Trigger />
-        <Drawer panels={PANELS} />
+        <ConsoleDrawer panels={PANELS} />
       </StrictMode>,
     );
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -82,7 +82,7 @@ describe('Drawer', () => {
     render(
       <StrictMode>
         <Trigger />
-        <Drawer panels={PANELS} />
+        <ConsoleDrawer panels={PANELS} />
       </StrictMode>,
     );
 
@@ -116,7 +116,7 @@ describe('Drawer', () => {
     render(
       <StrictMode>
         <Trigger />
-        <Drawer panels={PANELS} />
+        <ConsoleDrawer panels={PANELS} />
       </StrictMode>,
     );
     expect(screen.getByRole('dialog', { name: 'Build · b-42' })).toBeTruthy();
@@ -127,7 +127,7 @@ describe('Drawer', () => {
     render(
       <StrictMode>
         <Trigger />
-        <Drawer panels={PANELS} />
+        <ConsoleDrawer panels={PANELS} />
       </StrictMode>,
     );
 
@@ -158,7 +158,7 @@ describe('Drawer', () => {
     const { unmount } = render(
       <StrictMode>
         <Trigger />
-        <Drawer panels={PANELS} />
+        <ConsoleDrawer panels={PANELS} />
       </StrictMode>,
     );
     act(() => useConsoleStore.getState().openDrawer(SERVICE));
@@ -176,7 +176,7 @@ describe('Drawer', () => {
     render(
       <StrictMode>
         <Trigger />
-        <Drawer panels={PANELS} />
+        <ConsoleDrawer panels={PANELS} />
       </StrictMode>,
     );
     act(() => useConsoleStore.getState().openDrawer(SERVICE));

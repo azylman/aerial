@@ -5,7 +5,7 @@ import type { SidebarNode } from '../sidebar';
 import { DocView } from './DocView';
 import { MermaidBlock } from './MermaidBlock';
 import { SearchDialog } from './SearchDialog';
-import { Sidebar } from './Sidebar';
+import { DocsSidebar } from './Sidebar';
 
 const mermaidInitMock = vi.fn();
 const mermaidRenderMock = vi.fn();
@@ -173,7 +173,7 @@ describe('MermaidBlock', () => {
   });
 });
 
-describe('Sidebar', () => {
+describe('DocsSidebar', () => {
   const nodes: SidebarNode[] = [
     {
       kind: 'section',
@@ -233,7 +233,7 @@ describe('Sidebar', () => {
     const onMobileOpenChange = vi.fn();
 
     const { rerender } = render(
-      <Sidebar
+      <DocsSidebar
         nodes={nodes}
         activeFilePath="architecture.md"
         mobileOpen={false}
@@ -243,7 +243,7 @@ describe('Sidebar', () => {
       />,
     );
     rerender(
-      <Sidebar
+      <DocsSidebar
         nodes={nodes}
         activeFilePath="architecture.md"
         mobileOpen={true}
@@ -254,7 +254,7 @@ describe('Sidebar', () => {
     );
 
     rerender(
-      <Sidebar
+      <DocsSidebar
         nodes={nodes}
         activeFilePath="README.md"
         mobileOpen={true}
@@ -291,7 +291,7 @@ describe('Sidebar', () => {
       value: 'MacIntel',
     });
     render(
-      <Sidebar
+      <DocsSidebar
         nodes={[]}
         activeFilePath="README.md"
         mobileOpen={false}

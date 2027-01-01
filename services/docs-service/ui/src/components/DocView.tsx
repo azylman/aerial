@@ -49,7 +49,7 @@ export interface DocViewProps {
   readonly onRetry: () => void;
 }
 
-function CodeBlock({
+function HighlightedCodeBlock({
   code,
   lang,
   highlightedHtml,
@@ -108,7 +108,7 @@ function renderEmbed(
       return <MermaidBlock code={embed.code} theme={theme} />;
     case 'code':
       return (
-        <CodeBlock
+        <HighlightedCodeBlock
           code={embed.code}
           lang={embed.lang}
           highlightedHtml={embed.highlightedHtml}
@@ -504,7 +504,7 @@ export function DocView({
                 return <MermaidBlock key={block.id} code={block.code} theme={theme} />;
               }
               return (
-                <CodeBlock
+                <HighlightedCodeBlock
                   key={block.id}
                   code={block.code}
                   lang={block.lang}

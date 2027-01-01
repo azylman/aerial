@@ -57,6 +57,73 @@ export interface SourceCssLintOptions {
 
 const LAYER_BLOCK_RE = /^@layer\s+([a-zA-Z0-9_-]+)\s*$/i;
 const CLASS_SELECTOR_RE = /\.[a-zA-Z_-][a-zA-Z0-9_-]*/;
+const CSS_CLASS_TOKEN_RE = /\.((?:\\.|[a-zA-Z0-9_-])+)/g;
+const TAILWIND_UTILITY_EXACT_CLASSES = new Set([
+  'flex',
+  'inline-flex',
+  'grid',
+  'inline-grid',
+  'block',
+  'inline-block',
+  'inline',
+  'hidden',
+  'contents',
+  'flow-root',
+  'table',
+  'table-row',
+  'table-cell',
+  'relative',
+  'absolute',
+  'fixed',
+  'sticky',
+  'static',
+  'grow',
+  'shrink',
+  'truncate',
+  'sr-only',
+  'not-sr-only',
+  'border',
+  'rounded',
+  'shadow',
+  'uppercase',
+  'lowercase',
+  'capitalize',
+  'italic',
+  'underline',
+  'line-through',
+  'no-underline',
+  'flex-row',
+  'flex-col',
+  'flex-wrap',
+  'flex-nowrap',
+  'flex-1',
+  'flex-auto',
+  'flex-none',
+]);
+const TAILWIND_UTILITY_CLASS_PATTERNS: readonly RegExp[] = [
+  /^(?:gap(?:-[xy])?|p[xytrblse]?|m[xytrblse]?|space-[xy])-(?:\d+(?:\.\d+)?|px|auto)$/,
+  /^(?:items-(?:start|end|center|baseline|stretch)|justify-(?:normal|start|end|center|between|around|evenly|stretch)|self-(?:auto|start|end|center|stretch|baseline)|place-(?:content|items|self)-[a-z]+|shrink-\d+|grow-\d+|basis-(?:\d+(?:\.\d+)?|auto|full|\d+\/\d+)|order-(?:\d+|first|last|none)|col-(?:span-(?:\d+|full)|start-\d+|end-\d+|auto)|row-(?:span-(?:\d+|full)|start-\d+|end-\d+|auto)|grid-(?:cols|rows)-(?:\d+|none|subgrid))$/,
+  /^(?:text-(?:xs|sm|base|lg|xl|[2-9]xl|left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip|ink|ink-muted|ink-subtle|accent|ok|info|warn|danger|media-ink|white|black)|font-(?:sans|mono|serif|thin|extralight|light|normal|medium|semibold|bold|extrabold|black)|leading-(?:none|tight|snug|normal|relaxed|loose|\d+)|tracking-(?:tighter|tight|normal|wide|wider|widest)|whitespace-(?:normal|nowrap|pre|pre-line|pre-wrap|break-spaces))$/,
+  /^(?:(?:min-|max-)?(?:w|h)-(?:\d+(?:\.\d+)?|full|screen|dvh|svh|lvh|auto|fit|min|max|none|px|\d+\/\d+)|size-(?:\d+(?:\.\d+)?|full|auto|px))$/,
+  /^(?:(?:inset(?:-[xy])?|top|right|bottom|left|start|end)-(?:\d+(?:\.\d+)?|auto|full|px|\d+\/\d+)|z-(?:\d+|auto)|overflow(?:-[xy])?-(?:auto|hidden|clip|visible|scroll))$/,
+  /^(?:rounded-(?:none|xs|sm|md|lg|xl|[2-9]xl|full)|shadow-(?:none|2xs|xs|sm|md|lg|xl|2xl|inner)|opacity-\d+|bg-(?:canvas|surface|surface-elevated|surface-muted|accent|ok|info|warn|danger|media-stage|media-scrim|transparent|current|white|black)|border-(?:border|accent|ok|info|warn|danger|transparent|current|[0248]|t|r|b|l|x|y))$/,
+];
+
+function findTailwindUtilityClass(selector: string): string | null {
+  const stripped = stripBrackets(selector);
+  CSS_CLASS_TOKEN_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = CSS_CLASS_TOKEN_RE.exec(stripped)) !== null) {
+    const className = match[1]!.replace(/\\(.)/g, '$1');
+    if (
+      TAILWIND_UTILITY_EXACT_CLASSES.has(className) ||
+      TAILWIND_UTILITY_CLASS_PATTERNS.some((re) => re.test(className))
+    ) {
+      return className;
+    }
+  }
+  return null;
+}
 const RADIAL_GRADIENT_RE = /(^|[^a-z0-9_-])radial-gradient\s*\(/i;
 const SURFACE_HACK_EXEMPT_SELECTOR_RE = /^(?:\.docs-prose(?:$|[ >+~.:[#_-])|\.hljs-[a-zA-Z0-9_-])/;
 const DATA_THEME_ATTR_RE = /^\s*data-theme\s*[~|^$*]?=\s*([\s\S]*)$/i;
@@ -1027,6 +1094,31 @@ export function lintSourceCss(
           } else if (!isSurfaceHackExempt) {
             const firstNonExempt = nonEmptyRaw.find((p) => !isExemptSurfaceHackSelector(p));
             componentSurfaceHackSelector = parent?.componentSurfaceHackSelector ?? firstNonExempt;
+          }
+        }
+
+        if (!parent?.isKeyframes && parent?.layerName !== 'theme' && !isGlanceShimScope) {
+          let offset = 0;
+          for (let i = 0; i < cleanParts.length; i += 1) {
+            const cleanPart = cleanParts[i]!;
+            const rawPart = rawParts[i]!.trim();
+            if (!isGlanceShimSelector(rawPart)) {
+              const twUtil = findTailwindUtilityClass(cleanPart);
+              if (twUtil) {
+                const partLine =
+                  line +
+                  countNewlines(
+                    prelude.slice(0, offset + (cleanPart.length - cleanPart.trimStart().length)),
+                  );
+                out.push({
+                  file,
+                  line: partLine,
+                  rule: 'css-tailwind-utility-override',
+                  message: `redefining Tailwind utility selector ".${twUtil}" in app CSS is forbidden (use Tailwind utilities directly instead of overriding "${rawPart}")`,
+                });
+              }
+            }
+            offset += cleanPart.length + 1;
           }
         }
 

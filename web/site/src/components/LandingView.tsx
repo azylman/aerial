@@ -248,7 +248,7 @@ function InstallPill({
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"
                 data-testid={jumpTestId}
               >
-                <span className="text-xs font-semibold">Setup Guide</span>
+                <Text as="span" size="xs" weight="semibold">Setup Guide</Text>
                 <Icon name="arrow-down" size={13} />
               </Link>
             )}

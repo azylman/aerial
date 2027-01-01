@@ -1,9 +1,8 @@
-import { AppHeader, Badge, type BadgeTone, Button, cn, Heading, Icon, Sidebar, Text, Toggle, ToggleGroup } from '@aerial/ui';
+import { AppHeader, Badge, type BadgeTone, BrandMark, Button, cn, Heading, Icon, Sidebar, Text, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { getAgentPaletteIndex } from '../lib/formatters';
 import { type PermetTone, permetScore } from '../store/selectors';
 import { useConsoleStore } from '../store/store';
-import { BrandMark } from './BrandMark';
 import { TabBar, TABS } from './TabBar';
 import { ThemeToggle } from './ThemeToggle';
 
@@ -161,7 +160,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
           className={cn('flex min-w-0 items-center', collapsed ? 'justify-center' : 'gap-2.5')}
           {...(collapsed ? { title: 'Aerial Console' } : {})}
         >
-          <BrandMark />
+          <BrandMark size="sm" />
           <Text
             as="span"
             size="sm"
@@ -217,7 +216,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }:
       <AppHeader sticky maxWidth="full">
         <div className="flex w-full flex-wrap items-center justify-between gap-2 py-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <BrandMark />
+            <BrandMark size="sm" />
             <Heading level={1} size="sm" className="whitespace-nowrap">
               Aerial Console
             </Heading>
