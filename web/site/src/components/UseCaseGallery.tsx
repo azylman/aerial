@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Badge, Banner, Card, Icon, IconBadge, StatusDot, Tabs, Text, cn } from '@aerial/ui';
+import { Badge, Banner, Card, Heading, Icon, IconBadge, StatusDot, Tabs, Text, cn } from '@aerial/ui';
 
 export interface UseCaseStep {
   text: string;
@@ -347,7 +347,10 @@ function CircleCheckIcon({
   tone?: 'ok' | 'warn';
 }) {
   return (
-    <span className={cn('inline-flex shrink-0', tone === 'warn' ? 'text-warn' : 'text-ok', className)}>
+    <span
+      data-step-tone={tone}
+      className={cn('inline-flex shrink-0', tone === 'warn' ? 'text-warn' : 'text-ok', className)}
+    >
       <Icon name="check-circle" size={16} />
     </span>
   );
@@ -367,10 +370,10 @@ export function UseCaseGallery() {
         <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
           Day-in-the-Life Workflows
         </Text>
-        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
+        <Heading level={2} size="3xl" className="mb-3">
           What Aerial Does in Practice
-        </h2>
-        <Text size="base" tone="muted" className="mb-2 max-w-[760px]">
+        </Heading>
+        <Text size="base" tone="muted" className="mb-2 max-w-3xl">
           Explore how Aerial handles everyday browser, phone, and scheduling errands alongside
           autonomous code delivery, cross-repository releases, and incident triage.
         </Text>
@@ -461,7 +464,6 @@ export function UseCaseGallery() {
                               <Badge
                                 key={opt.id}
                                 tone={opt.selected ? 'accent' : 'neutral'}
-                                className="max-w-full whitespace-normal"
                                 data-testid={`usecase-option-${opt.id}`}
                               >
                                 {opt.selected ? (
@@ -552,7 +554,7 @@ export function UseCaseGallery() {
                     >
                       <div className="flex flex-col gap-1 border-b border-border pb-2.5">
                         <div className="flex items-center gap-2">
-                          <CircleCheckIcon className="size-4 shrink-0 text-ok" />
+                          <CircleCheckIcon />
                           <Text as="span" size="sm" weight="bold">{scenario.cardTitle}</Text>
                         </div>
                         <Text as="div" size="xs" tone="muted" mono>
@@ -560,42 +562,43 @@ export function UseCaseGallery() {
                         </Text>
                       </div>
 
-                      <ul className="m-0 flex list-none flex-col gap-0 p-0">
+                      <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
                         {scenario.steps.map((step, idx) => (
                           <li
                             key={idx}
-                            className="flex flex-col gap-1 py-2 text-sm leading-normal text-ink first:pt-0 last:pb-0 [&+&]:border-t [&+&]:border-border"
+                            className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0"
                             data-testid={`usecase-step-${idx}`}
                           >
                             <div className="flex items-start gap-2">
                               <CircleCheckIcon
-                                className={cn(
-                                  'usecase-step-check mt-0.5 size-4 shrink-0',
-                                  step.tag ? 'check-warn' : 'check-ok',
-                                )}
+                                className="mt-0.5"
                                 tone={step.tag ? 'warn' : 'ok'}
                               />
-                              <span className="min-w-0 flex-1 text-ink">
+                              <Text as="span" size="sm" className="min-w-0 flex-1">
                                 {step.text}
                                 {step.repo ? (
-                                  <Badge tone="neutral" className="ml-2 align-baseline">
-                                    {step.repo}
-                                  </Badge>
+                                  <span className="ml-2 inline-flex align-middle">
+                                    <Badge tone="neutral">{step.repo}</Badge>
+                                  </span>
                                 ) : null}
                                 {step.tag ? (
-                                  <Badge tone="warn" className="ml-2 align-baseline">
-                                    {step.tag}
-                                  </Badge>
+                                  <span className="ml-2 inline-flex align-middle">
+                                    <Badge tone="warn">{step.tag}</Badge>
+                                  </span>
                                 ) : null}
                                 {step.duration ? (
-                                  <span className="whitespace-nowrap italic text-ink-muted"> · {step.duration}</span>
+                                  <Text as="em" size="sm" tone="muted" className="whitespace-nowrap">
+                                    {' '}· {step.duration}
+                                  </Text>
                                 ) : null}
-                              </span>
+                              </Text>
                               {step.prLabel ? (
-                                <Badge tone="neutral" className="ml-auto shrink-0">
-                                  <span>{step.prLabel}</span>
-                                  <Icon name="arrow-up-right" size={11} />
-                                </Badge>
+                                <span className="ml-auto shrink-0">
+                                  <Badge tone="neutral">
+                                    <span>{step.prLabel}</span>
+                                    <Icon name="arrow-up-right" size={11} />
+                                  </Badge>
+                                </span>
                               ) : null}
                             </div>
                           </li>

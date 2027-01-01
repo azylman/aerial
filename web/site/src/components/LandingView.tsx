@@ -119,7 +119,7 @@ function InstallPill({
       <Card
         interactive
         className={cn(
-          'mx-auto mb-8 max-w-[760px] gap-2.5 sm:gap-2',
+          'mx-auto mb-8 max-w-3xl gap-2.5 sm:gap-2',
           className,
         )}
         data-testid={pillTestId}
@@ -182,7 +182,8 @@ function InstallPill({
               weight="bold"
               tone="accent"
               mono
-              className="install-pill-prompt shrink-0 select-none"
+              className="shrink-0 select-none"
+              data-prompt="true"
               aria-hidden="true"
             >
               {activePlatform.prompt}
@@ -190,7 +191,7 @@ function InstallPill({
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
-                  <InlineCode className="install-pill-code min-w-0 flex-1 whitespace-normal break-words text-left">
+                  <InlineCode className="min-w-0 flex-1 whitespace-normal break-words text-left">
                     {activePlatform.shortLabel}
                   </InlineCode>
                 }
@@ -209,7 +210,8 @@ function InstallPill({
               weight="bold"
               tone="accent"
               mono
-              className="install-pill-prompt shrink-0 select-none"
+              className="shrink-0 select-none"
+              data-prompt="true"
               aria-hidden="true"
             >
               {activePlatform.prompt}
@@ -217,7 +219,7 @@ function InstallPill({
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
-                  <InlineCode className="install-pill-code min-w-0 flex-1 truncate whitespace-nowrap text-left">
+                  <InlineCode className="min-w-0 flex-1 truncate whitespace-nowrap text-left">
                     {activePlatform.shortLabel}
                   </InlineCode>
                 }
@@ -243,13 +245,13 @@ function InstallPill({
               <Link
                 variant="subtle"
                 href={jumpHref}
-                className="whitespace-nowrap"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"
                 data-testid={jumpTestId}
               >
-                <span className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold">
-                  <span>Setup Guide</span>
-                  <Icon name="arrow-down" size={13} />
-                </span>
+                <Text as="span" size="xs" weight="semibold" tone="muted">
+                  Setup Guide
+                </Text>
+                <Icon name="arrow-down" size={13} />
               </Link>
             )}
           </div>
@@ -273,22 +275,22 @@ export function LandingView() {
   return (
     <section data-testid="landing-view">
       {/* Hero Section */}
-      <div className="mx-auto max-w-[860px] px-0 pt-5 pb-9 text-center sm:px-4 sm:pt-12 sm:pb-16" id="intro" data-testid="landing-hero">
+      <div className="mx-auto max-w-4xl px-0 pt-5 pb-9 text-center sm:px-4 sm:pt-12 sm:pb-16" id="intro" data-testid="landing-hero">
         <Badge
           tone="accent"
-          className="mb-4.5 flex-wrap justify-center gap-2 sm:mb-6"
+          className="mb-4 flex-wrap justify-center sm:mb-6"
         >
           <span>Apache-2.0 Open Source</span>
           <span>•</span>
           <span>Self-Hosted</span>
         </Badge>
-        <h1 className="mb-5 text-2xl font-extrabold leading-tight tracking-tight text-ink sm:text-3xl md:text-4xl lg:text-5xl">
+        <Heading level={1} size="3xl" className="mb-5">
           A Personal AI Agent for Builders
-        </h1>
-        <p className="mb-8 text-lg sm:text-xl leading-relaxed text-ink-muted">
+        </Heading>
+        <Text size="lg" tone="muted" className="mb-8">
           A self-hosted personal AI agent in Discord (plus voice and phone calls) paired with its own Kubernetes app stack and closed-loop CI/CD software factory on your hardware.
           Powered under the hood by your existing Claude Code, Codex, Antigravity, or Muse subscription to handle everyday errands and build, review, test, and deploy your own services straight onto your cluster.
-        </p>
+        </Text>
 
         {/* Quick-Install Terminal Pill */}
         <InstallPill
@@ -353,7 +355,7 @@ export function LandingView() {
       </div>
 
       {/* 3 Spec-Sheet Pillar Cards */}
-      <div className="mt-8 grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-5" data-testid="pillar-cards">
+      <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3" data-testid="pillar-cards">
         {PILLAR_CARDS.map((pillar) => (
           <Card
             key={pillar.id}
@@ -368,7 +370,7 @@ export function LandingView() {
               <Heading level={2} size="lg">{pillar.title}</Heading>
             </div>
             <Text size="base" tone="muted" className="flex-1">{pillar.description}</Text>
-            <div className="mt-4.5 flex flex-col gap-2">
+            <div className="mt-4 flex flex-col gap-2">
               {pillar.specs.map((spec) => (
                 <Card
                   key={spec.id}
@@ -428,42 +430,42 @@ export function LandingView() {
       </Card>
 
       {/* Filterable Competitor Comparison Matrix */}
-      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="comparison" data-testid="section-comparison">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="comparison" data-testid="section-comparison">
         <ComparisonMatrix />
       </section>
 
       {/* Interactive Use-Case Gallery */}
-      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="use-cases" data-testid="section-use-cases">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="use-cases" data-testid="section-use-cases">
         <UseCaseGallery />
       </section>
 
       {/* Interactive Factory Stepper */}
-      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="software-factory" data-testid="section-factory">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="software-factory" data-testid="section-factory">
         <FactoryStepper />
       </section>
 
       {/* Chaos-Benchmarked Skill Refinement */}
-      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="skill-refinement" data-testid="section-skill-refinement">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="skill-refinement" data-testid="section-skill-refinement">
         <SkillEvalSection />
       </section>
 
       {/* Security & Defense-in-Depth */}
-      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="security" data-testid="section-security">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="security" data-testid="section-security">
         <SecuritySection />
       </section>
 
       {/* Under the Hood · Tech Stack */}
-      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="tech-stack" data-testid="section-tech-stack">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="tech-stack" data-testid="section-tech-stack">
         <TechStackSection />
       </section>
 
       {/* Platform Quickstart */}
-      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="quickstart" data-testid="section-quickstart">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="quickstart" data-testid="section-quickstart">
         <QuickstartSteps selectedPlatform={selectedPlatform} onSelectPlatform={handleSelectPlatform} />
       </section>
 
       {/* Frequently Asked Questions */}
-      <section className="landing-section mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="faq" data-testid="section-faq">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="faq" data-testid="section-faq">
         <FaqSection />
       </section>
 
@@ -473,10 +475,10 @@ export function LandingView() {
         className="mt-14 items-center text-center sm:mt-20"
         data-testid="bottom-cta"
       >
-        <h2 className="text-2xl sm:text-3xl font-extrabold leading-tight text-ink">
+        <Heading level={2} size="2xl">
           Ready to run it on your own cluster?
-        </h2>
-        <Text size="base" tone="muted" className="max-w-[620px]">
+        </Heading>
+        <Text size="base" tone="muted" className="max-w-xl">
           Install locally on macOS, Windows, or Linux, deploy on Google Cloud, or explore the architecture docs first.
         </Text>
 
@@ -485,7 +487,7 @@ export function LandingView() {
           copyBtnTestId="bottom-install-copy-btn"
           selectedPlatform={lastCliPlatform}
           onSelectPlatform={handleSelectPlatform}
-          className="m-0 w-full max-w-[520px]"
+          className="m-0 w-full max-w-lg"
         />
 
         <div className="flex w-full flex-col flex-wrap items-center justify-center gap-4 sm:w-auto sm:flex-row">
