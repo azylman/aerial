@@ -499,7 +499,6 @@ func TestGitHubSkillPublisher_DeleteSkillUsesNullSHAAndAuditBranch(t *testing.T)
 	var treePayload map[string]any
 	var createdRef string
 	var prHead string
-	var brainRegistered bool
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/repos/azylman/aerial-config/pulls", func(w http.ResponseWriter, r *http.Request) {
@@ -539,10 +538,6 @@ func TestGitHubSkillPublisher_DeleteSkillUsesNullSHAAndAuditBranch(t *testing.T)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ref":"` + req.Ref + `"}`))
 	})
-	mux.HandleFunc("/brain/register", func(w http.ResponseWriter, _ *http.Request) {
-		brainRegistered = true
-		w.WriteHeader(http.StatusOK)
-	})
 	mux.HandleFunc("/discord/message", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -555,7 +550,6 @@ func TestGitHubSkillPublisher_DeleteSkillUsesNullSHAAndAuditBranch(t *testing.T)
 		Owner:           "azylman",
 		Repo:            "aerial-config",
 		BaseURL:         ts.URL,
-		PRRegisterURL:   ts.URL + "/brain/register",
 		EriURL:          ts.URL,
 		SystemChannelID: "sys-chan",
 		HTTPClient:      ts.Client(),
@@ -575,7 +569,6 @@ func TestGitHubSkillPublisher_DeleteSkillUsesNullSHAAndAuditBranch(t *testing.T)
 	require.Equal(t, 99, prNum)
 	require.Equal(t, "refs/heads/chore/coven-skill-audit-1700000000", createdRef)
 	require.Equal(t, "chore/coven-skill-audit-1700000000", prHead)
-	require.False(t, brainRegistered, "retirement PR must never register for auto-merge")
 
 	treeList, ok := treePayload["tree"].([]any)
 	require.True(t, ok)

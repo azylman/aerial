@@ -48,7 +48,6 @@ type GitHubSkillPublisherConfig struct {
 	TokenSource     githubauth.TokenSource
 	Owner           string
 	Repo            string
-	PRRegisterURL   string
 	SystemChannelID string
 	BaseURL         string
 	HTTPClient      *http.Client
@@ -61,7 +60,6 @@ type GitHubSkillPublisher struct {
 	tokenSource     githubauth.TokenSource
 	owner           string
 	repo            string
-	prRegisterURL   string
 	systemChannelID string
 	baseURL         string
 	httpClient      *http.Client
@@ -88,7 +86,6 @@ func NewGitHubSkillPublisher(cfg GitHubSkillPublisherConfig) *GitHubSkillPublish
 	if repo == "" {
 		repo = config.DefaultConfigRepoName
 	}
-	prRegisterURL := strings.TrimSpace(cfg.PRRegisterURL)
 	tokenSource := cfg.TokenSource
 	if tokenSource == nil {
 		tokenSource = githubauth.NewStaticTokenSource(cfg.Token)
@@ -97,7 +94,6 @@ func NewGitHubSkillPublisher(cfg GitHubSkillPublisherConfig) *GitHubSkillPublish
 		tokenSource:     tokenSource,
 		owner:           owner,
 		repo:            repo,
-		prRegisterURL:   prRegisterURL,
 		systemChannelID: strings.TrimSpace(cfg.SystemChannelID),
 		baseURL:         baseURL,
 		httpClient:      httpClient,
@@ -336,7 +332,7 @@ func (p *GitHubSkillPublisher) resolveMainCommitAndTree(ctx context.Context) (ma
 	return mainCommitSHA, baseTreeSHA, nil
 }
 
-func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, mainCommitSHA, baseTreeSHA string, changes []SkillFileChange) (branchName, newCommitSHA string, err error) {
+func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, mainCommitSHA, baseTreeSHA string, changes []SkillFileChange) (branchName string, err error) {
 	treeEntries := make([]any, len(changes))
 	for i, c := range changes {
 		if strings.EqualFold(strings.TrimSpace(c.Action), actionDelete) {
@@ -362,15 +358,15 @@ func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, m
 	createTreeEndpoint := fmt.Sprintf("/repos/%s/%s/git/trees", p.owner, p.repo)
 	treeData, err := p.doRequest(ctx, http.MethodPost, createTreeEndpoint, treeReq)
 	if err != nil {
-		return "", "", oops.In(errDomain).Wrapf(err, "github: failed to create tree")
+		return "", oops.In(errDomain).Wrapf(err, "github: failed to create tree")
 	}
 	var treeResp ghCreateTreeResponse
 	if unmarshalErr := json.Unmarshal(treeData, &treeResp); unmarshalErr != nil {
-		return "", "", oops.In(errDomain).Wrapf(unmarshalErr, "github: failed to parse created tree")
+		return "", oops.In(errDomain).Wrapf(unmarshalErr, "github: failed to parse created tree")
 	}
 	newTreeSHA := strings.TrimSpace(treeResp.SHA)
 	if newTreeSHA == "" {
-		return "", "", oops.In(errDomain).Errorf("github: empty SHA for created tree")
+		return "", oops.In(errDomain).Errorf("github: empty SHA for created tree")
 	}
 
 	commitMsg := formatSkillCommitMessage(changes)
@@ -382,15 +378,15 @@ func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, m
 	createCommitEndpoint := fmt.Sprintf("/repos/%s/%s/git/commits", p.owner, p.repo)
 	commitRespData, err := p.doRequest(ctx, http.MethodPost, createCommitEndpoint, commitReq)
 	if err != nil {
-		return "", "", oops.In(errDomain).Wrapf(err, "github: failed to create commit")
+		return "", oops.In(errDomain).Wrapf(err, "github: failed to create commit")
 	}
 	var commitResp ghCreateCommitResponse
 	if err := json.Unmarshal(commitRespData, &commitResp); err != nil {
-		return "", "", oops.In(errDomain).Wrapf(err, "github: failed to parse created commit")
+		return "", oops.In(errDomain).Wrapf(err, "github: failed to parse created commit")
 	}
-	newCommitSHA = strings.TrimSpace(commitResp.SHA)
+	newCommitSHA := strings.TrimSpace(commitResp.SHA)
 	if newCommitSHA == "" {
-		return "", "", oops.In(errDomain).Errorf("github: empty SHA for created commit")
+		return "", oops.In(errDomain).Errorf("github: empty SHA for created commit")
 	}
 
 	ts := p.now().Unix()
@@ -404,9 +400,9 @@ func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, m
 		SHA: newCommitSHA,
 	}
 	if _, err := p.doRequest(ctx, http.MethodPost, createRefEndpoint, refReq); err != nil {
-		return "", "", oops.In(errDomain).Wrapf(err, "github: failed to create ref %s", branchRef)
+		return "", oops.In(errDomain).Wrapf(err, "github: failed to create ref %s", branchRef)
 	}
-	return branchName, newCommitSHA, nil
+	return branchName, nil
 }
 
 // IsPublishingConfigured reports whether the publisher has a non-placeholder owner configured.
@@ -449,7 +445,7 @@ func (p *GitHubSkillPublisher) PublishSkillChanges(ctx context.Context, changes 
 		return 0, err
 	}
 
-	branchName, newCommitSHA, err := p.createSkillCommitAndBranch(ctx, mainCommitSHA, baseTreeSHA, changes)
+	branchName, err := p.createSkillCommitAndBranch(ctx, mainCommitSHA, baseTreeSHA, changes)
 	if err != nil {
 		return 0, err
 	}
@@ -479,20 +475,14 @@ func (p *GitHubSkillPublisher) PublishSkillChanges(ctx context.Context, changes 
 		return 0, oops.In(errDomain).Wrapf(err, "github: failed to parse created pull request")
 	}
 	prNumber := prResp.Number
-	p.finalizePublishedSkillPR(ctx, prNumber, branchName, newCommitSHA, prTitle, changes)
+	p.finalizePublishedSkillPR(ctx, prNumber, changes)
 	return prNumber, nil
 }
 
-func (p *GitHubSkillPublisher) finalizePublishedSkillPR(ctx context.Context, prNumber int, branchName, commitSHA, prTitle string, changes []SkillFileChange) {
+func (p *GitHubSkillPublisher) finalizePublishedSkillPR(ctx context.Context, prNumber int, changes []SkillFileChange) {
 	if changesRequireReview(changes) {
 		if err := p.NotifyShortFriction(ctx, formatManualReviewPRAlert(prNumber, p.owner, p.repo, changes)); err != nil {
 			log.Printf("[coven-github] warning sending manual review PR alert for PR #%d: %v", prNumber, err)
-		}
-		return
-	}
-	if p.systemChannelID != "" && p.prRegisterURL != "" {
-		if err := p.registerPRWithBrain(ctx, prNumber, branchName, commitSHA, prTitle); err != nil {
-			log.Printf("[coven-github] warning registering PR #%d in brain: %v", prNumber, err)
 		}
 	}
 }
@@ -525,20 +515,6 @@ func (p *GitHubSkillPublisher) postJSON(ctx context.Context, targetURL, operatio
 	}
 
 	return nil
-}
-
-func (p *GitHubSkillPublisher) registerPRWithBrain(ctx context.Context, prNum int, branch, headSHA, title string) error {
-	payload := map[string]any{
-		"repo":             p.repo,
-		"pr_number":        prNum,
-		"branch":           branch,
-		"head_sha":         headSHA,
-		"target_id":        p.systemChannelID,
-		"title":            title,
-		"metadata":         "{}",
-		"vanadis_chunk_id": "",
-	}
-	return p.postJSON(ctx, p.prRegisterURL, "brain registration", payload)
 }
 
 // notifyShortFrictionHTTP posts a short-friction alert via Eri's POST /discord/message HTTP endpoint.

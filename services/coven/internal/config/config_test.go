@@ -17,7 +17,6 @@ const covenDarkBaseConfig = `port: '4011'
 database_url: 'postgres://localhost/coven_test'
 eri_url: 'http://eri.aerial'
 eri_llm_url: 'http://eri.aerial/internal/llm'
-pr_register_url: 'http://synapse.aerial/internal/pr/register'
 custom_skills_dir: '/custom/skills'
 config_repo_owner: 'example-owner'
 config_repo_name: 'example-config'
@@ -56,7 +55,6 @@ func covenConfigFields(cfg *Config) map[string]string {
 		"DatabaseURL":             cfg.DatabaseURL,
 		"EriURL":                  cfg.EriURL,
 		"EriLLMURL":               cfg.EriLLMURL,
-		"PRRegisterURL":           cfg.PRRegisterURL,
 		"CustomSkillsDir":         cfg.CustomSkillsDir,
 		"GitHubPAT":               cfg.GitHubPAT,
 		"GitHubAppID":             cfg.GitHubAppID,
@@ -246,10 +244,10 @@ var covenLoadConfigCases = []struct {
 		want:  map[string]string{"Role": "extractor"},
 	},
 	{
-		name:    "all role requires pr_register_url",
+		name:    "all role requires custom_skills_dir",
 		yaml:    covenConfigSwap(covenExtractorConfig, "role: 'extractor'", "role: 'all'", "stack: 'agent-alpha'", "stack: 'aerial'"),
 		dbArg:   covenTestDSN,
-		wantErr: "config: pr_register_url is required in ",
+		wantErr: "config: custom_skills_dir is required in ",
 	},
 	{name: "malformed yaml returns error", yaml: "port: [bad yaml", dbArg: covenTestDSN, wantErr: "config: failed to parse YAML from "},
 	{
@@ -290,11 +288,10 @@ var covenLoadConfigCases = []struct {
 		yaml: covenDarkBaseConfig,
 		env:  map[string]string{"DATABASE_URL": "postgres://localhost/testdb"},
 		want: map[string]string{
-			"Port":          "4011",
-			"DatabaseURL":   "postgres://localhost/testdb",
-			"EriURL":        "http://eri.aerial",
-			"EriLLMURL":     "http://eri.aerial/internal/llm",
-			"PRRegisterURL": "http://synapse.aerial/internal/pr/register",
+			"Port":        "4011",
+			"DatabaseURL": "postgres://localhost/testdb",
+			"EriURL":      "http://eri.aerial",
+			"EriLLMURL":   "http://eri.aerial/internal/llm",
 		},
 	},
 	{
@@ -331,7 +328,6 @@ var covenLoadConfigCases = []struct {
 			"GitHubPAT":       "pat-from-yaml",
 			"ConfigRepoOwner": "example-owner",
 			"ConfigRepoName":  "example-config",
-			"PRRegisterURL":   "http://synapse.aerial/internal/pr/register",
 			"SystemChannelID": "1562837549255495693",
 		},
 	},
@@ -339,19 +335,17 @@ var covenLoadConfigCases = []struct {
 		name: "secret env overrides yaml and non-secret env is ignored",
 		yaml: covenDarkBaseConfig + "github_pat: 'pat-from-yaml'\nsystem_channel_id: '1562837549255495693'\n",
 		env: map[string]string{
-			"CUSTOM_SKILLS_DIR":     "/env/custom-skills",
-			"GITHUB_PAT":            "pat-from-env",
-			"CONFIG_REPO_OWNER":     "env-owner",
-			"CONFIG_REPO_NAME":      "env-repo",
-			"BRAIN_PR_REGISTER_URL": "http://env-brain/pr/reg",
-			"SYSTEM_CHANNEL_ID":     "1562837549255495694",
+			"CUSTOM_SKILLS_DIR": "/env/custom-skills",
+			"GITHUB_PAT":        "pat-from-env",
+			"CONFIG_REPO_OWNER": "env-owner",
+			"CONFIG_REPO_NAME":  "env-repo",
+			"SYSTEM_CHANNEL_ID": "1562837549255495694",
 		},
 		want: map[string]string{
 			"CustomSkillsDir": "/custom/skills",
 			"GitHubPAT":       "pat-from-env",
 			"ConfigRepoOwner": "example-owner",
 			"ConfigRepoName":  "example-config",
-			"PRRegisterURL":   "http://synapse.aerial/internal/pr/register",
 			"SystemChannelID": "1562837549255495693",
 		},
 	},
@@ -373,9 +367,9 @@ var covenLoadConfigCases = []struct {
 		wantErr: "config: eri_llm_url is required in ",
 	},
 	{
-		name:    "missing pr_register_url returns error",
-		yaml:    covenConfigSwap(covenDarkBaseConfig, "pr_register_url: 'http://synapse.aerial/internal/pr/register'", "pr_register_url: ''"),
-		wantErr: "config: pr_register_url is required in ",
+		name: "legacy pr_register_url yaml key is ignored",
+		yaml: covenDarkBaseConfig + "pr_register_url: 'http://synapse.aerial/internal/pr/register'\n",
+		want: map[string]string{"Port": "4011"},
 	},
 	{
 		name:    "missing custom_skills_dir returns error",
