@@ -187,7 +187,7 @@ export function App() {
     <Tooltip.Provider>
     <div className="safe-px-4 safe-py-6 flex min-h-dvh flex-col">
       <TopChrome />
-      <main className="mx-auto flex w-full max-w-[680px] min-w-0 flex-1 flex-col items-center justify-center gap-4 [&>*]:w-full">
+      <main className="mx-auto flex w-full max-w-2xl min-w-0 flex-1 flex-col items-center justify-center gap-4 [&>*]:w-full">
         {banner ? (
           <StatusBanner
             variant={banner.variant}
@@ -221,7 +221,7 @@ export function App() {
           <Suspense fallback={null}>
             <div
               key={activeView === 'hub' ? 'hub' : displayedStep}
-              className="step-enter-forward data-[direction=backward]:step-enter-backward w-full motion-reduce:animate-none"
+              className="step-enter-forward data-[direction=backward]:step-enter-backward w-full motion-reduce:animate-none in-[[data-motion=reduced]]:animate-none data-[motion=reduced]:animate-none"
               data-direction={navigationDirection}
             >
               {activeView === 'hub' ? <Day2HubView /> : renderStep(displayedStep)}

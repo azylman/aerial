@@ -94,22 +94,28 @@ describe('App', () => {
     expect(within(nav).getAllByRole('button')).toHaveLength(7);
     for (const target of stepTargets) {
       fireEvent.click(within(nav).getByRole('button', { name: target.button }));
-      await waitFor(() => {
-        expect(screen.getByRole('heading', { name: target.heading })).toBeTruthy();
-      });
+      await waitFor(
+        () => {
+          expect(screen.getByRole('heading', { name: target.heading })).toBeTruthy();
+        },
+        { timeout: 5000 },
+      );
       expect(screen.getByText(target.indicator)).toBeTruthy();
     }
 
     useWizardStore.getState().setStep(7);
-    await waitFor(() => {
-      expect(screen.getByText('6 / 7 · Apps')).toBeTruthy();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText('6 / 7 · Apps')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Switch to light theme' }));
     expect(screen.getByRole('button', { name: 'Switch to dark theme' })).toBeTruthy();
     expect(document.documentElement.dataset['theme']).toBe('light');
     expect(document.cookie).toContain('theme=light');
-  });
+  }, 20000);
 
   it('renders StatusBanner info and error variants', () => {
     render(

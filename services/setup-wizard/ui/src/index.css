@@ -6,34 +6,16 @@
 @source not "../../../../web/ui/src/**/*.stories.{ts,tsx}";
 
 @layer base {
-  html {
-    color-scheme: dark light;
-    color: var(--ae-ink);
+  html,
+  body {
     font-family: var(--font-sans);
-    font-optical-sizing: auto;
-    line-height: 1.5;
-    -webkit-font-smoothing: antialiased;
+    color: var(--ae-ink);
   }
 
   body {
     min-height: 100dvh;
     background-color: var(--ae-canvas);
-    color: var(--ae-ink);
     overscroll-behavior: contain;
-  }
-
-  a {
-    color: var(--ae-accent);
-    text-decoration: none;
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  code {
-    font-family: var(--font-mono);
-    font-size: 0.86em;
   }
 }
 
