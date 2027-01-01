@@ -21,7 +21,7 @@ const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
 
 const CARD_SHELL_CLASS = 'w-full';
 
-const APPS_HERO_ICON = <Icon name="package" size={30} />;
+const APPS_HERO_ICON = <Icon name="package" size={18} />;
 
 const CHECK_ICON = <Icon name="check" size={12} />;
 
@@ -154,7 +154,7 @@ export default function AddonsPickerStep() {
           <Heading level={1} id="step-addons-picker-heading" className="mb-3">
             Connect Your Apps
           </Heading>
-          <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
+          <Text size="base" tone="muted" className="mx-auto max-w-lg">
             Select any apps you want to set up now — you can change this at any time, or ask{' '}
             {assistantName.trim() || 'Aerial'} to set it up for you when we finish. We&apos;ll walk
             through them one by one.
@@ -202,7 +202,7 @@ export default function AddonsPickerStep() {
                   >
                     <span
                       className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none ${
-                        selected ? 'scale-100 opacity-100' : 'scale-80 opacity-0'
+                        selected ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
                       }`}
                       aria-hidden="true"
                     >
@@ -211,7 +211,7 @@ export default function AddonsPickerStep() {
                       </IconBadge>
                     </span>
                     <span
-                      className="mb-0.5 grid size-[42px] shrink-0 place-items-center bg-transparent text-accent"
+                      className="mb-0.5 grid size-11 shrink-0 place-items-center text-accent"
                       aria-hidden="true"
                     >
                       {icon}
@@ -244,7 +244,7 @@ export default function AddonsPickerStep() {
             >
               <span
                 className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none ${
-                  customSelected ? 'scale-100 opacity-100' : 'scale-80 opacity-0'
+                  customSelected ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
                 }`}
                 aria-hidden="true"
               >
@@ -253,7 +253,7 @@ export default function AddonsPickerStep() {
                 </IconBadge>
               </span>
               <span
-                className="grid size-[42px] shrink-0 place-items-center bg-transparent text-accent"
+                className="grid size-11 shrink-0 place-items-center text-accent"
                 aria-hidden="true"
               >
                 {ADDON_LOGOS['custom']}

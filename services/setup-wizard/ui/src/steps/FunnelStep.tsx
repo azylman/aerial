@@ -48,8 +48,7 @@ const MAX_FQDN_LENGTH = 253;
 
 const CARD_SHELL_CLASS = 'w-full';
 
-const COMPARE_LIST_CLASS =
-  'm-0 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-snug text-ink-muted';
+const COMPARE_LIST_CLASS = 'm-0 flex list-disc flex-col gap-1.5 pl-5';
 
 export function validateTailscaleAuthKey(raw: string): KeyValidation {
   const trimmed = raw.trim();
@@ -77,7 +76,7 @@ export function validateTailscaleAuthKey(raw: string): KeyValidation {
   return { kind: 'valid' };
 }
 
-const FUNNEL_HERO_ICON = <Icon name="link" size={30} />;
+const FUNNEL_HERO_ICON = <Icon name="link" size={18} />;
 
 const CHECK_ICON = <Icon name="check" size={14} />;
 
@@ -194,13 +193,6 @@ export default function FunnelStep() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [refreshStatus, shouldPollInfisical]);
-
-  const inputClassName =
-    keyValidation.kind === 'invalid'
-      ? 'form-input-danger'
-      : keyValidation.kind === 'valid'
-        ? 'form-input-ok'
-        : undefined;
 
   function handleSelectProvider(next: WebhookProvider): void {
     if (next === provider) return;
@@ -391,7 +383,7 @@ export default function FunnelStep() {
           <Heading level={1} id="step-funnel-heading" className="mb-3">
             Public Webhooks
           </Heading>
-          <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
+          <Text size="base" tone="muted" className="mx-auto max-w-lg">
             {isCollapsedSaved
               ? 'Your assistant has a secure public HTTPS address for incoming webhooks without exposing private dashboards.'
               : provider === 'cloudflared'
@@ -411,7 +403,7 @@ export default function FunnelStep() {
               }
             }}
             aria-label="Webhook provider"
-            className="mx-auto flex w-full max-w-[420px] gap-1"
+            className="mx-auto flex w-full max-w-md gap-1"
           >
             <Toggle value="tailscale" className="flex-1">
               Tailscale Funnel
@@ -429,10 +421,26 @@ export default function FunnelStep() {
                 Works without Funnel
               </Heading>
               <ul className={COMPARE_LIST_CLASS}>
-                <li>Discord chat, threads, and scheduled reminders</li>
-                <li>AI conversations and background tasks</li>
-                <li>Automatic configuration and update syncing</li>
-                <li>Private web dashboards on your local network</li>
+                <li>
+                  <Text as="span" tone="muted">
+                    Discord chat, threads, and scheduled reminders
+                  </Text>
+                </li>
+                <li>
+                  <Text as="span" tone="muted">
+                    AI conversations and background tasks
+                  </Text>
+                </li>
+                <li>
+                  <Text as="span" tone="muted">
+                    Automatic configuration and update syncing
+                  </Text>
+                </li>
+                <li>
+                  <Text as="span" tone="muted">
+                    Private web dashboards on your local network
+                  </Text>
+                </li>
               </ul>
             </Card>
             <Card variant="recessed" className="gap-2">
@@ -440,9 +448,21 @@ export default function FunnelStep() {
                 Unlocks with Funnel
               </Heading>
               <ul className={COMPARE_LIST_CLASS}>
-                <li>Instant GitHub PR, CI, and deployment updates</li>
-                <li>Account sign-ins requiring a public callback URL (such as X)</li>
-                <li>Inbound phone calls and SMS text messages</li>
+                <li>
+                  <Text as="span" tone="muted">
+                    Instant GitHub PR, CI, and deployment updates
+                  </Text>
+                </li>
+                <li>
+                  <Text as="span" tone="muted">
+                    Account sign-ins requiring a public callback URL (such as X)
+                  </Text>
+                </li>
+                <li>
+                  <Text as="span" tone="muted">
+                    Inbound phone calls and SMS text messages
+                  </Text>
+                </li>
               </ul>
             </Card>
           </div>
@@ -521,9 +541,8 @@ export default function FunnelStep() {
                   </Banner>
                 ) : !submitState.response.pr?.direct_commit &&
                   Boolean(submitState.response.pr?.html_url ?? submitState.response.pr?.url) ? (
-                  <div className="mt-1.5 flex items-center gap-2 text-sm leading-snug font-medium text-ok" role="status">
-                    <span className="shrink-0">{CHECK_ICON}</span>
-                    <span>
+                  <Banner tone="ok" role="status" icon={CHECK_ICON} className="mt-1.5">
+                    <Text as="span" weight="medium" tone="ok">
                       {submitState.message}{' '}
                       <Link
                         href={submitState.response.pr?.html_url ?? submitState.response.pr?.url}
@@ -533,8 +552,8 @@ export default function FunnelStep() {
                         View config PR
                         <Icon name="arrow-up-right" size={14} />
                       </Link>
-                    </span>
-                  </div>
+                    </Text>
+                  </Banner>
                 ) : null
               ) : null}
 
@@ -623,7 +642,7 @@ export default function FunnelStep() {
               </Field.Root>
 
               <Disclosure summary="Need help creating a Cloudflare Tunnel?">
-                <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-ink-muted">
+                <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5">
                   <li>
                     Open{' '}
                     <Link href="https://one.dash.cloudflare.com/" external>
@@ -631,7 +650,10 @@ export default function FunnelStep() {
                     </Link>{' '}
                     and go to{' '}
                     <strong>
-                      Networks <Icon name="arrow-right" size={12} className="inline align-middle" />{' '}
+                      Networks{' '}
+                      <span className="inline-flex align-middle">
+                        <Icon name="arrow-right" size={12} />
+                      </span>{' '}
                       Tunnels
                     </strong>
                     .
@@ -673,7 +695,6 @@ export default function FunnelStep() {
                   >
                     <PasswordField.Input
                       id="tailscale-authkey"
-                      className={inputClassName}
                       value={authKey}
                       onChange={(e) => {
                         setAuthKey(e.target.value);
@@ -693,13 +714,12 @@ export default function FunnelStep() {
                     {keyValidation.message}
                   </Banner>
                 ) : keyValidation.kind === 'valid' ? (
-                  <div className="mt-1.5 flex items-center gap-2 text-sm leading-snug font-medium text-ok" role="status">
-                    <span className="shrink-0">{CHECK_ICON}</span>
-                    <span>
+                  <Banner tone="ok" role="status" icon={CHECK_ICON} className="mt-1.5">
+                    <Text as="span" weight="medium" tone="ok">
                       Auth key format looks good — click{' '}
                       {isConfigured ? 'Save Auth Key' : 'Enable Tailscale Funnel'} to save.
-                    </span>
-                  </div>
+                    </Text>
+                  </Banner>
                 ) : null}
               </Field.Root>
 
@@ -707,7 +727,7 @@ export default function FunnelStep() {
                 <Text tone="muted" className="mt-2.5">
                   New to Tailscale? A free account works out of the box.
                 </Text>
-                <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-ink-muted">
+                <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5">
                   <li>
                     <strong>Sign in &amp; enable HTTPS:</strong> Open{' '}
                     <Link href="https://login.tailscale.com/admin/dns" external>

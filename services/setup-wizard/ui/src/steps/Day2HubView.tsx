@@ -227,13 +227,11 @@ export function Day2HubView() {
                 </Text>
               </span>
               <span className="inline-flex shrink-0 items-center gap-2.5">
-                <span className={card.configured ? 'inline-flex' : 'inline-flex opacity-35'}>
-                  <StatusDot
-                    tone={card.configured ? 'ok' : 'neutral'}
-                    data-configured={card.configured ? 'true' : 'false'}
-                  />
-                </span>
-                <span className="inline-flex items-center text-ink-muted transition-[transform,color] ease-out group-hover:translate-x-0.5 group-hover:text-accent motion-reduce:transition-none">
+                <StatusDot
+                  tone={card.configured ? 'ok' : 'neutral'}
+                  data-configured={card.configured ? 'true' : 'false'}
+                />
+                <span className="inline-flex items-center text-ink-muted transition-transform ease-out group-hover:translate-x-0.5 group-hover:text-accent motion-reduce:transition-none">
                   {CHEVRON_ICON}
                 </span>
               </span>
