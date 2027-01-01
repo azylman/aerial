@@ -241,7 +241,6 @@ type Config struct {
 	GitHubCredential        string                       `yaml:"github_credential"`
 	ConfigRepoOwner         string                       `yaml:"config_repo_owner"`
 	ConfigRepoName          string                       `yaml:"config_repo_name"`
-	PRRegisterURL           string                       `yaml:"pr_register_url"`
 	SystemChannelID         string                       `yaml:"system_channel_id"`
 	NATSURL                 string                       `yaml:"nats_url"`
 	Stack                   string                       `yaml:"stack"`
@@ -345,7 +344,6 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	role := strings.TrimSpace(ycfg.Role)
 	stack := strings.TrimSpace(ycfg.Stack)
 
-	prRegisterURL := strings.TrimSpace(ycfg.PRRegisterURL)
 	customSkillsDir := strings.TrimSpace(ycfg.CustomSkillsDir)
 	repo, err := configrepo.Load(configrepo.RootConfigPathFromServicePath(cleanPath), os.ReadFile, configrepo.LegacyValues{
 		Owner:                   ycfg.ConfigRepoOwner,
@@ -359,7 +357,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	configRepoOwner := strings.TrimSpace(repo.Owner)
 	configRepoName := strings.TrimSpace(repo.Name)
 
-	if err = validateSkillSynthesisConfig(role, prRegisterURL, customSkillsDir, cleanPath); err != nil {
+	if err = validateSkillSynthesisConfig(role, customSkillsDir, cleanPath); err != nil {
 		return nil, err
 	}
 	ollamaCfg, err := validateOllamaConfig(ycfg.Ollama, cleanPath)
@@ -437,7 +435,6 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		GitHubCredential:        gitHubCredential,
 		ConfigRepoOwner:         configRepoOwner,
 		ConfigRepoName:          configRepoName,
-		PRRegisterURL:           prRegisterURL,
 		SystemChannelID:         systemChannelID,
 		NATSURL:                 natsURL,
 		Stack:                   strings.TrimSpace(stack),
@@ -677,12 +674,9 @@ func normalizeLowerSlice(in []string) []string {
 	return out
 }
 
-func validateSkillSynthesisConfig(role, prRegisterURL, customSkillsDir, cleanPath string) error {
+func validateSkillSynthesisConfig(role, customSkillsDir, cleanPath string) error {
 	if strings.EqualFold(role, "extractor") {
 		return nil
-	}
-	if prRegisterURL == "" {
-		return oops.In(errDomain).Errorf("config: pr_register_url is required in %s", cleanPath)
 	}
 	if customSkillsDir == "" {
 		return oops.In(errDomain).Errorf("config: custom_skills_dir is required in %s", cleanPath)
