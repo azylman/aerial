@@ -219,7 +219,7 @@ export default function EntityGraphView() {
       ) : null}
 
       {phase === 'empty' ? (
-        <div className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm">
+        <div className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm">
           <div className="max-w-md min-w-0 space-y-1">
             <Text as="div" size="sm" weight="bold">
               {allEntities.length === 0 ? 'No entities in memory graph yet' : 'No entities match your filters'}

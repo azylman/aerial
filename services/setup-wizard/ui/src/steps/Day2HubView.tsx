@@ -223,7 +223,7 @@ export function Day2HubView() {
               }
             >
               <span
-                className={`grid size-10 shrink-0 place-items-center rounded-xl border ${TONE_ICON_CLASSES[card.tone]}`}
+                className={`grid size-10 shrink-0 place-items-center rounded-md border ${TONE_ICON_CLASSES[card.tone]}`}
                 data-tone={card.tone}
               >
                 {card.icon}

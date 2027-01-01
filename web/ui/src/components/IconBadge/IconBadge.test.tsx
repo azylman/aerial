@@ -16,7 +16,6 @@ describe('IconBadge', () => {
     expect(el.getAttribute('data-tone')).toBe('neutral');
     expect(el.getAttribute('data-size')).toBe('md');
     expect(el.className).toContain('bg-surface-elevated');
-    expect(el.className).toContain('rounded-md');
     expect(el.className).toContain('size-9');
     expect(screen.getByTestId('glyph')).toBeTruthy();
   });

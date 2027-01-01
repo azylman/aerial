@@ -251,7 +251,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
           <div
             className={cn(
               OVERVIEW_IDLE_CLASS,
-              'flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs',
+              'flex min-w-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs',
             )}
           >
             <Text size="sm" tone="muted">No active or queued builds</Text>
@@ -325,7 +325,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                         <div
                           className={cn(
                             OVERVIEW_EMPTY_CLASS,
-                            'flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs',
+                            'flex min-w-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs',
                           )}
                         >
                           <Text size="sm" tone="muted">No chunks registered</Text>
@@ -419,7 +419,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
           <div
             className={cn(
               OVERVIEW_IDLE_CLASS,
-              'flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs',
+              'flex min-w-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs',
             )}
           >
             <Text size="sm" tone="muted">No upcoming schedules</Text>

@@ -42,7 +42,7 @@ fail_all() {
 # Baseline + valid canonical FOUC <style> and layout-only style checks
 new_repo
 printf '<!doctype html><html><head><meta name="theme-color" content="#181825"><style>:root { color-scheme: dark; background: #181825; }</style></head><body><div id="root"></div></body></html>\n' > "$T/web/site/index.html"
-printf 'export const V = ({ w }: { w: number }) => <div className="bg-surface text-ink rounded-xl rounded-[inherit]" style={{ width: w }} />;\n' > "$T/services/console/ui/src/Valid.tsx"
+printf 'export const V = ({ w }: { w: number }) => <div className="bg-surface text-ink rounded-lg rounded-[inherit]" style={{ width: w }} />;\n' > "$T/services/console/ui/src/Valid.tsx"
 pass "baseline"
 new_repo; echo 'a{}' > "$T/services/console/ui/src/foo.css"; fail_all "extra css" "extra CSS file"
 new_repo; mkdir -p "$T/services/console/ui/.storybook"; echo 'a{}' > "$T/services/console/ui/.storybook/preview.css"; fail_all "storybook css" "extra CSS file under \.storybook/"

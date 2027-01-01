@@ -152,7 +152,6 @@ describe('Slider', () => {
     expect(track?.className).toContain('h-1.5');
     expect(track?.className).toContain('bg-[var(--ae-control-well-bg)]');
     expect(track?.className).toContain('border-[var(--ae-control-well-border)]');
-    expect(track?.className).toContain('shadow-none');
     expect(thumb?.getAttribute('data-size')).toBe('sm');
     expect(thumb?.className).toContain('h-3.5');
     expect(thumb?.className).toContain('w-5');

@@ -254,7 +254,7 @@ function BuildsUnavailable({ error }: { readonly error: string }) {
 
 function NoBuilds() {
   return (
-    <div className="task-idle-card builds-empty-card col-span-full flex min-w-0 flex-row items-center justify-between gap-3.5 rounded-xl border border-dashed border-border px-4 py-3.5 text-left text-sm max-md:flex-col max-md:items-start max-md:gap-2">
+    <div className="task-idle-card builds-empty-card col-span-full flex min-w-0 flex-row items-center justify-between gap-3.5 rounded-lg border border-dashed border-border px-4 py-3.5 text-left text-sm max-md:flex-col max-md:items-start max-md:gap-2">
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <span aria-hidden="true" className="inline-flex shrink-0 items-center text-ink-muted">
           <StatusDot tone="ok" />

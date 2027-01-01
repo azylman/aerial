@@ -141,7 +141,7 @@ function TaskCards({
     );
   } else if (tasks.length === 0) {
     body = (
-      <div className="docket-empty flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs">
+      <div className="docket-empty flex min-w-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs">
         <Text size="xs" tone="muted">
           {searching ? 'No matching tasks' : 'No tasks'}
         </Text>
