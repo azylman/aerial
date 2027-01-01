@@ -12,10 +12,10 @@ describe('RichInlineText', () => {
       <RichInlineText text="Run `verify.sh` for **strict** checks via [Docs](#/docs/getting-started) or [Anchor](#top) or [Site](https://example.com) and [HTTP](http://example.com)." />
     );
 
-    expect(container.querySelector('code.handbook-inline-code')?.textContent).toBe('verify.sh');
+    expect(container.querySelector('code[data-slot="inline-code"]')?.textContent).toBe('verify.sh');
     expect(container.querySelector('strong')?.textContent).toBe('strict');
 
-    const links = Array.from(container.querySelectorAll('a.handbook-inline-link'));
+    const links = Array.from(container.querySelectorAll('a[data-slot="link"]'));
     expect(links).toHaveLength(4);
     expect(links[0]!.getAttribute('href')).toBe('#/docs/getting-started');
     expect(links[0]!.getAttribute('target')).toBeNull();
@@ -42,10 +42,10 @@ describe('RichInlineText', () => {
       <RichInlineText text="Read-Only Mount: keeps `config.yaml` immutable." boldLeadIn />
     );
 
-    expect(container.querySelector('strong.handbook-lead-label')?.textContent).toBe(
+    expect(container.querySelector('strong[data-slot="text"]')?.textContent).toBe(
       'Read-Only Mount:'
     );
-    expect(container.querySelector('code.handbook-inline-code')?.textContent).toBe('config.yaml');
+    expect(container.querySelector('code[data-slot="inline-code"]')?.textContent).toBe('config.yaml');
   });
 
   it('skips boldLeadIn when prefix is too long, missing, or contains backticks or URLs', () => {
@@ -59,7 +59,7 @@ describe('RichInlineText', () => {
 
     for (const text of cases) {
       const { container, unmount } = render(<RichInlineText text={text} boldLeadIn />);
-      expect(container.querySelector('strong.handbook-lead-label')).toBeNull();
+      expect(container.querySelector('strong[data-slot="text"]')).toBeNull();
       unmount();
     }
   });

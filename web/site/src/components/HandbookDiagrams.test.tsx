@@ -61,7 +61,7 @@ describe('HandbookDiagramView', () => {
       expect(captionEl?.textContent).toContain(id);
       expect(figure.getAttribute('role')).toBe('figure');
       expect(figure.getAttribute('aria-labelledby')).toBe(captionEl?.id);
-      expect(figure.querySelector('code.handbook-inline-code')?.textContent).toBe(id);
+      expect(figure.querySelector('code[data-slot="inline-code"]')?.textContent).toBe(id);
 
       unmount();
     }
