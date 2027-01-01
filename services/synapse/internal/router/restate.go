@@ -33,10 +33,9 @@ import (
 // deterministic Idempotency-Key derived from the inbound event identity).
 // Events with a PR number go to PRObject; SHA-only events go to the
 // RepoObject SHA handlers, which resolve the PR from their own durable
-// index and forward. The only request-response calls are PR register
-// (aerial-pr.sh needs the target_id back), readiness retry (409/202), and
-// the read models the deploy watcher and build-metadata consumer need
-// (deploy view, rollout index, build lifecycle, SHA lookup).
+// index and forward. The only request-response calls are the read models
+// the deploy watcher and build-metadata consumer need (deploy view, rollout
+// index, build lifecycle, SHA lookup).
 //
 // Failure handling: a send failure returns an error so nothing is silently
 // lost. JetStream jobs retry on the restate backoff, watcher ticks retry on

@@ -6,8 +6,7 @@
 // (POST .../<handler>/send) carrying a deterministic Idempotency-Key, so
 // synapse never waits behind a handler holding the exclusive object lock
 // while it runs effects. Request-response invocations remain only for the
-// sync APIs: Register, RetryReadiness and the read-only queries
-// (GetDeployView, ResolvePRBySHA).
+// read-only queries (GetDeployView, ResolvePRBySHA).
 //
 // Unmanaged-PR guard: this package has no BuildRouter send path and
 // performs no build-ID resolution. Every event, owned or unmanaged,
@@ -455,46 +454,6 @@ func queryPR[T any](ctx context.Context, c *Client, repo string, prNumber int, h
 		return zero, oops.In(errDomain).Errorf("%w: pr_number is required", ErrInvalidEvent)
 	}
 	return callObject[struct{}, T](ctx, c, c.prService, prwire.PRObjectKey(repo, prNumber), handler, struct{}{})
-}
-
-// Register invokes PRObject.Register (request-response, exclusive) and
-// returns the resolved target ID. Owner mismatches (409) and invalid
-// requests (400) come back as terminal ingress.Error values.
-func (c *Client) Register(ctx context.Context, req prwire.RegisterRequest) (prwire.RegisterResponse, error) {
-	if c.ingress == nil {
-		return prwire.RegisterResponse{}, oops.In(errDomain).New("restate is not configured")
-	}
-	repo, err := c.qualifyRepo(req.Repo)
-	if err != nil {
-		return prwire.RegisterResponse{}, err
-	}
-	req.Repo = repo
-	if req.PRNumber <= 0 {
-		return prwire.RegisterResponse{}, oops.In(errDomain).Errorf("%w: pr_number is required", ErrInvalidEvent)
-	}
-	return callObject[prwire.RegisterRequest, prwire.RegisterResponse](
-		ctx, c, c.prService, prwire.PRObjectKey(req.Repo, req.PRNumber), prwire.PRHandlerRegister, req,
-	)
-}
-
-// RetryReadiness invokes PRObject.RetryReadiness (request-response,
-// exclusive) and returns the 409/202 readiness decision. A missing merge
-// SHA comes back as a terminal 400 ingress.Error, a fenced caller not
-// authorized for the stored owner as a terminal 409.
-func (c *Client) RetryReadiness(ctx context.Context, repo string, prNumber int, req prwire.RetryReadinessRequest) (prwire.RetryReadinessResponse, error) {
-	if c.ingress == nil {
-		return prwire.RetryReadinessResponse{}, oops.In(errDomain).New("restate is not configured")
-	}
-	repo, err := c.qualifyRepo(repo)
-	if err != nil {
-		return prwire.RetryReadinessResponse{}, err
-	}
-	if prNumber <= 0 {
-		return prwire.RetryReadinessResponse{}, oops.In(errDomain).Errorf("%w: pr_number is required", ErrInvalidEvent)
-	}
-	return callObject[prwire.RetryReadinessRequest, prwire.RetryReadinessResponse](
-		ctx, c, c.prService, prwire.PRObjectKey(repo, prNumber), prwire.PRHandlerRetryReadiness, req,
-	)
 }
 
 func (c *Client) sendService(ctx context.Context, service, handler string, payload any) error {

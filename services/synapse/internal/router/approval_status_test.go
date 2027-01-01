@@ -749,3 +749,81 @@ func TestPostGitHubApprovalCheck_RetryableErrorsDoNotFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveLegacyPendingCommitStatus_Errors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		code    int
+		wantErr bool
+	}{
+		{name: "retryable 500 returns error", code: http.StatusInternalServerError, wantErr: true},
+		{name: "non-retryable 404 logs and returns nil", code: http.StatusNotFound, wantErr: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.code)
+			}))
+			t.Cleanup(srv.Close)
+
+			s := NewRouterServer(fixedConfig(Config{GitHubOwner: "acme", GitHubAPIURL: srv.URL}), nil)
+			err := s.resolveLegacyPendingCommitStatus(t.Context(), "acme/aerial", "abc123", prwire.MaintainerApprovalCheckName, "ok")
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestPostGitHubCommitStatus_Errors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		repo    string
+		sha     string
+		code    int
+		wantErr bool
+	}{
+		{name: "missing sha returns error", repo: "acme/aerial", sha: "", wantErr: true},
+		{name: "retryable 500 returns error", repo: "acme/aerial", sha: "abc123", code: http.StatusInternalServerError, wantErr: true},
+		{name: "non-retryable 422 returns false without error", repo: "acme/aerial", sha: "abc123", code: http.StatusUnprocessableEntity, wantErr: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.code)
+			}))
+			t.Cleanup(srv.Close)
+
+			s := NewRouterServer(fixedConfig(Config{GitHubOwner: "acme", GitHubAPIURL: srv.URL}), nil)
+			ok, err := s.postGitHubCommitStatus(t.Context(), tc.repo, tc.sha, commitStatusSuccess, prwire.MaintainerApprovalCheckName, "ok")
+			assert.False(t, ok)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+
+	t.Run("transport failure returns error", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		url := srv.URL
+		srv.Close()
+
+		s := NewRouterServer(fixedConfig(Config{GitHubOwner: "acme", GitHubAPIURL: url}), nil)
+		ok, err := s.postGitHubCommitStatus(t.Context(), "acme/aerial", "abc123", commitStatusSuccess, prwire.MaintainerApprovalCheckName, "ok")
+		assert.False(t, ok)
+		require.Error(t, err)
+	})
+}

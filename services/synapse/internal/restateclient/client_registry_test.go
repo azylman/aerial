@@ -1,8 +1,7 @@
 package restateclient
 
-// Register and GetBuildLifecycle tests: request-response PRObject calls the
-// register handler and the buildmeta consumer use. They carry no
-// Idempotency-Key, surface ingress status codes, and decode the verdict.
+// Read-only query and SHA-event tests for Restate object calls. They cover
+// request-response queries (no Idempotency-Key), status codes, and decoding.
 
 import (
 	"encoding/json"
@@ -91,78 +90,6 @@ func assertRegistryCall(t *testing.T, reg *registryFixture, wantCalls int, wantP
 		require.Equal(t, wantPath, calls[0].path, "call")
 		require.Empty(t, calls[0].idKey, "call")
 		require.Contains(t, calls[0].body, wantBodySub, "call")
-	}
-}
-
-func TestClientRegister(t *testing.T) {
-	t.Parallel()
-	const okBody = `{"target_id":"123456789012345678","agent":"aerial","status":"open"}`
-	tests := []struct {
-		name         string
-		unconfigured bool
-		req          prwire.RegisterRequest
-		status       int
-		body         string
-		wantErrSub   string
-		wantTerminal bool
-		wantCalls    int
-		wantPath     string
-		wantBodySub  string
-		want         prwire.RegisterResponse
-	}{
-		{name: "register round-trips", req: prwire.RegisterRequest{Repo: "aerial", PRNumber: 7, Branch: "feat", HeadSHA: "h1", TargetID: "headless:x", FallbackTargetID: "123456789012345678", EnforceOwner: true, ExpectedOwner: "aerial"}, status: 200, body: okBody, wantCalls: 1, wantPath: "/PRObject/acme%2Faerial%237/Register", wantBodySub: `"expected_owner":"aerial"`, want: prwire.RegisterResponse{TargetID: "123456789012345678", Agent: "aerial", Status: "open"}},
-		{name: "owner mismatch is terminal", req: prwire.RegisterRequest{Repo: "aerial", PRNumber: 7}, status: 409, body: `{"message":"owner"}`, wantErrSub: "409", wantTerminal: true, wantCalls: 1, wantPath: "/PRObject/acme%2Faerial%237/Register"},
-		{name: "undecodable body surfaces", req: prwire.RegisterRequest{Repo: "aerial", PRNumber: 7}, status: 200, body: "nope{", wantErrSub: "unmarshal response data", wantCalls: 1, wantPath: "/PRObject/acme%2Faerial%237/Register"},
-		{name: "missing pr rejected without request", req: prwire.RegisterRequest{Repo: "aerial"}, status: 200, body: okBody, wantErrSub: "required", wantTerminal: true},
-		{name: "unconfigured fails closed", unconfigured: true, req: prwire.RegisterRequest{Repo: "aerial", PRNumber: 7}, wantErrSub: "not configured"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			reg := startRegistry(t, tc.unconfigured, tc.status, tc.body)
-			got, err := NewClient(reg.url, testOwner, "", "", nil).Register(t.Context(), tc.req)
-			assertErrSub(t, "Register", err, tc.wantErrSub)
-			if tc.wantErrSub != "" {
-				require.Equal(t, tc.wantTerminal, IsTerminal(err), "IsTerminal")
-			}
-			require.Equal(t, tc.want, got, "Register()")
-			assertRegistryCall(t, reg, tc.wantCalls, tc.wantPath, tc.wantBodySub)
-		})
-	}
-}
-
-func TestClientRetryReadiness(t *testing.T) {
-	t.Parallel()
-	const wantBody = `{"merge_sha":"m1","enforce_owner":true,"expected_owner":"aerial"}`
-	req := prwire.RetryReadinessRequest{MergeSHA: "m1", EnforceOwner: true, ExpectedOwner: "aerial"}
-	tests := []struct {
-		name         string
-		unconfigured bool
-		repo         string
-		pr           int
-		status       int
-		body         string
-		wantErrSub   string
-		wantCalls    int
-		wantStatus   int
-		wantRequests int
-	}{
-		{name: "accepted decision round-trips", repo: "aerial", pr: 7, status: 200, body: `{"status":202,"kustomization_requests":{"core":{"namespace":"flux-system","requested_at":"t1"}},"effect_key":"k"}`, wantCalls: 1, wantStatus: 202, wantRequests: 1},
-		{name: "conflict decision round-trips", repo: "aerial", pr: 7, status: 200, body: `{"status":409}`, wantCalls: 1, wantStatus: 409},
-		{name: "owner fence surfaces as a terminal error", repo: "aerial", pr: 7, status: 409, body: `{"message":"owner"}`, wantErrSub: "409", wantCalls: 1},
-		{name: "zero pr rejected without request", repo: "aerial", wantErrSub: "required"},
-		{name: "unconfigured fails closed", unconfigured: true, repo: "aerial", pr: 7, wantErrSub: "not configured"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			reg := startRegistry(t, tc.unconfigured, tc.status, tc.body)
-			got, err := NewClient(reg.url, testOwner, "", "", nil).RetryReadiness(t.Context(), tc.repo, tc.pr, req)
-			assertErrSub(t, "RetryReadiness", err, tc.wantErrSub)
-			require.Equal(t, tc.wantStatus, got.Status, "RetryReadiness()")
-			require.Len(t, got.Requests, tc.wantRequests, "RetryReadiness()")
-			assertRegistryCall(t, reg, tc.wantCalls, "/PRObject/acme%2Faerial%237/RetryReadiness", wantBody)
-		})
 	}
 }
 

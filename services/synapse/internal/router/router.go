@@ -23,7 +23,6 @@ import (
 	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/gitsyncwatch"
 	"github.com/azylman/aerial/pkg/httpkit"
-	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -57,7 +56,6 @@ type (
 	DirectMessageRequest         = model.DirectMessageRequest
 	PRBuildLifecycle             = model.PRBuildLifecycle
 	DeployingPR                  = model.DeployingPR
-	PRRegisterRequest            = model.PRRegisterRequest
 	FluxAlertEvent               = model.FluxAlertEvent
 	FluxInvolvedObject           = model.FluxInvolvedObject
 	EventWebhookRequest          = alerts.EventWebhookRequest
@@ -88,7 +86,6 @@ const (
 	fieldError               = "error"
 	fieldEvent               = "event"
 	fieldJobName             = "job_name"
-	fieldPRNumber            = "pr_number"
 	errMsgInvalidJSONPayload = "invalid json payload"
 	jobGitSync               = "git-sync"
 	jobGitMerge              = "git-merge"
@@ -137,8 +134,6 @@ type RouterServer struct {
 	alertTracker             alerts.Tracker
 	trustedBotLogins         []string
 	trustedBotLoginFn        func(context.Context) string
-	authMu                   sync.Mutex
-	authenticator            *k8sauth.Authenticator
 }
 
 func (s *RouterServer) hasCollaboratorCIAlertsForRepo(repo string) bool {
@@ -180,11 +175,6 @@ func NewRouterServer(cfgSrc ConfigSource, client *http.Client, opts ...RouterOpt
 		trustedBotLogins:  append([]string(nil), o.trustedBotLogins...),
 		trustedBotLoginFn: o.trustedBotLoginFn,
 	}
-	if cfgSrc != nil {
-		if cfg := cfgSrc.Current(); cfg != nil && cfg.K8sAuthEnabled {
-			srv.authenticator = k8sauth.NewAuthenticator(cfg.K8sAuthConfig)
-		}
-	}
 	return srv
 }
 
@@ -193,52 +183,6 @@ func (s *RouterServer) EventBus() pubsub.Bus                              { retu
 func (s *RouterServer) SetDispatcher(d OutboundDispatcher)                { s.dispatcher = d }
 func (s *RouterServer) SetGatewayLatencyFn(fn func() time.Duration)       { s.gatewayLatencyFn = fn }
 func (s *RouterServer) SetChannelResolver(fn discord.ChannelResolverFunc) { s.channelResolver = fn }
-
-func (s *RouterServer) k8sAuthEnabled() bool {
-	s.authMu.Lock()
-	auth := s.authenticator
-	s.authMu.Unlock()
-	if auth != nil && auth.Enabled() {
-		return true
-	}
-	if s.cfgSrc != nil {
-		if cfg := s.cfgSrc.Current(); cfg != nil && cfg.K8sAuthEnabled {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *RouterServer) getAuthenticator() *k8sauth.Authenticator {
-	s.authMu.Lock()
-	defer s.authMu.Unlock()
-	if s.authenticator != nil {
-		return s.authenticator
-	}
-	if s.cfgSrc != nil {
-		if cfg := s.cfgSrc.Current(); cfg != nil && cfg.K8sAuthEnabled {
-			s.authenticator = k8sauth.NewAuthenticator(cfg.K8sAuthConfig)
-			return s.authenticator
-		}
-	}
-	return nil
-}
-
-func (s *RouterServer) isKnownBot(botID string) bool {
-	if s.cfgSrc == nil || botID == "" {
-		return false
-	}
-	cfg := s.cfgSrc.Current()
-	if cfg == nil {
-		return false
-	}
-	for b := range cfg.Bots {
-		if strings.EqualFold(b, botID) {
-			return true
-		}
-	}
-	return false
-}
 
 // Config returns the current configuration snapshot, implementing discord.IngressServer.
 func (s *RouterServer) Config() *config.Config {
@@ -307,8 +251,6 @@ func (s *RouterServer) Routes() http.Handler {
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("GET /health", s.handleHealthz)
 	mux.HandleFunc("GET /metrics", s.handleMetrics)
-	mux.Handle("POST /internal/pr/register", tracedIngress(s.handlePRRegister))
-	mux.Handle("POST /internal/pr/retry-readiness", tracedIngress(s.handleRetryPRReadiness))
 	mux.Handle("POST /api/webhooks/github", tracedIngress(s.handleGitHubWebhook))
 	mux.Handle("POST /webhooks/github", tracedIngress(s.handleGitHubWebhook))
 	mux.Handle("POST /webhooks/flux", tracedIngress(s.handleFluxWebhook))
@@ -351,28 +293,6 @@ func (s *RouterServer) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	promhttp.Handler().ServeHTTP(w, r)
-}
-
-// readPRRegisterRequest decodes one register body and trims every field,
-// returning the raw target alongside its normalized form.
-func readPRRegisterRequest(w http.ResponseWriter, r *http.Request) (PRRegisterRequest, string, bool) {
-	var req PRRegisterRequest
-	if !readWebhookJSON(w, r, 1<<20, &req) {
-		return req, "", false
-	}
-	req.Repo = strings.TrimSpace(req.Repo)
-	req.Branch = strings.TrimSpace(req.Branch)
-	req.HeadSHA = strings.TrimSpace(req.HeadSHA)
-	rawTargetID := strings.TrimSpace(req.TargetID)
-	req.TargetID = model.NormalizeDiscordTargetID(rawTargetID)
-	req.Title = strings.TrimSpace(req.Title)
-	req.BotID = strings.TrimSpace(req.BotID)
-	req.Agent = strings.TrimSpace(req.Agent)
-	return req, rawTargetID, true
-}
-
-func (s *RouterServer) handlePRRegister(w http.ResponseWriter, r *http.Request) {
-	s.handlePRRegisterRestate(w, r)
 }
 
 func (*RouterServer) handleHealthz(w http.ResponseWriter, r *http.Request) {
