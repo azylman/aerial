@@ -1,4 +1,4 @@
-import { Accordion, Text } from '@aerial/ui';
+import { Accordion, Heading, Text } from '@aerial/ui';
 
 export interface FaqItem {
   id: string;
@@ -58,10 +58,10 @@ export function FaqSection() {
         <Text as="span" size="sm" tone="accent" weight="bold" uppercase className="mb-2 block">
           Technical FAQ
         </Text>
-        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
+        <Heading level={2} size="3xl" className="mb-3">
           Frequently Asked Questions
-        </h2>
-        <Text size="base" tone="muted" className="mb-8 max-w-[760px]">
+        </Heading>
+        <Text size="base" tone="muted" className="mb-8 max-w-3xl">
           Answers to common technical questions about architecture, self-hosting, and autonomous safety.
         </Text>
       </div>
@@ -86,11 +86,9 @@ export function FaqSection() {
               id={`faq-answer-${item.id}`}
               data-testid={`faq-answer-${item.id}`}
             >
-              <div className="px-0.5 pt-3.5 pb-1.5 sm:px-2 sm:pb-2.5">
-                <Text size="base" tone="muted">
-                  {item.answer}
-                </Text>
-              </div>
+              <Text size="base" tone="muted">
+                {item.answer}
+              </Text>
             </Accordion.Panel>
           </Accordion.Item>
         ))}
