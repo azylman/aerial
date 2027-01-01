@@ -25,8 +25,9 @@ const (
 )
 
 const (
-	maxResponseBodyBytes  int64 = 1 << 20  // 1 MiB
-	maxGlanceHTMLBytes          = 64 << 10 // 64 KiB
+	maxResponseBodyBytes  int64 = 1 << 20   // 1 MiB
+	maxGlanceRawHTMLBytes       = 256 << 10 // 256 KiB
+	maxGlanceHTMLBytes          = 64 << 10  // 64 KiB
 	maxSubrequests              = 5
 	maxRedirects                = 5
 	defaultRequestTimeout       = 4 * time.Second

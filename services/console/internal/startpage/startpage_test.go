@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -306,9 +308,44 @@ func TestSanitizeGlanceHTML(t *testing.T) {
 			want:  `<a>x</a>`,
 		},
 		{
-			name:    "rejects input exceeding 64 KiB",
+			name:  "drops data-popover-html subtrees case-insensitively",
+			input: `<div>keep<div data-popover-html><p>secret hover</p><span>nested</span></div><div DATA-POPOVER-HTML="1"><p>also dropped</p></div></div>`,
+			want:  `<div>keep</div>`,
+		},
+		{
+			name:  "allows details and summary elements",
+			input: `<details class="glance-collapse"><summary class="color-subdue size-h6">More</summary><p>body</p></details>`,
+			want:  `<details class="glance-collapse"><summary class="color-subdue size-h6">More</summary><p>body</p></details>`,
+		},
+		{
+			name:  "collapses ul with data-collapse-after when li count exceeds limit",
+			input: `<ul class="list" data-collapse-after="2"><li>one</li><li>two</li><li>three</li><li>four</li><li>five</li></ul>`,
+			want:  `<ul class="list"><li>one</li><li>two</li></ul><details class="glance-collapse"><summary class="color-subdue size-h6">Show 3 more</summary><ul class="list"><li>three</li><li>four</li><li>five</li></ul></details>`,
+		},
+		{
+			name:  "collapses ol with data-collapse-after when li count exceeds limit",
+			input: `<ol class="list" DATA-COLLAPSE-AFTER="1"><li>first</li><li>second</li></ol>`,
+			want:  `<ol class="list"><li>first</li></ol><details class="glance-collapse"><summary class="color-subdue size-h6">Show 1 more</summary><ol class="list"><li>second</li></ol></details>`,
+		},
+		{
+			name:  "keeps list intact when within data-collapse-after or invalid value",
+			input: `<ul data-collapse-after="3"><li>a</li><li>b</li></ul><ul data-collapse-after="0"><li>c</li><li>d</li></ul><ul data-collapse-after="abc"><li>e</li></ul>`,
+			want:  `<ul><li>a</li><li>b</li></ul><ul><li>c</li><li>d</li></ul><ul><li>e</li></ul>`,
+		},
+		{
+			name:  "allows raw HTML over 64 KiB when dropped popovers bring sanitized output under 64 KiB",
+			input: `<div>ok` + strings.Repeat(`<div data-popover-html>`+strings.Repeat("p", 1000)+`</div>`, 80) + `</div>`,
+			want:  `<div>ok</div>`,
+		},
+		{
+			name:    "rejects sanitized output exceeding 64 KiB",
 			input:   strings.Repeat("a", maxGlanceHTMLBytes+1),
-			wantErr: "exceeds 65536 byte limit",
+			wantErr: "sanitized HTML exceeds 65536 byte limit",
+		},
+		{
+			name:    "rejects raw input exceeding 256 KiB",
+			input:   strings.Repeat("a", maxGlanceRawHTMLBytes+1),
+			wantErr: "rendered HTML exceeds 262144 byte limit",
 		},
 	}
 	for _, tc := range tests {
@@ -680,12 +717,159 @@ func TestGlanceCustomAPI_ExecutionAndLimits(t *testing.T) {
 	}, "", nil, func() time.Time { return fixedNow })
 	require.ErrorContains(t, err, "name cannot be empty")
 
-	// Output > 64 KiB must fail.
+	// Output > 64 KiB sanitized must fail.
 	_, err = executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
 		Type:     WidgetTypeGlanceCustomAPI,
 		Template: strings.Repeat("x", maxGlanceHTMLBytes+10),
 	}, "", nil, func() time.Time { return fixedNow })
 	require.ErrorContains(t, err, "exceeds 65536 byte limit")
+
+	// Raw output > 256 KiB must fail.
+	_, err = executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
+		Type:     WidgetTypeGlanceCustomAPI,
+		Template: strings.Repeat("x", maxGlanceRawHTMLBytes+10),
+	}, "", nil, func() time.Time { return fixedNow })
+	require.ErrorContains(t, err, "exceeds 262144 byte limit")
+}
+
+func TestGlanceCustomAPI_CommunityWidgets(t *testing.T) {
+	t.Parallel()
+	fixedNow := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+
+	// End-to-end upstream community widget templates: Gatus, GitHub Status (Advanced), and NASA APOD (Variant 2).
+	gatusItems := make([]string, 0, 54)
+	for i := range 54 {
+		success := i != 0
+		gatusItems = append(gatusItems, fmt.Sprintf(`{"name":"svc-%d","results":[{"success":%t,"conditionResults":[{"success":%t,"condition":"[STATUS] == 200 (secret-cond-%d)"}]}]}`, i, success, success, i))
+	}
+	gatusPayload := "[" + strings.Join(gatusItems, ",") + "]"
+
+	communitySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/gatus":
+			_, _ = w.Write([]byte(gatusPayload))
+		case "/github":
+			_, _ = w.Write([]byte(`{"status":{"indicator":"none","description":"All Systems Operational"},"page":{"updated_at":"2026-12-27T11:55:00Z"},"components":[{"name":"Git Operations","description":"Performance of git clones","status":"operational"},{"name":"Actions","description":"Workflows","status":"degraded_performance"},{"name":"Hidden","description":"","status":"operational"}]}`))
+		case "/apod":
+			_, _ = w.Write([]byte(`[{"media_type":"image","title":"Carina Nebula","permalink":"https://science.nasa.gov/apod/carina","hdurl":"https://science.nasa.gov/images/carina.jpg"}]`))
+		case "/apod-video":
+			_, _ = w.Write([]byte(`[{"media_type":"video","title":"Eclipse Video","permalink":"https://science.nasa.gov/apod/eclipse","hdurl":"https://science.nasa.gov/video/eclipse.mp4"}]`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(communitySrv.Close)
+	client := communitySrv.Client()
+	t.Cleanup(client.CloseIdleConnections)
+
+	gatusTmpl := `{{ $up := 0 }}{{ $down := 0 }}{{ $totalChecks := 0 }}{{ $successfulChecks := 0 }}
+{{ range .JSON.Array "" }}{{ $results := .Array "results" }}{{ $totalChecks = add $totalChecks (len $results) }}
+  {{ range $results }}{{ if .Bool "success" }}{{ $successfulChecks = add $successfulChecks 1 }}{{ end }}{{ end }}
+  {{ if gt (len $results) 0 }}{{ $latestResult := index $results (sub (len $results) 1) }}
+    {{ if $latestResult.Bool "success" }}{{ $up = add $up 1 }}{{ else }}{{ $down = add $down 1 }}{{ end }}
+  {{ end }}
+{{ end }}
+{{ $uptime := 0 }}{{ if gt $totalChecks 0 }}{{ $uptime = div (mul $successfulChecks 1000) $totalChecks }}{{ end }}
+{{ define "popover" }}<div data-popover-html><div style="margin: 5px;"><p class="margin-top-12">{{ range .Array "conditionResults" }}{{ if (.Bool "success") }}<p class="color-positive">{{ .String "condition" }}</p>{{ else }}<p class="color-negative">{{ .String "condition" }}</p>{{ end }}{{ end }}</p></div></div>{{ end }}
+<div class="widget-small-content-bounds">
+  <div style="display: grid; grid-template-columns: 1fr 1fr 1fr;">
+    <div><p class="size-h3 color-highlight">{{ $up }}</p><p class="size-h6">SITES UP</p></div>
+    <div><p class="size-h3 color-highlight">{{ $down }}</p><p class="size-h6">SITES DOWN</p></div>
+    <div><p class="size-h3 color-highlight">{{ div $uptime 10.0 | printf "%.1f" }}%</p><p class="size-h6">UPTIME</p></div>
+  </div>
+  <ul class="margin-top-10 list list-gap-10 collapsible-container" data-collapse-after="5">
+    {{ range .JSON.Array "" }}{{ $results := .Array "results" }}{{ $latestResult := index $results (sub (len $results) 1) }}{{ if not ($latestResult.Bool "success") }}
+      <li class="flex items-center justify-between"><p class="size-h3 color-highlight">{{ .String "name" }}</p><div data-popover-type="html">{{ template "popover" $latestResult }}<svg width="20" height="20"><path d="M10 5"/></svg></div></li>
+    {{ end }}{{ end }}
+    {{ range .JSON.Array "" }}{{ $results := .Array "results" }}{{ $latestResult := index $results (sub (len $results) 1) }}{{ if $latestResult.Bool "success" }}
+      <li class="flex items-center justify-between"><p class="size-h3 color-highlight">{{ .String "name" }}</p><div data-popover-type="html">{{ template "popover" $latestResult }}<svg width="20" height="20"><path d="M10 18"/></svg></div></li>
+    {{ end }}{{ end }}
+  </ul>
+</div>`
+
+	gatusRes, err := executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
+		Type:     WidgetTypeGlanceCustomAPI,
+		URL:      communitySrv.URL + "/gatus",
+		Template: gatusTmpl,
+	}, "", nil, func() time.Time { return fixedNow })
+	require.NoError(t, err)
+	assert.Equal(t, "ok", gatusRes.Status)
+	assert.Contains(t, gatusRes.HTML, `<p class="size-h3 color-highlight">53</p>`)
+	assert.Contains(t, gatusRes.HTML, `<p class="size-h3 color-highlight">1</p>`)
+	assert.Contains(t, gatusRes.HTML, `<p class="size-h3 color-highlight">98.1%</p>`)
+	assert.Contains(t, gatusRes.HTML, `<details class="glance-collapse"><summary class="color-subdue size-h6">Show 49 more</summary>`)
+	assert.NotContains(t, gatusRes.HTML, "secret-cond-")
+	assert.NotContains(t, gatusRes.HTML, "data-popover-html")
+	assert.NotContains(t, gatusRes.HTML, "<svg")
+
+	githubTmpl := `<div>
+  <div class="flex items-center gap-15 margin-bottom-20">
+    <svg class="monitor-site-icon flat-icon" viewBox="0 0 24 24"><path d="M12 0"/></svg>
+    <div class="grow min-width-0">
+      <a class="size-h3 color-highlight text-truncate block" href="https://www.githubstatus.com/" target="_blank" rel="noreferrer" title="GitHub Status">GitHub</a>
+      <ul class="list-horizontal-text">
+        {{ $indicator := .JSON.String "status.indicator" }}
+        {{ if eq $indicator "none" }}<li class="color-positive">All Systems Operational</li>{{ else if eq $indicator "minor" }}<li class="color-highlight">Minor Issues</li>{{ else if eq $indicator "major" }}<li class="color-negative">Major Outage</li>{{ else if eq $indicator "critical" }}<li class="color-negative">Critical Issues</li>{{ else }}<li>{{ .JSON.String "status.description" }}</li>{{ end }}
+        <li>Updated {{ .JSON.String "page.updated_at" | parseTime "rfc3339" | toRelativeTime }}</li>
+      </ul>
+    </div>
+  </div>
+  <ul class="list list-gap-8">
+    {{ range .JSON.Array "components" }}{{ if ne (.String "description") "" }}
+      <li class="flex items-center gap-10" style="margin: 0.5rem 0;">
+        <div style="width: 0.5rem; height: 0.5rem;"></div>
+        <span class="size-h6">{{ .String "name" }}</span>
+        <span class="size-text-13 color-subdue" style="margin-left: auto;">{{ if eq (.String "status") "operational" }}OK{{ else if eq (.String "status") "degraded_performance" }}Degraded{{ else if eq (.String "status") "partial_outage" }}Partial Outage{{ else if eq (.String "status") "major_outage" }}Major Outage{{ end }}</span>
+      </li>
+    {{ end }}{{ end }}
+  </ul>
+</div>`
+
+	ghRes, err := executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
+		Type:     WidgetTypeGlanceCustomAPI,
+		URL:      communitySrv.URL + "/github",
+		Template: githubTmpl,
+	}, "", nil, func() time.Time { return fixedNow })
+	require.NoError(t, err)
+	assert.Equal(t, "ok", ghRes.Status)
+	assert.Contains(t, ghRes.HTML, `All Systems Operational`)
+	assert.Contains(t, ghRes.HTML, `Updated 5m`)
+	assert.Contains(t, ghRes.HTML, `Git Operations`)
+	assert.Contains(t, ghRes.HTML, `Degraded`)
+	assert.NotContains(t, ghRes.HTML, `Hidden`)
+	assert.NotContains(t, ghRes.HTML, `<svg`)
+	assert.NotContains(t, ghRes.HTML, `style=`)
+
+	apodTmpl := `{{- if eq (.JSON.String "0.media_type") "image" -}}
+  <div style="display:flex; flex-direction:column; justify-content:center; align-items:center; width:100%; height:100%;">
+    <p class="color-primary" style="margin-bottom:8px; font-weight:bold; text-align:center;">
+      <a href="{{ .JSON.String "0.permalink" }}" target="_blank" rel="noopener noreferrer" style="color: inherit; text-decoration: none;">
+        {{ .JSON.String "0.title" }}
+      </a>
+    </p>
+    <img src="{{ .JSON.String "0.hdurl" }}" alt="{{ .JSON.String "0.title" }}" style="max-width:100%; height:auto; display:block; border-radius:4px;" />
+  </div>
+{{- else -}}
+  <p class="color-negative" style="text-align:center;">No image available today.</p>
+{{- end }}`
+
+	apodRes, err := executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
+		Type:     WidgetTypeGlanceCustomAPI,
+		URL:      communitySrv.URL + "/apod",
+		Template: apodTmpl,
+	}, "", nil, func() time.Time { return fixedNow })
+	require.NoError(t, err)
+	assert.Equal(t, "ok", apodRes.Status)
+	assert.Contains(t, apodRes.HTML, `<a href="https://science.nasa.gov/apod/carina" target="_blank" rel="noopener noreferrer">`)
+	assert.Contains(t, apodRes.HTML, `<img src="https://science.nasa.gov/images/carina.jpg" alt="Carina Nebula"/>`)
+
+	apodVideoRes, err := executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
+		Type:     WidgetTypeGlanceCustomAPI,
+		URL:      communitySrv.URL + "/apod-video",
+		Template: apodTmpl,
+	}, "", nil, func() time.Time { return fixedNow })
+	require.NoError(t, err)
+	assert.Equal(t, `<p class="color-negative">No image available today.</p>`, apodVideoRes.HTML)
 }
 
 func TestGlanceHelpers(t *testing.T) {
@@ -703,18 +887,75 @@ func TestGlanceHelpers(t *testing.T) {
 	assert.Equal(t, "5s", toRelativeTime("2026-12-27T11:59:55Z", now))
 	assert.Equal(t, "2h", toRelativeTime("2026-12-27T10:00:00Z", now))
 	assert.Equal(t, "3d", toRelativeTime("2026-12-24T12:00:00Z", now))
+	assert.Equal(t, "30m", toRelativeTime(now.Add(-30*time.Minute), now))
+	assert.Equal(t, "10s", toRelativeTime(now.Add(10*time.Second), now))
+	assert.Equal(t, "", toRelativeTime(time.Time{}, now))
+	assert.Equal(t, "", toRelativeTime("   ", now))
+	assert.Equal(t, "", toRelativeTime(123, now))
 	assert.Equal(t, "raw", toRelativeTime("raw", now))
+
+	intCases := []struct {
+		in   any
+		want int64
+		ok   bool
+	}{
+		{int(1), 1, true},
+		{int8(-2), -2, true},
+		{int16(3), 3, true},
+		{int32(4), 4, true},
+		{int64(5), 5, true},
+		{uint(6), 6, true},
+		{uint8(7), 7, true},
+		{uint16(8), 8, true},
+		{uint32(9), 9, true},
+		{uint64(10), 10, true},
+		{uintptr(11), 11, true},
+		{uint64(math.MaxInt64) + 1, 0, false},
+		{uint(math.MaxInt64) + 1, 0, false},
+		{uintptr(math.MaxInt64) + 1, 0, false},
+		{3.5, 0, false},
+	}
+	for _, tc := range intCases {
+		got, ok := asInt64(tc.in)
+		assert.Equal(t, tc.ok, ok)
+		assert.Equal(t, tc.want, got)
+	}
+
+	parsedRFC, err := parseTime("rfc3339", "2026-12-27T11:30:00Z")
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2026, 12, 27, 11, 30, 0, 0, time.UTC), parsedRFC)
+	parsedNano, err := parseTime("RFC3339Nano", "2026-12-27T11:30:00.123Z")
+	require.NoError(t, err)
+	assert.Equal(t, 123_000_000, parsedNano.Nanosecond())
+	parsedUnix, err := parseTime("unix", "1700000000")
+	require.NoError(t, err)
+	assert.Equal(t, time.Unix(1700000000, 0).UTC(), parsedUnix)
+	parsedLayout, err := parseTime("2006-01-02", "2026-12-27")
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC), parsedLayout)
+	_, err = parseTime("rfc3339", "not-a-time")
+	require.Error(t, err)
+	_, err = parseTime("rfc3339nano", "not-a-time")
+	require.Error(t, err)
+	_, err = parseTime("unix", "not-a-number")
+	require.Error(t, err)
+	_, err = parseTime("2006-01-02", "bad")
+	require.Error(t, err)
 
 	funcs := glanceFuncMap(func() time.Time { return now })
 	formatNumberFn, ok := funcs["formatNumber"].(func(any) string)
 	require.True(t, ok)
 	formatBytesFn, ok := funcs["formatBytes"].(func(any) string)
 	require.True(t, ok)
-	addFn, ok := funcs["add"].(func(any, any) float64)
+	parseTimeFn, ok := funcs["parseTime"].(func(string, string) (time.Time, error))
 	require.True(t, ok)
-	subFn, ok := funcs["sub"].(func(any, any) float64)
+	toRelativeTimeFn, ok := funcs["toRelativeTime"].(func(any) string)
 	require.True(t, ok)
-	mulFn, ok := funcs["mul"].(func(any, any) float64)
+	addFn, ok := funcs["add"].(func(any, any) any)
+	require.True(t, ok)
+	subFn, ok := funcs["sub"].(func(any, any) any)
+	require.True(t, ok)
+	mulFn, ok := funcs["mul"].(func(any, any) any)
 	require.True(t, ok)
 	divFn, ok := funcs["div"].(func(any, any) float64)
 	require.True(t, ok)
@@ -726,9 +967,15 @@ func TestGlanceHelpers(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "5", formatNumberFn(5))
 	assert.Equal(t, "2.0 KiB", formatBytesFn(2048))
-	assert.InDelta(t, 5.0, addFn(2, 3), 0.001)
-	assert.InDelta(t, -1.0, subFn(2, 3), 0.001)
-	assert.InDelta(t, 6.0, mulFn(2, 3), 0.001)
+	pt, err := parseTimeFn("rfc3339", "2026-12-27T11:58:00Z")
+	require.NoError(t, err)
+	assert.Equal(t, "2m", toRelativeTimeFn(pt))
+	assert.Equal(t, int64(5), addFn(2, 3))
+	assert.Equal(t, int64(-1), subFn(2, 3))
+	assert.Equal(t, int64(6), mulFn(2, 3))
+	assert.InDelta(t, 5.5, addFn(2, 3.5), 0.001)
+	assert.InDelta(t, -1.5, subFn(2, 3.5), 0.001)
+	assert.InDelta(t, 7.0, mulFn(2, 3.5), 0.001)
 	assert.InDelta(t, 2.0, divFn(6, 3), 0.001)
 	assert.InDelta(t, 0.0, divFn(6, 0), 0.001)
 	assert.Equal(t, "ab", concatFn("a", "b"))

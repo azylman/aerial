@@ -3,6 +3,7 @@ package startpage
 import (
 	"bytes"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/samber/oops"
@@ -10,28 +11,32 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
+const attrClass = "class"
+
 var allowedGlanceTags = map[string]bool{
-	"div":    true,
-	"span":   true,
-	"p":      true,
-	"ul":     true,
-	"ol":     true,
-	"li":     true,
-	"a":      true,
-	"strong": true,
-	"em":     true,
-	"small":  true,
-	"code":   true,
-	"pre":    true,
-	"table":  true,
-	"thead":  true,
-	"tbody":  true,
-	"tr":     true,
-	"th":     true,
-	"td":     true,
-	"br":     true,
-	"hr":     true,
-	"img":    true,
+	"div":     true,
+	"span":    true,
+	"p":       true,
+	"ul":      true,
+	"ol":      true,
+	"li":      true,
+	"a":       true,
+	"strong":  true,
+	"em":      true,
+	"small":   true,
+	"code":    true,
+	"pre":     true,
+	"table":   true,
+	"thead":   true,
+	"tbody":   true,
+	"tr":      true,
+	"th":      true,
+	"td":      true,
+	"br":      true,
+	"hr":      true,
+	"img":     true,
+	"details": true,
+	"summary": true,
 }
 
 var droppedSubtreeTags = map[string]bool{
@@ -56,10 +61,10 @@ var droppedSubtreeTags = map[string]bool{
 }
 
 // SanitizeGlanceHTML parses raw HTML as a body fragment and strips all tags and attributes
-// outside the strict Glance allowlist. Output is capped at 64 KiB.
+// outside the strict Glance allowlist. Raw input is capped at 256 KiB and sanitized output is capped at 64 KiB.
 func SanitizeGlanceHTML(raw string) (string, error) {
-	if len(raw) > maxGlanceHTMLBytes {
-		return "", oops.In(errDomain).With("size", len(raw)).Errorf("startpage: rendered HTML exceeds %d byte limit", maxGlanceHTMLBytes)
+	if len(raw) > maxGlanceRawHTMLBytes {
+		return "", oops.In(errDomain).With("size", len(raw)).Errorf("startpage: rendered HTML exceeds %d byte limit", maxGlanceRawHTMLBytes)
 	}
 	if strings.TrimSpace(raw) == "" {
 		return "", nil
@@ -90,24 +95,121 @@ func SanitizeGlanceHTML(raw string) (string, error) {
 	return buf.String(), nil
 }
 
+func hasAttr(attrs []html.Attribute, name string) bool {
+	for _, a := range attrs {
+		if strings.EqualFold(strings.TrimSpace(a.Key), name) {
+			return true
+		}
+	}
+	return false
+}
+
+func collapseAfterLimit(tag string, attrs []html.Attribute) (int, bool) {
+	if tag != "ul" && tag != "ol" {
+		return 0, false
+	}
+	for _, a := range attrs {
+		if !strings.EqualFold(strings.TrimSpace(a.Key), "data-collapse-after") {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(a.Val))
+		if err != nil || n <= 0 {
+			return 0, false
+		}
+		return n, true
+	}
+	return 0, false
+}
+
+func buildCollapsedList(tag string, attrs []html.Attribute, children []*html.Node, limit int) []*html.Node {
+	var liNodes []*html.Node
+	for _, ch := range children {
+		if ch.Type == html.ElementNode && ch.Data == "li" {
+			liNodes = append(liNodes, ch)
+		}
+	}
+	if len(liNodes) <= limit {
+		clean := &html.Node{
+			Type:     html.ElementNode,
+			DataAtom: atom.Lookup([]byte(tag)),
+			Data:     tag,
+			Attr:     attrs,
+		}
+		for _, ch := range children {
+			clean.AppendChild(ch)
+		}
+		return []*html.Node{clean}
+	}
+
+	overflowAttrs := make([]html.Attribute, len(attrs))
+	copy(overflowAttrs, attrs)
+
+	primary := &html.Node{
+		Type:     html.ElementNode,
+		DataAtom: atom.Lookup([]byte(tag)),
+		Data:     tag,
+		Attr:     attrs,
+	}
+	for _, ch := range liNodes[:limit] {
+		primary.AppendChild(ch)
+	}
+
+	overflow := &html.Node{
+		Type:     html.ElementNode,
+		DataAtom: atom.Lookup([]byte(tag)),
+		Data:     tag,
+		Attr:     overflowAttrs,
+	}
+	for _, ch := range liNodes[limit:] {
+		overflow.AppendChild(ch)
+	}
+
+	remaining := len(liNodes) - limit
+	summary := &html.Node{
+		Type:     html.ElementNode,
+		DataAtom: atom.Summary,
+		Data:     "summary",
+		Attr:     []html.Attribute{{Key: attrClass, Val: "color-subdue size-h6"}},
+	}
+	summary.AppendChild(&html.Node{
+		Type: html.TextNode,
+		Data: "Show " + strconv.Itoa(remaining) + " more",
+	})
+
+	details := &html.Node{
+		Type:     html.ElementNode,
+		DataAtom: atom.Details,
+		Data:     "details",
+		Attr:     []html.Attribute{{Key: attrClass, Val: "glance-collapse"}},
+	}
+	details.AppendChild(summary)
+	details.AppendChild(overflow)
+
+	return []*html.Node{primary, details}
+}
+
 func sanitizeNode(n *html.Node) []*html.Node {
 	switch n.Type {
 	case html.TextNode:
 		return []*html.Node{{Type: html.TextNode, Data: n.Data}}
 	case html.ElementNode:
 		tag := strings.ToLower(n.Data)
-		if droppedSubtreeTags[tag] {
+		if droppedSubtreeTags[tag] || hasAttr(n.Attr, "data-popover-html") {
 			return nil
 		}
 		children := sanitizeChildren(n)
 		if !allowedGlanceTags[tag] {
 			return children
 		}
+		attrs := sanitizeAttrs(tag, n.Attr)
+		if limit, ok := collapseAfterLimit(tag, n.Attr); ok {
+			return buildCollapsedList(tag, attrs, children, limit)
+		}
 		clean := &html.Node{
 			Type:     html.ElementNode,
 			DataAtom: atom.Lookup([]byte(tag)),
 			Data:     tag,
-			Attr:     sanitizeAttrs(tag, n.Attr),
+			Attr:     attrs,
 		}
 		for _, ch := range children {
 			clean.AppendChild(ch)
@@ -161,7 +263,7 @@ func setOrReplaceAttr(attrs []html.Attribute, key, val string) []html.Attribute 
 
 func filterAttr(tag, key, val string) (string, bool) {
 	switch key {
-	case "class", "title", "aria-label", "role":
+	case attrClass, "title", "aria-label", "role":
 		return val, true
 	}
 	switch tag {
