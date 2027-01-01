@@ -152,7 +152,7 @@ describe('ToggleGroup', () => {
     expect(day.getAttribute('data-size')).toBe('sm');
     expect(day.getAttribute('data-touch-target')).toBe('true');
     expect(day.className).toContain('rounded-full');
-    expect(day.className).toContain('h-7');
+    expect(day.className).toContain('h-8');
     expect(day.className).toContain('px-2.5');
     expect(day.className).toContain('after:min-h-12');
     expect(day.className).toContain('after:inset-x-0');

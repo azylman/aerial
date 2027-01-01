@@ -42,7 +42,7 @@ export function Card({
     PADDING_CLASSES[padding],
     (interactive || isNativeInteractive) &&
       'cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
-    isNativeButton && 'disabled:cursor-not-allowed disabled:opacity-55',
+    isNativeButton && 'disabled:cursor-not-allowed disabled:opacity-50',
     interactive &&
       cn(
         'transition-[border-color,box-shadow] duration-150 ease-out',

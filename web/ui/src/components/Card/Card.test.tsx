@@ -123,7 +123,7 @@ describe('Card', () => {
     const button = screen.getByRole('button', { name: 'Disabled action' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(button.className).toContain('disabled:cursor-not-allowed');
-    expect(button.className).toContain('disabled:opacity-55');
+    expect(button.className).toContain('disabled:opacity-50');
     expect(button.className).toContain('enabled:hover:border-accent-border');
     expect(button.className.split(/\s+/)).not.toContain('hover:border-accent-border');
   });

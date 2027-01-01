@@ -468,7 +468,7 @@ describe('Aerial Desktop Popover View', () => {
     for (const tile of [consoleTile, discordTile, connectionsTile]) {
       expect(tile.disabled).toBe(true);
       expect(tile.className).toContain('disabled:cursor-not-allowed');
-      expect(tile.className).toContain('disabled:opacity-55');
+      expect(tile.className).toContain('disabled:opacity-50');
       expect(tile.className).toContain('enabled:hover:border-accent-border');
       expect(tile.className.split(/\s+/)).not.toContain('hover:border-accent-border');
     }

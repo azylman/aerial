@@ -30,7 +30,7 @@ const TAB_SIZE_CLASSES: Record<TabsSize, string> = {
 };
 
 const INDICATOR_CLASSES =
-  'pointer-events-none absolute rounded-full border border-[var(--ae-control-segment-border)] bg-[var(--ae-control-segment-bg)] shadow-sm transition-[left,top,width,height,transform] duration-250 ease-[var(--ae-ease-spring)] data-[orientation=horizontal]:top-1 data-[orientation=horizontal]:left-[var(--active-tab-left)] data-[orientation=horizontal]:h-[calc(100%-8px)] data-[orientation=horizontal]:w-[var(--active-tab-width)] data-[orientation=vertical]:left-1 data-[orientation=vertical]:top-[var(--active-tab-top)] data-[orientation=vertical]:h-[var(--active-tab-height)] data-[orientation=vertical]:w-[calc(100%-8px)] motion-reduce:transition-none';
+  'pointer-events-none absolute rounded-full border border-[var(--ae-control-segment-border)] bg-[var(--ae-control-segment-bg)] shadow-sm transition-[left,top,width,height,transform] duration-250 ease-spring data-[orientation=horizontal]:top-1 data-[orientation=horizontal]:left-[var(--active-tab-left)] data-[orientation=horizontal]:h-[calc(100%-8px)] data-[orientation=horizontal]:w-[var(--active-tab-width)] data-[orientation=vertical]:left-1 data-[orientation=vertical]:top-[var(--active-tab-top)] data-[orientation=vertical]:h-[var(--active-tab-height)] data-[orientation=vertical]:w-[calc(100%-8px)] motion-reduce:transition-none';
 
 const PANEL_CLASSES =
   'min-w-0 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[hidden]:hidden';

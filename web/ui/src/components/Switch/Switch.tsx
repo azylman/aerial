@@ -25,7 +25,7 @@ const TOUCH_TARGET_CLASSES = cn(
 );
 
 const THUMB_BASE_CLASSES =
-  'pointer-events-none block rounded-full bg-[var(--ae-control-thumb-bg)] shadow-sm transition-[translate,box-shadow] duration-250 ease-[var(--ae-ease-spring)] motion-reduce:transition-none';
+  'pointer-events-none block rounded-full bg-[var(--ae-control-thumb-bg)] shadow-sm transition-[translate,box-shadow] duration-250 ease-spring motion-reduce:transition-none';
 
 const THUMB_SIZE_CLASSES: Record<SwitchSize, string> = {
   sm: 'size-3.5 data-[checked]:translate-x-4',

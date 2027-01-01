@@ -53,7 +53,7 @@ describe('Badge', () => {
     ['info', ['bg-info-soft', 'text-info']],
     ['warn', ['bg-warn-soft', 'text-warn']],
     ['danger', ['border-transparent', 'bg-danger', 'text-accent-fg']],
-    ['media', ['bg-[rgb(var(--ae-media-scrim-rgb)/0.80)]']],
+    ['media', ['bg-[var(--ae-media-scrim-strong)]']],
   ])('supports tone=%s', (tone, expectedClasses) => {
     render(<Badge tone={tone}>{tone}</Badge>);
     const badge = screen.getByText(tone);
