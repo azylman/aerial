@@ -75,7 +75,7 @@ const selectDrawer = (s: ConsoleState): DrawerState => s.drawer;
  * The single drawer host built directly on unmodified @aerial/ui Drawer primitives,
  * relying on Base UI Dialog for modal behavior, focus management, and dismissal.
  */
-export function Drawer({ panels }: { readonly panels: DrawerPanels }) {
+export function ConsoleDrawer({ panels }: { readonly panels: DrawerPanels }) {
   const isDesktop = useIsDesktop();
   const drawer = useConsoleStore(selectDrawer);
   const [lastOpen, setLastOpen] = useState<OpenDrawer | null>(

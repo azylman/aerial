@@ -182,11 +182,9 @@ export function ChangelogView({
                     const content = (
                       <>
                         {section.heading ? (
-                          <h3>
-                            <Text as="span" size="sm" weight="bold" tone={breaking ? 'warn' : 'muted'} uppercase>
-                              {section.heading}
-                            </Text>
-                          </h3>
+                          <Heading level={3} size="sm" tone={breaking ? 'accent' : 'muted'}>
+                            {section.heading}
+                          </Heading>
                         ) : null}
                         <ul className="flex list-disc flex-col gap-2 pl-5">
                           {section.items.map((item, itemIdx) => (

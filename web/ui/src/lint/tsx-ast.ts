@@ -200,7 +200,71 @@ const FIXED_INSET_LENGTH_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em)$/i;
 const ARBITRARY_Z_INDEX_RE = /^-?z-\[[^\]]+\]$/;
 const AE_Z_VAR_RE = /^z-\[var\(--ae-z-[a-z0-9-]+\)\]$/;
 const AE_Z_CSS_VAR_RE = /^--ae-z-[a-z0-9-]+$/;
-const DISALLOWED_Z_INDEX_RE = /^-?z-(?:30|40|50)$/;
+const DISALLOWED_Z_INDEX_RE = /^-?z-(?:[2-9]|1[0-9]|20|30|40|50)$/;
+const HEADING_ELEMENTS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+const PROSE_RENDERER_FILE_RE = /(?:^|\/)(?:markdown|prose|docs-?content|[^/]*rich-?text)(?:[._/-]|$)/i;
+const TEST_FIXTURE_FILE_RE = /(?:^|\/)test\//;
+const RAW_TEXT_TYPOGRAPHY_RE =
+  /^(?:text-(?:xs|sm|base|lg|xl|[2-9]xl)(?:\/[a-zA-Z0-9._-]+)?|font-(?:thin|extralight|light|normal|medium|semibold|bold|extrabold|black)|uppercase|lowercase|capitalize|italic|(?:leading|tracking)-.+)$/;
+const RAW_ICON_SVG_EXEMPT_UI_FILES = new Set([
+  'web/ui/src/components/Icon/Icon.tsx',
+  'web/ui/src/components/BrandMark/BrandMark.tsx',
+  // Geometric primitives that cannot be represented as a 24x24 single-path <Icon>:
+  'web/ui/src/components/Spinner/Spinner.tsx',
+  'web/ui/src/components/Popover/Popover.tsx',
+  'web/ui/src/components/NumberField/NumberField.tsx',
+]);
+const AERIAL_UI_EXPORTED_COMPONENTS = new Set([
+  'Accordion',
+  'AlertDialog',
+  'AppHeader',
+  'Badge',
+  'Banner',
+  'BrandMark',
+  'Button',
+  'Card',
+  'Checkbox',
+  'CheckboxGroup',
+  'CodeBlock',
+  'Combobox',
+  'CopyButton',
+  'Dialog',
+  'Drawer',
+  'Field',
+  'Heading',
+  'Icon',
+  'IconBadge',
+  'InlineCode',
+  'Kbd',
+  'Link',
+  'MaskIcon',
+  'Menu',
+  'Meter',
+  'NumberField',
+  'PasswordField',
+  'Popover',
+  'Progress',
+  'Radio',
+  'RadioGroup',
+  'SearchInput',
+  'Select',
+  'Separator',
+  'Sidebar',
+  'Skeleton',
+  'Slider',
+  'Spinner',
+  'StatusDot',
+  'Switch',
+  'Table',
+  'Tabs',
+  'Text',
+  'ThemeToggle',
+  'Toast',
+  'Toggle',
+  'ToggleGroup',
+  'Toolbar',
+  'Tooltip',
+]);
 const SQUARE_SIZE_RE = /^size-(?:\d+(?:\.\d+)?|\[[^\]]+\])$/;
 const ARBITRARY_MOTION_RE = /^(?:duration|animate|ease)-\[[^\]]+\]$/;
 const MOTION_UTILITY_RE = /^(?:transition(?:-[a-z0-9-]+)?|animate-[a-z0-9-]+)$/;
@@ -366,6 +430,8 @@ const DISALLOWED_ELEMENT_SUGGESTIONS: Readonly<Record<string, string>> = {
 };
 const RAW_ARIA_ROLES: Readonly<Record<string, string>> = {
   tablist: 'use <Tabs> from @aerial/ui',
+  toolbar: 'use <Toolbar> from @aerial/ui',
+  slider: 'use <Slider> from @aerial/ui',
   dialog: 'use <Dialog>, <AlertDialog>, or <Drawer> from @aerial/ui',
   alert: 'use <Banner role="alert"> or <Toast> from @aerial/ui',
   progressbar: 'use <Progress> from @aerial/ui',
@@ -703,6 +769,19 @@ const DISALLOWED_EXACT_UI_CLASSES = new Set([
   'transition',
   'blur',
   'grayscale',
+  'invert',
+  'sepia',
+  'transform',
+]);
+const DISALLOWED_UI_STATE_VARIANTS = new Set([
+  'hover',
+  'active',
+  'focus',
+  'focus-visible',
+  'focus-within',
+  'group-hover',
+  'group-focus-visible',
+  'dark',
 ]);
 const DISALLOWED_UI_CLASS_PREFIXES: ReadonlyArray<readonly [string, string]> = [
   ['bg-', 'background override'],
@@ -731,19 +810,32 @@ const DISALLOWED_UI_CLASS_PREFIXES: ReadonlyArray<readonly [string, string]> = [
   ['font-', 'typography override'],
   ['leading-', 'typography override'],
   ['tracking-', 'typography override'],
+  ['decoration-', 'typography override'],
+  ['accent-', 'color override'],
+  ['caret-', 'color override'],
   ['fill-', 'SVG fill override'],
   ['stroke-', 'SVG stroke override'],
   ['opacity-', 'opacity override'],
   ['translate-', 'transform override'],
   ['scale-', 'transform override'],
   ['rotate-', 'transform override'],
+  ['skew-', 'transform override'],
+  ['origin-', 'transform override'],
   ['animate-', 'motion override'],
   ['transition-', 'motion override'],
+  ['duration-', 'motion override'],
+  ['ease-', 'motion override'],
+  ['delay-', 'motion override'],
   ['blur-', 'filter override'],
   ['brightness-', 'filter override'],
   ['contrast-', 'filter override'],
   ['grayscale-', 'filter override'],
+  ['hue-rotate-', 'filter override'],
+  ['invert-', 'filter override'],
+  ['saturate-', 'filter override'],
+  ['sepia-', 'filter override'],
   ['mix-blend-', 'blend override'],
+  ['appearance-', 'visual skinning override'],
 ];
 
 function stripImportant(token: string): string {
@@ -963,6 +1055,9 @@ export function classifyDisallowedUiOverride(rawToken: string, isSkeleton: boole
     )
   ) {
     return 'child/relational variant';
+  }
+  if (variants.some((variant) => DISALLOWED_UI_STATE_VARIANTS.has(variant))) {
+    return 'state/hover override';
   }
   if (base.startsWith('[') && base.endsWith(']') && base.includes(':')) {
     return 'arbitrary property override';
@@ -1564,6 +1659,13 @@ export function lintTsxSource(
   const isUiLibraryInternal = options.isUiLibraryFile === true;
   const isAerialUiRepo = options.isAerialUiPackageRepo === true;
   const strictPrimitives = options.strictPrimitives === true;
+  const normFile = file.replace(/\\/g, '/');
+  const isUiComponentFile = normFile.startsWith('web/ui/src/components/');
+  const isProseRendererFile = PROSE_RENDERER_FILE_RE.test(normFile);
+  const checkRawIconSvgHere =
+    strictPrimitives &&
+    (!isUiLibraryInternal ||
+      (isUiComponentFile && !RAW_ICON_SVG_EXEMPT_UI_FILES.has(normFile)));
   const k = session.syntaxKind;
   const out: LintViolation[] = [];
   const { sourceFile, release } = session.parse(file, content);
@@ -2508,6 +2610,64 @@ export function lintTsxSource(
       }
     };
 
+    const checkRawIconSvg = (node: AstNode, elementBranches: string[][]) => {
+      if (!checkRawIconSvgHere) return;
+      if (node.tagName?.kind !== k.Identifier || node.tagName.text !== 'svg') return;
+      const line = nodeLine(sourceFile, node);
+      const viewBoxRaw = getStaticStringAttr(getJsxAttr(node, 'viewBox'));
+      const vb = parseSvgViewBoxSize(viewBoxRaw);
+      const w = getStaticNumericAttr(getJsxAttr(node, 'width'));
+      const h = getStaticNumericAttr(getJsxAttr(node, 'height'));
+      const isSmallViewBox = vb !== null && vb.width <= 32 && vb.height <= 32;
+      const isSmallDim = (w !== undefined && w <= 32) || (h !== undefined && h <= 32);
+      let classIconReason: string | null = null;
+      if (!isSmallViewBox && !isSmallDim) {
+        for (const tokens of elementBranches) {
+          classIconReason = evaluateSvgClassIconSize(tokens);
+          if (classIconReason) break;
+        }
+      }
+      if (isSmallViewBox || isSmallDim || classIconReason) {
+        const reason = isSmallViewBox
+          ? `viewBox="${viewBoxRaw}"`
+          : isSmallDim
+            ? w !== undefined && w <= 32
+              ? `width=${w}`
+              : `height=${h}`
+            : classIconReason!;
+        out.push({
+          file,
+          line,
+          rule: 'tsx-raw-icon-svg',
+          message: `inline icon <svg> (${reason}) is forbidden in strictPrimitives mode (use <Icon name="..." /> from @azylman/aerial-ui or a static .svg <img> asset for brand logos)`,
+        });
+      }
+    };
+
+    const isComponentInitializer = (
+      rawInit: AstNode | undefined,
+      inModuleScope: boolean,
+    ): boolean => {
+      const init = unwrapExpr(rawInit, k);
+      if (!init) return false;
+      if (init.kind === k.ArrowFunction || init.kind === k.FunctionExpression) return true;
+      if (inModuleScope && init.kind === k.ObjectLiteralExpression) return true;
+      if (init.kind === k.CallExpression) {
+        const callee = unwrapExpr(init.expression, k);
+        if (callee?.kind === k.Identifier && (callee.text === 'memo' || callee.text === 'forwardRef')) {
+          return true;
+        }
+        if (
+          callee?.kind === k.PropertyAccessExpression &&
+          callee.name?.kind === k.Identifier &&
+          (callee.name.text === 'memo' || callee.name.text === 'forwardRef')
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
     const checkStrictPrimitives = (node: AstNode, elementBranches: string[][]) => {
       if (!strictPrimitives || isUiLibraryInternal) return;
       const roleVal = getStaticStringAttr(getJsxAttr(node, 'role'))?.trim().toLowerCase();
@@ -2527,6 +2687,39 @@ export function lintTsxSource(
       if (node.tagName?.kind !== k.Identifier || !node.tagName.text) return;
       const htmlTag = node.tagName.text;
       if (!/^[a-z]/.test(htmlTag)) return;
+
+      // 0b. tsx-raw-heading (raw <h1>-<h6> and typography-styled <p>/<span> outside prose/markdown renderers)
+      if (!isProseRendererFile) {
+        if (HEADING_ELEMENTS.has(htmlTag)) {
+          out.push({
+            file,
+            line,
+            rule: 'tsx-raw-heading',
+            message: `raw <${htmlTag}> element is forbidden in strictPrimitives mode (use <Heading level={${htmlTag[1]}}> from @azylman/aerial-ui)`,
+          });
+        } else if ((htmlTag === 'p' || htmlTag === 'span') && elementBranches.length > 0) {
+          let flaggedTok: string | undefined;
+          for (const tokens of elementBranches) {
+            for (const tok of tokens) {
+              const { variants, base } = splitTailwindVariants(tok);
+              if (isInteractiveStateOrPseudoVariant(variants)) continue;
+              if (RAW_TEXT_TYPOGRAPHY_RE.test(base)) {
+                flaggedTok = tok;
+                break;
+              }
+            }
+            if (flaggedTok) break;
+          }
+          if (flaggedTok) {
+            out.push({
+              file,
+              line,
+              rule: 'tsx-raw-heading',
+              message: `raw <${htmlTag}> with typography utility "${flaggedTok}" is forbidden in strictPrimitives mode (use <Text as="${htmlTag}"> from @azylman/aerial-ui)`,
+            });
+          }
+        }
+      }
 
       // 1. tsx-raw-html-control (strict intrinsic-element allowlist)
       if (htmlTag === 'input') {
@@ -2551,38 +2744,6 @@ export function lintTsxSource(
             line,
             rule: 'tsx-raw-html-control',
             message: `raw <${htmlTag}> is forbidden in strictPrimitives mode (${suggestion})`,
-          });
-        }
-      }
-
-      // 1b. tsx-raw-icon-svg (zero data-slot escape hatches)
-      if (htmlTag === 'svg') {
-        const viewBoxRaw = getStaticStringAttr(getJsxAttr(node, 'viewBox'));
-        const vb = parseSvgViewBoxSize(viewBoxRaw);
-        const w = getStaticNumericAttr(getJsxAttr(node, 'width'));
-        const h = getStaticNumericAttr(getJsxAttr(node, 'height'));
-        const isSmallViewBox = vb !== null && vb.width <= 32 && vb.height <= 32;
-        const isSmallDim = (w !== undefined && w <= 32) || (h !== undefined && h <= 32);
-        let classIconReason: string | null = null;
-        if (!isSmallViewBox && !isSmallDim) {
-          for (const tokens of elementBranches) {
-            classIconReason = evaluateSvgClassIconSize(tokens);
-            if (classIconReason) break;
-          }
-        }
-        if (isSmallViewBox || isSmallDim || classIconReason) {
-          const reason = isSmallViewBox
-            ? `viewBox="${viewBoxRaw}"`
-            : isSmallDim
-              ? w !== undefined && w <= 32
-                ? `width=${w}`
-                : `height=${h}`
-              : classIconReason!;
-          out.push({
-            file,
-            line,
-            rule: 'tsx-raw-icon-svg',
-            message: `inline icon <svg> (${reason}) is forbidden in strictPrimitives mode (use <Icon name="..." /> from @azylman/aerial-ui or a static .svg <img> asset for brand logos)`,
           });
         }
       }
@@ -2685,8 +2846,51 @@ export function lintTsxSource(
         }
       }
 
+      if (!isUiLibraryInternal && !TEST_FIXTURE_FILE_RE.test(normFile)) {
+        if (
+          node.kind === k.FunctionDeclaration &&
+          node.name?.kind === k.Identifier &&
+          node.name.text &&
+          AERIAL_UI_EXPORTED_COMPONENTS.has(node.name.text)
+        ) {
+          out.push({
+            file,
+            line: nodeLine(sourceFile, node.name),
+            rule: 'tsx-ui-symbol-shadow',
+            message: `local component "${node.name.text}" shadows @azylman/aerial-ui export "${node.name.text}" (use the library primitive directly or rename the local wrapper)`,
+          });
+        } else if (
+          node.kind === k.VariableDeclaration &&
+          node.name?.kind === k.Identifier &&
+          node.name.text &&
+          AERIAL_UI_EXPORTED_COMPONENTS.has(node.name.text) &&
+          isComponentInitializer(node.initializer, nodeScopes.get(node) === moduleScope)
+        ) {
+          out.push({
+            file,
+            line: nodeLine(sourceFile, node.name),
+            rule: 'tsx-ui-symbol-shadow',
+            message: `local component "${node.name.text}" shadows @azylman/aerial-ui export "${node.name.text}" (use the library primitive directly or rename the local wrapper)`,
+          });
+        }
+      }
+
       if (node.kind === k.JsxOpeningElement || node.kind === k.JsxSelfClosingElement) {
         const uiTarget = !isUiLibraryInternal ? resolveUiComponent(node.tagName) : null;
+        const isIconElement =
+          uiTarget?.exportedName === 'Icon' ||
+          (isUiLibraryInternal && node.tagName?.kind === k.Identifier && node.tagName.text === 'Icon');
+        if (isIconElement) {
+          const strokeWidthAttr = getJsxAttr(node, 'strokeWidth');
+          if (strokeWidthAttr) {
+            out.push({
+              file,
+              line: nodeLine(sourceFile, strokeWidthAttr),
+              rule: 'tsx-icon-strokewidth',
+              message: 'explicit strokeWidth prop on <Icon> is forbidden (Icon enforces canonical 1.75 strokeWidth)',
+            });
+          }
+        }
         if (strictPrimitives && uiTarget) {
           const renderAttr = getJsxAttr(node, 'render');
           if (renderAttr?.initializer?.kind === k.JsxExpression) {
@@ -2704,9 +2908,10 @@ export function lintTsxSource(
           checkStyleExpr(styleAttr.initializer.expression, nodeScopes.get(styleAttr)!, new Set(), Boolean(uiTarget));
         }
         const elementBranches =
-          !isUiLibraryInternal ? getElementClassBranches(node) : [];
+          !isUiLibraryInternal || checkRawIconSvgHere ? getElementClassBranches(node) : [];
         checkUiComponentClassName(node);
         checkMotionReduce(node, elementBranches);
+        checkRawIconSvg(node, elementBranches);
         checkStrictPrimitives(node, elementBranches);
       }
 

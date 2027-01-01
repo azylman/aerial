@@ -155,7 +155,7 @@ function SidebarContent({
   );
 }
 
-export function Sidebar({
+export function DocsSidebar({
   nodes,
   activeFilePath,
   mobileOpen,

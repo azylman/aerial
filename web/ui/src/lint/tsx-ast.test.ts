@@ -1412,7 +1412,7 @@ describe('lintTsxSource', () => {
     expect(count('tsx-raw-spinner')).toBe(2);
     expect(count('tsx-raw-modal-overlay')).toBe(4);
 
-    // Library internals remain exempt from strictPrimitives rules, but locked radius scale still applies
+    // Library internals remain exempt from most strictPrimitives rules, while locked radius scale and tsx-raw-icon-svg still apply inside web/ui/src/components/
     expect(
       lintTsxSource(session, 'web/ui/src/components/Demo.tsx', badNew, {
         strictPrimitives: true,
@@ -1423,6 +1423,11 @@ describe('lintTsxSource', () => {
       'tsx-disallowed-radius',
       'tsx-disallowed-radius',
       'tsx-disallowed-radius',
+      'tsx-raw-icon-svg',
+      'tsx-raw-icon-svg',
+      'tsx-raw-icon-svg',
+      'tsx-raw-icon-svg',
+      'tsx-raw-icon-svg',
     ]);
   });
 
@@ -1477,13 +1482,18 @@ describe('lintTsxSource', () => {
     expect(isArbitraryZIndex('z-[var(--ae-z-header)]')).toBe(false);
     expect(isArbitraryZIndex('z-[var(--ae-z-tooltip)]')).toBe(false);
     expect(isArbitraryZIndex('focus-within:z-[var(--ae-z-tooltip)]')).toBe(false);
+    expect(isDisallowedZIndex('z-2')).toBe(true);
+    expect(isDisallowedZIndex('z-10')).toBe(true);
+    expect(isDisallowedZIndex('z-20')).toBe(true);
     expect(isDisallowedZIndex('z-30')).toBe(true);
     expect(isDisallowedZIndex('z-40')).toBe(true);
     expect(isDisallowedZIndex('z-50')).toBe(true);
     expect(isDisallowedZIndex('focus-within:z-50')).toBe(true);
     expect(isDisallowedZIndex('-z-40')).toBe(true);
-    expect(isDisallowedZIndex('z-10')).toBe(false);
-    expect(isDisallowedZIndex('z-20')).toBe(false);
+    expect(isDisallowedZIndex('-z-5')).toBe(true);
+    expect(isDisallowedZIndex('z-0')).toBe(false);
+    expect(isDisallowedZIndex('z-1')).toBe(false);
+    expect(isDisallowedZIndex('z-auto')).toBe(false);
     expect(isDisallowedZIndex('z-[var(--ae-z-header)]')).toBe(false);
     expect(isArbitraryMotion('duration-[160ms]')).toBe(true);
     expect(isArbitraryMotion('animate-[step-enter_200ms_both]')).toBe(true);
@@ -1583,7 +1593,7 @@ describe('lintTsxSource', () => {
       '🔊',
       '🔉',
     ]);
-    // Same source inside web/ui/src/ stays exempt for library-exempt rules; locked scales still fire
+    // Same source inside web/ui/src/ stays exempt for library-exempt rules; locked scales and tsx-raw-icon-svg still fire
     expect(
       lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
         strictPrimitives: true,
@@ -1591,7 +1601,12 @@ describe('lintTsxSource', () => {
       })
         .filter((v) => v.rule !== 'tsx-inline-style-prop')
         .map((v) => v.rule),
-    ).toEqual(['tsx-disallowed-radius', 'tsx-disallowed-duration']);
+    ).toEqual([
+      'tsx-disallowed-radius',
+      'tsx-raw-icon-svg',
+      'tsx-raw-icon-svg',
+      'tsx-disallowed-duration',
+    ]);
   });
 
   it('enforces locked shadow, blur, ease, duration, px/rem typography, disabled opacity, ring offset, and raw media rgb rules', () => {
@@ -1773,5 +1788,175 @@ describe('lintTsxSource', () => {
     expect(rgbHits[0]?.message).toContain('bg-[var(--ae-glass-card)]');
     expect(rgbHits[0]?.message).toContain('bg-[var(--ae-media-scrim-soft)]');
     expect(rgbHits[0]?.message).toContain('border-[var(--ae-media-border)]');
+  });
+
+  it('enforces hardened override, icon strokeWidth, component SVG, ARIA roles, raw heading/text, z-index, and symbol shadow rules', () => {
+    // 1. State/hover/dark/motion/filter/transform overrides rejected on @aerial/ui components
+    for (const tok of [
+      'hover:mt-2',
+      'active:scale-95',
+      'focus:outline-none',
+      'focus-visible:mt-1',
+      'focus-within:z-10',
+      'group-hover:opacity-100',
+      'dark:mt-2',
+      'duration-150',
+      'ease-out',
+      'delay-100',
+      'hue-rotate-90',
+      'invert',
+      'invert-0',
+      'saturate-150',
+      'sepia',
+      'sepia-0',
+      'skew-x-3',
+      'origin-center',
+      'transform',
+      'decoration-accent',
+      'accent-accent',
+      'caret-accent',
+      'appearance-none',
+    ]) {
+      expect(classifyDisallowedUiOverride(tok, false), tok).not.toBeNull();
+    }
+    expect(classifyDisallowedUiOverride('data-[state=open]:mt-2', false)).toBeNull();
+    expect(classifyDisallowedUiOverride('sm:flex', false)).toBeNull();
+
+    // 2. tsx-icon-strokewidth
+    const iconSrc = `
+      import { Icon, Icon as AerialIcon } from '@aerial/ui';
+      import * as UI from '@aerial/ui';
+      export const Icons = () => (
+        <div>
+          <Icon name="check" />
+          <Icon name="check" strokeWidth={2} />
+          <AerialIcon name="x" strokeWidth="1.5" />
+          <UI.Icon name="plus" strokeWidth={1.25} />
+          <svg viewBox="0 0 100 100"><path d="M0 0" strokeWidth={2} /></svg>
+        </div>
+      );
+    `;
+    const iconHits = lintTsxSource(session, 'app/src/Icons.tsx', iconSrc, {
+      strictPrimitives: true,
+    });
+    expect(iconHits.filter((v) => v.rule === 'tsx-icon-strokewidth')).toHaveLength(3);
+
+    const internalIconSrc = 'export const X = () => <Icon name="check" strokeWidth={2} />;\n';
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Foo/Foo.tsx', internalIconSrc, {
+        isUiLibraryFile: true,
+      }).map((v) => v.rule),
+    ).toEqual(['tsx-icon-strokewidth']);
+
+    // 3. tsx-raw-icon-svg inside web/ui/src/components/ (exempting Icon, BrandMark, Spinner, Popover, NumberField)
+    const smallSvg = 'export const S = () => <svg viewBox="0 0 24 24"><path d="M0 0" /></svg>;\n';
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/NewWidget/NewWidget.tsx', smallSvg, {
+        isUiLibraryFile: true,
+        strictPrimitives: true,
+      }).map((v) => v.rule),
+    ).toEqual(['tsx-raw-icon-svg']);
+    for (const exemptFile of [
+      'web/ui/src/components/Icon/Icon.tsx',
+      'web/ui/src/components/BrandMark/BrandMark.tsx',
+      'web/ui/src/components/Spinner/Spinner.tsx',
+      'web/ui/src/components/Popover/Popover.tsx',
+      'web/ui/src/components/NumberField/NumberField.tsx',
+    ]) {
+      expect(
+        lintTsxSource(session, exemptFile, smallSvg, {
+          isUiLibraryFile: true,
+          strictPrimitives: true,
+        }),
+        exemptFile,
+      ).toEqual([]);
+    }
+
+    // 4. Expanded tsx-raw-aria-primitive roles (toolbar, slider, tablist)
+    const ariaSrc = `
+      export const Aria = () => (
+        <div>
+          <div role="toolbar" />
+          <div role="slider" />
+          <div role="tablist" />
+        </div>
+      );
+    `;
+    const ariaHits = lintTsxSource(session, 'app/src/Aria.tsx', ariaSrc, {
+      strictPrimitives: true,
+    }).filter((v) => v.rule === 'tsx-raw-aria-primitive');
+    expect(ariaHits.map((v) => v.message.match(/role="([^"]+)"/)?.[1])).toEqual([
+      'toolbar',
+      'slider',
+      'tablist',
+    ]);
+
+    // 5. tsx-raw-heading for raw h1-h6 and typography-styled p/span outside prose/markdown/rich-text renderers
+    const headingSrc = `
+      import { Icon } from '@aerial/ui';
+      export const H = () => (
+        <div>
+          <h1>Title</h1>
+          <h2>Sub</h2>
+          <h3>Section</h3>
+          <h4>Item</h4>
+          <h5>Tiny</h5>
+          <h6>Micro</h6>
+          <p className="text-sm font-semibold">Bad p</p>
+          <span className="uppercase">Bad span</span>
+          <span className="mt-2 inline-flex text-ok"><Icon name="check" /></span>
+          <p className="mt-2">Plain layout p</p>
+        </div>
+      );
+    `;
+    const headingHits = lintTsxSource(session, 'app/src/View.tsx', headingSrc, {
+      strictPrimitives: true,
+    }).filter((v) => v.rule === 'tsx-raw-heading');
+    expect(headingHits).toHaveLength(8);
+    expect(
+      lintTsxSource(session, 'app/src/lib/markdown.tsx', headingSrc, {
+        strictPrimitives: true,
+      }).filter((v) => v.rule === 'tsx-raw-heading'),
+    ).toEqual([]);
+    expect(
+      lintTsxSource(session, 'app/src/components/HandbookRichText.tsx', headingSrc, {
+        strictPrimitives: true,
+      }).filter((v) => v.rule === 'tsx-raw-heading'),
+    ).toEqual([]);
+
+    // 6. tsx-ui-symbol-shadow
+    const shadowSrc = `
+      import { forwardRef, memo } from 'react';
+      type Badge = string;
+      interface Card { id: string }
+      function Tabs() { return <div />; }
+      const Drawer = () => <div />;
+      const StatusDot = memo(() => <div />);
+      const Button = forwardRef(() => <div />);
+      const Dialog = { Root: () => <div /> };
+      const LocalHelper = () => <div />;
+      export { Tabs, Drawer, StatusDot, Button, Dialog, LocalHelper };
+      export type { Badge, Card };
+    `;
+    const shadowHits = lintTsxSource(session, 'app/src/Shadow.tsx', shadowSrc).filter(
+      (v) => v.rule === 'tsx-ui-symbol-shadow',
+    );
+    expect(shadowHits.map((v) => v.message.match(/component "([^"]+)"/)?.[1])).toEqual([
+      'Tabs',
+      'Drawer',
+      'StatusDot',
+      'Button',
+      'Dialog',
+    ]);
+    expect(
+      lintTsxSource(session, 'app/src/test/icon.tsx', 'export function Icon() { return <svg />; }').filter(
+        (v) => v.rule === 'tsx-ui-symbol-shadow',
+      ),
+    ).toEqual([]);
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Tabs/Tabs.tsx', shadowSrc, {
+        isUiLibraryFile: true,
+      }).filter((v) => v.rule === 'tsx-ui-symbol-shadow'),
+    ).toEqual([]);
   });
 });

@@ -781,6 +781,47 @@ describe('lintSourceCss', () => {
     );
     expect(hits.map((v) => v.line)).toEqual([5, 6, 8]);
   });
+
+  it('enforces css-tailwind-utility-override while allowing .glance-shim and app semantic class names', () => {
+    const allowed = [
+      '@import "tailwindcss";',
+      '@layer utilities {',
+      '  .glance-shim .gap-4 { gap: 4px; }',
+      '  .glance-shim .flex { display: flex; }',
+      '}',
+      '@layer components {',
+      '  .grid-pane { contain: strict; }',
+      '  .flex-panel { display: flex; }',
+      '  .text-editor { width: 100%; }',
+      '}',
+      '@layer theme { .flex { display: flex; } }',
+    ].join('\n');
+    expect(
+      lintSourceCss('app/src/index.css', allowed).filter(
+        (v) => v.rule === 'css-tailwind-utility-override',
+      ),
+    ).toEqual([]);
+
+    const bad = [
+      '@import "tailwindcss";',
+      '.gap-4 { gap: 2px; }',
+      '@layer components {',
+      '  .flex { display: block; }',
+      '  .grid { display: flex; }',
+      '  .text-sm { line-height: 1.5; }',
+      '  .items-center { align-items: start; }',
+      '  .w-full { width: 90%; }',
+      '  .rounded-lg { border-radius: var(--ae-radius-md); }',
+      '  .bg-surface { background: var(--ae-canvas); }',
+      '  .gap-1\\.5 { gap: 6px; }',
+      '}',
+    ].join('\n');
+    const hits = lintSourceCss('app/src/index.css', bad).filter(
+      (v) => v.rule === 'css-tailwind-utility-override',
+    );
+    expect(hits.map((v) => v.line)).toEqual([2, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(hits[0]?.message).toContain('.gap-4');
+  });
 });
 
 describe('lintCompiledCss', () => {

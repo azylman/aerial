@@ -188,7 +188,7 @@ export function BuildDagGraph({
                 return (
                   <div
                     key={node.chunk.id}
-                    className="absolute z-10"
+                    className="absolute z-1"
                     style={{
                       left: `${leftPct}%`,
                       top: `${node.y - Math.round(node.height / 2)}px`,
@@ -198,7 +198,7 @@ export function BuildDagGraph({
                   >
                     {node.dependsOn.length > 0 ? (
                       <span
-                        className="dag-node-port port-in pointer-events-none absolute -top-1 left-1/2 z-20 inline-flex -translate-x-1/2"
+                        className="dag-node-port port-in pointer-events-none absolute -top-1 left-1/2 z-[var(--ae-z-sticky)] inline-flex -translate-x-1/2"
                         aria-hidden="true"
                       >
                         <StatusDot tone={nodeColors.port} />
@@ -250,7 +250,7 @@ export function BuildDagGraph({
                     </Tooltip.Root>
                     {node.hasOutEdge ? (
                       <span
-                        className="dag-node-port port-out pointer-events-none absolute -bottom-1 left-1/2 z-20 inline-flex -translate-x-1/2"
+                        className="dag-node-port port-out pointer-events-none absolute -bottom-1 left-1/2 z-[var(--ae-z-sticky)] inline-flex -translate-x-1/2"
                         aria-hidden="true"
                       >
                         <StatusDot tone={nodeColors.port} />

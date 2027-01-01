@@ -10,7 +10,7 @@ import {
   statusPolledOn,
   VIEW_LOADERS,
 } from './boot';
-import { Drawer, type DrawerPanels } from './components/Drawer';
+import { ConsoleDrawer, type DrawerPanels } from './components/Drawer';
 import { Header } from './components/Header';
 import { TabBar, tabButtonId, tabPanelId } from './components/TabBar';
 import { ServiceDiagnostics } from './features/telemetry/ServiceDiagnostics';
@@ -162,7 +162,7 @@ export function App() {
         </Header>
         <TabBar mobile />
       </Tabs.Root>
-      <Drawer panels={DRAWER_PANELS} />
+      <ConsoleDrawer panels={DRAWER_PANELS} />
     </Tooltip.Provider>
   );
 }

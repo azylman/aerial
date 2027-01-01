@@ -3,7 +3,7 @@ import { useAerialTheme } from '@aerial/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DocView, type DocViewState } from './components/DocView';
 import { SearchDialog } from './components/SearchDialog';
-import { Sidebar } from './components/Sidebar';
+import { DocsSidebar } from './components/Sidebar';
 import { BUILT_IN_404_MARKDOWN, parseMarkdownDocument } from './markdown';
 import {
   fetchMarkdownFile,
@@ -159,7 +159,7 @@ export function App() {
 
   return (
     <div className="flex min-h-screen text-ink">
-      <Sidebar
+      <DocsSidebar
         nodes={sidebarNodes}
         activeFilePath={route.filePath}
         mobileOpen={mobileMenuOpen}

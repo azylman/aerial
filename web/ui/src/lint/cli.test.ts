@@ -420,4 +420,58 @@ describe('runLint', () => {
       'docs/sms.css:css-color-literal',
     ]);
   });
+
+  it('enforces hardened rules end-to-end across UI package components and consumer apps', async () => {
+    const repo = makeRepo();
+    mkdirSync(join(repo, 'web/ui/src/components/Icon'), { recursive: true });
+    mkdirSync(join(repo, 'web/ui/src/components/BrandMark'), { recursive: true });
+    mkdirSync(join(repo, 'web/ui/src/components/Chip'), { recursive: true });
+    mkdirSync(join(repo, 'app/src'), { recursive: true });
+    writeFileSync(join(repo, 'web/ui/package.json'), JSON.stringify({ name: '@aerial/ui' }));
+    writeFileSync(
+      join(repo, '.aerial-ui-lint.json'),
+      JSON.stringify({ strictPrimitives: true }),
+    );
+    writeFileSync(
+      join(repo, 'web/ui/src/components/Icon/Icon.tsx'),
+      'export const Icon = () => <svg viewBox="0 0 24 24"><path d="M0 0" /></svg>;\n',
+    );
+    writeFileSync(
+      join(repo, 'web/ui/src/components/BrandMark/BrandMark.tsx'),
+      'export const BrandMark = () => <svg viewBox="0 0 24 24"><path d="M0 0" /></svg>;\n',
+    );
+    writeFileSync(
+      join(repo, 'web/ui/src/components/Chip/Chip.tsx'),
+      'export const Chip = () => <svg viewBox="0 0 24 24"><path d="M0 0" /></svg>;\n',
+    );
+    writeFileSync(
+      join(repo, 'app/index.html'),
+      '<!doctype html><html><head><meta name="color-scheme" content="dark light"></head><body></body></html>\n',
+    );
+    writeFileSync(
+      join(repo, 'app/src/index.css'),
+      '@import "tailwindcss";\n.gap-4 { gap: 2px; }\n',
+    );
+    writeFileSync(
+      join(repo, 'app/src/App.tsx'),
+      [
+        "import { Icon } from '@azylman/aerial-ui';",
+        'function Card() { return <div />; }',
+        'export const App = () => <div className="z-10"><h1>Hi</h1><Icon name="check" strokeWidth={2} /><Card /></div>;',
+      ].join('\n'),
+    );
+
+    const res = await runLint(['--root', repo, '--skip-go'], { stderr: () => {} });
+    expect(res.exitCode).toBe(1);
+    const rules = res.violations.map((v) => `${v.file}:${v.rule}`).sort();
+    expect(rules).toEqual([
+      'app/src/App.tsx:tsx-disallowed-z-index',
+      'app/src/App.tsx:tsx-icon-strokewidth',
+      'app/src/App.tsx:tsx-raw-heading',
+      'app/src/App.tsx:tsx-ui-symbol-shadow',
+      'app/src/index.css:css-app-component-class',
+      'app/src/index.css:css-tailwind-utility-override',
+      'web/ui/src/components/Chip/Chip.tsx:tsx-raw-icon-svg',
+    ]);
+  });
 });
