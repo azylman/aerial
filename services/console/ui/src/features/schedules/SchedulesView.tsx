@@ -279,7 +279,7 @@ const ScheduleGrid = memo(function ScheduleGrid({ phase, crons, oneShots, onRetr
     body = (
       <div
         data-empty-state="true"
-        className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm"
+        className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm"
       >
         <span aria-hidden="true" className="mb-2.5 inline-flex shrink-0 text-2xl text-ink-muted">
           <Glyph name="timer" />
@@ -323,7 +323,7 @@ const RunsList = memo(function RunsList({ runs }: { readonly runs: readonly Sche
       {!loaded ? null : runs.length === 0 ? (
         <div
           data-empty-state="true"
-          className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm"
+          className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm"
         >
           <span aria-hidden="true" className="mb-2.5 inline-flex shrink-0 text-2xl text-ink-muted">
             <Glyph name="clipboard" />

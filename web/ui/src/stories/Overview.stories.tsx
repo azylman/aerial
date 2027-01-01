@@ -218,11 +218,11 @@ function KitchenSinkPreview() {
                   </Progress.Track>
                 </Progress.Root>
               </div>
-              <div className="flex flex-col gap-2 rounded-lg border border-border bg-canvas p-3">
+              <div className="flex flex-col gap-2 rounded-md border border-border bg-canvas p-3">
                 <Skeleton variant="line" className="w-1/2" />
                 <Skeleton variant="line" className="w-4/5" />
               </div>
-              <div className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-ink">
+              <div className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-ink">
                 <span aria-hidden="true" className="inline-flex shrink-0 text-ink-muted">
                   {EMPTY_ICON}
                 </span>
@@ -388,19 +388,19 @@ function KitchenSinkPreview() {
                 </Tabs.List>
                 <Tabs.Panel
                   value="overview"
-                  className="mt-2 rounded-lg border border-border bg-canvas p-3 text-sm text-ink-muted"
+                  className="mt-2 rounded-md border border-border bg-canvas p-3 text-sm text-ink-muted"
                 >
                   Tabs keep related views grouped without leaving the current card.
                 </Tabs.Panel>
                 <Tabs.Panel
                   value="events"
-                  className="mt-2 rounded-lg border border-border bg-canvas p-3 text-sm text-ink-muted"
+                  className="mt-2 rounded-md border border-border bg-canvas p-3 text-sm text-ink-muted"
                 >
                   Recent reconciliation events appear here.
                 </Tabs.Panel>
                 <Tabs.Panel
                   value="config"
-                  className="mt-2 rounded-lg border border-border bg-canvas p-3 text-sm text-ink-muted"
+                  className="mt-2 rounded-md border border-border bg-canvas p-3 text-sm text-ink-muted"
                 >
                   Declarative YAML settings loaded from config repo.
                 </Tabs.Panel>
@@ -625,24 +625,24 @@ function BentoSnapshotPreview() {
         {BENTO_KPIS.map((kpi) => {
           const isSelected = selectedKpi === kpi.id;
           return (
-            <button
+            <Card
               key={kpi.id}
-              type="button"
-              aria-pressed={isSelected}
-              onClick={() => setSelectedKpi(kpi.id)}
-              className="rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+              variant="default"
+              interactive
+              selected={isSelected}
+              render={
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedKpi(kpi.id)}
+                />
+              }
+              className="h-full gap-1.5"
             >
-              <Card
-                variant="default"
-                interactive
-                selected={isSelected}
-                className="h-full gap-1.5"
-              >
-                <span className="text-xs font-medium tracking-wide text-ink-muted">{kpi.label}</span>
-                <span className="text-2xl font-semibold tracking-tight tabular-nums text-ink">{kpi.value}</span>
-                <span className="text-xs text-ink-muted">{kpi.detail}</span>
-              </Card>
-            </button>
+              <span className="text-xs font-medium tracking-wide text-ink-muted">{kpi.label}</span>
+              <span className="text-2xl font-semibold tracking-tight tabular-nums text-ink">{kpi.value}</span>
+              <span className="text-xs text-ink-muted">{kpi.detail}</span>
+            </Card>
           );
         })}
       </div>
@@ -779,7 +779,7 @@ export const TokensAndSurfaces: Story = {
         {SWATCHES.map((swatch) => (
           <div
             key={swatch.token}
-            className="flex flex-col overflow-hidden rounded-xl border border-border bg-surface"
+            className="flex flex-col overflow-hidden rounded-lg border border-border bg-surface"
           >
             <div className={`h-16 w-full ${swatch.className}`} />
             <div className="p-3">

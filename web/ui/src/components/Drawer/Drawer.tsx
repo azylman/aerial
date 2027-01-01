@@ -41,16 +41,16 @@ const BACKDROP_CLASSES = cn(
 const POPUP_BASE_CLASSES = cn(
   MODAL_POPUP_BASE_CLASSES,
   MODAL_GLASS_CARD_SURFACE_CLASSES,
-  'z-[var(--ae-z-drawer)] backdrop-blur-md transition-[translate,opacity,visibility] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[open]:visible data-[open]:translate-x-0 data-[open]:translate-y-0 data-[closed]:invisible motion-reduce:transition-none',
+  'z-[var(--ae-z-drawer)] backdrop-blur-md transition-[translate,opacity,visibility] duration-250 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[open]:visible data-[open]:translate-x-0 data-[open]:translate-y-0 data-[closed]:invisible motion-reduce:transition-none',
 );
 
 const POPUP_SIDE_CLASSES: Record<DrawerSide, string> = {
   right:
-    'inset-y-0 right-0 left-auto h-full rounded-l-xl border-r-0 data-[closed]:translate-x-full data-[starting-style]:translate-x-full data-[ending-style]:translate-x-full',
+    'inset-y-0 right-0 left-auto h-full rounded-l-lg border-r-0 data-[closed]:translate-x-full data-[starting-style]:translate-x-full data-[ending-style]:translate-x-full',
   left:
-    'inset-y-0 left-0 right-auto h-full rounded-r-xl border-l-0 data-[closed]:-translate-x-full data-[starting-style]:-translate-x-full data-[ending-style]:-translate-x-full',
+    'inset-y-0 left-0 right-auto h-full rounded-r-lg border-l-0 data-[closed]:-translate-x-full data-[starting-style]:-translate-x-full data-[ending-style]:-translate-x-full',
   bottom:
-    'inset-x-0 bottom-0 top-auto w-full rounded-t-2xl border-b-0 data-[closed]:translate-y-full data-[starting-style]:translate-y-full data-[ending-style]:translate-y-full',
+    'inset-x-0 bottom-0 top-auto w-full rounded-t-lg border-b-0 data-[closed]:translate-y-full data-[starting-style]:translate-y-full data-[ending-style]:translate-y-full',
 };
 
 const POPUP_SIZE_CLASSES: Record<DrawerSide, Record<DrawerSize, string>> = {
@@ -77,9 +77,9 @@ const HEADER_CLASSES = cn(
 
 const TITLE_CLASSES = cn(MODAL_TITLE_CLASSES, 'min-w-0 truncate');
 
-const CLOSE_ICON_CLASSES = cn(MODAL_CLOSE_ICON_BASE_CLASSES, 'rounded-lg');
+const CLOSE_ICON_CLASSES = cn(MODAL_CLOSE_ICON_BASE_CLASSES, 'rounded-full');
 
-const CLOSE_TEXT_CLASSES = cn(MODAL_CLOSE_TEXT_BASE_CLASSES, 'rounded-lg');
+const CLOSE_TEXT_CLASSES = cn(MODAL_CLOSE_TEXT_BASE_CLASSES, 'rounded-full');
 
 function CloseIcon() {
   return (

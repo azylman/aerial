@@ -106,13 +106,13 @@ describe('Menu', () => {
       </Menu.Root>,
     );
     expect(document.querySelector('.pos-open')?.className).toContain('z-[var(--ae-z-popover)]');
-    expect(document.querySelector('.pop-open')?.className).toContain('rounded-xl');
+    expect(document.querySelector('.pop-open')?.className).toContain('rounded-lg');
     expect(document.querySelector('.lbl-cb')?.className).toContain('text-ink-muted');
-    expect(document.querySelector('.item-idle')?.className).toContain('rounded-lg');
+    expect(document.querySelector('.item-idle')?.className).toContain('rounded-md');
     expect(document.querySelector('.sep-cb')?.className).toContain('bg-border');
-    expect(document.querySelector('.r-on')?.className).toContain('rounded-lg');
+    expect(document.querySelector('.r-on')?.className).toContain('rounded-md');
     expect(document.querySelector('.ri-on')?.className).toContain('bg-accent');
-    expect(document.querySelector('.c-on')?.className).toContain('rounded-lg');
+    expect(document.querySelector('.c-on')?.className).toContain('rounded-md');
     expect(document.querySelector('.ci-on')?.className).toContain('text-accent');
   });
 

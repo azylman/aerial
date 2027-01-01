@@ -211,7 +211,7 @@ export default function AddonsPickerStep() {
                       </IconBadge>
                     </span>
                     <span
-                      className="mb-0.5 grid size-[42px] shrink-0 place-items-center rounded-xl bg-transparent text-accent"
+                      className="mb-0.5 grid size-[42px] shrink-0 place-items-center rounded-md bg-transparent text-accent"
                       aria-hidden="true"
                     >
                       {icon}
@@ -253,7 +253,7 @@ export default function AddonsPickerStep() {
                 </IconBadge>
               </span>
               <span
-                className="grid size-[42px] shrink-0 place-items-center rounded-xl bg-transparent text-accent"
+                className="grid size-[42px] shrink-0 place-items-center rounded-md bg-transparent text-accent"
                 aria-hidden="true"
               >
                 {ADDON_LOGOS['custom']}

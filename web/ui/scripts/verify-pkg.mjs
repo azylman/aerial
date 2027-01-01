@@ -558,7 +558,7 @@ async function verifyThemeBridgeTailwindScan() {
     const outDir = join(consumerDir, 'out');
     writeFileSync(
       sampleTsx,
-      'export const Sample = () => <div className="bg-ok bg-accent bg-media-stage text-media-ink bg-white bg-black bg-emerald-400 text-pink-700 font-sans font-mono font-serif" />;\n',
+      'export const Sample = () => <div className="bg-ok bg-accent bg-media-stage text-media-ink bg-white bg-black bg-emerald-400 text-pink-700 font-sans font-mono font-serif rounded-sm rounded-md rounded-lg rounded-xl rounded-2xl rounded-full shadow-sm shadow-md shadow-lg shadow-xl shadow-2xl" />;\n',
     );
     writeFileSync(
       entryCss,
@@ -587,7 +587,7 @@ async function verifyThemeBridgeTailwindScan() {
     assert.ok(cssFiles.length > 0, 'theme bridge consumer build did not emit CSS');
     const compiled = readNonEmptyFile(join(outDir, cssFiles[0]), 'theme bridge consumer CSS');
     assert.ok(
-      compiled.includes('--ae-canvas') && compiled.includes('--ae-radius-sm'),
+      compiled.includes('--ae-canvas') && compiled.includes('--ae-radius-md'),
       'theme bridge consumer CSS must include Aerial tokens',
     );
     assert.ok(
@@ -610,6 +610,23 @@ async function verifyThemeBridgeTailwindScan() {
         !compiled.includes('.text-pink-700') &&
         !compiled.includes('.font-serif'),
       'theme bridge consumer CSS must NOT emit raw white/black, locked Tailwind default palette, or font utilities',
+    );
+    assert.ok(
+      compiled.includes('.rounded-md') &&
+        compiled.includes('.rounded-lg') &&
+        compiled.includes('.rounded-full') &&
+        compiled.includes('.shadow-sm') &&
+        compiled.includes('.shadow-md') &&
+        compiled.includes('.shadow-lg'),
+      'theme bridge consumer CSS must emit locked radius and shadow scale utilities',
+    );
+    assert.ok(
+      !compiled.includes('.rounded-sm') &&
+        !compiled.includes('.rounded-xl') &&
+        !compiled.includes('.rounded-2xl') &&
+        !compiled.includes('.shadow-xl') &&
+        !compiled.includes('.shadow-2xl'),
+      'theme bridge consumer CSS must NOT emit locked-out radius or shadow utilities',
     );
     assert.ok(
       compiled.includes('data-\\[indeterminate\\]\\:ae-progress-indeterminate[data-indeterminate]') &&

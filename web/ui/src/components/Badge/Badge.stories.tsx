@@ -51,7 +51,7 @@ export const AllTones: Story = {
         <Badge tone="accent">12</Badge>
         <Badge tone="info">BETA</Badge>
       </div>
-      <div className="flex flex-wrap items-center gap-2 rounded-xl bg-media-stage p-3">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg bg-media-stage p-3">
         <Badge tone="media" dot="pulse">
           LIVE
         </Badge>

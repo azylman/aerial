@@ -31,7 +31,8 @@ describe('Card', () => {
     expect(card.className).toContain('border-accent');
     expect(card.className).toContain('ring-1');
     expect(card.className).toContain('ring-accent');
-    expect(card.className).toContain('shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)]');
+    expect(card.className).toContain('shadow-md');
+    expect(card.className).toContain('backdrop-blur-md');
   });
 
   it.each([

@@ -12,7 +12,7 @@ export interface SwitchProps extends Omit<BaseSwitch.Root.Props, 'children'> {
 }
 
 const ROOT_BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center rounded-full border border-[var(--ae-control-switch-border)] bg-[var(--ae-control-switch-bg)] p-0.5 transition-[background-color,border-color,box-shadow,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-[var(--ae-control-switch-checked-border)] data-[checked]:bg-[var(--ae-control-switch-checked-bg)] data-[checked]:shadow-[var(--ae-control-switch-checked-shadow)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[disabled]:shadow-none motion-reduce:transition-none';
+  'inline-flex shrink-0 cursor-pointer items-center rounded-full border border-[var(--ae-control-switch-border)] bg-[var(--ae-control-switch-bg)] p-0.5 transition-[background-color,border-color,box-shadow,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-[var(--ae-control-switch-checked-border)] data-[checked]:bg-[var(--ae-control-switch-checked-bg)] data-[checked]:shadow-sm data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[disabled]:shadow-none motion-reduce:transition-none';
 
 const ROOT_SIZE_CLASSES: Record<SwitchSize, string> = {
   sm: 'h-5 w-9',
@@ -25,7 +25,7 @@ const TOUCH_TARGET_CLASSES = cn(
 );
 
 const THUMB_BASE_CLASSES =
-  'pointer-events-none block rounded-full bg-[var(--ae-control-thumb-bg)] shadow-[var(--ae-control-thumb-shadow)] transition-[translate,box-shadow] duration-300 ease-[var(--ae-ease-spring)] motion-reduce:transition-none';
+  'pointer-events-none block rounded-full bg-[var(--ae-control-thumb-bg)] shadow-sm transition-[translate,box-shadow] duration-250 ease-[var(--ae-ease-spring)] motion-reduce:transition-none';
 
 const THUMB_SIZE_CLASSES: Record<SwitchSize, string> = {
   sm: 'size-3.5 data-[checked]:translate-x-4',

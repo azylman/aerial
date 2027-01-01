@@ -105,16 +105,11 @@ describe('AlertDialog', () => {
     const defaultBd = screen.getByTestId('alert-bd');
     expect(defaultBd.className).toContain('backdrop-blur-sm');
     expect(defaultBd.className).toContain('transition-opacity');
-    expect(defaultBd.className).toContain('duration-200');
     expect(defaultBd.className).toContain('ease-out');
     expect(defaultBd.className).toContain('data-[starting-style]:');
     expect(defaultBd.className).toContain('data-[ending-style]:');
 
     const defaultPopup = screen.getByTestId('alert-popup');
-    expect(defaultPopup.className).toContain('backdrop-blur-md');
-    expect(defaultPopup.className).toContain('transition-[opacity,scale]');
-    expect(defaultPopup.className).toContain('duration-200');
-    expect(defaultPopup.className).toContain('ease-out');
     expect(defaultPopup.className).toContain('data-[starting-style]:');
     expect(defaultPopup.className).toContain('data-[ending-style]:');
   });

@@ -17,7 +17,7 @@ export type ToolbarSeparatorProps = BaseToolbar.Separator.Props;
 
 const ROOT_CLASSES = cn(
   CONTROL_SPECULAR_CLASS,
-  'flex min-w-0 items-center gap-1 rounded-full border border-[var(--ae-glass-toolbar-border)] bg-[image:var(--ae-glass-toolbar-bg)] px-2 py-1.5 text-ink shadow-[var(--ae-glass-toolbar-shadow)] backdrop-blur-[24px] backdrop-saturate-[185%] backdrop-brightness-105 data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:rounded-2xl data-[disabled]:pointer-events-none',
+  'flex min-w-0 items-center gap-1 rounded-full border border-[var(--ae-glass-toolbar-border)] bg-[image:var(--ae-glass-toolbar-bg)] px-2 py-1.5 text-ink shadow-lg backdrop-blur-md data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:rounded-lg data-[disabled]:pointer-events-none',
 );
 
 const GROUP_CLASSES =

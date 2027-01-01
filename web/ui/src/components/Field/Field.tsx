@@ -49,7 +49,7 @@ const CONTROL_BASE_CLASSES = cn(
   INPUT_INVALID_CLASSES,
   INPUT_DISABLED_CLASSES,
   INPUT_NATIVE_DISABLED_CLASSES,
-  'w-full rounded-lg placeholder:text-ink-muted aria-invalid:border-danger',
+  'w-full rounded-md placeholder:text-ink-muted aria-invalid:border-danger',
 );
 
 const TEXTAREA_SIZE_CLASSES: Record<FieldSize, string> = {

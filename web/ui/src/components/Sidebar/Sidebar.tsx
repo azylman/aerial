@@ -12,8 +12,8 @@ export interface SidebarProps extends ComponentPropsWithRef<'aside'> {
 }
 
 const SIDE_BORDER_CLASSES: Record<SidebarSide, string> = {
-  left: 'border-r border-[var(--ae-border)]',
-  right: 'border-l border-[var(--ae-border)]',
+  left: 'border-r border-border',
+  right: 'border-l border-border',
 };
 
 const WIDTH_CLASSES: Record<SidebarWidth, string> = {
@@ -46,7 +46,7 @@ export function Sidebar({
       data-collapsed={collapsed ? 'true' : 'false'}
       data-sticky={sticky ? 'true' : undefined}
       className={cn(
-        'flex shrink-0 flex-col overflow-y-auto overscroll-contain bg-[var(--ae-glass-card)] text-[var(--ae-ink)] transition-[width] duration-200 ease-out [contain:layout_style] motion-reduce:transition-none',
+        'flex shrink-0 flex-col overflow-y-auto overscroll-contain bg-[var(--ae-glass-card)] text-ink transition-[width] duration-250 ease-out [contain:layout_style] motion-reduce:transition-none',
         sticky &&
           'sticky top-[var(--ae-sidebar-offset,0px)] z-[var(--ae-z-sticky)] h-[calc(100dvh-var(--ae-sidebar-offset,0px))]',
         SIDE_BORDER_CLASSES[side],

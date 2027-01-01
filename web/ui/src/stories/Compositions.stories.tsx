@@ -440,7 +440,7 @@ export const OperationsDashboard: Story = {
           </Card>
 
           <div className="flex flex-col gap-4">
-            <div className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-ink">
+            <div className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-ink">
               <span aria-hidden="true" className="inline-flex shrink-0 text-ink-muted">
                 {EMPTY_ALERTS_ICON}
               </span>

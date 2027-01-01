@@ -20,14 +20,14 @@ const VIEWPORT_CLASSES =
   'fixed right-4 bottom-4 z-[var(--ae-z-toast)] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2 outline-none safe-pb';
 
 const ROOT_BASE_CLASSES =
-  'relative flex flex-col gap-1 rounded-xl border bg-surface px-4 py-3 text-ink select-none outline-none transition-[transform,opacity] duration-200 ease-out data-[limited]:hidden data-[starting-style]:translate-y-2 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
+  'relative flex flex-col gap-1 rounded-lg border bg-surface px-4 py-3 text-ink shadow-md select-none outline-none transition-[transform,opacity] duration-250 ease-out data-[limited]:hidden data-[starting-style]:translate-y-2 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const ROOT_TONE_CLASSES: Record<ToastTone, string> = {
-  neutral: 'border-border shadow-[var(--ae-glass-shadow-sm)]',
-  info: 'border-info-border shadow-[inset_3px_0_0_var(--ae-info),var(--ae-glass-shadow-sm)]',
-  ok: 'border-ok-border shadow-[inset_3px_0_0_var(--ae-ok),var(--ae-glass-shadow-sm)]',
-  warn: 'border-warn-border shadow-[inset_3px_0_0_var(--ae-warn),var(--ae-glass-shadow-sm)]',
-  danger: 'border-danger-border shadow-[inset_3px_0_0_var(--ae-danger),var(--ae-glass-shadow-sm)]',
+  neutral: 'border-border',
+  info: 'border-info-border border-l-4 border-l-info',
+  ok: 'border-ok-border border-l-4 border-l-ok',
+  warn: 'border-warn-border border-l-4 border-l-warn',
+  danger: 'border-danger-border border-l-4 border-l-danger',
 };
 
 const CONTENT_CLASSES = 'flex min-w-0 items-start gap-3';
@@ -37,10 +37,10 @@ const TITLE_CLASSES = 'text-sm font-semibold leading-5 text-ink';
 const DESCRIPTION_CLASSES = 'text-xs leading-5 text-ink-muted';
 
 const ACTION_CLASSES =
-  'inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface-elevated px-3 text-xs font-medium text-ink transition-[background-color,border-color,opacity] duration-150 ease-out hover:border-accent-border hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border bg-surface-elevated px-3 text-xs font-medium text-ink transition-[background-color,border-color,opacity] duration-150 ease-out hover:border-accent-border hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const CLOSE_ICON_CLASSES =
-  'inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-ink-muted transition-[background-color,color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-transparent text-ink-muted transition-[background-color,color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const VALID_TONES = new Set<string>(['neutral', 'info', 'ok', 'warn', 'danger']);
 

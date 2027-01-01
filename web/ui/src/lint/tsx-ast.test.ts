@@ -113,7 +113,7 @@ describe('lintTsxSource', () => {
           <div
             id="abc"
             data-r={r.source}
-            className="font-sans bg-surface text-ink border-ok-border rounded-xl rounded-[inherit] min-h-[44px]"
+            className="font-sans bg-surface text-ink border-ok-border rounded-lg rounded-[inherit] min-h-[44px]"
             style={{ ...okStyle, ...computed(), left: 0, gridTemplateColumns: '1fr', transform: 'scale(1)' }}
           >
             <a href="#abc">PR #412 Order #4819</a>
@@ -1184,7 +1184,8 @@ describe('lintTsxSource', () => {
           <span className="rounded-full w-10 h-10 bg-surface" />
           <span className="rounded-full size-2" />
           <span className="px-2 py-0.5 bg-surface-muted" />
-          <span className="break-words [&_mark]:rounded-sm [&_mark]:bg-accent-soft [&_mark]:px-1">Prose</span>
+          <span className="break-words [&_mark]:rounded-md [&_mark]:bg-accent-soft [&_mark]:px-1">Prose</span>
+          <div className="rounded-lg border border-dashed border-border px-6 py-10" />
           <div className={onClick ? 'bg-surface p-3' : 'border rounded-lg'} />
           <div className={SPLIT_VARIANTS[tone]} />
           <div role="region" />
@@ -1277,8 +1278,8 @@ describe('lintTsxSource', () => {
           <div role="progressbar" />
           <div role="switch" />
           <div role="checkbox" />
-          <div className="rounded-xl border border-border bg-surface p-3" />
-          <nav className="rounded-xl border border-border bg-surface p-3" />
+          <div className="rounded-lg border border-border bg-surface p-3" />
+          <nav className="rounded-lg border border-border bg-surface p-3" />
           <ul><li className="rounded-lg border border-border bg-surface-elevated p-2" /></ul>
           <p className="rounded border border-border bg-canvas p-2" />
           <footer className="rounded-lg border border-border bg-surface shadow-sm" />
@@ -1288,6 +1289,9 @@ describe('lintTsxSource', () => {
           <p className="rounded-lg border border-info-border bg-info-soft p-3" />
           <span className="inline-flex rounded-full bg-surface-muted px-2 py-0.5 text-xs">Tag</span>
           <span className="inline-flex rounded-full border border-border px-2 py-0.5 text-xs">Outline</span>
+          <span className="rounded-md border border-dashed border-border px-2 py-0.5 text-xs">Dashed span</span>
+          <div className="rounded-lg border border-dashed border-border bg-accent-soft px-2 py-1">Dashed bg</div>
+          <div className="rounded-full border border-dashed border-border px-2 py-1">Dashed pill</div>
           <span className="inline-block size-2 rounded-full bg-ok" />
           <span className="inline-block w-2 h-2 rounded-full bg-danger" />
           <span className="inline-block w-[6px] h-[6px] rounded-full bg-warn" />
@@ -1303,7 +1307,7 @@ describe('lintTsxSource', () => {
     expect(count('tsx-raw-html-control')).toBe(33);
     expect(count('tsx-interactive-non-button')).toBe(5);
     expect(count('tsx-raw-aria-primitive')).toBe(6);
-    expect(count('tsx-raw-surface-primitive')).toBe(14);
+    expect(count('tsx-raw-surface-primitive')).toBe(17);
     const messages = hits.map((v) => v.message);
     expect(messages.some((m) => m.includes('<Button iconOnly>'))).toBe(true);
     expect(messages.some((m) => m.includes('<Field.Control render={<textarea />} />'))).toBe(true);
@@ -1322,8 +1326,13 @@ describe('lintTsxSource', () => {
 
   it('enforces tsx-raw-icon-svg, tsx-raw-spinner, tsx-raw-modal-overlay, and tsx-disallowed-radius with zero escape hatches', () => {
     for (const bad of [
+      'rounded-xs',
+      'rounded-sm',
+      'rounded-xl',
       'rounded-2xl',
       'rounded-3xl',
+      'rounded-4xl',
+      'rounded-t-sm',
       'rounded-t-2xl',
       'sm:rounded-3xl',
       '!rounded-2xl',
@@ -1331,14 +1340,14 @@ describe('lintTsxSource', () => {
     ]) {
       expect(isDisallowedRadius(bad), bad).toBe(true);
     }
-    for (const ok of ['rounded-xl', 'rounded-lg', 'rounded-full', 'rounded-none', 'rounded-2xl-custom']) {
+    for (const ok of ['rounded-md', 'rounded-lg', 'rounded-t-md', 'rounded-full', 'rounded-none', 'rounded-2xl-custom']) {
       expect(isDisallowedRadius(ok), ok).toBe(false);
     }
 
     const clean = `
       import { Card } from '@aerial/ui';
       export const CleanNew = () => (
-        <div className="rounded-xl">
+        <div className="rounded-lg">
           <Card render={<a href="/docs">Docs</a>} />
           <video><track kind="captions" src="/captions.vtt" /></video>
           <svg viewBox="0 0 800 600" className="h-full w-full">
@@ -1356,8 +1365,8 @@ describe('lintTsxSource', () => {
           <div className="pointer-events-none fixed inset-0" />
           <div className="pointer-events-none absolute inset-0" />
           <div className="relative after:absolute after:inset-0" />
-          <span className="inline-flex rounded-sm border border-info-border bg-info-soft px-2 py-0.5">Chip</span>
-          <span className="rounded-sm border border-border bg-surface-elevated px-2 py-0.5">ID</span>
+          <span className="inline-flex rounded-md border border-info-border bg-info-soft px-2 py-0.5">Chip</span>
+          <span className="rounded-md border border-border bg-surface-elevated px-2 py-0.5">ID</span>
         </div>
       );
     `;
@@ -1367,7 +1376,7 @@ describe('lintTsxSource', () => {
 
     const badNew = `
       export const BadNew = () => (
-        <div className="rounded-2xl sm:rounded-3xl">
+        <div className="rounded-sm rounded-xl rounded-2xl sm:rounded-3xl">
           <svg data-slot="icon" viewBox="0 0 24 24"><path d="M0 0" /></svg>
           <svg viewBox="0, 0, 32, 32"><circle cx="16" cy="16" r="10" /></svg>
           <svg width={24} height={24}><circle cx="12" cy="12" r="8" /></svg>
@@ -1384,7 +1393,7 @@ describe('lintTsxSource', () => {
     `;
     const hits = lintTsxSource(session, 'app/src/BadNew.tsx', badNew, { strictPrimitives: true });
     const count = (rule: string) => hits.filter((v) => v.rule === rule).length;
-    expect(count('tsx-disallowed-radius')).toBe(2);
+    expect(count('tsx-disallowed-radius')).toBe(4);
     expect(count('tsx-raw-icon-svg')).toBe(5);
     expect(count('tsx-raw-spinner')).toBe(2);
     expect(count('tsx-raw-modal-overlay')).toBe(4);

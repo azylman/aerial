@@ -73,7 +73,7 @@ const TaskDetailContent = memo(function TaskDetailContent({ task }: { readonly t
           COMMENTS ({comments.length})
         </Text>
         {comments.length === 0 ? (
-          <div className="docket-empty rounded-xl border border-dashed border-border p-4 text-center font-mono text-xs text-ink-muted">
+          <div className="docket-empty rounded-lg border border-dashed border-border p-4 text-center font-mono text-xs text-ink-muted">
             NO COMMENTS
           </div>
         ) : (

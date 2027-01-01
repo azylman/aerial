@@ -135,7 +135,7 @@ export function ChangelogView({
       {filteredEntries.length === 0 ? (
         <div
           data-testid="changelog-empty"
-          className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-ink"
+          className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm text-ink"
         >
           <div className="max-w-md min-w-0 space-y-1">
             <Text as="div" size="sm" weight="semibold">

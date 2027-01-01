@@ -34,7 +34,7 @@ export function IconBadge({
       data-tone={tone}
       data-size={size}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-lg border',
+        'inline-flex shrink-0 items-center justify-center rounded-md border',
         TONE_CLASSES[tone],
         SIZE_CLASSES[size],
         className,

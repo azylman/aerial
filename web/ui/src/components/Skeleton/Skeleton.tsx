@@ -13,7 +13,7 @@ const PLACEHOLDER_CLASSES = 'animate-pulse bg-border motion-reduce:animate-none'
 
 const VARIANT_CLASSES: Record<SkeletonVariant, string> = {
   line: 'h-3.5 w-full rounded',
-  block: 'h-20 w-full rounded-lg',
+  block: 'h-20 w-full rounded-md',
 };
 
 const WRAPPER_CLASSES: Record<SkeletonVariant, string> = {

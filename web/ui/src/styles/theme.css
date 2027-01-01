@@ -45,6 +45,8 @@
 @theme {
   --color-*: initial;
   --font-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
 }
@@ -84,12 +86,12 @@
   --color-danger-border: var(--ae-danger-border);
   --color-accent-ring: var(--ae-accent-ring);
   --color-danger-ring: var(--ae-danger-ring);
-  --radius-sm: var(--ae-radius-sm);
   --radius-md: var(--ae-radius-md);
   --radius-lg: var(--ae-radius-lg);
-  --radius-xl: var(--ae-radius-xl);
-  --radius-dialog: 1.625rem;
   --radius-full: var(--ae-radius-full);
+  --shadow-sm: var(--ae-shadow-sm);
+  --shadow-md: var(--ae-shadow-md);
+  --shadow-lg: var(--ae-shadow-lg);
 }
 
 @layer utilities {
@@ -137,7 +139,7 @@
     mark {
         background-color: var(--ae-accent-soft);
         color: var(--ae-ink);
-        border-radius: var(--ae-radius-sm);
+        border-radius: var(--ae-radius-md);
         padding-inline: 0.15em;
     }
     @supports not selector(::-webkit-scrollbar) {

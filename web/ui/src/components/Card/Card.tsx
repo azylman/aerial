@@ -15,8 +15,8 @@ export interface CardProps extends ComponentPropsWithRef<'div'> {
 
 const VARIANT_CLASSES: Record<CardVariant, string> = {
   default:
-    'rounded-xl border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[14px]',
-  recessed: 'rounded-xl border-border bg-canvas text-ink shadow-none',
+    'rounded-lg border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-md backdrop-blur-md',
+  recessed: 'rounded-md border-border bg-canvas text-ink shadow-none',
 };
 
 const PADDING_CLASSES: Record<CardPadding, string> = {

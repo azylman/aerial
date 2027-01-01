@@ -366,7 +366,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
     <div
       ref={containerRef}
       className={cn(
-        'entity-graph-canvas-wrap relative min-h-[540px] min-w-0 max-w-full select-none overflow-hidden rounded-xl border border-border bg-canvas touch-none overscroll-contain max-[900px]:min-h-[400px]',
+        'entity-graph-canvas-wrap relative min-h-[540px] min-w-0 max-w-full select-none overflow-hidden rounded-lg border border-border bg-canvas touch-none overscroll-contain max-[900px]:min-h-[400px]',
         dragging ? 'dragging cursor-grabbing' : 'cursor-grab',
       )}
       onPointerDown={handlePointerDown}

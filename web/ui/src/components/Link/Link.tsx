@@ -18,7 +18,7 @@ const VARIANT_CLASSES: Record<LinkVariant, string> = {
   default: `${FOCUS_RING_CLASSES} text-accent underline decoration-accent-border underline-offset-2 hover:decoration-accent`,
   subtle: `${FOCUS_RING_CLASSES} text-ink-muted no-underline underline-offset-2 hover:text-ink hover:underline`,
   stretched:
-    "no-underline after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-accent focus-visible:after:ring-inset",
+    "no-underline after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-accent focus-visible:after:ring-inset",
 };
 
 function mergeExternalRel(rel?: string): string {

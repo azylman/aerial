@@ -17,7 +17,7 @@ export const BAR_TEXT_SIZE_CLASSES: Record<BarSize, string> = {
 export const BAR_TRACK_BASE_CLASSES = 'relative w-full rounded-full';
 
 export const BAR_TRACK_WELL_CLASSES =
-  'border border-[var(--ae-control-well-border)] bg-[var(--ae-control-well-bg)] shadow-[var(--ae-control-well-shadow)]';
+  'border border-[var(--ae-control-well-border)] bg-[var(--ae-control-well-bg)] shadow-none';
 
 export const BAR_TRACK_SIZE_CLASSES: Record<BarSize, string> = {
   sm: 'h-1.5',
@@ -27,7 +27,7 @@ export const BAR_TRACK_SIZE_CLASSES: Record<BarSize, string> = {
 export const BAR_INDICATOR_SHEEN_CLASSES = 'rounded-full bg-[image:var(--ae-control-fill-sheen)]';
 
 export const BAR_INDICATOR_TRANSITION_CLASSES =
-  'transition-[width,background-color] duration-200 ease-out motion-reduce:transition-none';
+  'transition-[width,background-color] duration-150 ease-out motion-reduce:transition-none';
 
 export const BAR_TONE_BG_CLASSES: Record<BarTone, string> = {
   accent: 'bg-accent',

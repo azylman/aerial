@@ -203,7 +203,7 @@ const MOTION_UTILITY_RE = /^(?:transition(?:-[a-z0-9-]+)?|animate-[a-z0-9-]+)$/;
 const UNICODE_UI_ICON_RE = /[←→↗↓✓✕⚠▾▲▼➔⏮⏸▶⏭🔉🔊]/u;
 const UNICODE_ICON_CONTAINER_COMPONENTS = new Set(['Button', 'Link', 'Banner']);
 const DISALLOWED_RADIUS_RE =
-  /^rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?-(?:2xl|3xl)$/;
+  /^rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?-(?:xs|sm|xl|[2-9]xl)$/;
 const RAW_GLASS_UTILITY_RE =
   /^(?:(?:bg|border(?:-(?:t|r|b|l|x|y|s|e|bs|be))?|ring|outline|divide)-glass-(?:card|inset|hairline)|shadow-glass(?:-sm)?|ae-glass-specular)$/;
 const HEX_COLOR_RE =
@@ -419,6 +419,7 @@ function evaluateSurfaceClassSet(htmlTag: string, tokens: readonly string[]): st
   let hasSoftBg = false;
   let hasTonedBorder = false;
   let hasBorder = false;
+  let hasBorderDashed = false;
   let hasRounded = false;
   let hasRoundedFull = false;
   let hasBadgeRounded = false;
@@ -448,6 +449,7 @@ function evaluateSurfaceClassSet(htmlTag: string, tokens: readonly string[]): st
     if (SOFT_BG_RE.test(base)) hasSoftBg = true;
     if (TONED_BORDER_RE.test(base)) hasTonedBorder = true;
     if (BORDER_WIDTH_RE.test(base)) hasBorder = true;
+    if (base === 'border-dashed') hasBorderDashed = true;
     if (base === 'rounded' || (base.startsWith('rounded-') && base !== 'rounded-none')) {
       hasRounded = true;
     }
@@ -474,7 +476,14 @@ function evaluateSurfaceClassSet(htmlTag: string, tokens: readonly string[]): st
   if (htmlTag === 'span' && hasRoundedFull && hasAnyBg && (hasSmallSize || (hasSmallW && hasSmallH))) {
     return 'dot-like <span> is forbidden in strictPrimitives mode (use <StatusDot> from @azylman/aerial-ui)';
   }
-  if ((htmlTag === 'span' || htmlTag === 'div') && (hasRoundedFull || hasBadgeRounded) && (hasAnyBg || hasBorder) && hasPadding) {
+  const isDashedOutlineWell = htmlTag === 'div' && hasBorderDashed && !hasAnyBg && !hasRoundedFull;
+  if (
+    !isDashedOutlineWell &&
+    (htmlTag === 'span' || htmlTag === 'div') &&
+    (hasRoundedFull || hasBadgeRounded) &&
+    (hasAnyBg || hasBorder) &&
+    hasPadding
+  ) {
     return `pill/badge-like <${htmlTag}> is forbidden in strictPrimitives mode (use <Badge> from @azylman/aerial-ui)`;
   }
   return null;
@@ -1272,7 +1281,7 @@ function checkTextValue(
             file,
             line: baseLine + li,
             rule: 'tsx-disallowed-radius',
-            message: `disallowed border-radius utility "${tok}" is forbidden outside @azylman/aerial-ui (use rounded-xl or smaller canonical Tailwind radius tokens)`,
+            message: `disallowed border-radius utility "${tok}" is forbidden outside @azylman/aerial-ui (use rounded-md, rounded-lg, rounded-full, or rounded-none)`,
           });
         }
         if (isArbitraryFilter(tok)) {

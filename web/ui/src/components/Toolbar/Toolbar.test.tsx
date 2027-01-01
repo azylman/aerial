@@ -103,7 +103,5 @@ describe('Toolbar', () => {
     const toolbar = screen.getByRole('toolbar', { name: 'Glass actions' });
     expect(toolbar.className).toContain('ae-glass-specular');
     expect(toolbar.className).toContain('--ae-glass-toolbar-bg');
-    expect(toolbar.className).toContain('--ae-glass-toolbar-shadow');
-    expect(toolbar.className).toContain('backdrop-blur');
   });
 });

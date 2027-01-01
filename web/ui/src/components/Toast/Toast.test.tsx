@@ -75,7 +75,7 @@ describe('Toast', () => {
     const okToast = document.querySelector('[data-tone="ok"]');
     const neutralToast = document.querySelector('[data-tone="neutral"]');
     expect(okToast?.className).toContain('t-collapsed');
-    expect(okToast?.className).toContain('rounded-xl');
+    expect(okToast?.className).toContain('rounded-lg');
     expect(okToast?.className).toContain('data-[limited]:hidden');
     expect(okToast?.className).toContain('border-ok-border');
     expect(neutralToast?.className).toContain('border-border');

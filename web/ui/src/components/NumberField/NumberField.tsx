@@ -42,7 +42,7 @@ const GROUP_BASE_CLASSES = cn(
   INPUT_FOCUS_WITHIN_CLASSES,
   INPUT_GROUP_INVALID_CLASSES,
   INPUT_DISABLED_CLASSES,
-  'inline-flex items-center overflow-hidden rounded-lg',
+  'inline-flex items-center overflow-hidden rounded-md',
 );
 
 const INPUT_BASE_CLASSES = cn(

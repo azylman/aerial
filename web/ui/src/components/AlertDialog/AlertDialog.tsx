@@ -11,8 +11,8 @@ import {
   MODAL_CLOSE_ICON_BASE_CLASSES,
   MODAL_CLOSE_TEXT_BASE_CLASSES,
   MODAL_DESCRIPTION_CLASSES,
+  MODAL_DIALOG_SURFACE_CLASSES,
   MODAL_FOOTER_CLASSES,
-  MODAL_GLASS_CARD_SURFACE_CLASSES,
   MODAL_HEADER_BASE_CLASSES,
   MODAL_POPUP_BASE_CLASSES,
   MODAL_TITLE_CLASSES,
@@ -39,18 +39,18 @@ const BACKDROP_CLASSES = cn(
 const POPUP_CLASSES = cn(
   MODAL_POPUP_BASE_CLASSES,
   MODAL_CENTERED_POPUP_CLASSES,
-  MODAL_GLASS_CARD_SURFACE_CLASSES,
-  'w-[min(460px,calc(100vw-2rem))] rounded-xl backdrop-blur-md transition-[opacity,scale] duration-200 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none',
+  MODAL_DIALOG_SURFACE_CLASSES,
+  'w-[min(460px,calc(100vw-2rem))] rounded-lg transition-[opacity,scale] duration-250 ease-[var(--ae-ease-spring)] data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none',
 );
 
 const HEADER_CLASSES = cn(
   MODAL_HEADER_BASE_CLASSES,
-  'sticky top-0 z-10 items-start border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] backdrop-blur-md',
+  'sticky top-0 z-10 items-start border-[var(--ae-glass-dialog-border)] bg-transparent',
 );
 
-const CLOSE_ICON_CLASSES = cn(MODAL_CLOSE_ICON_BASE_CLASSES, 'rounded-lg');
+const CLOSE_ICON_CLASSES = cn(MODAL_CLOSE_ICON_BASE_CLASSES, 'rounded-full');
 
-const CLOSE_TEXT_CLASSES = cn(MODAL_CLOSE_TEXT_BASE_CLASSES, 'rounded-lg');
+const CLOSE_TEXT_CLASSES = cn(MODAL_CLOSE_TEXT_BASE_CLASSES, 'rounded-full');
 
 function CloseIcon() {
   return (

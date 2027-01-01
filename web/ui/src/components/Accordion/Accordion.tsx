@@ -11,7 +11,7 @@ export interface AccordionPanelProps extends BaseAccordion.Panel.Props {
 }
 
 const ROOT_CLASSES =
-  'flex w-full min-w-0 flex-col divide-y divide-border rounded-xl border border-border bg-surface text-ink';
+  'flex w-full min-w-0 flex-col divide-y divide-border rounded-lg border border-border bg-surface text-ink';
 
 const ITEM_CLASSES = 'min-w-0';
 
@@ -21,7 +21,7 @@ const TRIGGER_CLASSES =
   'group flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium text-ink transition-[background-color,color,opacity] duration-150 ease-out hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const PANEL_CLASSES =
-  'overflow-hidden text-sm leading-6 text-ink-muted h-[var(--accordion-panel-height)] transition-[height,opacity] duration-200 ease-out data-[open]:opacity-100 data-[starting-style]:h-0 data-[starting-style]:opacity-0 data-[ending-style]:h-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
+  'overflow-hidden text-sm leading-6 text-ink-muted h-[var(--accordion-panel-height)] transition-[height,opacity] duration-250 ease-out data-[open]:opacity-100 data-[starting-style]:h-0 data-[starting-style]:opacity-0 data-[ending-style]:h-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const PANEL_VISIBLE_CLASSES =
   'overflow-visible text-sm leading-6 text-ink-muted data-[open]:opacity-100';
@@ -30,7 +30,7 @@ function ChevronIcon() {
   return (
     <svg
       aria-hidden="true"
-      className="size-4 shrink-0 text-ink-muted transition-transform duration-200 ease-out group-data-[panel-open]:rotate-180 motion-reduce:transition-none"
+      className="size-4 shrink-0 text-ink-muted transition-transform duration-150 ease-out group-data-[panel-open]:rotate-180 motion-reduce:transition-none"
       viewBox="0 0 24 24"
       fill="none"
     >
