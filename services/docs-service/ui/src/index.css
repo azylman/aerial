@@ -9,16 +9,3 @@
 #root {
   isolation: isolate;
 }
-
-@layer base {
-  html,
-  body {
-    min-height: 100%;
-    color: var(--ae-ink);
-    font-family: var(--font-sans);
-  }
-
-  body {
-    background-color: var(--ae-canvas);
-  }
-}
