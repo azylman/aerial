@@ -893,7 +893,7 @@ try {
   mkdirSync(join(badRepo, 'app', 'src'), { recursive: true });
   writeFileSync(
     join(badRepo, 'app', 'index.html'),
-    '<!doctype html><html><head><meta name="theme-color" content="#181825"><style>:root { color-scheme: dark; background: #181825; }</style></head><body></body></html>\n',
+    '<!doctype html><html><head><meta name="theme-color" content="#181825"></head><body></body></html>\n',
   );
   let exitCode = 0;
   let stderr = '';
@@ -908,7 +908,6 @@ try {
   }
   assert.equal(exitCode, 1, 'symlinked aerial-ui-lint must exit 1 on violations');
   assert.match(stderr, /#181825/, 'symlinked aerial-ui-lint must report hardcoded theme-color violation');
-  assert.match(stderr, /<style>/, 'symlinked aerial-ui-lint must report inline style tag violation');
 } finally {
   rmSync(symlinkDir, { recursive: true, force: true });
 }

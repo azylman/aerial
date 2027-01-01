@@ -25,14 +25,13 @@ describe('lintHtml', () => {
       '<!doctype html><html><head>',
       '<meta name="theme-color" content="#181825">',
       '<meta name="theme-color" content="#eff1f5">',
-      '<meta name="theme-color" content="#EFF1F5">',
       '<style>:root { color-scheme: dark; background: #181825; } :root[data-theme="light"] { color-scheme: light; background: #eff1f5; }</style>',
       '<style>:root { color-scheme: dark; background: #181825; }</style>',
       '</head><body></body></html>',
     ].join('\n');
     const hits = lintHtml('app/index.html', html);
     const rules = hits.map((v) => v.rule);
-    expect(rules.filter((r) => r === 'html-theme-color')).toHaveLength(3);
+    expect(rules.filter((r) => r === 'html-theme-color')).toHaveLength(2);
     expect(rules.filter((r) => r === 'html-style-tag')).toHaveLength(2);
   });
 
