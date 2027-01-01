@@ -327,9 +327,6 @@ export function getAddonProgressionBlocker(state: AddonProgressionState): string
     }
 
     case 'bluesky': {
-      if (state.bskyAccounts.length === 0) {
-        return `Add at least one Bluesky account to continue, or click ${skipLabel}.`;
-      }
       const aliasError = validateBlueskyAliases(state.bskyAccounts as BlueskyAccountDraft[]);
       if (aliasError) {
         return aliasError;
