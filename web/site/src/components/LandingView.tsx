@@ -379,7 +379,7 @@ export function LandingView() {
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
                     <Text as="span" size="xs" weight="bold" className="inline-flex items-center gap-1.5 whitespace-nowrap">
                       <span className="inline-flex text-ok">
-                        <Icon name="check" size={13} strokeWidth={2.5} />
+                        <Icon name="check" size={13} />
                       </span>
                       <span>{spec.capability}</span>
                     </Text>

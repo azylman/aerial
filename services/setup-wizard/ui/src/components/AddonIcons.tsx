@@ -30,7 +30,7 @@ export const ADDON_LOGOS: Readonly<Record<string, ReactElement>> = {
   twilio: (
     <img src={twilioIcon} alt="" width={24} height={24} aria-hidden="true" className="shrink-0" />
   ),
-  custom: <Icon name="plus" size={24} strokeWidth={1.75} />,
+  custom: <Icon name="plus" size={24} />,
 };
 
 export const ENGINE_LOGOS: Readonly<Record<string, ReactElement>> = {
@@ -49,5 +49,5 @@ export const ENGINE_LOGOS: Readonly<Record<string, ReactElement>> = {
 };
 
 export const DEFAULT_ADDON_LOGO: ReactElement = (
-  <Icon name="package" size={24} strokeWidth={1.75} />
+  <Icon name="package" size={24} />
 );

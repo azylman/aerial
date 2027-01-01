@@ -670,6 +670,114 @@ describe('lintSourceCss', () => {
       '15:cubic-bezier(0.22, 1...',
     ]);
   });
+
+  it('enforces css-disallowed-duration on transition-duration and animation durations', () => {
+    const allowed = [
+      '@import "tailwindcss";',
+      '@utility step-enter {',
+      '  animation: step-enter 150ms var(--ease-out) both;',
+      '}',
+      '@layer components {',
+      '  .ok {',
+      '    animation-duration: 250ms, 0.15s, var(--default-transition-duration);',
+      '    animation: fade 150ms ease-out 50ms both;',
+      '    animation: none;',
+      '  }',
+      '}',
+      '@media (prefers-reduced-motion: reduce) {',
+      '  .ok { transition-duration: 0ms; animation-duration: 0s; }',
+      '}',
+    ].join('\n');
+    expect(
+      lintSourceCss('app/src/index.css', allowed).filter((v) => v.rule === 'css-disallowed-duration'),
+    ).toEqual([]);
+
+    const bad = [
+      '@import "tailwindcss";',
+      '@layer base {',
+      '  body { transition-duration: 200ms; }',
+      '  a { transition-duration: 150ms; }',
+      '}',
+      '@utility step-enter {',
+      '  animation: step-enter 220ms var(--ease-out) both;',
+      '}',
+      '.slow {',
+      '  animation-duration: 0.4s, 300ms, 150ms;',
+      '  animation: pulse 2s ease-out infinite;',
+      '}',
+    ].join('\n');
+    const hits = lintSourceCss('app/src/index.css', bad).filter(
+      (v) => v.rule === 'css-disallowed-duration',
+    );
+    expect(hits.map((v) => v.line)).toEqual([3, 4, 7, 10, 10, 11]);
+  });
+
+  it('enforces css-disallowed-font-size allowing 1 root html/:root scale, relative em on inline code, and .glance-shim', () => {
+    const allowedHtml = [
+      '@import "tailwindcss";',
+      '@layer base {',
+      '  html { font-size: 13px; }',
+      '  code, pre, kbd, samp { font-size: 0.9em; }',
+      '  .glance-shim table { font-size: 0.75rem; }',
+      '}',
+      '@layer utilities {',
+      '  .glance-shim .size-h1 { font-size: 1.5rem; }',
+      '}',
+    ].join('\n');
+    expect(
+      lintSourceCss('app/src/index.css', allowedHtml).filter((v) => v.rule === 'css-disallowed-font-size'),
+    ).toEqual([]);
+
+    const allowedRoot = '@import "tailwindcss";\n:root { font-size: clamp(14px, 1.2vw, 20px); }\n';
+    expect(
+      lintSourceCss('app/src/index.css', allowedRoot).filter((v) => v.rule === 'css-disallowed-font-size'),
+    ).toEqual([]);
+
+    const bad = [
+      '@import "tailwindcss";',
+      '@layer base {',
+      '  html { font-size: 14px; }',
+      '  :root { font-size: 16px; }',
+      '  body { font-size: 16px; }',
+      '  html, body { font-size: 15px; }',
+      '  p { font-size: 1rem; }',
+      '  code { font-size: 14px; }',
+      '}',
+    ].join('\n');
+    const hits = lintSourceCss('app/src/index.css', bad).filter(
+      (v) => v.rule === 'css-disallowed-font-size',
+    );
+    expect(hits.map((v) => v.line)).toEqual([4, 5, 6, 7, 8]);
+  });
+
+  it('enforces css-disallowed-focus-visible on outline overrides in app CSS', () => {
+    const allowed = [
+      '@import "tailwindcss";',
+      '@layer base {',
+      '  a:focus-visible { text-decoration: underline; }',
+      '  .x { outline: none; }',
+      '}',
+    ].join('\n');
+    expect(
+      lintSourceCss('app/src/index.css', allowed).filter((v) => v.rule === 'css-disallowed-focus-visible'),
+    ).toEqual([]);
+
+    const bad = [
+      '@import "tailwindcss";',
+      '@layer base {',
+      '  a:focus-visible,',
+      '  button:focus-visible {',
+      '    outline: 2px solid var(--ae-accent);',
+      '    outline-offset: 2px;',
+      '  }',
+      '  .btn { &:focus-visible { outline-color: var(--ae-accent); } }',
+      '}',
+    ].join('\n');
+    const hits = lintSourceCss('app/src/index.css', bad).filter(
+      (v) => v.rule === 'css-disallowed-focus-visible',
+    );
+    expect(hits.map((v) => v.line)).toEqual([5, 6, 8]);
+  });
 });
 
 describe('lintCompiledCss', () => {

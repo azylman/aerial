@@ -8,17 +8,17 @@ import {
   type WizardStepId,
 } from '../store/wizardStore';
 
-const DISCORD_ICON = <Icon name="chat" size={20} strokeWidth={1.75} />;
+const DISCORD_ICON = <Icon name="chat" size={20} />;
 
-const REPO_ICON = <Icon name="code" size={20} strokeWidth={1.75} />;
+const REPO_ICON = <Icon name="code" size={20} />;
 
-const ENGINE_ICON = <Icon name="brain" size={20} strokeWidth={1.75} />;
+const ENGINE_ICON = <Icon name="brain" size={20} />;
 
-const REMOTE_ICON = <Icon name="link" size={20} strokeWidth={1.75} />;
+const REMOTE_ICON = <Icon name="link" size={20} />;
 
-const APPS_ICON = <Icon name="package" size={20} strokeWidth={1.75} />;
+const APPS_ICON = <Icon name="package" size={20} />;
 
-const CHEVRON_ICON = <Icon name="chevron-right" size={16} strokeWidth={1.75} />;
+const CHEVRON_ICON = <Icon name="chevron-right" size={16} />;
 
 const ENGINE_PROVIDERS: ReadonlyArray<{ key: string; label: string }> = [
   { key: 'GEMINI_HARNESS_API_KEY', label: 'Gemini' },
@@ -233,7 +233,7 @@ export function Day2HubView() {
                     data-configured={card.configured ? 'true' : 'false'}
                   />
                 </span>
-                <span className="inline-flex items-center text-ink-muted transition-[transform,color] duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-accent motion-reduce:transition-none">
+                <span className="inline-flex items-center text-ink-muted transition-[transform,color] ease-out group-hover:translate-x-0.5 group-hover:text-accent motion-reduce:transition-none">
                   {CHEVRON_ICON}
                 </span>
               </span>

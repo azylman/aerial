@@ -29,7 +29,7 @@ JSON
     for a in $APPS; do
         mkdir -p "$T/$a/src"
         printf '@import "tailwindcss";\n' > "$T/$a/src/index.css"
-        printf '<!doctype html><html><head></head><body><div id="root"></div></body></html>\n' > "$T/$a/index.html"
+        printf '<!doctype html><html><head><meta name="color-scheme" content="dark light"></head><body><div id="root"></div></body></html>\n' > "$T/$a/index.html"
     done
 }
 pass() { ERR_OUT=$("$T/scripts/check-legacy-css.sh" 2>&1 >/dev/null) || { echo "FAIL [$1]: $ERR_OUT" >&2; exit 1; }; }

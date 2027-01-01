@@ -44,6 +44,9 @@ interface BlockContext {
   readonly overrideClassSelector: string | undefined;
   readonly isSurfaceHackExempt: boolean;
   readonly componentSurfaceHackSelector: string | undefined;
+  readonly isRootHtmlOnly: boolean;
+  readonly isInlineCodeOnly: boolean;
+  readonly isFocusVisibleSelector: boolean;
 }
 
 export interface SourceCssLintOptions {
@@ -66,6 +69,12 @@ const ALLOWED_EASING_HINT =
 const CSS_RADIUS_PROP_RE = /^border-(?:[a-z-]+-)?radius$/;
 const ALLOWED_CSS_RADIUS_TOKEN_RE =
   /^(?:0|0px|inherit|initial|unset|50%|9999px|var\(\s*--ae-radius-(?:md|lg|full)\s*\))$/i;
+const CSS_TIME_TOKEN_RE = /^(?:\d+(?:\.\d+)?|\.\d+)(ms|s)$/i;
+const CSS_DEFAULT_DURATION_VAR_RE = /^var\(\s*--default-transition-duration\s*\)$/i;
+const CSS_OUTLINE_PROP_RE = /^outline(?:-(?:color|width|style|offset))?$/;
+const FOCUS_VISIBLE_SELECTOR_RE = /:focus-visible(?=$|[^a-zA-Z0-9_-])/i;
+const RELATIVE_EM_RE = /^\s*(?:\d+(?:\.\d+)?|\.\d+)em\s*$/i;
+const INLINE_CODE_TAG_RE = /^(?:code|pre|kbd|samp)(?=$|[^a-z0-9_-])/;
 const CSS_SURFACE_COLOR_BORDER_PROP_RE =
   /^(?:background(?:-(?:color|image|clip|origin|size|position|repeat|attachment))?|color|border(?:-(?:top|right|bottom|left|inline|block|start|end|width|style|color|radius|spacing))?(?:-(?:width|style|color|radius))?|border-(?:top|bottom)-(?:left|right)-radius|border-(?:start|end)-(?:start|end)-radius|outline(?:-(?:color|width|style|offset))?|box-shadow|text-shadow|backdrop-filter|fill|stroke)$/;
 const CSS_APPLY_SURFACE_COLOR_BORDER_RE =
@@ -195,6 +204,143 @@ function splitTopLevel(input: string, isDelimiter: (ch: string) => boolean): str
   }
   parts.push(input.slice(start));
   return parts;
+}
+
+function isRootHtmlOnlySelector(prelude: string): boolean {
+  const lower = prelude.trim().toLowerCase();
+  if (!lower || lower.startsWith('@')) return false;
+  const parts = splitTopLevel(lower, (ch) => ch === ',').map((p) => p.trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((part) => part === 'html' || part === ':root');
+}
+
+function isInlineCodeOnlySubjectSelector(prelude: string): boolean {
+  const lower = prelude.trim().toLowerCase();
+  if (!lower || lower.startsWith('@')) return false;
+  const parts = splitTopLevel(lower, (ch) => ch === ',').map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return false;
+  return parts.every((part) => {
+    const compounds = splitTopLevel(
+      part,
+      (ch) =>
+        ch === ' ' ||
+        ch === '\t' ||
+        ch === '\r' ||
+        ch === '\n' ||
+        ch === '>' ||
+        ch === '+' ||
+        ch === '~',
+    )
+      .map((c) => c.trim())
+      .filter(Boolean);
+    const subject = compounds[compounds.length - 1];
+    return Boolean(subject && INLINE_CODE_TAG_RE.test(subject));
+  });
+}
+
+function parseTimeMs(token: string): number | null {
+  const match = CSS_TIME_TOKEN_RE.exec(token);
+  if (!match) return null;
+  const numeric = Number.parseFloat(token);
+  if (!Number.isFinite(numeric)) return null;
+  return match[1]!.toLowerCase() === 's' ? numeric * 1000 : numeric;
+}
+
+function isAllowedDurationToken(token: string): boolean {
+  if (CSS_DEFAULT_DURATION_VAR_RE.test(token)) return true;
+  const ms = parseTimeMs(token);
+  if (ms === null) return false;
+  return ms === 150 || ms === 250;
+}
+
+function checkDisallowedDuration(
+  file: string,
+  prop: string,
+  val: string,
+  baseLine: number,
+  inReducedMotion: boolean,
+  out: LintViolation[],
+): void {
+  if (inReducedMotion) return;
+  if (prop === 'transition-duration') {
+    out.push({
+      file,
+      line: baseLine,
+      rule: 'css-disallowed-duration',
+      message: 'transition-duration override is forbidden in app CSS (inherit 150ms default from @azylman/aerial-ui theme.css)',
+    });
+    return;
+  }
+  const cleaned = val.replace(/!\s*important\s*$/i, '');
+  if (prop === 'animation-duration') {
+    const items = splitTopLevel(cleaned, (ch) => ch === ',');
+    let offset = 0;
+    for (const item of items) {
+      const leadWs = item.length - item.trimStart().length;
+      const tok = item.trim();
+      if (tok && !/^(?:inherit|initial|unset)$/i.test(tok) && !isAllowedDurationToken(tok)) {
+        out.push({
+          file,
+          line: baseLine + countNewlines(cleaned.slice(0, offset + leadWs)),
+          rule: 'css-disallowed-duration',
+          message: `disallowed animation-duration "${tok}" is forbidden in app CSS (use 150ms, 250ms, or var(--default-transition-duration))`,
+        });
+      }
+      offset += item.length + 1;
+    }
+    return;
+  }
+  if (prop === 'animation') {
+    const items = splitTopLevel(cleaned, (ch) => ch === ',');
+    let offset = 0;
+    for (const item of items) {
+      let i = 0;
+      let depth = 0;
+      let tokenStart = -1;
+      let foundFirstTime = false;
+      const inspectToken = (endIdx: number) => {
+        if (tokenStart === -1 || foundFirstTime) {
+          tokenStart = -1;
+          return;
+        }
+        const tok = item.slice(tokenStart, endIdx).trim();
+        const startOffset = offset + tokenStart;
+        tokenStart = -1;
+        if (!tok) return;
+        if (CSS_DEFAULT_DURATION_VAR_RE.test(tok)) {
+          foundFirstTime = true;
+          return;
+        }
+        const ms = parseTimeMs(tok);
+        if (ms !== null) {
+          foundFirstTime = true;
+          if (ms !== 150 && ms !== 250) {
+            out.push({
+              file,
+              line: baseLine + countNewlines(cleaned.slice(0, startOffset)),
+              rule: 'css-disallowed-duration',
+              message: `disallowed animation duration "${tok}" is forbidden in app CSS (use 150ms, 250ms, or var(--default-transition-duration))`,
+            });
+          }
+        }
+      };
+      while (i < item.length) {
+        const ch = item[i]!;
+        if (ch === '(') {
+          if (tokenStart === -1) tokenStart = i;
+          depth += 1;
+        } else if (ch === ')') {
+          if (depth > 0) depth -= 1;
+        } else if (depth === 0 && /\s/.test(ch)) {
+          inspectToken(i);
+        } else if (tokenStart === -1) {
+          tokenStart = i;
+        }
+        i += 1;
+      }
+      inspectToken(item.length);
+      offset += item.length + 1;
+    }
+  }
 }
 
 function isHtmlOrBodySelector(prelude: string): boolean {
@@ -708,6 +854,15 @@ function nextContext(
   const isHtmlOrBodySubject = isAtRule
     ? Boolean(parent?.isHtmlOrBodySubject)
     : isHtmlOrBodySubjectSelector(trimmed);
+  const isRootHtmlOnly = isAtRule
+    ? Boolean(parent?.isRootHtmlOnly)
+    : isRootHtmlOnlySelector(trimmed);
+  const isInlineCodeOnly = isAtRule
+    ? Boolean(parent?.isInlineCodeOnly)
+    : isInlineCodeOnlySubjectSelector(trimmed);
+  const isFocusVisibleSelector = isAtRule
+    ? Boolean(parent?.isFocusVisibleSelector)
+    : Boolean(parent?.isFocusVisibleSelector) || FOCUS_VISIBLE_SELECTOR_RE.test(trimmed);
 
   return {
     isHtmlOrBody,
@@ -731,6 +886,9 @@ function nextContext(
     componentSurfaceHackSelector: isAtRule
       ? parent?.componentSurfaceHackSelector
       : componentSurfaceHackSelector,
+    isRootHtmlOnly,
+    isInlineCodeOnly,
+    isFocusVisibleSelector,
   };
 }
 
@@ -803,6 +961,7 @@ export function lintSourceCss(
     Array.from(options.allowedCssSelectors ?? [], (s) => s.trim()).filter(Boolean),
   );
   const out: LintViolation[] = [];
+  let rootFontSizeCount = 0;
   if (requireTailwindImport && !TAILWIND_IMPORT_RE.test(content)) {
     out.push({
       file,
@@ -967,6 +1126,39 @@ export function lintSourceCss(
         checkColorLiterals(file, val, valLine, 'css-color-literal', prop, false, false, out);
         checkDisallowedRadius(file, prop, val, valLine, out);
         checkDisallowedEasing(file, prop, val, valLine, out);
+        checkDisallowedDuration(file, prop, val, valLine, Boolean(top?.isReducedMotion), out);
+
+        if (prop === 'font-size' && !top?.isGlanceShimScope) {
+          const cleanedVal = val.replace(/!\s*important\s*$/i, '');
+          if (top?.isRootHtmlOnly) {
+            if (rootFontSizeCount === 0) {
+              rootFontSizeCount += 1;
+            } else {
+              out.push({
+                file,
+                line,
+                rule: 'css-disallowed-font-size',
+                message: 'at most one font-size declaration is allowed on html or :root per app CSS entrypoint',
+              });
+            }
+          } else if (!(top?.isInlineCodeOnly && RELATIVE_EM_RE.test(cleanedVal))) {
+            out.push({
+              file,
+              line,
+              rule: 'css-disallowed-font-size',
+              message: 'font-size override is forbidden on body or other app CSS selectors (only a single root html/:root scale or relative em on code/pre/kbd/samp is allowed)',
+            });
+          }
+        }
+
+        if (top?.isFocusVisibleSelector && CSS_OUTLINE_PROP_RE.test(prop)) {
+          out.push({
+            file,
+            line,
+            rule: 'css-disallowed-focus-visible',
+            message: `:focus-visible "${prop}" override is forbidden in app CSS (owned by @azylman/aerial-ui components and theme.css)`,
+          });
+        }
 
         if (top?.overrideClassSelector && CSS_SURFACE_COLOR_BORDER_PROP_RE.test(prop)) {
           const scopeLabel = top.layerName === 'utilities' ? '@layer utilities' : 'unlayered';

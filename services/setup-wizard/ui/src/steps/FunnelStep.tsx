@@ -77,9 +77,9 @@ export function validateTailscaleAuthKey(raw: string): KeyValidation {
   return { kind: 'valid' };
 }
 
-const FUNNEL_HERO_ICON = <Icon name="link" size={30} strokeWidth={1.75} />;
+const FUNNEL_HERO_ICON = <Icon name="link" size={30} />;
 
-const CHECK_ICON = <Icon name="check" size={14} strokeWidth={1.75} />;
+const CHECK_ICON = <Icon name="check" size={14} />;
 
 export function validateCloudflaredHostname(raw: string): KeyValidation {
   const trimmed = raw.trim();

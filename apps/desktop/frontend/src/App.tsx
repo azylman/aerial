@@ -27,17 +27,17 @@ const LOGO_ICON = (
   <img src={aerialLogoTile} alt="" width={24} height={24} aria-hidden="true" className="shrink-0" />
 );
 
-const CONSOLE_GRID_ICON = <Icon name="grid" size={14} strokeWidth={1.75} />;
+const CONSOLE_GRID_ICON = <Icon name="grid" size={14} />;
 
-const DISCORD_CHAT_ICON = <Icon name="chat" size={14} strokeWidth={1.75} />;
+const DISCORD_CHAT_ICON = <Icon name="chat" size={14} />;
 
-const EXTERNAL_ARROW_ICON = <Icon name="external" size={12} strokeWidth={1.75} />;
+const EXTERNAL_ARROW_ICON = <Icon name="external" size={12} />;
 
-const PLUG_ICON = <Icon name="plug" size={14} strokeWidth={1.75} />;
+const PLUG_ICON = <Icon name="plug" size={14} />;
 
-const SETTINGS_GEAR_ICON = <Icon name="settings" size={14} strokeWidth={1.75} />;
+const SETTINGS_GEAR_ICON = <Icon name="settings" size={14} />;
 
-const POWER_ICON = <Icon name="power" size={14} strokeWidth={1.75} />;
+const POWER_ICON = <Icon name="power" size={14} />;
 
 function handleRovingToolbarKeyDown(
   event: ReactKeyboardEvent<HTMLDivElement>,
@@ -906,7 +906,7 @@ export function App({
                               tone={step.status === 'done' ? 'ok' : step.status === 'active' ? 'accent' : 'neutral'}
                             >
                               <span aria-hidden="true" className="inline-flex items-center font-mono tabular-nums">
-                                {step.status === 'done' ? <Icon name="check" size={11} strokeWidth={2.25} /> : index + 1}
+                                {step.status === 'done' ? <Icon name="check" size={11} /> : index + 1}
                               </span>
                               <span>{step.label}</span>
                             </Badge>

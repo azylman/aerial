@@ -383,7 +383,7 @@ export function DocView({
                 onClick={onOpenMobileMenu}
                 className="lg:hidden"
               >
-                <Icon name="menu" size={16} strokeWidth={1.75} />
+                <Icon name="menu" size={16} />
               </Button>
 
               <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
@@ -416,7 +416,7 @@ export function DocView({
                 onClick={onOpenSearch}
                 className="lg:hidden"
               >
-                <Icon name="search" size={16} strokeWidth={1.75} />
+                <Icon name="search" size={16} />
               </Button>
               <ThemeToggle className="shrink-0" />
             </div>

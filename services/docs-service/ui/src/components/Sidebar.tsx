@@ -65,7 +65,7 @@ function SidebarNavList({ nodes, activeFilePath, depth, onLinkClick }: NavListPr
               <span className="min-w-0 truncate">{node.title}</span>
               {node.external ? (
                 <span className="inline-flex shrink-0 opacity-70">
-                  <Icon name="external-link" size={12} strokeWidth={1.75} />
+                  <Icon name="external-link" size={12} />
                 </span>
               ) : null}
             </Link>
@@ -125,7 +125,7 @@ function SidebarContent({
           className="w-full justify-between"
         >
           <span className="flex items-center gap-2 text-ink-muted">
-            <Icon name="search" size={16} strokeWidth={1.75} />
+            <Icon name="search" size={16} />
             <span>Search docs...</span>
           </span>
           <Kbd>{shortcut}</Kbd>

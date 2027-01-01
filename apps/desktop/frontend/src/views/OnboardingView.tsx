@@ -72,7 +72,7 @@ export default function OnboardingView({
                         aria-hidden="true"
                       >
                         {isDone ? (
-                          <Icon name="check" size={12} strokeWidth={2.25} />
+                          <Icon name="check" size={12} />
                         ) : (
                           <span className="font-mono text-xs font-semibold tabular-nums">{index + 1}</span>
                         )}

@@ -170,7 +170,7 @@ export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }
   if (mobile) {
     return (
       <nav
-        className="hud-view-tabs hud-view-tabs-mobile safe-pb fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface backdrop-blur-md backdrop-saturate-150 md:hidden"
+        className="hud-view-tabs hud-view-tabs-mobile safe-pb fixed inset-x-0 bottom-0 z-[var(--ae-z-header)] border-t border-border bg-surface backdrop-blur-md backdrop-saturate-150 md:hidden"
         aria-label="Command Center Views (Mobile)"
         onKeyDown={handleKeyDown}
       >

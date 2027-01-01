@@ -84,7 +84,7 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
               aria-label="Expand diagram"
               onClick={() => setExpanded(true)}
             >
-              <Icon name="expand" size={14} strokeWidth={1.75} />
+              <Icon name="expand" size={14} />
               <span>Expand</span>
             </Button>
           ) : null}

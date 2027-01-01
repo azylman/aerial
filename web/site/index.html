@@ -23,9 +23,16 @@
         (function () {
             var theme = null;
             try {
-                var m = /(?:^|;\s*)theme=(dark|light)(?=;|\s|$)/.exec(document.cookie);
-                if (m) theme = m[1];
+                if (localStorage.getItem('aerial-theme-mode') === 'auto') {
+                    theme = window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches ? 'light' : 'dark';
+                }
             } catch (_) {}
+            if (!theme) {
+                try {
+                    var m = /(?:^|;\s*)theme=(dark|light)(?=;|\s|$)/.exec(document.cookie);
+                    if (m) theme = m[1];
+                } catch (_) {}
+            }
             if (!theme) {
                 try {
                     var s = localStorage.getItem('aerial-theme');
@@ -37,10 +44,9 @@
                     if (window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches) theme = 'light';
                 } catch (_) {}
             }
-            if (theme === 'light') {
-                document.documentElement.dataset.theme = 'light';
-                document.documentElement.style.colorScheme = 'light';
-            }
+            var resolved = theme === 'light' ? 'light' : 'dark';
+            document.documentElement.dataset.theme = resolved;
+            document.documentElement.style.colorScheme = resolved;
         })();
     </script>
 </head>

@@ -111,7 +111,7 @@ export function TopChrome() {
                         onClick={() => setStep(step.targetStep)}
                       >
                         <span aria-hidden="true" className="inline-flex shrink-0 items-center font-mono tabular-nums">
-                          {done && !active ? <Icon name="check" size={12} strokeWidth={2.25} /> : index + 1}
+                          {done && !active ? <Icon name="check" size={12} /> : index + 1}
                         </span>
                         <span>{step.shortLabel}</span>
                         {done && !active ? <span className="sr-only"> (completed)</span> : null}

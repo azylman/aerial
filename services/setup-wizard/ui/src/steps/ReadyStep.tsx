@@ -51,15 +51,15 @@ type RoutinesState =
   | { kind: 'active' }
   | { kind: 'error'; message: string };
 
-const READY_HERO_ICON = <Icon name="check" size={34} strokeWidth={1.75} />;
+const READY_HERO_ICON = <Icon name="check" size={34} />;
 
-const ITEM_CHECK_ICON = <Icon name="check" size={14} strokeWidth={1.75} />;
+const ITEM_CHECK_ICON = <Icon name="check" size={14} />;
 
-const ITEM_OPTIONAL_ICON = <Icon name="circle" size={14} strokeWidth={1.75} />;
+const ITEM_OPTIONAL_ICON = <Icon name="circle" size={14} />;
 
-const ITEM_ERROR_ICON = <Icon name="x-circle" size={14} strokeWidth={1.75} />;
+const ITEM_ERROR_ICON = <Icon name="x-circle" size={14} />;
 
-const TIP_INFO_ICON = <Icon name="info" size={16} strokeWidth={1.75} />;
+const TIP_INFO_ICON = <Icon name="info" size={16} />;
 
 function getErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Unexpected error';

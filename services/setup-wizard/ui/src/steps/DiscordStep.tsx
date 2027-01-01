@@ -37,15 +37,15 @@ type ChannelLookupState =
   | { kind: 'resolved'; name: string; guildName?: string }
   | { kind: 'error' };
 
-const CHAT_HERO_ICON = <Icon name="chat" size={30} strokeWidth={1.75} />;
+const CHAT_HERO_ICON = <Icon name="chat" size={30} />;
 
-const CHECK_HERO_ICON = <Icon name="check" size={30} strokeWidth={1.75} />;
+const CHECK_HERO_ICON = <Icon name="check" size={30} />;
 
-const STRIP_CHECK_ICON = <Icon name="check" size={15} strokeWidth={1.75} />;
+const STRIP_CHECK_ICON = <Icon name="check" size={15} />;
 
-const CHECKLIST_WARN_ICON = <Icon name="warning" size={15} strokeWidth={1.75} />;
+const CHECKLIST_WARN_ICON = <Icon name="warning" size={15} />;
 
-const CHECKLIST_PENDING_ICON = <Icon name="circle" size={15} strokeWidth={1.75} />;
+const CHECKLIST_PENDING_ICON = <Icon name="circle" size={15} />;
 
 const CARD_SHELL_CLASS = 'w-full';
 const STEP_SECTION_CLASS =

@@ -21,9 +21,9 @@ const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
 
 const CARD_SHELL_CLASS = 'w-full';
 
-const APPS_HERO_ICON = <Icon name="package" size={30} strokeWidth={1.75} />;
+const APPS_HERO_ICON = <Icon name="package" size={30} />;
 
-const CHECK_ICON = <Icon name="check" size={12} strokeWidth={1.75} />;
+const CHECK_ICON = <Icon name="check" size={12} />;
 
 function hasOAuthEntry(oauthStatus: unknown, provider: string): boolean {
   if (!isRecord(oauthStatus)) return false;
@@ -201,7 +201,7 @@ export default function AddonsPickerStep() {
                     }
                   >
                     <span
-                      className={`absolute top-2 right-2 transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
+                      className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none ${
                         selected ? 'scale-100 opacity-100' : 'scale-80 opacity-0'
                       }`}
                       aria-hidden="true"
@@ -243,7 +243,7 @@ export default function AddonsPickerStep() {
               }
             >
               <span
-                className={`absolute top-2 right-2 transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
+                className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none ${
                   customSelected ? 'scale-100 opacity-100' : 'scale-80 opacity-0'
                 }`}
                 aria-hidden="true"

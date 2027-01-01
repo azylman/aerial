@@ -200,7 +200,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
         >
           <span
             className={cn(
-              'inline-flex transition-transform duration-150 ease-out motion-reduce:transition-none',
+              'inline-flex transition-transform ease-out motion-reduce:transition-none',
               !collapsed && 'rotate-180',
             )}
           >
