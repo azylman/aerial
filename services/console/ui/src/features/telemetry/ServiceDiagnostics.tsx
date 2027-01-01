@@ -1,4 +1,4 @@
-import { Card, Text } from '@aerial/ui';
+import { Card, CodeBlock, Text } from '@aerial/ui';
 import { memo } from 'react';
 import { formatUptime } from '../../lib/formatters';
 import { useConsoleStore } from '../../store/store';
@@ -34,12 +34,12 @@ export const ServiceDiagnostics = memo(function ServiceDiagnostics({ target }: {
           <Text as="span" size="base" weight="bold" className="val">aerial-net:internal (Docker Bridge)</Text>
         </Card>
       </div>
-      <Card variant="recessed" className="console-box gap-0">
-        <Text as="div" size="sm" mono>[TELEMETRY LOG STREAM]</Text>
-        <Text as="div" size="sm" mono>&gt; Service node {svc.name} initialized via Docker Supervisor.</Text>
-        <Text as="div" size="sm" mono>&gt; Healthcheck ping: 200 OK (latency &lt; 2ms)</Text>
-        <Text as="div" size="sm" mono>&gt; Permet link established. Memory footprint nominal.</Text>
-      </Card>
+      <CodeBlock className="console-box" copyable={false} wrap>
+        <span className="block">[TELEMETRY LOG STREAM]</span>
+        <span className="block">&gt; Service node {svc.name} initialized via Docker Supervisor.</span>
+        <span className="block">&gt; Healthcheck ping: 200 OK (latency &lt; 2ms)</span>
+        <span className="block">&gt; Permet link established. Memory footprint nominal.</span>
+      </CodeBlock>
     </>
   );
 });

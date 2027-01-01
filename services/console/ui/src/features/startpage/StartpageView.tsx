@@ -178,11 +178,9 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
     <Card padding="none">
       <section aria-label="External links" className="px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <h3 className="m-0 shrink-0">
-            <Text as="span" size="xs" tone="muted" weight="semibold" uppercase>
-              External links
-            </Text>
-          </h3>
+          <Heading level={3} size="xs" tone="muted" className="shrink-0">
+            External links
+          </Heading>
           {bookmarks.map((group) => (
             <div key={group.name} className="flex flex-wrap items-center gap-1.5">
               <Text as="span" size="xs" tone="muted" weight="medium">{group.name}</Text>
@@ -198,13 +196,17 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
                         title={item.description}
                       >
                         {item.icon !== undefined ? (
-                          <StartpageIcon name={item.icon} size={13} className="shrink-0 text-accent" />
+                          <span className="inline-flex shrink-0 text-accent">
+                            <StartpageIcon name={item.icon} size={13} />
+                          </span>
                         ) : item.abbr !== undefined ? (
                           <Text as="span" size="xs" tone="accent" weight="bold" mono uppercase>
                             {item.abbr}
                           </Text>
                         ) : (
-                          <StartpageIcon name="link" size={13} className="shrink-0 text-accent" />
+                          <span className="inline-flex shrink-0 text-accent">
+                            <StartpageIcon name="link" size={13} />
+                          </span>
                         )}
                         <span>{item.name}</span>
                       </Link>
@@ -331,7 +333,7 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
     <div className="flex flex-col gap-5">
       {showHeader ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Heading level={2} size="lg" className="m-0">
+          <Heading level={2} size="lg">
             {config.title}
           </Heading>
           <div className="flex flex-wrap items-center gap-2.5">
