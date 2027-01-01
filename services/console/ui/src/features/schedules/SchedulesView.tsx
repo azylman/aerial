@@ -1,7 +1,6 @@
-import { Badge, Banner, Button, Card, cn, Heading, Icon, SearchInput, Skeleton, Text, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Heading, Icon, IconBadge, SearchInput, Skeleton, Text, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, ScheduleRun, ScheduleSummaryMetrics } from '../../api/types';
-import { Glyph } from '../../components/Glyph';
 import { useFirstPassLimit } from '../../hooks/useFirstPassLimit';
 import { useSearchShortcutTarget } from '../../hooks/useKeyboardShortcuts';
 import { usePollingSync } from '../../hooks/usePollingSync';
@@ -46,7 +45,6 @@ const selectScheduleCount = (s: ConsoleState): number => selectCrons(s).length +
 
 const SUMMARY_CARD_CLASS = 'gap-0';
 const SUMMARY_LABEL_CLASS = 'mb-2 block';
-const SUMMARY_VALUE_CLASS = 'font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums';
 const SUMMARY_SUB_CLASS = 'mt-1.5 block';
 
 /**
@@ -82,51 +80,52 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
   const oneShots = useConsoleStore(selectOneShots);
   const next = useMemo(() => earliestTrigger(crons, oneShots), [crons, oneShots]);
   const rate = successRate(summary);
+  const rateTone = rate.className === 'text-ok' ? 'ok' : rate.className === 'text-warn' ? 'warn' : 'danger';
   return (
     <section
       aria-label="Schedule metrics"
       className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2"
     >
       <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
-        <div className="card-glow" />
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>ACTIVE CRONS</Text>{' '}
-        <span className={SUMMARY_VALUE_CLASS} data-slot="metric-value" id="schedules-crons-count">
+        <Text as="span" size="lg" weight="bold" tabular data-slot="metric-value" id="schedules-crons-count">
           {summary === null
             ? '--'
             : selectedAgent === 'all'
               ? (summary.cron_count ?? crons.length)
               : filterByAgent(crons, selectedAgent).length}
-        </span>{' '}
+        </Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS} data-slot="metric-sub">RECURRING ROUTINES</Text>
       </Card>
       <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
-        <div className="card-glow" />
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>PENDING ONCE</Text>{' '}
-        <span className={SUMMARY_VALUE_CLASS} data-slot="metric-value" id="schedules-oneshot-count">
+        <Text as="span" size="lg" weight="bold" tabular data-slot="metric-value" id="schedules-oneshot-count">
           {summary === null
             ? '--'
             : selectedAgent === 'all'
               ? (summary.one_shot_count ?? oneShots.length)
               : filterByAgent(oneShots, selectedAgent).length}
-        </span>{' '}
+        </Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS} data-slot="metric-sub">ONE-SHOT REMINDERS</Text>
       </Card>
       <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
-        <div className="card-glow" />
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>NEXT TRIGGER</Text>{' '}
         <span data-slot="metric-value"><NextTriggerValue target={next} /></span>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS} data-slot="metric-sub">UPCOMING RUN</Text>
       </Card>
       <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
-        <div className="card-glow" />
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>24H SUCCESS RATE</Text>{' '}
-        <span
-          className={cn(SUMMARY_VALUE_CLASS, rate.className)}
+        <Text
+          as="span"
+          size="lg"
+          weight="bold"
+          tone={rateTone}
+          tabular
           data-slot="metric-value"
           id="schedules-success-rate"
         >
           {rate.text}
-        </span>{' '}
+        </Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS} data-slot="metric-sub">{runsLoggedLabel(summary)}</Text>
       </Card>
     </section>
@@ -203,11 +202,7 @@ const ActiveBadge = memo(function ActiveBadge() {
     );
   }, [summary, rawCrons, rawOneShots, selectedAgent]);
   return (
-    <Badge
-      tone="neutral"
-      data-slot="count-badge"
-      className="tabular-nums"
-    >
+    <Badge tone="neutral" data-slot="count-badge">
       {total} ACTIVE
     </Badge>
   );
@@ -219,12 +214,12 @@ function SchedulesSkeleton() {
       key={i}
       variant="recessed"
       aria-busy="true"
-      className="fact-card-skeleton relative"
+      className="fact-card-skeleton"
     >
-      <div className="flex h-[180px] flex-col justify-between">
-        <Skeleton variant="line" className="h-[18px] w-[40%]" />
-        <Skeleton variant="block" className="my-3 h-[60px] w-full" />
-        <Skeleton variant="line" className="h-[14px] w-[50%]" />
+      <div className="flex h-44 flex-col justify-between">
+        <Skeleton variant="line" className="h-4 w-2/5" />
+        <Skeleton variant="block" className="my-3 h-15 w-full" />
+        <Skeleton variant="line" className="h-3.5 w-1/2" />
       </div>
     </Card>
   ));
@@ -235,17 +230,11 @@ function SchedulesError({ message, onRetry }: { readonly message: string; readon
     <Banner
       tone="danger"
       role="alert"
-      title={
-        <>
-          <Glyph name="bolt" /> Unable to reach scheduler
-        </>
-      }
+      icon={<Icon name="bolt" size={16} />}
+      title="Unable to reach scheduler"
       action={
         <Button variant="secondary" size="sm" onClick={onRetry}>
-          <span className="inline-flex items-center">
-            <Icon name="bolt" size={14} />
-          </span>{' '}
-          Retry
+          <Icon name="bolt" size={14} /> Retry
         </Button>
       }
       className="col-span-full"
@@ -280,14 +269,16 @@ const ScheduleGrid = memo(function ScheduleGrid({ phase, crons, oneShots, onRetr
       <Card
         variant="recessed"
         data-empty-state="true"
-        className="col-span-full items-center justify-center gap-3 text-center"
+        className="col-span-full items-center justify-center gap-3"
       >
-        <span aria-hidden="true" className="mb-2.5 inline-flex shrink-0 text-2xl text-ink-muted">
-          <Glyph name="timer" />
-        </span>
+        <IconBadge tone="neutral" size="md">
+          <Icon name="timer" size={18} />
+        </IconBadge>
         <div className="max-w-md min-w-0 space-y-1">
-          <Text as="div" size="sm" weight="bold">No scheduled routines match your filters</Text>
-          <Text size="xs" tone="muted" className="mt-1.5">
+          <Heading level={3} size="sm" align="center">
+            No scheduled routines match your filters
+          </Heading>
+          <Text size="xs" tone="muted" align="center" className="mt-1.5">
             Try adjusting your keyword filter or switching category pills.
           </Text>
         </div>
@@ -325,14 +316,16 @@ const RunsList = memo(function RunsList({ runs }: { readonly runs: readonly Sche
         <Card
           variant="recessed"
           data-empty-state="true"
-          className="col-span-full items-center justify-center gap-3 text-center"
+          className="col-span-full items-center justify-center gap-3"
         >
-          <span aria-hidden="true" className="mb-2.5 inline-flex shrink-0 text-2xl text-ink-muted">
-            <Glyph name="clipboard" />
-          </span>
+          <IconBadge tone="neutral" size="md">
+            <Icon name="clipboard" size={18} />
+          </IconBadge>
           <div className="max-w-md min-w-0 space-y-1">
-            <Text as="div" size="sm" weight="bold">No recent execution runs</Text>
-            <Text size="xs" tone="muted" className="mt-1.5">
+            <Heading level={3} size="sm" align="center">
+              No recent execution runs
+            </Heading>
+            <Text size="xs" tone="muted" align="center" className="mt-1.5">
               Schedule execution history and outcome logs will appear here.
             </Text>
           </div>
@@ -355,7 +348,7 @@ interface ToolbarProps {
 const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
     <Card
-      className="schedules-toolbar-card mb-3 flex-row flex-wrap items-center gap-3"
+      className="mb-3 flex-row flex-wrap items-center gap-3"
     >
       <SearchInput
         ref={inputRef}
@@ -379,10 +372,7 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
           <Tooltip.Trigger
             render={
               <Button variant="secondary" size="sm" onClick={onRefresh}>
-                <span className="inline-flex items-center">
-                  <Icon name="refresh" size={14} />
-                </span>{' '}
-                Sync
+                <Icon name="refresh" size={14} /> Sync
               </Button>
             }
           />
@@ -407,9 +397,7 @@ const SectionTitle = memo(function SectionTitle({
 }) {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="text-lg">
-        <Icon name={icon} size={14} />
-      </span>
+      <Icon name={icon} size={16} />
       <Heading level={2} size="lg">
         {title}
       </Heading>
@@ -454,7 +442,7 @@ export default function SchedulesView() {
     <HighlightQuery value={query}>
       {phase === 'stale' ? (
         <Banner tone="warn" className="mb-6 items-center gap-3">
-          <span>Reconnecting — showing cached data</span>
+          <Text as="span" size="sm">Reconnecting — showing cached data</Text>
         </Banner>
       ) : null}
 
@@ -472,9 +460,7 @@ export default function SchedulesView() {
             crons.length + oneShots.length,
           )}
         </Text>
-        <span className="opacity-70">
-          <Text as="span" size="xs" tone="muted" mono>Press Esc to clear search</Text>
-        </span>
+        <Text as="span" size="xs" tone="subtle" mono>Press Esc to clear search</Text>
       </div>
 
       {showsGrid(filter) ? (
@@ -491,11 +477,7 @@ export default function SchedulesView() {
         <section className="runs-feed-section mb-10">
           <div className="mb-4 flex items-center justify-between border-b border-border pb-2">
             <SectionTitle icon="clipboard" title="Execution Run Audit Log" />
-            <Badge
-              tone="neutral"
-              data-slot="count-badge"
-              className="tabular-nums"
-            >
+            <Badge tone="neutral" data-slot="count-badge">
               {visibleRuns.length} RUNS
             </Badge>
           </div>

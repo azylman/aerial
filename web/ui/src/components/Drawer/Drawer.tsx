@@ -14,6 +14,7 @@ import {
   MODAL_POPUP_BASE_CLASSES,
   MODAL_TITLE_CLASSES,
 } from '../../lib/styles/modalStyles';
+import { Icon } from '../Icon/Icon';
 
 export type DrawerSide = 'right' | 'left' | 'bottom';
 export type DrawerSize = 'sm' | 'md';
@@ -80,20 +81,6 @@ const TITLE_CLASSES = cn(MODAL_TITLE_CLASSES, 'min-w-0 truncate');
 const CLOSE_ICON_CLASSES = cn(MODAL_CLOSE_ICON_BASE_CLASSES, 'rounded-full');
 
 const CLOSE_TEXT_CLASSES = cn(MODAL_CLOSE_TEXT_BASE_CLASSES, 'rounded-full');
-
-function CloseIcon() {
-  return (
-    <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none">
-      <path
-        d="m18 6-12 12M6 6l12 12"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 function DrawerRoot(props: DrawerRootProps) {
   return <BaseDialog.Root {...props} />;
@@ -184,7 +171,7 @@ function DrawerClose({
       className={mergeClassName(baseClasses, className)}
       {...props}
     >
-      {isIconOnly ? <CloseIcon /> : children}
+      {isIconOnly ? <Icon name="x" size={16} /> : children}
     </BaseDialog.Close>
   );
 }
