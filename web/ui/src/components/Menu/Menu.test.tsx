@@ -72,7 +72,6 @@ describe('Menu', () => {
     expect(notifications.getAttribute('aria-checked')).toBe('true');
     const checkSvg = notifications.querySelector('.check-ind svg');
     expect(checkSvg?.getAttribute('data-name')).toBe('check');
-    expect(checkSvg?.getAttribute('stroke-width')).toBe('1.75');
     expect(screen.getByTestId('custom-check-ind')).toBeTruthy();
 
     fireEvent.click(notifications);

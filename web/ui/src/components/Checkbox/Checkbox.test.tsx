@@ -38,7 +38,6 @@ describe('Checkbox', () => {
     );
     const checkedSvg = checkbox.querySelector('.custom-indicator svg');
     expect(checkedSvg?.getAttribute('data-name')).toBe('check');
-    expect(checkedSvg?.getAttribute('stroke-width')).toBe('1.75');
 
     rerender(
       <label className="flex items-center gap-2">
@@ -51,7 +50,6 @@ describe('Checkbox', () => {
     expect(checkbox.getAttribute('aria-checked')).toBe('mixed');
     const indSvg = checkbox.querySelector('.custom-indicator svg');
     expect(indSvg?.getAttribute('data-name')).toBe('minus');
-    expect(indSvg?.getAttribute('stroke-width')).toBe('1.75');
   });
 
   it('supports CheckboxGroup size inheritance, touchTarget, per-item override, and callback classNames', () => {

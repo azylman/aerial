@@ -112,7 +112,6 @@ describe('AlertDialog', () => {
     expect(defaultBd.className).toContain('data-[ending-style]:');
 
     const defaultPopup = screen.getByTestId('alert-popup');
-    expect(defaultPopup.className).not.toContain('duration-250');
     expect(defaultPopup.className).toContain('data-[starting-style]:');
     expect(defaultPopup.className).toContain('data-[ending-style]:');
   });

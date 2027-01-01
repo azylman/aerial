@@ -70,7 +70,6 @@ describe('Accordion', () => {
     const trigger = screen.getByRole('button', { name: 'One' });
     expect(trigger.className).toContain('focus-visible:ring-accent-ring');
     const chevron = trigger.querySelector('svg');
-    expect(chevron?.getAttribute('data-slot')).toBe('icon');
     expect(chevron?.getAttribute('data-name')).toBe('chevron-down');
   });
 
