@@ -691,7 +691,6 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 		TokenSource:     tokenSource,
 		Owner:           cfg.ConfigRepoOwner,
 		Repo:            cfg.ConfigRepoName,
-		PRRegisterURL:   cfg.PRRegisterURL,
 		SystemChannelID: cfg.SystemChannelID,
 		EriURL:          cfg.EriURL,
 	})

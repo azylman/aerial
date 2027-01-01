@@ -380,8 +380,7 @@ type mockGitHubServerConfig struct {
 	failCreateRef    bool
 	failCreatePR     bool
 	failDeleteRef    bool
-	failBrainReg     bool
-	brainRegCalls    *int
+	failDiscordMsg   bool
 	discordMsgCalls  *int
 }
 
@@ -514,24 +513,11 @@ func handleMockInternalPost(w http.ResponseWriter, r *http.Request, cfg mockGitH
 	if r.Method != http.MethodPost {
 		return false
 	}
-	switch r.URL.Path {
-	case "/internal/pr/register":
-		if cfg.brainRegCalls != nil {
-			*cfg.brainRegCalls++
-		}
-		if cfg.failBrainReg {
-			http.Error(w, `{"error":"registration failed"}`, http.StatusInternalServerError)
-			return true
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "registered"})
-		return true
-
-	case "/discord/message":
+	if r.URL.Path == "/discord/message" {
 		if cfg.discordMsgCalls != nil {
 			*cfg.discordMsgCalls++
 		}
-		if cfg.failBrainReg {
+		if cfg.failDiscordMsg {
 			http.Error(w, `{"error":"discord message failed"}`, http.StatusInternalServerError)
 			return true
 		}
@@ -559,18 +545,17 @@ func newMockGitHubServer(t *testing.T, cfg mockGitHubServerConfig) *httptest.Ser
 }
 
 type publishSkillChangesCase struct {
-	name              string
-	token             string
-	repo              string
-	channelID         string
-	changes           []SkillFileChange
-	serverCfg         mockGitHubServerConfig
-	wantPR            int
-	wantErr           bool
-	errSubstr         string
-	checkCalls        bool
-	wantBrainRegCalls int
-	wantDiscordCalls  int
+	name             string
+	token            string
+	repo             string
+	channelID        string
+	changes          []SkillFileChange
+	serverCfg        mockGitHubServerConfig
+	wantPR           int
+	wantErr          bool
+	errSubstr        string
+	checkCalls       bool
+	wantDiscordCalls int
 }
 
 func publishSkillChangesCases() []publishSkillChangesCase {
@@ -609,34 +594,23 @@ func publishSkillChangesCases() []publishSkillChangesCase {
 		{name: "CreateRefError", token: pat, repo: cfgRepo, changes: ha, serverCfg: mockGitHubServerConfig{failCreateRef: true}, wantErr: true, errSubstr: "failed to create ref"},
 		{name: "CreatePRErrorCleansBranch", token: pat, repo: cfgRepo, changes: ha, serverCfg: mockGitHubServerConfig{failCreatePR: true}, wantErr: true, errSubstr: "failed to create pull request"},
 		{name: "CreatePRErrorCleansBranchDeleteErrorHandled", token: pat, repo: cfgRepo, changes: ha, serverCfg: mockGitHubServerConfig{failCreatePR: true, failDeleteRef: true}, wantErr: true, errSubstr: "failed to create pull request"},
-		{name: "SuccessSingleChangeWithBrainRegister", token: pat, repo: cfgRepo, channelID: channel, changes: []SkillFileChange{haEdit}, wantPR: 42},
+		{name: "SuccessSingleChange", token: pat, repo: cfgRepo, channelID: channel, changes: []SkillFileChange{haEdit}, wantPR: 42},
 		{name: "SuccessMultipleChangesWithoutChannelID", token: pat, repo: cfgRepo, changes: []SkillFileChange{haEdit, deployCreate}, wantPR: 42},
 		{
-			name: "SuccessBrainRegisterFailureHandledBestEffort", token: pat, repo: cfgRepo, channelID: channel, changes: []SkillFileChange{haEdit},
-			serverCfg: mockGitHubServerConfig{failBrainReg: true}, wantPR: 42,
-		},
-		{
-			name: "SuccessRequireReviewSkipsBrainRegisterAndNotifiesSystemChannel", token: pat, repo: cfgRepo, channelID: channel, changes: []SkillFileChange{haReviewWithCandidate},
+			name: "SuccessRequireReviewNotifiesSystemChannel", token: pat, repo: cfgRepo, channelID: channel, changes: []SkillFileChange{haReviewWithCandidate},
 			wantPR: 42, checkCalls: true, wantDiscordCalls: 1,
 		},
 		{
 			name: "SuccessRequireReviewNotifyFailureHandledBestEffort", token: pat, repo: cfgRepo, channelID: channel, changes: []SkillFileChange{haReview},
-			serverCfg: mockGitHubServerConfig{failBrainReg: true}, wantPR: 42, checkCalls: true, wantDiscordCalls: 1,
+			serverCfg: mockGitHubServerConfig{failDiscordMsg: true}, wantPR: 42, checkCalls: true, wantDiscordCalls: 1,
 		},
 	}
 }
 
-func assertPublishSkillChangesCalls(t *testing.T, brainReg, discordMsg int, tc publishSkillChangesCase) {
-	t.Helper()
-	assert.Equal(t, tc.wantBrainRegCalls, brainReg, "brainRegCalls")
-	assert.Equal(t, tc.wantDiscordCalls, discordMsg, "discordMsgCalls")
-}
-
 func runPublishSkillChangesCase(ctx context.Context, t *testing.T, tc publishSkillChangesCase) {
 	t.Helper()
-	var brainRegCalls, discordMsgCalls int
+	var discordMsgCalls int
 	cfg := tc.serverCfg
-	cfg.brainRegCalls = &brainRegCalls
 	cfg.discordMsgCalls = &discordMsgCalls
 
 	server := newMockGitHubServer(t, cfg)
@@ -647,7 +621,6 @@ func runPublishSkillChangesCase(ctx context.Context, t *testing.T, tc publishSki
 		Token:           tc.token,
 		Owner:           "azylman",
 		Repo:            tc.repo,
-		PRRegisterURL:   server.URL + "/internal/pr/register",
 		SystemChannelID: tc.channelID,
 		BaseURL:         server.URL,
 		HTTPClient:      server.Client(),
@@ -669,7 +642,7 @@ func runPublishSkillChangesCase(ctx context.Context, t *testing.T, tc publishSki
 	}
 	assert.Equal(t, tc.wantPR, prNum, "prNum")
 	if tc.checkCalls {
-		assertPublishSkillChangesCalls(t, brainRegCalls, discordMsgCalls, tc)
+		assert.Equal(t, tc.wantDiscordCalls, discordMsgCalls, "discordMsgCalls")
 	}
 }
 

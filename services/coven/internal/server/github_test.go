@@ -296,7 +296,7 @@ func TestGitHubSkillPublisher_MalformedAndTruncatedResponses(t *testing.T) {
 	require.ErrorContains(t, err, "failed to parse open pull requests")
 	_, _, err = badPub.resolveMainCommitAndTree(t.Context())
 	require.ErrorContains(t, err, "failed to parse heads/main")
-	_, _, err = badPub.createSkillCommitAndBranch(t.Context(), "m1", "t1", []SkillFileChange{{RelPath: "custom-skills/discord/ha/SKILL.md", Content: "x"}})
+	_, err = badPub.createSkillCommitAndBranch(t.Context(), "m1", "t1", []SkillFileChange{{RelPath: "custom-skills/discord/ha/SKILL.md", Content: "x"}})
 	require.ErrorContains(t, err, "failed to parse created tree")
 
 	commitBadSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -326,7 +326,7 @@ func TestGitHubSkillPublisher_MalformedAndTruncatedResponses(t *testing.T) {
 	treeOKPub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
 		Token: "tok", Owner: "example-owner", Repo: "aerial-config", BaseURL: treeOKSrv.URL, HTTPClient: treeOKSrv.Client(),
 	})
-	_, _, err = treeOKPub.createSkillCommitAndBranch(t.Context(), "m1", "t1", []SkillFileChange{{RelPath: "custom-skills/discord/ha/SKILL.md", Content: "x"}})
+	_, err = treeOKPub.createSkillCommitAndBranch(t.Context(), "m1", "t1", []SkillFileChange{{RelPath: "custom-skills/discord/ha/SKILL.md", Content: "x"}})
 	require.ErrorContains(t, err, "failed to parse created commit")
 
 	truncOKPub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
