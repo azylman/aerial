@@ -595,7 +595,7 @@ export default function EnginesStep() {
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <span
-                          className="grid size-9 shrink-0 place-items-center rounded-lg bg-transparent text-sm font-semibold text-accent"
+                          className="grid size-9 shrink-0 place-items-center bg-transparent text-sm font-semibold text-accent"
                           aria-hidden="true"
                         >
                           {ENGINE_LOGOS[engine.id] ?? engine.display_name.slice(0, 1).toUpperCase()}

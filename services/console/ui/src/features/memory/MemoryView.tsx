@@ -274,9 +274,10 @@ function MemoryError({ message, onRetry }: { readonly message: string; readonly 
 function NoMatches() {
   return (
     <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
-      <div
+      <Card
+        variant="recessed"
         data-empty-state="true"
-        className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm"
+        className="col-span-full items-center justify-center gap-3 text-center"
       >
         <span aria-hidden="true" className="mb-2.5 inline-flex shrink-0 text-2xl text-ink-muted">
           <Glyph name="sparkle" />
@@ -287,7 +288,7 @@ function NoMatches() {
             Try adjusting your keyword filter or switching category pills.
           </Text>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

@@ -425,9 +425,9 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
         </Heading>
         <div className="chunks-list flex flex-col gap-3">
           {chunks.length === 0 ? (
-            <div className="drawer-no-chunks rounded-lg border border-dashed border-border p-4 text-center font-mono text-sm text-ink-muted">
-              NO CHUNKS REGISTERED
-            </div>
+            <Card variant="recessed" className="drawer-no-chunks items-center text-center">
+              <Text size="sm" tone="muted" mono>NO CHUNKS REGISTERED</Text>
+            </Card>
           ) : (
             <>
               <BuildDagGraph buildId={build.id} chunks={chunks} activeChunkId={chunkId} />

@@ -358,7 +358,7 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
       ) : null}
 
       {isEmpty ? (
-        <div className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm text-ink">
+        <Card variant="recessed" className="items-center justify-center gap-3 text-center">
           <div className="max-w-md min-w-0 space-y-1">
             <Text as="div" size="sm" weight="semibold">No startpage services configured</Text>
             <Text size="sm" tone="muted">
@@ -370,16 +370,16 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
               Retry
             </Button>
           </div>
-        </div>
+        </Card>
       ) : noMatches ? (
-        <div className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm text-ink">
+        <Card variant="recessed" className="items-center justify-center gap-3 text-center">
           <div className="max-w-md min-w-0 space-y-1">
             <Text as="div" size="sm" weight="semibold">{`No matches for "${trimmedQuery}"`}</Text>
             <Text size="sm" tone="muted">
               Try a different service name, group, or bookmark keyword.
             </Text>
           </div>
-        </div>
+        </Card>
       ) : (
         <>
           <ServicesSection widgets={partitioned.widgets} tiles={partitioned.tiles} />

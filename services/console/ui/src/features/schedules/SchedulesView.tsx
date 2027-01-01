@@ -277,9 +277,10 @@ const ScheduleGrid = memo(function ScheduleGrid({ phase, crons, oneShots, onRetr
   else if (phase === 'error') body = <SchedulesError message={error ?? ''} onRetry={onRetry} />;
   else if (crons.length + oneShots.length === 0) {
     body = (
-      <div
+      <Card
+        variant="recessed"
         data-empty-state="true"
-        className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm"
+        className="col-span-full items-center justify-center gap-3 text-center"
       >
         <span aria-hidden="true" className="mb-2.5 inline-flex shrink-0 text-2xl text-ink-muted">
           <Glyph name="timer" />
@@ -290,7 +291,7 @@ const ScheduleGrid = memo(function ScheduleGrid({ phase, crons, oneShots, onRetr
             Try adjusting your keyword filter or switching category pills.
           </Text>
         </div>
-      </div>
+      </Card>
     );
   } else {
     body = (
@@ -321,9 +322,10 @@ const RunsList = memo(function RunsList({ runs }: { readonly runs: readonly Sche
   return (
     <div className="runs-feed-container flex flex-col gap-3.5" id="runs-feed-container" aria-live="polite">
       {!loaded ? null : runs.length === 0 ? (
-        <div
+        <Card
+          variant="recessed"
           data-empty-state="true"
-          className="col-span-full flex min-w-0 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm"
+          className="col-span-full items-center justify-center gap-3 text-center"
         >
           <span aria-hidden="true" className="mb-2.5 inline-flex shrink-0 text-2xl text-ink-muted">
             <Glyph name="clipboard" />
@@ -334,7 +336,7 @@ const RunsList = memo(function RunsList({ runs }: { readonly runs: readonly Sche
               Schedule execution history and outcome logs will appear here.
             </Text>
           </div>
-        </div>
+        </Card>
       ) : (
         runs.slice(0, shown).map((run) => <RunCard key={run.id} run={run} />)
       )}

@@ -382,7 +382,7 @@ export function App() {
               aria-label="Aerial Home"
               onClick={() => handleLandingNavClick()}
             >
-              <span className="inline-flex size-[1.625rem] shrink-0 items-center justify-center rounded-lg sm:size-8" aria-hidden="true">
+              <span className="inline-flex size-[1.625rem] shrink-0 items-center justify-center sm:size-8" aria-hidden="true">
                 <img
                   className="block size-[1.625rem] sm:size-8"
                   src={aerialTileSvg}

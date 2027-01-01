@@ -141,11 +141,11 @@ function TaskCards({
     );
   } else if (tasks.length === 0) {
     body = (
-      <div className="docket-empty flex min-w-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs">
+      <Card variant="recessed" className="docket-empty items-center justify-center gap-2 text-center">
         <Text size="xs" tone="muted">
           {searching ? 'No matching tasks' : 'No tasks'}
         </Text>
-      </div>
+      </Card>
     );
   } else {
     body = tasks.map((t) => <TaskCard key={t.id} task={t} />);
