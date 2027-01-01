@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type SetupApiClient } from '../api/client';
 import { useWizardStore } from '../store/wizardStore';
 import AddonConfigStep, {
+  getAddonProgressionBlocker,
   isXOAuthAccountConnected,
   isXOAuthAccountRegistered,
 } from './AddonConfigStep';
@@ -2060,11 +2061,10 @@ describe('AddonConfigStep', () => {
 
     const badges = screen.getAllByText('Configured');
     expect(badges).toHaveLength(1);
-    const pwInputs = screen.getAllByLabelText('App Password');
-    const firstField = pwInputs[0]!.closest('.field');
-    const secondField = pwInputs[1]!.closest('.field');
-    expect(firstField?.textContent).toContain('Configured');
-    expect(secondField?.textContent).not.toContain('Configured');
+    const firstField = screen.getByLabelText('App Password', { selector: '#bsky-pw-1' }) as HTMLInputElement;
+    const secondField = screen.getByLabelText('App Password', { selector: '#bsky-pw-2' }) as HTMLInputElement;
+    expect(firstField.labels?.[0]?.parentElement?.textContent).toContain('Configured');
+    expect(secondField.labels?.[0]?.parentElement?.textContent).not.toContain('Configured');
   });
 
   it('gates Google progression until credentials and OAuth sign-in are complete while keeping Skip App available', () => {
@@ -2298,5 +2298,43 @@ describe('AddonConfigStep', () => {
         'https://fresh.tail123.ts.net',
       );
     });
+  });
+
+  it('blocks progression when Bluesky has no accounts or Google is waiting', () => {
+    const baseState = {
+      currentAddon: 'bluesky',
+      isLastInQueue: true,
+      submitStateKind: 'idle' as const,
+      configuredKeys: {},
+      googleClientId: 'cid',
+      googleClientSecret: 'csec',
+      googleOAuthConnected: false,
+      bskyAccounts: [],
+      xClientId: '',
+      xClientSecret: '',
+      validXCallbackBase: null,
+      xAccounts: [],
+      activeXAccounts: [],
+      hasUnconnectedXAccount: false,
+      haToken: '',
+      cfToken: '',
+      twilioAccountSid: '',
+      twilioAuthToken: '',
+      twilioFromNumber: '',
+      funnelBaseUrl: '',
+      twilioWebhookBaseUrl: '',
+      twilioGeminiApiKey: '',
+    };
+
+    expect(getAddonProgressionBlocker(baseState)).toContain(
+      'Add at least one Bluesky account to continue, or click Skip to Finish.',
+    );
+    expect(
+      getAddonProgressionBlocker({
+        ...baseState,
+        currentAddon: 'google',
+        googleWaiting: true,
+      }),
+    ).toBe('Waiting for the Google connector to finish starting…');
   });
 });

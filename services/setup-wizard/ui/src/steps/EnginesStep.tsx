@@ -1,4 +1,5 @@
 import {
+  Accordion,
   Badge,
   Banner,
   Button,
@@ -8,6 +9,7 @@ import {
   Heading,
   Icon,
   IconBadge,
+  InlineCode,
   PasswordField,
   Radio,
   RadioGroup,
@@ -21,7 +23,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { ApiError } from '../api/client';
 import type { CLILoginSession, EngineAuthRequest, EngineInfo } from '../api/schemas';
 import { ENGINE_LOGOS } from '../components/AddonIcons';
-import { Disclosure } from '../components/Disclosure';
 import { StatusBanner } from '../components/StatusBanner';
 import {
   safeLocalStorageGet,
@@ -53,12 +54,12 @@ function readStoredModels(): Record<string, string> {
   }
 }
 
-const BRAIN_HERO_ICON = <Icon name="brain" size={30} />;
+const BRAIN_HERO_ICON = <Icon name="brain" size={18} />;
 
 const CHECK_CIRCLE_ICON = (
-  <span className="inline-flex shrink-0 text-ok">
+  <Text as="span" tone="ok" className="inline-flex shrink-0">
     <Icon name="check-circle" size={18} />
-  </span>
+  </Text>
 );
 
 const CARD_SHELL_CLASS = 'w-full';
@@ -539,7 +540,7 @@ export default function EnginesStep() {
           <Heading level={1} id="step-engines-heading" className="mb-3">
             Choose Your AI Brain
           </Heading>
-          <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
+          <Text size="base" tone="muted" className="mx-auto max-w-lg">
             Pick your default AI engine and sign in with your browser, or paste a credential manually.
             Your credentials are saved securely and never shown again.
           </Text>
@@ -594,15 +595,18 @@ export default function EnginesStep() {
                       render={<Field.Label />}
                     >
                       <div className="flex min-w-0 items-center gap-3">
-                        <span
-                          className="grid size-9 shrink-0 place-items-center bg-transparent text-sm font-semibold text-accent"
-                          aria-hidden="true"
-                        >
-                          {ENGINE_LOGOS[engine.id] ?? engine.display_name.slice(0, 1).toUpperCase()}
-                        </span>
+                        <IconBadge tone="accent" size="md" aria-hidden="true">
+                          {ENGINE_LOGOS[engine.id] ?? (
+                            <Text as="span" size="sm" weight="semibold" tone="accent">
+                              {engine.display_name.slice(0, 1).toUpperCase()}
+                            </Text>
+                          )}
+                        </IconBadge>
                         <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5 text-base font-semibold tracking-tight">
-                            <span>{engine.display_name}</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Text as="span" size="base" weight="semibold">
+                              {engine.display_name}
+                            </Text>
                             {configured ? (
                               <Badge tone="ok">
                                 Configured
@@ -858,9 +862,7 @@ export default function EnginesStep() {
                                 Copy this one-time code:
                               </Text>
                               <Card variant="recessed" className="flex-row flex-wrap items-center justify-between">
-                                <span className="font-mono text-xl font-bold tracking-widest text-ink">
-                                  {deviceCode}
-                                </span>
+                                <InlineCode>{deviceCode}</InlineCode>
                                 <CopyButton
                                   value={deviceCode}
                                   label="Copy Code"
@@ -984,43 +986,49 @@ export default function EnginesStep() {
                 ) : null}
 
                 {selectedEngine.secret_keys.length > 0 ? (
-                  <Disclosure
+                  <Accordion.Root
                     key={selectedEngine.id}
-                    defaultOpen={!supportsBrowserLogin}
-                    summary="Or paste credential manually"
+                    defaultValue={!supportsBrowserLogin ? ['manual-credential'] : []}
                   >
-                    <form className="mt-3 flex flex-col gap-3" onSubmit={handleManualFormSubmit}>
-                      {selectedEngine.secret_keys.map((key) => {
-                        const label = formatSecretKeyLabel(key);
-                        return (
-                          <Field.Root key={key} className="gap-1.5">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <Field.Label htmlFor={`secret-${selectedEngine.id}-${key}`}>
-                                {label}
-                              </Field.Label>
-                              <Text as="span" size="xs" tone="muted">
-                                Saved securely
-                              </Text>
-                            </div>
-                            <PasswordField.Root>
-                              <PasswordField.Group>
-                                <PasswordField.Input
-                                  id={`secret-${selectedEngine.id}-${key}`}
-                                  value={secretInputs[key] ?? ''}
-                                  onChange={(e) =>
-                                    setSecretInputs((prev) => ({ ...prev, [key]: e.target.value }))
-                                  }
-                                  placeholder={`Enter ${label}`}
-                                  autoComplete="off"
-                                />
-                                <PasswordField.Toggle />
-                              </PasswordField.Group>
-                            </PasswordField.Root>
-                          </Field.Root>
-                        );
-                      })}
-                    </form>
-                  </Disclosure>
+                    <Accordion.Item value="manual-credential">
+                      <Accordion.Header>
+                        <Accordion.Trigger>Or paste credential manually</Accordion.Trigger>
+                      </Accordion.Header>
+                      <Accordion.Panel keepMounted>
+                        <form className="mt-3 flex flex-col gap-3" onSubmit={handleManualFormSubmit}>
+                          {selectedEngine.secret_keys.map((key) => {
+                            const label = formatSecretKeyLabel(key);
+                            return (
+                              <Field.Root key={key} className="gap-1.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <Field.Label htmlFor={`secret-${selectedEngine.id}-${key}`}>
+                                    {label}
+                                  </Field.Label>
+                                  <Text as="span" size="xs" tone="muted">
+                                    Saved securely
+                                  </Text>
+                                </div>
+                                <PasswordField.Root>
+                                  <PasswordField.Group>
+                                    <PasswordField.Input
+                                      id={`secret-${selectedEngine.id}-${key}`}
+                                      value={secretInputs[key] ?? ''}
+                                      onChange={(e) =>
+                                        setSecretInputs((prev) => ({ ...prev, [key]: e.target.value }))
+                                      }
+                                      placeholder={`Enter ${label}`}
+                                      autoComplete="off"
+                                    />
+                                    <PasswordField.Toggle />
+                                  </PasswordField.Group>
+                                </PasswordField.Root>
+                              </Field.Root>
+                            );
+                          })}
+                        </form>
+                      </Accordion.Panel>
+                    </Accordion.Item>
+                  </Accordion.Root>
                 ) : null}
 
                 {selectedEngine.models.length > 0 ? (

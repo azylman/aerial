@@ -5,6 +5,7 @@ import {
   Checkbox,
   CheckboxGroup,
   CodeBlock,
+  CopyButton,
   Field,
   Heading,
   Icon,
@@ -37,8 +38,7 @@ const CARD_SHELL_CLASS = 'w-full';
 
 const CARD_SHELL_CENTERED_CLASS = 'w-full text-center';
 
-const HELP_STEPS_CLASS =
-  'mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-ink-muted';
+const HELP_STEPS_CLASS = 'mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5';
 
 const SWITCH_ROW_WRAPPER_CLASS = 'px-3.5 py-3';
 
@@ -432,9 +432,6 @@ export default function AddonConfigStep() {
   const refreshStatus = useWizardStore((s) => s.refreshStatus);
 
   const [submitState, setSubmitState] = useState<SubmitState>({ kind: 'idle' });
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
-  const [googleCopyState, setGoogleCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
-  const [xCopyState, setXCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const [googleAuthEmail, setGoogleAuthEmail] = useState('');
   const [googleAuthState, setGoogleAuthState] = useState<GoogleAuthState>({ kind: 'idle' });
   const googleAuthTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -696,7 +693,7 @@ export default function AddonConfigStep() {
             <Heading level={1} id="step-addon-config-heading" className="mb-3">
               Connect Apps
             </Heading>
-            <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
+            <Text size="base" tone="muted" className="mx-auto max-w-lg">
               No add-ons are currently queued for configuration.
             </Text>
           </div>
@@ -757,27 +754,9 @@ export default function AddonConfigStep() {
     twilioGeminiApiKey,
   });
 
-  async function copyToClipboard(
-    text: string,
-    setTargetState: (next: 'idle' | 'copied' | 'error') => void,
-  ): Promise<void> {
-    try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error('Clipboard unavailable');
-      }
-      await navigator.clipboard.writeText(text);
-      setTargetState('copied');
-    } catch {
-      setTargetState('error');
-    }
-  }
-
   function moveNext(): void {
     cancelGoogleAuthRetry();
     setSubmitState({ kind: 'idle' });
-    setCopyState('idle');
-    setGoogleCopyState('idle');
-    setXCopyState('idle');
     setGoogleAuthState({ kind: 'idle' });
     setGoogleFormDirty(false);
     if (isLastInQueue) {
@@ -790,9 +769,6 @@ export default function AddonConfigStep() {
   function handleBack(): void {
     cancelGoogleAuthRetry();
     setSubmitState({ kind: 'idle' });
-    setCopyState('idle');
-    setGoogleCopyState('idle');
-    setXCopyState('idle');
     setGoogleAuthState({ kind: 'idle' });
     setGoogleFormDirty(false);
     if (safeIndex > 0) {
@@ -1064,31 +1040,26 @@ export default function AddonConfigStep() {
                   onPressedChange={() => {
                     setQueueIndex(idx);
                     setSubmitState({ kind: 'idle' });
-                    setCopyState('idle');
-                    setGoogleCopyState('idle');
-                    setXCopyState('idle');
                     setGoogleAuthState({ kind: 'idle' });
                     setGoogleFormDirty(false);
                   }}
                 >
                   <span
-                    className="inline-flex size-[15px] shrink-0 items-center justify-center [&>img]:block [&>img]:size-[15px] [&>svg]:block [&>svg]:size-[15px]"
+                    className="inline-flex size-4 shrink-0 items-center justify-center [&>img]:block [&>img]:size-4 [&>svg]:block [&>svg]:size-4"
                     aria-hidden="true"
                   >
                     {icon}
                   </span>
                   <span className="whitespace-nowrap">{shortTitle}</span>
                   {isDone ? (
-                    <span
-                      className={
-                        isActive
-                          ? 'inline-flex shrink-0 items-center justify-center'
-                          : 'inline-flex shrink-0 items-center justify-center text-ok'
-                      }
+                    <Text
+                      as="span"
+                      tone={isActive ? 'default' : 'ok'}
+                      className="inline-flex shrink-0 items-center justify-center"
                       aria-hidden="true"
                     >
                       {SUBSTEP_CHECK_ICON}
-                    </span>
+                    </Text>
                   ) : null}
                 </Toggle>
               );
@@ -1100,7 +1071,7 @@ export default function AddonConfigStep() {
           <Heading level={1} id="step-addon-config-heading" className="mb-3">
             {currentAddon === 'custom' ? displayName : `Connect ${displayName}`}
           </Heading>
-          <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
+          <Text size="base" tone="muted" className="mx-auto max-w-lg">
             {addonSubtitle}
           </Text>
         </div>
@@ -1203,7 +1174,10 @@ export default function AddonConfigStep() {
                     , click <strong>Get Started</strong> (if prompted), choose <strong>External</strong>{' '}
                     under <strong>Audience</strong>, and add your email under{' '}
                     <strong>
-                      Audience <Icon name="arrow-right" size={12} className="inline align-middle" />{' '}
+                      Audience{' '}
+                      <span className="inline-flex align-middle">
+                        <Icon name="arrow-right" size={12} />
+                      </span>{' '}
                       Test users
                     </strong>{' '}
                     while the app is in testing mode.
@@ -1217,20 +1191,15 @@ export default function AddonConfigStep() {
                     the redirect URI below under <strong>Authorized redirect URIs</strong>, and copy the{' '}
                     <strong>Client ID</strong> and <strong>Client Secret</strong> above.
                     <Card variant="recessed" className="mt-2 flex-row flex-wrap items-center justify-between gap-2">
-                      <span className="min-w-0 break-all text-xs">
+                      <Text as="span" size="xs" className="min-w-0 break-all">
                         <InlineCode>{googleRedirectUri}</InlineCode>
-                      </span>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => void copyToClipboard(googleRedirectUri, setGoogleCopyState)}
-                      >
-                        {googleCopyState === 'copied'
-                          ? 'Copied!'
-                          : googleCopyState === 'error'
-                            ? 'Copy failed'
-                            : 'Copy Redirect URI'}
-                      </Button>
+                      </Text>
+                      <CopyButton
+                        value={googleRedirectUri}
+                        label="Copy Redirect URI"
+                        copiedLabel="Copied!"
+                        failedLabel="Copy failed"
+                      />
                     </Card>
                   </li>
                 </ol>
@@ -1426,7 +1395,9 @@ export default function AddonConfigStep() {
           {currentAddon === 'bluesky' ? (
             <div className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <strong>Bluesky Accounts</strong>
+                <Heading level={2} size="sm">
+                  Bluesky Accounts
+                </Heading>
                 <Button
                   variant="secondary"
                   size="sm"
@@ -1495,7 +1466,7 @@ export default function AddonConfigStep() {
                         required
                       />
                     </Field.Root>
-                    <Field.Root className="field gap-1.5">
+                    <Field.Root>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <Field.Label
                           htmlFor={`bsky-pw-${acct.id}`}
@@ -1663,7 +1634,6 @@ export default function AddonConfigStep() {
                       value={xCallbackBaseUrl}
                       onChange={(e) => {
                         setXCallbackTouched(true);
-                        setXCopyState('idle');
                         setXCallbackBaseUrl(e.target.value);
                       }}
                       placeholder="https://oauth.example.com"
@@ -1674,20 +1644,15 @@ export default function AddonConfigStep() {
                 {xCallbackFullUrl ? (
                   <>
                     <Card variant="recessed" className="mt-2 flex-row flex-wrap items-center justify-between gap-2">
-                      <span className="min-w-0 break-all text-xs">
+                      <Text as="span" size="xs" className="min-w-0 break-all">
                         <InlineCode>{xCallbackFullUrl}</InlineCode>
-                      </span>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => void copyToClipboard(xCallbackFullUrl, setXCopyState)}
-                      >
-                        {xCopyState === 'copied'
-                          ? 'Copied!'
-                          : xCopyState === 'error'
-                            ? 'Copy failed'
-                            : 'Copy Callback URL'}
-                      </Button>
+                      </Text>
+                      <CopyButton
+                        value={xCallbackFullUrl}
+                        label="Copy Callback URL"
+                        copiedLabel="Copied!"
+                        failedLabel="Copy failed"
+                      />
                     </Card>
                     <Text as="span" tone="muted" className="mt-1">
                       Must be registered under Callback URI / Redirect URL in the X Developer Portal before authorizing.
@@ -1714,7 +1679,9 @@ export default function AddonConfigStep() {
               </Disclosure>
               <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <strong>X Accounts</strong>
+                  <Heading level={2} size="sm">
+                    X Accounts
+                  </Heading>
                   <Button
                     variant="secondary"
                     size="sm"
@@ -1917,8 +1884,14 @@ export default function AddonConfigStep() {
                   <li>
                     Grant the permissions you want (such as{' '}
                     <strong>
-                      Zone <Icon name="arrow-right" size={12} className="inline align-middle" />{' '}
-                      DNS <Icon name="arrow-right" size={12} className="inline align-middle" />{' '}
+                      Zone{' '}
+                      <span className="inline-flex align-middle">
+                        <Icon name="arrow-right" size={12} />
+                      </span>{' '}
+                      DNS{' '}
+                      <span className="inline-flex align-middle">
+                        <Icon name="arrow-right" size={12} />
+                      </span>{' '}
                       Edit
                     </strong>{' '}
                     or{' '}
@@ -2093,8 +2066,10 @@ export default function AddonConfigStep() {
 
           {currentAddon === 'custom' ? (
             <Card variant="recessed" className="gap-2.5 text-left">
-              <div className="flex items-center justify-between gap-2 text-sm">
-                <strong>Ask {assistantName} to add it</strong>
+              <div className="flex items-center justify-between gap-2">
+                <Heading level={2} size="sm">
+                  Ask {assistantName} to add it
+                </Heading>
                 <Text as="span" size="xs" weight="semibold" tone="info">
                   Self-configuring
                 </Text>
@@ -2103,20 +2078,14 @@ export default function AddonConfigStep() {
                 Once setup finishes, send a message like this in Discord and {assistantName} will
                 walk you through the process.
               </Text>
-              <CodeBlock code={customPrompt} wrap copyable={false} className="my-3 text-left" />
-              <div className="flex flex-wrap items-center gap-2.5">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void copyToClipboard(customPrompt, setCopyState)}
-                >
-                  {copyState === 'copied'
-                    ? 'Copied!'
-                    : copyState === 'error'
-                      ? 'Copy failed'
-                      : 'Copy Prompt'}
-                </Button>
-              </div>
+              <CodeBlock
+                code={customPrompt}
+                wrap
+                copyLabel="Copy Prompt"
+                copiedLabel="Copied!"
+                copyFailedLabel="Copy failed"
+                className="my-3 text-left"
+              />
             </Card>
           ) : null}
 
@@ -2219,7 +2188,9 @@ export default function AddonConfigStep() {
               {submitState.response.pr?.url ? (
                 <Card variant="recessed" className="gap-1.5 break-words">
                   <div>
-                    <strong>Config Pull Request:</strong>{' '}
+                    <Text as="strong" weight="semibold">
+                      Config Pull Request:
+                    </Text>{' '}
                     <Link href={submitState.response.pr.url} external>
                       {submitState.response.pr.url}
                     </Link>
