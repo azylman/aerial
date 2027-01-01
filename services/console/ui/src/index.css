@@ -35,10 +35,38 @@
 /* Scoped Glance custom-api HTML shim mapped onto @aerial/ui CSS tokens. */
 @layer components {
   .glance-shim {
+    --color-positive: var(--ae-ok);
+    --color-negative: var(--ae-danger);
+    --color-highlight: var(--ae-ink);
+    --color-subdue: var(--ae-ink-muted);
+    --color-primary: var(--ae-accent);
+    --color-warning: var(--ae-warn);
+    --color-background: var(--ae-canvas);
+    --color-widget-background: var(--ae-surface);
     color: var(--ae-ink);
     font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
     overflow-wrap: break-word;
+  }
+
+  .glance-shim [data-popover-html] {
+    display: none;
+  }
+
+  .glance-shim .glance-collapse > summary {
+    cursor: pointer;
+    margin-top: 6px;
+    user-select: none;
+  }
+
+  .glance-shim .monitor-site-icon {
+    width: 2rem;
+    height: 2rem;
+    flex-shrink: 0;
+  }
+
+  .glance-shim .flat-icon {
+    color: var(--ae-ink);
   }
 
   .glance-shim a {
@@ -95,9 +123,13 @@
 
 /* Glance custom-api utility overrides sit in @layer utilities with higher specificity
    than bare Tailwind utility classes so .glance-shim .gap-4 stays 4px without affecting
-   the surrounding app UI. Runtime HTML classes from sanitize.go cannot trigger Tailwind
+   the surrounding app UI. Runtime HTML classes from TransformGlanceHTML cannot trigger Tailwind
    utility generation on their own. */
 @layer utilities {
+  .glance-shim .block {
+    display: block;
+  }
+
   .glance-shim .size-h1 {
     font-size: 1.5rem;
     line-height: 1.2;
@@ -132,6 +164,27 @@
     font-size: 0.72rem;
     line-height: 1.4;
     font-weight: 500;
+  }
+
+  .glance-shim .size-text-13 {
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .glance-shim .margin-top-10 {
+    margin-top: 10px;
+  }
+
+  .glance-shim .margin-top-12 {
+    margin-top: 12px;
+  }
+
+  .glance-shim .margin-bottom-10 {
+    margin-bottom: 10px;
+  }
+
+  .glance-shim .margin-bottom-20 {
+    margin-bottom: 20px;
   }
 
   .glance-shim .color-highlight {

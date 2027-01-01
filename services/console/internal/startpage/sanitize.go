@@ -2,7 +2,6 @@ package startpage
 
 import (
 	"bytes"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -13,56 +12,12 @@ import (
 
 const attrClass = "class"
 
-var allowedGlanceTags = map[string]bool{
-	"div":     true,
-	"span":    true,
-	"p":       true,
-	"ul":      true,
-	"ol":      true,
-	"li":      true,
-	"a":       true,
-	"strong":  true,
-	"em":      true,
-	"small":   true,
-	"code":    true,
-	"pre":     true,
-	"table":   true,
-	"thead":   true,
-	"tbody":   true,
-	"tr":      true,
-	"th":      true,
-	"td":      true,
-	"br":      true,
-	"hr":      true,
-	"img":     true,
-	"details": true,
-	"summary": true,
-}
-
-var droppedSubtreeTags = map[string]bool{
-	"script":   true,
-	"style":    true,
-	"iframe":   true,
-	"object":   true,
-	"embed":    true,
-	"svg":      true,
-	"math":     true,
-	"form":     true,
-	"input":    true,
-	"meta":     true,
-	"link":     true,
-	"base":     true,
-	"noscript": true,
-	"template": true,
-	"textarea": true,
-	"select":   true,
-	"button":   true,
-	"title":    true,
-}
-
-// SanitizeGlanceHTML parses raw HTML as a body fragment and strips all tags and attributes
-// outside the strict Glance allowlist. Raw input is capped at 256 KiB and sanitized output is capped at 64 KiB.
-func SanitizeGlanceHTML(raw string) (string, error) {
+// TransformGlanceHTML parses raw HTML as a body fragment and applies Glance-parity DOM transforms
+// without stripping admin-authored tags, inline styles, or SVGs. It drops [data-popover-html]
+// subtrees, folds [data-collapse-after] lists into <details>, trims indentation-only whitespace
+// outside <pre>/<code>, and ensures <a target="_blank"> sets rel="noopener noreferrer".
+// Raw input is capped at 256 KiB and transformed output is capped at 64 KiB.
+func TransformGlanceHTML(raw string) (string, error) {
 	if len(raw) > maxGlanceRawHTMLBytes {
 		return "", oops.In(errDomain).With("size", len(raw)).Errorf("startpage: rendered HTML exceeds %d byte limit", maxGlanceRawHTMLBytes)
 	}
@@ -82,13 +37,12 @@ func SanitizeGlanceHTML(raw string) (string, error) {
 
 	var buf bytes.Buffer
 	for _, n := range nodes {
-		sanitized := sanitizeNode(n, false)
-		for _, out := range sanitized {
+		for _, out := range transformNode(n, false) {
 			if err := html.Render(&buf, out); err != nil {
-				return "", oops.In(errDomain).Wrapf(err, "startpage: failed to render sanitized HTML")
+				return "", oops.In(errDomain).Wrapf(err, "startpage: failed to render transformed HTML")
 			}
 			if buf.Len() > maxGlanceHTMLBytes {
-				return "", oops.In(errDomain).Errorf("startpage: sanitized HTML exceeds %d byte limit", maxGlanceHTMLBytes)
+				return "", oops.In(errDomain).Errorf("startpage: transformed HTML exceeds %d byte limit", maxGlanceHTMLBytes)
 			}
 		}
 	}
@@ -102,6 +56,16 @@ func hasAttr(attrs []html.Attribute, name string) bool {
 		}
 	}
 	return false
+}
+
+func withoutAttr(attrs []html.Attribute, name string) []html.Attribute {
+	out := make([]html.Attribute, 0, len(attrs))
+	for _, a := range attrs {
+		if !strings.EqualFold(strings.TrimSpace(a.Key), name) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 func collapseAfterLimit(tag string, attrs []html.Attribute) (int, bool) {
@@ -121,19 +85,21 @@ func collapseAfterLimit(tag string, attrs []html.Attribute) (int, bool) {
 	return 0, false
 }
 
-func buildCollapsedList(tag string, attrs []html.Attribute, children []*html.Node, limit int) []*html.Node {
+func buildCollapsedList(n *html.Node, children []*html.Node, limit int) []*html.Node {
 	liCount := 0
 	for _, ch := range children {
-		if ch.Type == html.ElementNode && ch.Data == "li" {
+		if ch.Type == html.ElementNode && ch.Namespace == "" && ch.Data == "li" {
 			liCount++
 		}
 	}
+	baseAttrs := withoutAttr(n.Attr, "data-collapse-after")
 	if liCount <= limit {
 		clean := &html.Node{
-			Type:     html.ElementNode,
-			DataAtom: atom.Lookup([]byte(tag)),
-			Data:     tag,
-			Attr:     attrs,
+			Type:      n.Type,
+			DataAtom:  n.DataAtom,
+			Data:      n.Data,
+			Namespace: n.Namespace,
+			Attr:      baseAttrs,
 		}
 		for _, ch := range children {
 			clean.AppendChild(ch)
@@ -141,26 +107,28 @@ func buildCollapsedList(tag string, attrs []html.Attribute, children []*html.Nod
 		return []*html.Node{clean}
 	}
 
-	overflowAttrs := make([]html.Attribute, len(attrs))
-	copy(overflowAttrs, attrs)
+	overflowAttrs := make([]html.Attribute, len(baseAttrs))
+	copy(overflowAttrs, baseAttrs)
 
 	primary := &html.Node{
-		Type:     html.ElementNode,
-		DataAtom: atom.Lookup([]byte(tag)),
-		Data:     tag,
-		Attr:     attrs,
+		Type:      n.Type,
+		DataAtom:  n.DataAtom,
+		Data:      n.Data,
+		Namespace: n.Namespace,
+		Attr:      baseAttrs,
 	}
 	overflow := &html.Node{
-		Type:     html.ElementNode,
-		DataAtom: atom.Lookup([]byte(tag)),
-		Data:     tag,
-		Attr:     overflowAttrs,
+		Type:      n.Type,
+		DataAtom:  n.DataAtom,
+		Data:      n.Data,
+		Namespace: n.Namespace,
+		Attr:      overflowAttrs,
 	}
 	seenLI := 0
 	for _, ch := range children {
 		if seenLI < limit {
 			primary.AppendChild(ch)
-			if ch.Type == html.ElementNode && ch.Data == "li" {
+			if ch.Type == html.ElementNode && ch.Namespace == "" && ch.Data == "li" {
 				seenLI++
 			}
 			continue
@@ -192,7 +160,7 @@ func buildCollapsedList(tag string, attrs []html.Attribute, children []*html.Nod
 	return []*html.Node{primary, details}
 }
 
-func sanitizeNode(n *html.Node, inPre bool) []*html.Node {
+func transformNode(n *html.Node, inPre bool) []*html.Node {
 	switch n.Type {
 	case html.TextNode:
 		if !inPre && strings.TrimSpace(n.Data) == "" && strings.ContainsAny(n.Data, "\r\n") {
@@ -200,24 +168,28 @@ func sanitizeNode(n *html.Node, inPre bool) []*html.Node {
 		}
 		return []*html.Node{{Type: html.TextNode, Data: n.Data}}
 	case html.ElementNode:
-		tag := strings.ToLower(n.Data)
-		if droppedSubtreeTags[tag] || hasAttr(n.Attr, "data-popover-html") {
+		if hasAttr(n.Attr, "data-popover-html") {
 			return nil
 		}
-		childInPre := inPre || tag == "pre" || tag == "code"
-		children := sanitizeChildren(n, childInPre)
-		if !allowedGlanceTags[tag] {
-			return children
+		tag := strings.ToLower(n.Data)
+		isHTML := n.Namespace == ""
+		childInPre := inPre || (isHTML && (tag == "pre" || tag == "code"))
+		children := transformChildren(n, childInPre)
+		if isHTML {
+			if limit, ok := collapseAfterLimit(tag, n.Attr); ok {
+				return buildCollapsedList(n, children, limit)
+			}
 		}
-		attrs := sanitizeAttrs(tag, n.Attr)
-		if limit, ok := collapseAfterLimit(tag, n.Attr); ok {
-			return buildCollapsedList(tag, attrs, children, limit)
+		attrs := n.Attr
+		if isHTML && tag == "a" {
+			attrs = ensureTargetBlankRel(attrs)
 		}
 		clean := &html.Node{
-			Type:     html.ElementNode,
-			DataAtom: atom.Lookup([]byte(tag)),
-			Data:     tag,
-			Attr:     attrs,
+			Type:      n.Type,
+			DataAtom:  n.DataAtom,
+			Data:      n.Data,
+			Namespace: n.Namespace,
+			Attr:      attrs,
 		}
 		for _, ch := range children {
 			clean.AppendChild(ch)
@@ -228,150 +200,32 @@ func sanitizeNode(n *html.Node, inPre bool) []*html.Node {
 	}
 }
 
-func sanitizeChildren(parent *html.Node, inPre bool) []*html.Node {
+func transformChildren(parent *html.Node, inPre bool) []*html.Node {
 	var out []*html.Node
 	for c := parent.FirstChild; c != nil; c = c.NextSibling {
-		out = append(out, sanitizeNode(c, inPre)...)
+		out = append(out, transformNode(c, inPre)...)
 	}
 	return out
 }
 
-func sanitizeAttrs(tag string, attrs []html.Attribute) []html.Attribute {
-	var out []html.Attribute
+func ensureTargetBlankRel(attrs []html.Attribute) []html.Attribute {
 	targetBlank := false
 	for _, a := range attrs {
-		key := strings.ToLower(strings.TrimSpace(a.Key))
-		if key == "" || key == "style" || strings.HasPrefix(key, "on") {
-			continue
-		}
-		val, keep := filterAttr(tag, key, a.Val)
-		if !keep {
-			continue
-		}
-		if tag == "a" && key == "target" && val == "_blank" {
+		if strings.EqualFold(strings.TrimSpace(a.Key), "target") && strings.EqualFold(strings.TrimSpace(a.Val), "_blank") {
 			targetBlank = true
-		}
-		out = append(out, html.Attribute{Key: key, Val: val})
-	}
-	if targetBlank {
-		out = setOrReplaceAttr(out, "rel", "noopener noreferrer")
-	}
-	return out
-}
-
-func setOrReplaceAttr(attrs []html.Attribute, key, val string) []html.Attribute {
-	for i := range attrs {
-		if attrs[i].Key == key {
-			attrs[i].Val = val
-			return attrs
+			break
 		}
 	}
-	return append(attrs, html.Attribute{Key: key, Val: val})
-}
-
-func filterAttr(tag, key, val string) (string, bool) {
-	switch key {
-	case attrClass, "title", "aria-label", "role":
-		return val, true
+	if !targetBlank {
+		return attrs
 	}
-	switch tag {
-	case "a":
-		return filterAnchorAttr(key, val)
-	case "img":
-		return filterImgAttr(key, val)
-	case "td", "th":
-		if (key == "colspan" || key == "rowspan") && isASCIIUnsignedInt(val) {
-			return strings.TrimSpace(val), true
+	out := make([]html.Attribute, 0, len(attrs)+1)
+	out = append(out, attrs...)
+	for i := range out {
+		if strings.EqualFold(strings.TrimSpace(out[i].Key), "rel") {
+			out[i].Val = "noopener noreferrer"
+			return out
 		}
 	}
-	return "", false
-}
-
-func filterAnchorAttr(key, val string) (string, bool) {
-	switch key {
-	case "href":
-		return val, isSafeHref(val)
-	case "target":
-		t := strings.TrimSpace(val)
-		if t == "_blank" || t == "_self" {
-			return t, true
-		}
-	}
-	return "", false
-}
-
-func filterImgAttr(key, val string) (string, bool) {
-	switch key {
-	case "src":
-		return val, isSafeImgSrc(val)
-	case "alt":
-		return val, true
-	case "width", "height":
-		if isASCIIUnsignedInt(val) {
-			return strings.TrimSpace(val), true
-		}
-	case "loading":
-		l := strings.ToLower(strings.TrimSpace(val))
-		if l == "lazy" || l == "eager" {
-			return l, true
-		}
-	}
-	return "", false
-}
-
-func hasControlChars(s string) bool {
-	for _, r := range s {
-		if r < 0x20 || r == 0x7f {
-			return true
-		}
-	}
-	return false
-}
-
-func isSafeRelativePath(s string) bool {
-	return strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") && !strings.HasPrefix(s, "/\\")
-}
-
-func isSafeHref(raw string) bool {
-	s := strings.TrimSpace(raw)
-	if s == "" || hasControlChars(s) {
-		return false
-	}
-	if isSafeRelativePath(s) {
-		return true
-	}
-	u, err := url.Parse(s)
-	if err != nil || u.Host == "" {
-		return false
-	}
-	scheme := strings.ToLower(u.Scheme)
-	return scheme == schemeHTTPS || scheme == "http"
-}
-
-func isSafeImgSrc(raw string) bool {
-	s := strings.TrimSpace(raw)
-	if s == "" || hasControlChars(s) {
-		return false
-	}
-	if isSafeRelativePath(s) {
-		return true
-	}
-	u, err := url.Parse(s)
-	if err != nil || u.Host == "" {
-		return false
-	}
-	return strings.EqualFold(u.Scheme, schemeHTTPS)
-}
-
-func isASCIIUnsignedInt(raw string) bool {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
+	return append(out, html.Attribute{Key: "rel", Val: "noopener noreferrer"})
 }

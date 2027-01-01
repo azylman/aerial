@@ -356,7 +356,7 @@ describe('icons registry and GlanceShimWidget', () => {
     expect(distinct).not.toContain(def);
   });
 
-  it('handles loading, empty, error, blank html, and sanitized html states', () => {
+  it('handles loading, empty, error, blank html, and transformed html with inline styles and SVG', () => {
     const { rerender, container } = render(<GlanceShimWidget widget={null} loading={true} />);
     expect(screen.getByRole('status').textContent).toContain('Loading custom widget');
 
@@ -377,11 +377,18 @@ describe('icons registry and GlanceShimWidget', () => {
 
     rerender(
       <GlanceShimWidget
-        widget={{ type: 'glance_custom_api', status: 'ok', html: '<div class="size-h3 color-primary">Hello</div>' }}
+        widget={{
+          type: 'glance_custom_api',
+          status: 'ok',
+          html: '<div class="size-h3 color-primary" style="display: grid; margin-left: auto;"><svg class="monitor-site-icon flat-icon" viewBox="0 0 24 24"><path d="M12 0"></path></svg>Hello</div>',
+        }}
         loading={false}
       />,
     );
-    expect(container.querySelector('.glance-shim .size-h3.color-primary')?.textContent).toBe('Hello');
+    const root = container.querySelector('.glance-shim .size-h3.color-primary');
+    expect(root?.textContent).toBe('Hello');
+    expect(root?.getAttribute('style')).toBe('display: grid; margin-left: auto;');
+    expect(root?.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 24 24');
   });
 });
 
