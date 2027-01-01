@@ -1,9 +1,9 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
-import aerialTileSvg from '@aerial-theme/aerial-tile.svg';
 import githubLogoSvg from './assets/github.svg';
 import {
   AppHeader,
   Badge,
+  BrandMark,
   Button,
   cn,
   Icon,
@@ -373,8 +373,8 @@ export function App() {
         maxWidth="full"
         role="banner"
       >
-        <div className="-mx-4 flex w-[calc(100%+2rem)] flex-col sm:-mx-5 sm:w-[calc(100%+2.5rem)]">
-          <div className="mx-auto flex w-full max-w-[1600px] flex-nowrap items-center justify-between gap-1.5 px-2 py-2 sm:gap-4 sm:px-5 sm:py-2.5 max-[380px]:gap-1">
+        <div className="-mx-4 flex min-w-0 flex-1 flex-col sm:-mx-5">
+          <div className="mx-auto flex w-full max-w-screen-2xl flex-nowrap items-center justify-between gap-1.5 px-2 py-2 sm:gap-4 sm:px-5 sm:py-2.5">
             <Link
               variant="subtle"
               href="#/"
@@ -382,17 +382,8 @@ export function App() {
               aria-label="Aerial Home"
               onClick={() => handleLandingNavClick()}
             >
-              <span className="inline-flex size-[1.625rem] shrink-0 items-center justify-center sm:size-8" aria-hidden="true">
-                <img
-                  className="block size-[1.625rem] sm:size-8"
-                  src={aerialTileSvg}
-                  alt=""
-                  width={32}
-                  height={32}
-                  aria-hidden="true"
-                />
-              </span>
-              <Text as="span" size="base" weight="bold" mono className="hidden min-[440px]:inline">
+              <BrandMark variant="gradient" size="md" />
+              <Text as="span" size="base" weight="bold" mono className="hidden sm:inline">
                 AERIAL
               </Text>
               <Badge tone="neutral" className="hidden sm:inline-flex">
@@ -430,7 +421,7 @@ export function App() {
               </Link>
             </nav>
 
-            <div className="flex shrink-0 items-center gap-1.5 max-[380px]:gap-1 sm:gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               <Button
                 iconOnly
                 variant="secondary"
@@ -444,7 +435,7 @@ export function App() {
               <Button
                 variant="secondary"
                 size="sm"
-                className="hidden sm:inline-flex sm:min-w-[12rem] sm:justify-start lg:min-w-[18rem]"
+                className="hidden sm:inline-flex sm:min-w-48 sm:justify-start lg:min-w-72"
                 onClick={() => setIsSearchOpen(true)}
                 aria-label="Search docs"
                 data-testid="navbar-search-btn"
@@ -499,7 +490,7 @@ export function App() {
           <div className="border-t border-border">
             <div
               ref={subbarRef}
-              className="mx-auto w-full max-w-[1600px] overflow-x-auto px-3 py-1 [scrollbar-width:none] sm:px-5 sm:py-1.5 [&::-webkit-scrollbar]:hidden"
+              className="mx-auto w-full max-w-screen-2xl overflow-x-auto px-3 py-1 [scrollbar-width:none] sm:px-5 sm:py-1.5 [&::-webkit-scrollbar]:hidden"
             >
               {route.view === 'landing' ? (
                 <nav className="flex min-w-max items-center gap-1" aria-label="Overview sections">
@@ -582,8 +573,8 @@ export function App() {
       {/* Main Content Area */}
       <main
         className={cn(
-          'site-main mx-auto w-full max-w-[1280px] flex-1 px-4 pt-5 pb-8 sm:px-6 sm:py-10',
-          route.view === 'docs' && 'site-main-docs max-w-[1600px]',
+          'site-main mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-8 sm:px-6 sm:py-10',
+          route.view === 'docs' && 'site-main-docs max-w-screen-2xl',
         )}
         id="main-content"
         tabIndex={-1}
@@ -606,7 +597,7 @@ export function App() {
         className="border-t border-border bg-surface px-6 py-10 text-center shadow-sm backdrop-blur-md"
         role="contentinfo"
       >
-        <div className="mx-auto flex max-w-[1280px] flex-col items-center gap-3">
+        <div className="mx-auto flex max-w-7xl flex-col items-center gap-3">
           <Text tone="muted">AERIAL // Self-Hosted Personal AI Agent in Discord — Apache-2.0</Text>
           <div className="flex gap-6">
             <Link variant="subtle" href="#/" onClick={() => handleLandingNavClick()}>

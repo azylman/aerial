@@ -34,8 +34,8 @@ describe('ChangelogView', () => {
     render(<ChangelogView raw={SAMPLE_CHANGELOG} activeEntryId="2026-12-17" />);
 
     const dailyEntry = screen.getByTestId('changelog-entry-2026-12-17');
-    expect(dailyEntry.classList.contains('changelog-entry-active')).toBe(true);
-    expect(dailyEntry.querySelector('.changelog-section-breaking')).toBeTruthy();
+    expect(dailyEntry.getAttribute('data-selected')).toBe('true');
+    expect(dailyEntry.querySelector('[data-variant="recessed"]')).toBeTruthy();
     expect(dailyEntry.querySelector('strong')?.textContent).toBe('Config Migration');
     expect(dailyEntry.querySelector('code')?.textContent).toBe('old_key');
 
