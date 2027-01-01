@@ -64,12 +64,12 @@ export default function WelcomeStep() {
         <Heading level={1} id="step-welcome-heading" className="mb-3">
           Hello. Let&apos;s set up your assistant.
         </Heading>
-        <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
+        <Text size="base" tone="muted" className="mx-auto max-w-lg">
           Give your assistant a name to personalize its identity across Discord and your apps.
         </Text>
 
         <form onSubmit={(e) => void handleSaveIdentity(e)}>
-          <div className="mx-auto mt-6 mb-3.5 w-full max-w-[340px]">
+          <div className="mx-auto mt-6 mb-3.5 w-full max-w-sm">
             <Field.Root className="gap-0">
               <Field.Label htmlFor="assistant-name-input" className="sr-only">
                 Assistant Name
@@ -77,7 +77,6 @@ export default function WelcomeStep() {
               <Field.Control
                 id="assistant-name-input"
                 type="text"
-                className="text-center"
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
                 placeholder="Aerial"
@@ -92,7 +91,7 @@ export default function WelcomeStep() {
           <div className="mt-3 flex justify-center">
             {editingTimezone ? (
               <div className="inline-flex max-w-full items-center gap-2">
-                <div className="relative flex w-[220px] max-w-full min-w-0 items-center">
+                <div className="relative flex w-56 max-w-full min-w-0 items-center">
                   <Field.Root className="gap-0">
                     <Field.Label htmlFor="welcome-timezone-input" className="sr-only">
                       Timezone
@@ -154,7 +153,7 @@ export default function WelcomeStep() {
                 onClick={() => setEditingTimezone(true)}
               >
                 <Text as="span" size="xs" weight="medium" tone="muted">Timezone</Text>
-                <span className="font-semibold">{timezone}</span>
+                <Text as="span" size="xs" weight="semibold">{timezone}</Text>
                 <Text as="span" size="xs" weight="semibold" tone="accent">Edit</Text>
               </Button>
             )}
