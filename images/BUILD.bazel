@@ -434,6 +434,7 @@ pkg_tar(
         ":eri_restate_hook_guard_cover_bin": "usr/local/bin/hook-guard",
         ":eri_restate_transcript_search_cover_bin": "usr/local/bin/transcript-search",
         ":eri_restate_rrsi_cover_bin": "usr/local/bin/rrsi",
+        "//scripts:bazel-slot-wrapper.sh": "usr/local/bin/bazel",
     },
     mode = "0755",
 )
