@@ -1692,5 +1692,41 @@ describe('lintTsxSource', () => {
     expect(libCount('tsx-disallowed-disabled-opacity')).toBe(1);
     expect(libCount('tsx-disallowed-ring-offset')).toBe(1);
     expect(libCount('tsx-raw-media-rgb-var')).toBe(1);
+
+    // Broadened tsx-raw-media-rgb-var rejects all color utilities using rgb(var(--ae-*-rgb)/...)
+    // while keeping shadow-[...] progress/slider glows allowed and recommending semantic tokens.
+    const libRgbSrc = `
+      export const RgbCheck = () => (
+        <div
+          className={[
+            'bg-[rgb(var(--ae-surface-rgb)/0.88)]',
+            'border-[rgb(var(--ae-media-border-rgb)/0.25)]',
+            'border-t-[rgb(var(--ae-media-border-rgb)/0.25)]',
+            'divide-[rgb(var(--ae-media-border-rgb)/0.25)]',
+            'bg-[linear-gradient(to_top,rgb(var(--ae-media-scrim-rgb)/0.8),transparent)]',
+            '[background:rgb(var(--ae-surface-rgb)/0.5)]',
+            'text-[rgb(var(--ae-ink-rgb)/0.7)]',
+            'ring-[rgb(var(--ae-accent-rgb)/0.4)]',
+            'fill-[rgb(var(--ae-ok-rgb)/0.5)]',
+            'stroke-[rgb(var(--ae-warn-rgb)/0.5)]',
+            'outline-[rgb(var(--ae-danger-rgb)/0.5)]',
+            'from-[rgb(var(--ae-media-scrim-rgb)/0.9)]',
+            'via-[rgb(var(--ae-media-scrim-rgb)/0.5)]',
+            'to-[rgb(var(--ae-canvas-rgb)/0)]',
+            'hover:bg-[rgb(var(--ae-surface-rgb)/0.95)]',
+            'shadow-[0_0_12px_-1px_rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-alpha))]',
+            'shadow-[0_0_18px_2px_rgb(var(--ae-ok-rgb)/var(--ae-progress-pulse-glow-alpha))]',
+            'bg-[var(--ae-glass-card)] bg-[var(--ae-media-scrim-soft)] border-[var(--ae-media-border)]',
+          ].join(' ')}
+        />
+      );
+    `;
+    const rgbHits = lintTsxSource(session, 'web/ui/src/components/RgbCheck.tsx', libRgbSrc, {
+      isUiLibraryFile: true,
+    }).filter((v) => v.rule === 'tsx-raw-media-rgb-var');
+    expect(rgbHits).toHaveLength(15);
+    expect(rgbHits[0]?.message).toContain('bg-[var(--ae-glass-card)]');
+    expect(rgbHits[0]?.message).toContain('bg-[var(--ae-media-scrim-soft)]');
+    expect(rgbHits[0]?.message).toContain('border-[var(--ae-media-border)]');
   });
 });

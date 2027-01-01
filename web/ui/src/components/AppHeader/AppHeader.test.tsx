@@ -24,6 +24,7 @@ describe('AppHeader', () => {
     expect(header.className).toContain('top-0');
     expect(header.className).toContain('z-[var(--ae-z-header)]');
     expect(header.className).toContain('border-border');
+    expect(header.className).toContain('bg-[var(--ae-glass-card)]');
     expect(header.className).toContain('text-ink');
     expect(header.className).toContain('custom-header');
 

@@ -9,7 +9,7 @@ export interface AppHeaderProps extends ComponentPropsWithRef<'header'> {
 }
 
 const BAR_CLASSES =
-  'w-full min-h-14 border-b border-border bg-[rgb(var(--ae-surface-rgb)/0.88)] text-ink shadow-md backdrop-blur-md';
+  'w-full min-h-14 border-b border-border bg-[var(--ae-glass-card)] text-ink shadow-md backdrop-blur-md';
 
 const MAX_WIDTH_CLASSES: Record<AppHeaderMaxWidth, string> = {
   default: 'max-w-7xl',
