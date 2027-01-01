@@ -127,9 +127,9 @@ const TELEMETRY_COUNTS: readonly CountExpectation[] = [
   DEPLOY_TIMERS_TICKED,
   { selector: '#telemetry-view .service-card', count: 17 },
   // Healthy services show only the green dot; the text badge is reserved for degraded/down.
-  { selector: '#telemetry-view .badge.healthy', count: 0 },
-  { selector: '#telemetry-view .badge.degraded', count: 2 },
-  { selector: '#telemetry-view .badge.down', count: 1 },
+  { selector: '#telemetry-view .service-card [data-status="healthy"]', count: 0 },
+  { selector: '#telemetry-view .service-card [data-status="degraded"]', count: 2 },
+  { selector: '#telemetry-view .service-card [data-status="down"]', count: 1 },
   // 6 deployments: index 0 renders full; eri (live, index 1) and every later index render compact.
   { selector: '#telemetry-view .deploy-card', count: 1 },
   { selector: '#telemetry-view .deploy-card-compact', count: 5 },

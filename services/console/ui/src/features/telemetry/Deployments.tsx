@@ -41,11 +41,11 @@ function suffixToken(className: string): string {
   return idx === -1 ? className : className.slice(idx + 1);
 }
 
-const CHIP_TEXT_CLASS: Readonly<Record<string, string>> = {
-  'chip-done': 'text-ok',
-  'chip-running': 'text-warn',
-  'chip-queued': 'text-ink-muted',
-  'chip-failed': 'text-danger',
+const CHIP_TEXT_TONE: Readonly<Record<string, TextTone>> = {
+  'chip-done': 'ok',
+  'chip-running': 'warn',
+  'chip-queued': 'muted',
+  'chip-failed': 'danger',
 };
 
 function MatrixChip({ chip }: { readonly chip: ChipModel }) {
@@ -73,13 +73,17 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
               'relative inline-flex flex-row items-center overflow-visible touch-manipulation select-none after:absolute after:-inset-x-1 after:-inset-y-2.5 after:content-[\'\']',
             )}
           >
-            <span
-              className={cn(
-                'inline-flex min-h-6 items-center gap-1 px-2 py-1 text-xs font-bold uppercase tracking-wide',
-                CHIP_TEXT_CLASS[styleKey] ?? 'text-ink-muted',
-              )}
-            >
-              {chip.label} <Glyph name={chip.icon} />
+            <span className="inline-flex min-h-6 items-center gap-1 px-2 py-1">
+              <Text
+                as="span"
+                size="xs"
+                weight="bold"
+                uppercase
+                tone={CHIP_TEXT_TONE[styleKey] ?? 'muted'}
+                className="inline-flex items-center gap-1"
+              >
+                {chip.label} <Glyph name={chip.icon} />
+              </Text>
             </span>
           </Card>
         }
@@ -100,9 +104,9 @@ function StepPanel({ step }: { readonly step: StepModel }) {
       variant="recessed"
       className={cn(step.className, 'gap-1.5')}
     >
-      <div className={cn('flex flex-col gap-1.5', statusKey === 'step-pending' && 'opacity-45')}>
+      <div className={cn('flex flex-col gap-1.5', statusKey === 'step-pending' && 'opacity-50')}>
         <div className="step-header flex items-center justify-between">
-          <span className="step-icon text-lg">{step.icon}</span>
+          <Text as="span" size="lg" className="step-icon">{step.icon}</Text>
           {statusKey === 'step-failed' ? (
             <Badge tone="danger" className="step-status-badge">
               <Glyph name={step.statusIcon} /> {step.statusText}
@@ -147,7 +151,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
-                  <Badge tone="info" className="deploy-repo-badge max-w-[180px] max-md:max-w-[130px]">
+                  <Badge tone="info" className="deploy-repo-badge max-w-44 max-md:max-w-32">
                     <Glyph name="package" /> <span className="truncate">{m.repo}</span>
                   </Badge>
                 }
@@ -289,7 +293,7 @@ export const Deployments = memo(function Deployments() {
       {deploys.length === 0 ? (
         <Card variant="recessed" className="deploy-idle-card flex-row items-center justify-between gap-3.5 text-left">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <span aria-hidden="true" className="inline-flex shrink-0 items-center text-ink-muted">
+            <span aria-hidden="true" className="inline-flex shrink-0 items-center">
               <StatusDot tone="ok" />
             </span>
             <Text as="div" size="sm" tone="ok" className="min-w-0 flex-1">
