@@ -1,4 +1,4 @@
-import { Button, cn, Icon, Toolbar } from '@aerial/ui';
+import { Button, Card, cn, Icon, Toolbar } from '@aerial/ui';
 import {
   type KeyboardEvent,
   memo,
@@ -363,10 +363,12 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
   }, [framed, layout.edges, visibleNodes, hasSelection, neighborhood.edgeIds]);
 
   return (
-    <div
+    <Card
+      variant="recessed"
+      padding="none"
       ref={containerRef}
       className={cn(
-        'entity-graph-canvas-wrap relative min-h-[540px] min-w-0 max-w-full select-none overflow-hidden rounded-lg border border-border bg-canvas touch-none overscroll-contain max-[900px]:min-h-[400px]',
+        'entity-graph-canvas-wrap max-w-full select-none touch-none overscroll-contain',
         dragging ? 'dragging cursor-grabbing' : 'cursor-grab',
       )}
       onPointerDown={handlePointerDown}
@@ -568,6 +570,6 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
           </g>
         ) : null}
       </svg>
-    </div>
+    </Card>
   );
 });

@@ -1,4 +1,4 @@
-import { Card, Heading, Icon, StatusDot, Text } from '@aerial/ui';
+import { Card, Heading, Icon, IconBadge, StatusDot, Text } from '@aerial/ui';
 import type { ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { StatusResponse } from '../api/schemas';
@@ -29,13 +29,6 @@ const ENGINE_PROVIDERS: ReadonlyArray<{ key: string; label: string }> = [
 ];
 
 const CARD_SHELL_CLASS = 'w-full';
-
-const TONE_ICON_CLASSES: Record<HubCardItem['tone'], string> = {
-  accent: 'border-accent-border bg-accent-soft text-accent',
-  info: 'border-info-border bg-info-soft text-info',
-  ok: 'border-ok-border bg-ok-soft text-ok',
-  warn: 'border-warn-border bg-warn-soft text-warn',
-};
 
 function formatRepoLabel(url: string | undefined): string | null {
   if (!url) return null;
@@ -222,12 +215,9 @@ export function Day2HubView() {
                 />
               }
             >
-              <span
-                className={`grid size-10 shrink-0 place-items-center rounded-md border ${TONE_ICON_CLASSES[card.tone]}`}
-                data-tone={card.tone}
-              >
+              <IconBadge tone={card.tone} size="md">
                 {card.icon}
-              </span>
+              </IconBadge>
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <Text as="span" size="base" weight="semibold">
                   {card.title}

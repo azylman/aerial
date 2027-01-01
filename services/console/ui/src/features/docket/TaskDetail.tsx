@@ -73,9 +73,9 @@ const TaskDetailContent = memo(function TaskDetailContent({ task }: { readonly t
           COMMENTS ({comments.length})
         </Text>
         {comments.length === 0 ? (
-          <div className="docket-empty rounded-lg border border-dashed border-border p-4 text-center font-mono text-xs text-ink-muted">
-            NO COMMENTS
-          </div>
+          <Card variant="recessed" className="docket-empty items-center text-center">
+            <Text size="xs" tone="muted" mono>NO COMMENTS</Text>
+          </Card>
         ) : (
           <ul className="docket-comments flex list-none flex-col gap-2.5">
             {comments.map((c) => (

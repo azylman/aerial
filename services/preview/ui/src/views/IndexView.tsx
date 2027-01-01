@@ -249,7 +249,7 @@ export function IndexView() {
               })}
             </section>
           ) : (
-            <div className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-10 text-center">
+            <Card variant="recessed" className="items-center justify-center gap-3 text-center">
               <IconBadge tone="neutral" size="md" aria-hidden="true">
                 {PREVIEW_ICON}
               </IconBadge>
@@ -261,7 +261,7 @@ export function IndexView() {
                   Published mockups will appear here until they expire.
                 </Text>
               </div>
-            </div>
+            </Card>
           )}
         </div>
       ) : null}

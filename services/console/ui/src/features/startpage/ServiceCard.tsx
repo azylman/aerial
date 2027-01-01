@@ -1,4 +1,4 @@
-import { Banner, Card, cn, Link, Skeleton, Spinner, StatusDot, Text } from '@aerial/ui';
+import { Banner, Card, cn, IconBadge, Link, Skeleton, Spinner, StatusDot, Text } from '@aerial/ui';
 import { memo } from 'react';
 import {
   isExternalHref,
@@ -12,13 +12,6 @@ import { StartpageIcon } from './icons';
 
 export type ServiceCardLayout = 'widget' | 'tile';
 export type ServiceCardAccent = 'ok' | 'info' | 'warn' | 'accent';
-
-const ICON_ACCENT_CLASS: Readonly<Record<ServiceCardAccent, string>> = {
-  ok: 'text-ok',
-  info: 'text-info',
-  warn: 'text-warn',
-  accent: 'text-accent',
-};
 
 const CARD_LINK_CLASS = 'flex min-w-0 flex-1 items-center gap-2.5';
 
@@ -178,7 +171,7 @@ export const ServiceCard = memo(function ServiceCard({
   );
 
   const external = isExternalHref(card.href);
-  const iconToneClass = ICON_ACCENT_CLASS[accentBar ?? 'accent'];
+  const iconTone = accentBar ?? 'accent';
 
   if (isTile) {
     return (
@@ -194,14 +187,9 @@ export const ServiceCard = memo(function ServiceCard({
           external={external}
           className={CARD_LINK_CLASS}
         >
-          <span
-            className={cn(
-              'inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated',
-              iconToneClass,
-            )}
-          >
+          <IconBadge tone={iconTone} size="sm">
             <StartpageIcon name={card.icon} size={15} />
-          </span>
+          </IconBadge>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-sm font-semibold leading-5 text-ink transition-colors duration-150 ease-out group-hover:text-accent motion-reduce:transition-none">
               {card.name}
@@ -227,14 +215,9 @@ export const ServiceCard = memo(function ServiceCard({
         external={external}
         className={CARD_LINK_CLASS}
       >
-        <span
-          className={cn(
-            'inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated',
-            iconToneClass,
-          )}
-        >
+        <IconBadge tone={iconTone} size="md">
           <StartpageIcon name={card.icon} size={16} />
-        </span>
+        </IconBadge>
         <span className="min-w-0 truncate text-sm font-semibold text-ink transition-colors duration-150 ease-out group-hover:text-accent motion-reduce:transition-none">
           {card.name}
         </span>

@@ -248,14 +248,15 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
             <Text as="span" size="sm" tone="muted" mono>Loading builds...</Text>
           </Card>
         ) : panel === 'idle' ? (
-          <div
+          <Card
+            variant="recessed"
             className={cn(
               OVERVIEW_IDLE_CLASS,
-              'flex min-w-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs',
+              'items-center justify-center gap-2 text-center',
             )}
           >
             <Text size="sm" tone="muted">No active or queued builds</Text>
-          </div>
+          </Card>
         ) : (
           <Accordion.Root
             value={expandedId === null ? [] : [expandedId]}
@@ -322,14 +323,15 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                           Failed to load build chunks: {failed.error}
                         </Banner>
                       ) : (
-                        <div
+                        <Card
+                          variant="recessed"
                           className={cn(
                             OVERVIEW_EMPTY_CLASS,
-                            'flex min-w-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs',
+                            'items-center justify-center gap-2 text-center',
                           )}
                         >
                           <Text size="sm" tone="muted">No chunks registered</Text>
-                        </div>
+                        </Card>
                       )}
                     </div>
                   </Accordion.Panel>
@@ -416,14 +418,15 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
       </div>
       <div className="overview-bento-body flex flex-col gap-2.5">
         {upcoming.length === 0 ? (
-          <div
+          <Card
+            variant="recessed"
             className={cn(
               OVERVIEW_IDLE_CLASS,
-              'flex min-w-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs',
+              'items-center justify-center gap-2 text-center',
             )}
           >
             <Text size="sm" tone="muted">No upcoming schedules</Text>
-          </div>
+          </Card>
         ) : (
           <Accordion.Root
             value={expandedId === null ? [] : [expandedId]}

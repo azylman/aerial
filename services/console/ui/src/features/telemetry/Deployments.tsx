@@ -287,7 +287,7 @@ export const Deployments = memo(function Deployments() {
   return (
     <div className="deployments-container flex flex-col gap-4">
       {deploys.length === 0 ? (
-        <div className="deploy-idle-card flex min-w-0 flex-row items-center justify-between gap-3.5 rounded-lg border border-dashed border-border px-4 py-3.5 text-left text-sm">
+        <Card variant="recessed" className="deploy-idle-card flex-row items-center justify-between gap-3.5 text-left">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <span aria-hidden="true" className="inline-flex shrink-0 items-center text-ink-muted">
               <StatusDot tone="ok" />
@@ -297,7 +297,7 @@ export const Deployments = memo(function Deployments() {
             </Text>
           </div>
           <Text as="div" size="sm" tone="muted" className="shrink-0">FLUX RECONCILING</Text>
-        </div>
+        </Card>
       ) : (
         deploys.map((dep, i) =>
           isCompactDeploy(dep.stage, i, deploys.length) ? (

@@ -133,9 +133,10 @@ export function ChangelogView({
       </div>
 
       {filteredEntries.length === 0 ? (
-        <div
+        <Card
+          variant="recessed"
           data-testid="changelog-empty"
-          className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm text-ink"
+          className="items-center justify-center gap-3 text-center"
         >
           <div className="max-w-md min-w-0 space-y-1">
             <Text as="div" size="sm" weight="semibold">
@@ -147,7 +148,7 @@ export function ChangelogView({
                 : `No ${activeFilter === 'day' ? 'daily' : 'weekly'} entries are available yet. Switch back to All to see the full history.`}
             </Text>
           </div>
-        </div>
+        </Card>
       ) : (
         <div className="flex flex-col gap-6" data-testid="changelog-timeline">
           {filteredEntries.map((entry) => {
