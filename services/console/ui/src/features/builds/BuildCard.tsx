@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Card, cn, Heading, Progress, StatusDot, Text } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Card, cn, Heading, Progress, Separator, StatusDot, Text } from '@aerial/ui';
 import { type MouseEvent, memo, useCallback, useMemo, useState } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -60,7 +60,8 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
   const isPending = !isLoaded && !hasFailed;
 
   return (
-    <div className="build-card-dag mt-0.5 border-t border-border pt-3.5">
+    <div className="build-card-dag mt-0.5 flex flex-col gap-3.5">
+      <Separator />
       {resolvedChunks.length > 0 ? (
         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
       ) : isPending ? (
@@ -107,12 +108,12 @@ export function ChunkProgress({
   readonly active?: boolean;
 }) {
   return (
-    <Progress.Root value={stats.percent} size="sm" tone="accent" active={active} className="gap-1.5">
+    <Progress.Root value={stats.percent} size="sm" tone="accent" active={active}>
       <Text as="div" size="xs" tone="muted" mono tabular className="build-chunk-progress-header flex justify-between">
         <Progress.Label className="build-chunk-progress-label">
           {stats.completed} / {stats.total} {suffix}
         </Progress.Label>
-        <Progress.Value className="build-chunk-progress-pct tabular-nums">
+        <Progress.Value className="build-chunk-progress-pct">
           {() => `${stats.percent}%`}
         </Progress.Value>
       </Text>
@@ -128,7 +129,7 @@ export function ChunkProgress({
 
 function DurationBadge({ text }: { readonly text: string }) {
   return (
-    <Badge tone="accent" className="build-duration-badge tabular-nums">
+    <Badge tone="accent" className="build-duration-badge">
       <GlyphText icon="timer" text={text} />
     </Badge>
   );
@@ -170,10 +171,7 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
     <Card
       interactive
       selected={expanded}
-      className={cn(
-        'build-card relative min-w-0 justify-between gap-3.5 overflow-hidden',
-        expanded && 'expanded',
-      )}
+      className={cn('build-card justify-between', expanded && 'expanded')}
       data-build-id={build.id || ''}
       onClick={onCardClick}
     >
@@ -183,14 +181,13 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
           const open = next.includes('dag');
           if (build.id && open !== expanded) onToggle(build.id);
         }}
-        className="gap-3.5"
       >
         <Accordion.Item value="dag">
           <Accordion.Header>
             <Accordion.Trigger
               nativeButton={false}
               render={<div />}
-              className="build-card-summary flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 text-left"
+              className="build-card-summary"
             >
               <div className="flex w-full min-w-0 flex-col items-stretch justify-between gap-3.5">
                 <div className="build-card-header flex items-center justify-between gap-2 max-md:flex-col max-md:items-start max-md:gap-1.5">

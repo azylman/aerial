@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, cn, Icon, SearchInput, Skeleton, StatusDot, Text, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
+import { Badge, Banner, Card, Icon, SearchInput, Skeleton, StatusDot, Text, Toggle, ToggleGroup, Toolbar, Tooltip } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildsAPIResponse, VanadisBuildDTO } from '../../api/types';
 import { useFirstPassLimit } from '../../hooks/useFirstPassLimit';
@@ -53,8 +53,8 @@ const ReconnectBanner = memo(function ReconnectBanner() {
   const show = useConsoleStore(selectReconnect);
   if (!show) return null;
   return (
-    <Banner tone="warn" className="mb-6 items-center gap-3">
-      <span className="reconnect-text">Reconnecting — showing cached data</span>
+    <Banner tone="warn" className="mb-6">
+      <Text as="span" size="sm">Reconnecting — showing cached data</Text>
     </Banner>
   );
 });
@@ -68,17 +68,10 @@ function MetricCard({ label, value, sub, id, tone = 'default' }: {
 }) {
   return (
     <Card interactive className="gap-0">
-      <div className="card-glow" />
       <Text as="span" size="xs" tone="muted" weight="bold" uppercase className="mb-2 block">{label}</Text>{' '}
-      <span
-        className={cn(
-          'font-sans text-2xl font-extrabold tracking-wide tabular-nums',
-          tone === 'ok' ? 'text-ok' : 'text-ink',
-        )}
-        id={id}
-      >
+      <Text as="span" size="lg" tone={tone === 'ok' ? 'ok' : 'default'} weight="bold" tabular id={id}>
         {value}
-      </span>{' '}
+      </Text>{' '}
       <Text as="span" size="xs" tone="muted" className="mt-1.5 block">{sub}</Text>
     </Card>
   );
@@ -146,16 +139,13 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
         }}
         className="min-w-[min(280px,100%)] flex-1"
       />
-      <div className="toolbar-actions flex items-center gap-2">
+      <Toolbar.Root aria-label="Build queue actions">
         <Tooltip.Root>
           <Tooltip.Trigger
             render={
-              <Button variant="secondary" size="sm" onClick={onRefresh}>
-                <span className="inline-flex items-center">
-                  <Icon name="refresh" size={14} />
-                </span>{' '}
-                Sync
-              </Button>
+              <Toolbar.Button onClick={onRefresh}>
+                <Icon name="refresh" size={14} /> Sync
+              </Toolbar.Button>
             }
           />
           <Tooltip.Portal>
@@ -164,7 +154,7 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
             </Tooltip.Positioner>
           </Tooltip.Portal>
         </Tooltip.Root>
-      </div>
+      </Toolbar.Root>
     </Card>
   );
 });
@@ -208,7 +198,6 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
           value={pill}
           variant="segmented"
           size="sm"
-          className="gap-1.5"
         >
           {pill}{' '}
           <Badge tone="neutral" data-slot="pill-count">
@@ -228,10 +217,10 @@ function BuildsSkeleton() {
       aria-busy="true"
       data-slot="build-skeleton"
     >
-      <div className="flex h-[180px] flex-col justify-between">
-        <Skeleton variant="line" className="h-[18px] w-[40%]" />
-        <Skeleton variant="block" className="my-3 h-[60px] w-full" />
-        <Skeleton variant="line" className="h-[14px] w-[50%]" />
+      <div className="flex h-44 flex-col justify-between">
+        <Skeleton variant="line" className="h-4 w-2/5" />
+        <Skeleton variant="block" className="my-3 h-16 w-full" />
+        <Skeleton variant="line" className="h-3.5 w-1/2" />
       </div>
     </Card>
   ));
@@ -242,11 +231,11 @@ function BuildsUnavailable({ error }: { readonly error: string }) {
     <Banner
       tone="danger"
       role="alert"
-      className="task-idle-card builds-error-card"
+      className="builds-error-card"
     >
       <div className="flex w-full flex-row items-center justify-between gap-2 max-md:flex-col max-md:items-start">
-        <span>Unable to reach Vanadis</span>
-        <span>Error: {error}</span>
+        <Text as="span" size="sm" weight="medium">Unable to reach Vanadis</Text>
+        <Text as="span" size="sm" tone="muted">Error: {error}</Text>
       </div>
     </Banner>
   );
@@ -254,11 +243,9 @@ function BuildsUnavailable({ error }: { readonly error: string }) {
 
 function NoBuilds() {
   return (
-    <Card variant="recessed" className="task-idle-card builds-empty-card col-span-full flex-row items-center justify-between gap-3.5 text-left max-md:flex-col max-md:items-start max-md:gap-2">
+    <Card variant="recessed" className="builds-empty-card col-span-full flex-row items-center justify-between gap-3.5 max-md:flex-col max-md:items-start max-md:gap-2">
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <span aria-hidden="true" className="inline-flex shrink-0 items-center text-ink-muted">
-          <StatusDot tone="ok" />
-        </span>
+        <StatusDot tone="ok" />
         <Text as="div" size="sm" tone="ok" className="min-w-0 flex-1">No builds match your filters</Text>
       </div>
       <Text as="div" size="sm" tone="muted" className="shrink-0">No active or queued builds</Text>
@@ -334,9 +321,7 @@ export default function BuildsView() {
         <Text as="span" size="xs" tone="muted" mono id="builds-results-count">
           {resultsLabel(visible.length, index.length)}
         </Text>
-        <span className="opacity-70">
-          <Text as="span" size="xs" tone="muted" mono>Press Esc to clear search</Text>
-        </span>
+        <Text as="span" size="xs" tone="subtle" mono>Press Esc to clear search</Text>
       </div>
 
       <section className="builds-grid-section mb-10">
