@@ -864,6 +864,24 @@ describe('lintSourceCss', () => {
     expect(hits[1]?.message).toContain('--missing-apply-var');
   });
 
+  it('allows explicitly allowlisted runtime vars via allowedCssVars while flagging unlisted typos', () => {
+    const css = [
+      '@import "tailwindcss";',
+      '@layer components {',
+      '  .event {',
+      '    border-left-color: var(--event-color);',
+      '    @apply text-[var(--event-ink)];',
+      '    background: var(--event-colr);',
+      '  }',
+      '}',
+    ].join('\n');
+    const hits = lintSourceCss('app/src/index.css', css, {
+      allowedCssVars: [' --event-color ', '--event-ink'],
+    }).filter((v) => v.rule === 'css-undefined-var');
+    expect(hits.map((v) => v.line)).toEqual([6]);
+    expect(hits[0]?.message).toContain('--event-colr');
+  });
+
   it('supports isLibraryCss mode for web/ui/src/styles/prose.css while enforcing token and color checks', () => {
     const proseLike = [
       '@layer components {',

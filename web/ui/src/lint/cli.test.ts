@@ -516,4 +516,24 @@ describe('runLint', () => {
       'web/ui/src/styles/prose.css:css-color-literal',
     ]);
   });
+
+  it('passes allowedCssVars from .aerial-ui-lint.json to css-undefined-var checks', async () => {
+    const repo = makeRepo();
+    mkdirSync(join(repo, 'app/src'), { recursive: true });
+    writeFileSync(
+      join(repo, '.aerial-ui-lint.json'),
+      JSON.stringify({ allowedCssVars: [' --event-color '] }),
+    );
+    writeFileSync(join(repo, 'app/package.json'), JSON.stringify({ name: 'demo-app' }));
+    writeFileSync(
+      join(repo, 'app/src/index.css'),
+      '@import "tailwindcss";\n@layer components { .ev { color: var(--event-color); background: var(--event-colr); } }\n',
+    );
+    const res = await runLint(['--root', repo, '--skip-go'], { stderr: () => {} });
+    expect(res.exitCode).toBe(1);
+    expect(res.violations.map((v) => `${v.file}:${v.line}:${v.rule}`)).toEqual([
+      'app/src/index.css:2:css-undefined-var',
+    ]);
+    expect(res.violations[0]?.message).toContain('--event-colr');
+  });
 });
