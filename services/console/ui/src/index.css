@@ -93,7 +93,10 @@
   }
 }
 
-/* Glance-specific helper classes that do not collide with Tailwind utilities. */
+/* Glance custom-api utility overrides sit in @layer utilities with higher specificity
+   than bare Tailwind utility classes so .glance-shim .gap-4 stays 4px without affecting
+   the surrounding app UI. Runtime HTML classes from sanitize.go cannot trigger Tailwind
+   utility generation on their own. */
 @layer utilities {
   .glance-shim .size-h1 {
     font-size: 1.5rem;
@@ -211,12 +214,84 @@
     border-top: 1px solid var(--ae-border);
   }
 
+  .glance-shim .flex {
+    display: flex;
+  }
+
   .glance-shim .flex-column {
     flex-direction: column;
   }
 
+  .glance-shim .flex-wrap {
+    flex-wrap: wrap;
+  }
+
+  .glance-shim .items-center {
+    align-items: center;
+  }
+
+  .glance-shim .items-start {
+    align-items: flex-start;
+  }
+
+  .glance-shim .items-end {
+    align-items: flex-end;
+  }
+
+  .glance-shim .justify-between {
+    justify-content: space-between;
+  }
+
+  .glance-shim .justify-center {
+    justify-content: center;
+  }
+
+  .glance-shim .grow {
+    flex: 1 1 auto;
+  }
+
+  .glance-shim .shrink-0 {
+    flex-shrink: 0;
+  }
+
   .glance-shim .min-width-0 {
     min-width: 0;
+  }
+
+  .glance-shim .gap-2 {
+    gap: 2px;
+  }
+
+  .glance-shim .gap-4 {
+    gap: 4px;
+  }
+
+  .glance-shim .gap-5 {
+    gap: 5px;
+  }
+
+  .glance-shim .gap-7 {
+    gap: 7px;
+  }
+
+  .glance-shim .gap-10 {
+    gap: 10px;
+  }
+
+  .glance-shim .gap-12 {
+    gap: 12px;
+  }
+
+  .glance-shim .gap-15 {
+    gap: 15px;
+  }
+
+  .glance-shim .gap-20 {
+    gap: 20px;
+  }
+
+  .glance-shim .gap-24 {
+    gap: 24px;
   }
 
   .glance-shim .text-truncate {
@@ -224,5 +299,17 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     min-width: 0;
+  }
+
+  .glance-shim .text-right {
+    text-align: right;
+  }
+
+  .glance-shim .text-center {
+    text-align: center;
+  }
+
+  .glance-shim .whitespace-nowrap {
+    white-space: nowrap;
   }
 }

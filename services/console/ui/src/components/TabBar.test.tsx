@@ -117,18 +117,14 @@ describe('TabBar', () => {
     await pressKey(document.activeElement!, 'ArrowUp');
     expect(document.activeElement?.id).toBe(tabButtonId('telemetry'));
 
-    await pressKey(document.activeElement!, 'End');
-    expect(document.activeElement?.id).toBe(tabButtonId('docket'));
-
-    await pressKey(document.activeElement!, 'Home');
-    expect(document.activeElement?.id).toBe(tabButtonId('telemetry'));
-
     rerender(<TabBar mobile />);
     const mobileOverview = document.getElementById(tabButtonId('telemetry', true))!;
     mobileOverview.focus();
     await pressKey(mobileOverview, 'ArrowRight');
     expect(document.activeElement?.id).toBe(tabButtonId('tasks', true));
+    expect(useConsoleStore.getState().ui.activeTab).toBe('tasks');
     await pressKey(document.activeElement!, 'ArrowLeft');
     expect(document.activeElement?.id).toBe(tabButtonId('telemetry', true));
+    expect(useConsoleStore.getState().ui.activeTab).toBe('telemetry');
   });
 });

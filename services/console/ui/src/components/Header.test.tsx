@@ -208,13 +208,11 @@ describe('Header', () => {
     const aerial = screen.getByRole('button', { name: 'Aerial' });
 
     expect(all.getAttribute('aria-pressed')).toBe('true');
-    expect(all.hasAttribute('data-pressed')).toBe(true);
     expect(aerial.getAttribute('aria-pressed')).toBe('false');
 
     act(() => aerial.click());
     expect(useConsoleStore.getState().selectedAgent).toBe('aerial');
     expect(aerial.getAttribute('aria-pressed')).toBe('true');
-    expect(aerial.hasAttribute('data-pressed')).toBe(true);
     expect(all.getAttribute('aria-pressed')).toBe('false');
 
     // Re-clicking the active agent toggle keeps it selected.

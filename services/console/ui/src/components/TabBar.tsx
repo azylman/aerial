@@ -131,24 +131,28 @@ export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }
 
   if (mobile) {
     return (
-      <Tabs.Root
-        value={activeTab}
-        onValueChange={handleValueChange}
-        orientation="horizontal"
-        size="sm"
-        className="safe-pb fixed inset-x-0 bottom-0 z-[var(--ae-z-header)] w-full gap-0 md:hidden"
-      >
-        <Tabs.List
-          activateOnFocus
-          aria-label="Command Center Views (Mobile)"
-          className="grid w-full grid-cols-6"
-        >
-          {TABS.map((tab) => (
-            <TabButton key={tab.id} tab={tab} mobile collapsed={false} />
-          ))}
-          <Tabs.Indicator />
-        </Tabs.List>
-      </Tabs.Root>
+      <div className="safe-pb fixed inset-x-0 bottom-0 z-[var(--ae-z-header)] w-full border-t border-border bg-surface backdrop-blur-md backdrop-saturate-150 md:hidden">
+        <div className="w-full px-2 py-1">
+          <Tabs.Root
+            value={activeTab}
+            onValueChange={handleValueChange}
+            orientation="horizontal"
+            size="sm"
+            className="w-full gap-0"
+          >
+            <Tabs.List
+              activateOnFocus
+              aria-label="Command Center Views (Mobile)"
+              className="grid w-full grid-cols-6"
+            >
+              {TABS.map((tab) => (
+                <TabButton key={tab.id} tab={tab} mobile collapsed={false} />
+              ))}
+              <Tabs.Indicator />
+            </Tabs.List>
+          </Tabs.Root>
+        </div>
+      </div>
     );
   }
 

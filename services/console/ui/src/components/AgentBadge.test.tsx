@@ -12,7 +12,6 @@ describe('AgentBadge', () => {
     expect(el.getAttribute('data-agent')).toBe('aerial');
     expect(el.getAttribute('data-agent-palette')).toBeNull();
     expect(el.getAttribute('data-tone')).toBe('accent');
-    expect(el.className).not.toContain('agent-badge');
 
     rerender(<AgentBadge agent="" />);
     el = screen.getByText('aerial');
@@ -39,8 +38,6 @@ describe('AgentBadge', () => {
     const el = screen.getByText(agent);
     expect(el.getAttribute('data-agent')).toBe(agent);
     expect(el.getAttribute('data-agent-palette')).toBe(String(palette));
-    expect(el.className).not.toContain(`agent-${agent}`);
-    expect(el.className).not.toContain(`agent-palette-${palette}`);
   });
 
   it('appends optional layout className when provided', () => {

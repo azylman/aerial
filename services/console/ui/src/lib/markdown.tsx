@@ -199,8 +199,7 @@ export function parseMarkdown(src: string | null | undefined): MdNode[] {
 
 // ---- rendering ----
 
-function renderInline(nodes: readonly MdInline[], compact: boolean): ReactNode[] {
-  const size = compact ? 'xs' : 'sm';
+function renderInline(nodes: readonly MdInline[]): ReactNode[] {
   return nodes.map((n, i) => {
     switch (n.type) {
       case 'text':
@@ -209,20 +208,16 @@ function renderInline(nodes: readonly MdInline[], compact: boolean): ReactNode[]
         return <InlineCode key={i}>{n.text}</InlineCode>;
       case 'strong':
         return (
-          <Text key={i} as="strong" size={size} weight="bold">
-            {renderInline(n.children, compact)}
-          </Text>
+          <strong key={i} className="font-bold">
+            {renderInline(n.children)}
+          </strong>
         );
       case 'em':
-        return (
-          <Text key={i} as="em" size={size}>
-            {renderInline(n.children, compact)}
-          </Text>
-        );
+        return <em key={i}>{renderInline(n.children)}</em>;
       case 'link':
         return (
           <Link key={i} href={n.href} external>
-            {renderInline(n.children, compact)}
+            {renderInline(n.children)}
           </Link>
         );
     }
@@ -242,7 +237,7 @@ function renderBlock(node: MdNode, key: number, compact: boolean): ReactNode {
           tone={node.level <= 2 ? 'accent' : 'default'}
           className={spacingClass}
         >
-          {renderInline(node.children, compact)}
+          {renderInline(node.children)}
         </Heading>
       );
     }
@@ -250,14 +245,14 @@ function renderBlock(node: MdNode, key: number, compact: boolean): ReactNode {
       return (
         <blockquote key={key} className="my-1.5 border-l-2 border-info pl-2.5">
           <Text as="span" size={size} tone="muted">
-            {renderInline(node.children, compact)}
+            {renderInline(node.children)}
           </Text>
         </blockquote>
       );
     case 'hr':
       return <Separator key={key} className="my-2.5" />;
     case 'list': {
-      const items = node.items.map((item, i) => <li key={i}>{renderInline(item, compact)}</li>);
+      const items = node.items.map((item, i) => <li key={i}>{renderInline(item)}</li>);
       return node.ordered ? (
         <ol key={key} className="mt-1 mb-2 ml-5 flex list-decimal flex-col gap-1">
           {items}
@@ -274,7 +269,7 @@ function renderBlock(node: MdNode, key: number, compact: boolean): ReactNode {
           {node.lines.map((line, i) => (
             <Fragment key={i}>
               {i > 0 && <br />}
-              {renderInline(line, compact)}
+              {renderInline(line)}
             </Fragment>
           ))}
         </Text>
@@ -303,6 +298,6 @@ export const Markdown = memo(function Markdown({ source, compact = false }: Mark
 });
 
 /** Single-line Markdown (e.g. acceptance criteria list items). */
-export const InlineMarkdown = memo(function InlineMarkdown({ source, compact = false }: MarkdownProps) {
-  return renderInline(parseInline(source ?? ''), compact);
+export const InlineMarkdown = memo(function InlineMarkdown({ source }: MarkdownProps) {
+  return renderInline(parseInline(source ?? ''));
 });
