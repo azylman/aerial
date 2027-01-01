@@ -41,7 +41,7 @@ export function Badge({
           data-dot={dot === 'pulse' ? 'pulse' : 'static'}
           className={cn(
             'size-1.5 shrink-0 rounded-full bg-current',
-            dot === 'pulse' && 'animate-pulse',
+            dot === 'pulse' && 'animate-pulse motion-reduce:animate-none',
           )}
         />
       ) : null}

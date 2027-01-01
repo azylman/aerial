@@ -20,7 +20,7 @@ const selectDetailError = (s: ConsoleState): string | null => s.docket.detail.er
 /** A comment's age: the only part of the drawer on the shared 1s clock. */
 function CommentAge({ at }: { readonly at: string }) {
   const now = useLiveNow();
-  return <Text as="span" size="xs" tone="muted" mono className="docket-comment-age whitespace-nowrap">{formatTimeAgo(at, now)}</Text>;
+  return <Text as="span" size="xs" tone="muted" mono tabular className="docket-comment-age whitespace-nowrap">{formatTimeAgo(at, now)}</Text>;
 }
 
 function Comment({ comment }: { readonly comment: DocketTaskCommentDTO }) {

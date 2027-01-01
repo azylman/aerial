@@ -272,7 +272,6 @@ export function SkillEvalSection() {
                   <Card
                     key={skill.id}
                     variant="recessed"
-                    interactive
                     role="article"
                     className="gap-2.5"
                     data-testid={`skill-card-${skill.id}`}
@@ -350,7 +349,6 @@ export function SkillEvalSection() {
           {SKILL_EVAL_STAGES.map((stage) => (
             <Card
               key={stage.id}
-              interactive
               role="article"
               className="gap-3.5"
               data-testid={`skill-eval-stage-${stage.id}`}

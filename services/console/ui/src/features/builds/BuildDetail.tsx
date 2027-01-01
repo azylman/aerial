@@ -312,7 +312,7 @@ export const ChunkCard = memo(function ChunkCard({
           </Badge>
           {prUrl === null ? null : (
             <Link href={prUrl} external className="chunk-pr-link">
-              <Text as="span" size="xs" weight="medium" mono className="inline-flex items-center gap-1">
+              <Text as="span" size="xs" tone="accent" weight="medium" mono className="inline-flex items-center gap-1">
                 #{chunk.pr_number} <Icon name="external" size={11} />
               </Text>
             </Link>

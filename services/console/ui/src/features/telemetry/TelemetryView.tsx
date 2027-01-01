@@ -58,7 +58,6 @@ interface KpiCardProps {
 function KpiCard({ kpiId, label, value, sublabel, icon, iconTone }: KpiCardProps) {
   return (
     <Card
-      interactive
       data-kpi={kpiId}
       className="overview-kpi-card gap-2.5"
     >
@@ -67,7 +66,7 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconTone }: KpiCardProps
           {label}
         </Text>
         <IconBadge tone={iconTone} size="sm">
-          <Icon name={icon} size={13} />
+          <Icon name={icon} size={16} />
         </IconBadge>
       </div>
       <Heading as="div" size="2xl" mono className="overview-kpi-value tabular-nums">
@@ -204,7 +203,6 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
 
   return (
     <Card
-      interactive
       className={cn(
         'overview-bento-section',
         BENTO_CELL_CLASS,
@@ -386,7 +384,6 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
 
   return (
     <Card
-      interactive
       className={cn(
         'overview-bento-section',
         BENTO_CELL_CLASS,
@@ -501,7 +498,6 @@ export default function TelemetryView() {
           <OverviewBuildsSection />
 
           <Card
-            interactive
             className={cn(
               'services-grid-section',
               BENTO_CELL_CLASS,
@@ -518,7 +514,6 @@ export default function TelemetryView() {
           </Card>
 
           <Card
-            interactive
             className={cn(
               'deployment-pipeline-section',
               BENTO_CELL_CLASS,
@@ -539,7 +534,6 @@ export default function TelemetryView() {
 
         <div className="overview-secondary-col flex min-w-0 flex-col gap-4">
           <Card
-            interactive
             className={cn(
               'active-tasks-section',
               BENTO_CELL_CLASS,

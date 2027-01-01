@@ -25,7 +25,6 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
   const thread = linkableThread(run.thread_id);
   return (
     <Card
-      interactive
       className={cn('run-card', `run-${status.key}`, 'gap-2.5')}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 max-md:flex-col max-md:items-start">

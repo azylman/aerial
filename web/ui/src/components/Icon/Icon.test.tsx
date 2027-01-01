@@ -78,6 +78,7 @@ describe('Icon', () => {
       'skip-forward',
       'volume-1',
       'volume-2',
+      'volume-x',
       'star',
       'umbrella',
       'plus',

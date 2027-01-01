@@ -64,8 +64,8 @@
     text-decoration: none;
     opacity: 0;
     transition-property: opacity, color;
-    transition-duration: 150ms;
-    transition-timing-function: ease-out;
+    transition-duration: var(--default-transition-duration);
+    transition-timing-function: var(--ease-out);
   }
 
   .docs-prose :is(h1, h2, h3, h4, h5, h6):hover .docs-heading-anchor,
@@ -81,15 +81,27 @@
   .docs-prose a {
     color: var(--ae-accent);
     text-decoration: underline;
-    text-decoration-color: rgb(var(--ae-accent-rgb) / 0.45);
+    text-decoration-color: var(--ae-accent-border);
     text-underline-offset: 0.18em;
     transition-property: color, text-decoration-color;
-    transition-duration: 150ms;
-    transition-timing-function: ease-out;
+    transition-duration: var(--default-transition-duration);
+    transition-timing-function: var(--ease-out);
   }
 
   .docs-prose a:hover {
     text-decoration-color: currentColor;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .docs-heading-anchor,
+    .docs-prose a {
+      transition: none;
+    }
+  }
+
+  [data-motion="reduced"] .docs-heading-anchor,
+  [data-motion="reduced"] .docs-prose a {
+    transition: none;
   }
 
   .docs-prose ul,

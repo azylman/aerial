@@ -594,7 +594,7 @@ export function App() {
 
       {/* Site Footer */}
       <footer
-        className="border-t border-border bg-surface px-6 py-10 text-center shadow-sm backdrop-blur-md"
+        className="border-t border-border bg-surface px-6 py-10 text-center shadow-sm"
         role="contentinfo"
       >
         <div className="mx-auto flex max-w-7xl flex-col items-center gap-3">

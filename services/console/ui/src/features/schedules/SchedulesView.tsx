@@ -86,7 +86,7 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
       aria-label="Schedule metrics"
       className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2"
     >
-      <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+      <Card data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>ACTIVE CRONS</Text>{' '}
         <Text as="span" size="lg" weight="bold" tabular data-slot="metric-value" id="schedules-crons-count">
           {summary === null
@@ -97,7 +97,7 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
         </Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS} data-slot="metric-sub">RECURRING ROUTINES</Text>
       </Card>
-      <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+      <Card data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>PENDING ONCE</Text>{' '}
         <Text as="span" size="lg" weight="bold" tabular data-slot="metric-value" id="schedules-oneshot-count">
           {summary === null
@@ -108,12 +108,12 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
         </Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS} data-slot="metric-sub">ONE-SHOT REMINDERS</Text>
       </Card>
-      <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+      <Card data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>NEXT TRIGGER</Text>{' '}
         <span data-slot="metric-value"><NextTriggerValue target={next} /></span>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS} data-slot="metric-sub">UPCOMING RUN</Text>
       </Card>
-      <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+      <Card data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>24H SUCCESS RATE</Text>{' '}
         <Text
           as="span"

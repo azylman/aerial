@@ -30,7 +30,6 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
   const trigger = getTriggerBadge(task.trigger_type);
   return (
     <Card
-      interactive
       className={cn(
         m.cardClass,
         'gap-0',
