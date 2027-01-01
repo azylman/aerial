@@ -154,11 +154,11 @@ const GCP_QUICKSTART_PLATFORM: QuickstartPlatform = {
   nextSteps: [
     <>
       Click{' '}
-      <strong className="inline-flex items-center gap-1 align-middle">
+      <Text as="strong" size="sm" weight="semibold" className="inline-flex items-center gap-1 align-middle">
         <span>Web Preview</span>
         <Icon name="arrow-right" size={13} />
         <span>Preview on port 8080</span>
-      </strong>{' '}
+      </Text>{' '}
       in Cloud Shell (or open the printed Setup Wizard link) once the tunnel opens.
     </>,
   ],
@@ -226,10 +226,10 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
         <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
           Local & Cloud Deployment
         </Text>
-        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
+        <Heading level={2} size="3xl" className="mb-3">
           Setup Guide
-        </h2>
-        <Text size="base" tone="muted" className="mb-8 max-w-[760px]">
+        </Heading>
+        <Text size="base" tone="muted" className="mb-8 max-w-3xl">
           Install Aerial on macOS, Windows, Linux, or Google Cloud to launch the browser-based Setup Wizard.
         </Text>
       </div>
@@ -311,7 +311,9 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
 
                       <Text size="sm" tone="muted" className="m-0">{platform.summary}</Text>
                       <Banner tone="info" icon={null} role="note">
-                        <strong>Requirements:</strong> {platform.requirements}
+                        <Text as="span" size="sm">
+                          <Text as="strong" size="sm" weight="bold">Requirements:</Text> {platform.requirements}
+                        </Text>
                       </Banner>
 
                       {platform.ctaUrl && platform.ctaLabel && (
@@ -342,24 +344,29 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                           language={platform.shell}
                           label="terminal"
                           copyable={false}
-                          className="terminal-code-block"
                         />
                       )}
 
                       <div className="flex flex-col gap-1.5 border-t border-border pt-4">
                         <Text as="span" size="xs" tone="muted" weight="bold" uppercase>What It Automates:</Text>
-                        <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                        <ul className="m-0 flex list-none flex-col gap-1 p-0">
                           {platform.automates.map((item, idx) => (
-                            <li key={idx}>{item}</li>
+                            <li key={idx} className="flex items-start gap-2">
+                              <Text as="span" size="sm" tone="accent" weight="bold" aria-hidden="true">•</Text>
+                              <Text as="span" size="sm" className="min-w-0 flex-1">{item}</Text>
+                            </li>
                           ))}
                         </ul>
                       </div>
 
                       <div className="flex flex-col gap-1.5 border-t border-border pt-4">
                         <Text as="span" size="xs" tone="muted" weight="bold" uppercase>Next Steps:</Text>
-                        <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                        <ul className="m-0 flex list-none flex-col gap-1 p-0">
                           {platform.nextSteps.map((item, idx) => (
-                            <li key={idx}>{item}</li>
+                            <li key={idx} className="flex items-start gap-2">
+                              <Text as="span" size="sm" tone="accent" weight="bold" aria-hidden="true">•</Text>
+                              <Text as="span" size="sm" className="min-w-0 flex-1">{item}</Text>
+                            </li>
                           ))}
                         </ul>
                       </div>
@@ -373,9 +380,12 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
               <Text as="span" size="xs" tone="muted" weight="bold" uppercase>
                 {step.hasPlatformSelector ? 'After the Setup Wizard Opens:' : 'Notes:'}
               </Text>
-              <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
                 {step.notes.map((note, idx) => (
-                  <li key={idx}>{note}</li>
+                  <li key={idx} className="flex items-start gap-2">
+                    <Text as="span" size="sm" tone="accent" weight="bold" aria-hidden="true">•</Text>
+                    <Text as="span" size="sm" className="min-w-0 flex-1">{note}</Text>
+                  </li>
                 ))}
               </ul>
             </div>
@@ -383,8 +393,11 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
             {step.verify && (
               <div className="flex flex-col gap-1.5 border-t border-border pt-4">
                 <Text as="span" size="xs" tone="muted" weight="bold" uppercase>Verify:</Text>
-                <ul className="list-none text-sm text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
-                  <li>{step.verify}</li>
+                <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                  <li className="flex items-start gap-2">
+                    <Text as="span" size="sm" tone="accent" weight="bold" aria-hidden="true">•</Text>
+                    <Text as="span" size="sm" className="min-w-0 flex-1">{step.verify}</Text>
+                  </li>
                 </ul>
               </div>
             )}
@@ -399,11 +412,11 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
         className="items-center"
         data-testid="scaling-callout"
       >
-        <div>
-          <strong>Need a bare-host Linux server or multi-node cluster?</strong> See the{' '}
-          <strong>Prerequisites &amp; Cluster Bootstrap</strong> guide in the Docs for direct Linux server installs,
+        <Text as="div" size="sm">
+          <Text as="strong" size="sm" weight="bold">Need a bare-host Linux server or multi-node cluster?</Text> See the{' '}
+          <Text as="strong" size="sm" weight="bold">Prerequisites &amp; Cluster Bootstrap</Text> guide in the Docs for direct Linux server installs,
           high-availability PostgreSQL, and dedicated GPU nodes.
-        </div>
+        </Text>
       </Banner>
     </div>
   );

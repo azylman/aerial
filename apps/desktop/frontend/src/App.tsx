@@ -1,6 +1,5 @@
-import { Suspense, lazy, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { AppHeader, Badge, Banner, Button, Card, Heading, Icon, IconBadge, Kbd, Spinner, StatusDot, Text, cn } from '@aerial/ui';
-import aerialLogoTile from './assets/aerial-logo-tile.svg';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { AppHeader, Badge, Banner, BrandMark, Button, Card, Heading, Icon, IconBadge, Kbd, Spinner, StatusDot, Text, Toolbar, cn } from '@aerial/ui';
 import { defaultDesktopBridge } from './bridge';
 import { ProgressBanner } from './components/ProgressBanner';
 import { useDesktopStore } from './store/desktopStore';
@@ -23,9 +22,7 @@ const STATE_LABELS: Readonly<Record<VMState, string>> = {
   error: 'Error',
 };
 
-const LOGO_ICON = (
-  <img src={aerialLogoTile} alt="" width={24} height={24} aria-hidden="true" className="shrink-0" />
-);
+const LOGO_ICON = <BrandMark size="sm" />;
 
 const CONSOLE_GRID_ICON = <Icon name="grid" size={14} />;
 
@@ -38,44 +35,6 @@ const PLUG_ICON = <Icon name="plug" size={14} />;
 const SETTINGS_GEAR_ICON = <Icon name="settings" size={14} />;
 
 const POWER_ICON = <Icon name="power" size={14} />;
-
-function handleRovingToolbarKeyDown(
-  event: ReactKeyboardEvent<HTMLDivElement>,
-  setActiveIndex: (index: number) => void,
-) {
-  if (
-    event.key !== 'ArrowRight' &&
-    event.key !== 'ArrowLeft' &&
-    event.key !== 'Home' &&
-    event.key !== 'End'
-  ) {
-    return;
-  }
-  const buttons = Array.from(
-    event.currentTarget.querySelectorAll<HTMLButtonElement>('button'),
-  ).filter((btn) => !btn.disabled);
-  if (buttons.length === 0) {
-    return;
-  }
-  const currentIdx = buttons.findIndex((btn) => btn === document.activeElement);
-  const startIdx = currentIdx === -1 ? 0 : currentIdx;
-  let nextIdx = startIdx;
-  if (event.key === 'ArrowRight') {
-    nextIdx = (startIdx + 1) % buttons.length;
-  } else if (event.key === 'ArrowLeft') {
-    nextIdx = (startIdx - 1 + buttons.length) % buttons.length;
-  } else if (event.key === 'Home') {
-    nextIdx = 0;
-  } else if (event.key === 'End') {
-    nextIdx = buttons.length - 1;
-  }
-  const target = buttons[nextIdx];
-  if (target) {
-    event.preventDefault();
-    setActiveIndex(nextIdx);
-    target.focus();
-  }
-}
 
 export function resolveDesktopView(explicitView?: DesktopView): DesktopView {
   if (explicitView) {
@@ -113,14 +72,11 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
       : STATE_LABELS[statusState];
 
   return (
-    <AppHeader
-      sticky={false}
-      className="-mx-4 w-auto max-w-none sm:-mx-5"
-    >
+    <AppHeader sticky={false} maxWidth="full">
       <div className="flex w-full items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           {LOGO_ICON}
-          <Heading level={1} size="sm" className="m-0">
+          <Heading level={1} size="sm">
             Aerial
           </Heading>
         </div>
@@ -175,8 +131,6 @@ export function App({
 
   const [cancelling, setCancelling] = useState(false);
   const [confirmingStop, setConfirmingStop] = useState(false);
-  const [quickFocusIndex, setQuickFocusIndex] = useState(0);
-  const [serviceFocusIndex, setServiceFocusIndex] = useState(0);
   const [allUpdates, setAllUpdates] = useState<AllUpdatesStatus | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
@@ -631,7 +585,6 @@ export function App({
     ? `#${wizard.discord_channel_name}`
     : 'Open channel';
   const showStopConfirm = confirmingStop && isRunning && !isBusy;
-  const effectiveQuickFocusIndex = hasDiscordLink ? Math.min(quickFocusIndex, 1) : 0;
 
   const freshInstallSteps = [
     { id: 'install', label: 'Install Runtime', status: 'active' as const },
@@ -643,8 +596,9 @@ export function App({
   ];
 
   return (
-    <main className="mx-auto flex max-w-[340px] flex-col gap-2.5 overscroll-contain p-3" ref={popoverRef}>
+    <main className="mx-auto flex max-w-[340px] flex-col overscroll-contain" ref={popoverRef}>
       <PopoverStatusHeader onRender={onHeaderRender} />
+      <div className="flex flex-col gap-2.5 p-3">
 
       {showUpdateBanner && allUpdates ? (
         <Banner
@@ -708,7 +662,9 @@ export function App({
           onDismiss={handleDismissSelfUpdateError}
         >
           <div className="flex flex-col gap-2">
-            <span className="break-words">{activeSelfUpdateError}</span>
+            <Text as="span" size="sm" className="break-words">
+              {activeSelfUpdateError}
+            </Text>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="primary"
@@ -740,7 +696,9 @@ export function App({
           dismissLabel="Dismiss error"
           onDismiss={() => useDesktopStore.getState().setErrorMessage(null)}
         >
-          <span className="break-words">{errorMessage}</span>
+          <Text as="span" size="sm" className="break-words">
+            {errorMessage}
+          </Text>
         </Banner>
       ) : null}
 
@@ -769,7 +727,7 @@ export function App({
                   ))}
                 </ol>
               </nav>
-              <Text size="xs" tone="muted" className="m-0">
+              <Text size="xs" tone="muted">
                 Downloads the local runtime once (~2–5 min)
               </Text>
               <Button
@@ -786,87 +744,47 @@ export function App({
             <>
               {setupComplete ? (
                 <>
-                  <div
-                    role="toolbar"
+                  <Toolbar.Root
                     aria-label="Quick actions"
-                    onKeyDown={(event) => handleRovingToolbarKeyDown(event, setQuickFocusIndex)}
                     className={cn(
-                      'grid min-w-0 gap-2',
+                      'grid w-full min-w-0 gap-1',
                       hasDiscordLink ? 'grid-cols-2' : 'grid-cols-1',
                     )}
                   >
-                    <Card
-                      selected
-                      interactive
-                      render={
-                        <button
-                          type="button"
-                          tabIndex={effectiveQuickFocusIndex === 0 ? 0 : -1}
-                          onFocus={() => setQuickFocusIndex(0)}
-                          disabled={isBusy}
-                          onClick={() =>
-                            void openLink('open console', () => bridge.openConsole(), true)
-                          }
-                        />
+                    <Toolbar.Button
+                      focusableWhenDisabled={false}
+                      disabled={isBusy}
+                      className="w-full min-w-0"
+                      onClick={() =>
+                        void openLink('open console', () => bridge.openConsole(), true)
                       }
                     >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <IconBadge tone="accent" size="sm" aria-hidden="true">
-                          {CONSOLE_GRID_ICON}
-                        </IconBadge>
-                        <span
-                          className="inline-flex shrink-0 items-center justify-center text-ink-muted"
-                          aria-hidden="true"
-                        >
-                          {EXTERNAL_ARROW_ICON}
-                        </span>
-                      </div>
-                      <div className="flex min-w-0 flex-col gap-px">
-                        <Text as="span" size="sm" weight="semibold" truncate>
-                          Console
-                        </Text>
-                        <Text as="span" size="xs" tone="muted" truncate>
-                          Open dashboard
-                        </Text>
-                      </div>
-                    </Card>
+                      {CONSOLE_GRID_ICON}
+                      <Text as="span" size="xs" weight="semibold" truncate>
+                        Console
+                      </Text>
+                      {EXTERNAL_ARROW_ICON}
+                    </Toolbar.Button>
                     {hasDiscordLink ? (
-                      <Card
-                        interactive
-                        render={
-                          <button
-                            type="button"
-                            tabIndex={effectiveQuickFocusIndex === 1 ? 0 : -1}
-                            onFocus={() => setQuickFocusIndex(1)}
-                            disabled={isBusy}
-                            onClick={() =>
-                              void openLink('open Discord', () => bridge.openDiscord(), true)
-                            }
-                          />
+                      <Toolbar.Button
+                        focusableWhenDisabled={false}
+                        disabled={isBusy}
+                        className="w-full min-w-0"
+                        onClick={() =>
+                          void openLink('open Discord', () => bridge.openDiscord(), true)
                         }
                       >
-                        <div className="flex items-center justify-between gap-1.5">
-                          <IconBadge tone="info" size="sm" aria-hidden="true">
-                            {DISCORD_CHAT_ICON}
-                          </IconBadge>
-                          <span
-                            className="inline-flex shrink-0 items-center justify-center text-ink-muted"
-                            aria-hidden="true"
-                          >
-                            {EXTERNAL_ARROW_ICON}
-                          </span>
-                        </div>
-                        <div className="flex min-w-0 flex-col gap-px">
-                          <Text as="span" size="sm" weight="semibold" truncate>
-                            Discord
-                          </Text>
-                          <Text as="span" size="xs" tone="muted" truncate>
-                            {discordSubtitle}
-                          </Text>
-                        </div>
-                      </Card>
+                        {DISCORD_CHAT_ICON}
+                        <Text as="span" size="xs" weight="semibold" truncate>
+                          Discord
+                        </Text>
+                        <Text as="span" size="xs" tone="muted" truncate>
+                          {discordSubtitle}
+                        </Text>
+                        {EXTERNAL_ARROW_ICON}
+                      </Toolbar.Button>
                     ) : null}
-                  </div>
+                  </Toolbar.Root>
                   <Card
                     interactive
                     className="w-full"
@@ -915,7 +833,7 @@ export function App({
                       ))}
                     </ol>
                   </nav>
-                  <Text size="xs" tone="muted" className="m-0">
+                  <Text size="xs" tone="muted">
                     Connect Discord, AI keys &amp; persona in your browser
                   </Text>
                   <Button
@@ -932,75 +850,71 @@ export function App({
                   </Button>
                 </Card>
               )}
-              <Card variant="recessed">
-                <div
-                  role="toolbar"
-                  aria-label="Service controls"
-                  onKeyDown={(event) => handleRovingToolbarKeyDown(event, setServiceFocusIndex)}
-                  className="grid min-w-0 grid-cols-2 gap-1.5"
-                >
-                  {showStopConfirm ? (
-                    <>
-                      <Button
-                        key="confirm-stop"
-                        variant="danger"
-                        size="sm"
-                        className="w-full"
-                        tabIndex={serviceFocusIndex === 0 ? 0 : -1}
-                        onFocus={() => setServiceFocusIndex(0)}
-                        onClick={() => void runAction('stop', () => bridge.stop())}
-                      >
-                        Confirm Stop
-                      </Button>
-                      <Button
-                        key="cancel-stop"
-                        variant="ghost"
-                        size="sm"
-                        className="w-full"
-                        autoFocus
-                        tabIndex={serviceFocusIndex === 1 ? 0 : -1}
-                        onFocus={() => setServiceFocusIndex(1)}
-                        onClick={() => {
-                          setConfirmingStop(false);
-                          setServiceFocusIndex(0);
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <Button
-                        key="restart"
-                        variant="ghost"
-                        size="sm"
-                        className="w-full"
-                        tabIndex={serviceFocusIndex === 0 ? 0 : -1}
-                        onFocus={() => setServiceFocusIndex(0)}
-                        disabled={isBusy}
-                        onClick={() => void runAction('restart', () => bridge.restart())}
-                      >
-                        {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
-                      </Button>
-                      <Button
-                        key="stop"
-                        variant="secondary"
-                        size="sm"
-                        className="w-full"
-                        tabIndex={serviceFocusIndex === 1 ? 0 : -1}
-                        onFocus={() => setServiceFocusIndex(1)}
-                        disabled={isBusy}
-                        onClick={() => {
-                          setServiceFocusIndex(1);
-                          setConfirmingStop(true);
-                        }}
-                      >
-                        {busyAction === 'stop' ? 'Stopping...' : 'Stop'}
-                      </Button>
-                    </>
-                  )}
-                </div>
-              </Card>
+              <Toolbar.Root
+                aria-label="Service controls"
+                className="grid w-full min-w-0 grid-cols-2 gap-1.5"
+              >
+                {showStopConfirm ? (
+                  <>
+                    <Toolbar.Button
+                      key="confirm-stop"
+                      focusableWhenDisabled={false}
+                      render={({ className: _tbClass, ...props }) => (
+                        <Button
+                          {...props}
+                          variant="danger"
+                          size="sm"
+                          className="w-full min-w-0"
+                        >
+                          Confirm Stop
+                        </Button>
+                      )}
+                      onClick={() => void runAction('stop', () => bridge.stop())}
+                    />
+                    <Toolbar.Button
+                      key="cancel-stop"
+                      focusableWhenDisabled={false}
+                      className="w-full min-w-0"
+                      autoFocus
+                      onClick={() => {
+                        setConfirmingStop(false);
+                      }}
+                    >
+                      Cancel
+                    </Toolbar.Button>
+                  </>
+                ) : (
+                  <>
+                    <Toolbar.Button
+                      key="restart"
+                      focusableWhenDisabled={false}
+                      className="w-full min-w-0"
+                      disabled={isBusy}
+                      onClick={() => void runAction('restart', () => bridge.restart())}
+                    >
+                      {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
+                    </Toolbar.Button>
+                    <Toolbar.Button
+                      key="stop"
+                      focusableWhenDisabled={false}
+                      disabled={isBusy}
+                      render={({ className: _tbClass, ...props }) => (
+                        <Button
+                          {...props}
+                          variant="secondary"
+                          size="sm"
+                          className="w-full min-w-0"
+                        >
+                          {busyAction === 'stop' ? 'Stopping...' : 'Stop'}
+                        </Button>
+                      )}
+                      onClick={() => {
+                        setConfirmingStop(true);
+                      }}
+                    />
+                  </>
+                )}
+              </Toolbar.Root>
             </>
           ) : (
             <Button
@@ -1059,6 +973,7 @@ export function App({
           </Kbd>
         </Button>
       </nav>
+      </div>
     </main>
   );
 }
