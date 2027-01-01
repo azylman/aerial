@@ -12,6 +12,7 @@ import {
   isArbitraryMotion,
   isArbitraryOpacity,
   isArbitraryOutline,
+  isArbitraryPxTypography,
   isArbitraryShadow,
   isArbitrarySpacing,
   isArbitraryStroke,
@@ -19,7 +20,13 @@ import {
   isArbitraryZIndex,
   isColorOpacityModifier,
   isDarkVariant,
+  isDisallowedBlur,
+  isDisallowedDisabledOpacity,
+  isDisallowedDuration,
+  isDisallowedEase,
   isDisallowedRadius,
+  isDisallowedRingOffset,
+  isDisallowedShadow,
   isRawBwColor,
   isRawGlassUtility,
   lintTsxSource,
@@ -544,7 +551,9 @@ describe('lintTsxSource', () => {
     `;
     expect(
       lintTsxSource(session, 'web/ui/src/components/Demo.tsx', internalSrc, { isUiLibraryFile: true }),
-    ).toEqual([]);
+    ).toEqual([
+      expect.objectContaining({ rule: 'tsx-disallowed-radius' }),
+    ]);
     const nonLibraryAppHits = lintTsxSource(session, 'web/ui/src/App.tsx', internalSrc);
     expect(nonLibraryAppHits.some((v) => v.rule === 'tsx-ui-component-override')).toBe(true);
     expect(nonLibraryAppHits.some((v) => v.rule === 'tsx-css-var')).toBe(true);
@@ -961,7 +970,10 @@ describe('lintTsxSource', () => {
     const libHits = lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
       isUiLibraryFile: true,
     });
-    expect(libHits).toEqual([]);
+    expect(libHits.map((v) => v.rule)).toEqual([
+      'tsx-arbitrary-px-typography',
+      'tsx-arbitrary-backdrop',
+    ]);
   });
 
   it('enforces dark variant, raw black/white color, and arbitrary opacity/stroke/outline/filter rules outside @aerial/ui', () => {
@@ -1159,8 +1171,8 @@ describe('lintTsxSource', () => {
       lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
         isAerialUiPackageRepo: true,
         isUiLibraryFile: true,
-      }),
-    ).toEqual([]);
+      }).map((v) => v.rule),
+    ).toEqual(['tsx-disallowed-radius', 'tsx-disallowed-radius']);
   });
 
   it('enforces strictPrimitives rules with zero inline ignore comments or unapproved exemptions', () => {
@@ -1398,13 +1410,18 @@ describe('lintTsxSource', () => {
     expect(count('tsx-raw-spinner')).toBe(2);
     expect(count('tsx-raw-modal-overlay')).toBe(4);
 
-    // Library internals remain exempt
+    // Library internals remain exempt from strictPrimitives rules, but locked radius scale still applies
     expect(
       lintTsxSource(session, 'web/ui/src/components/Demo.tsx', badNew, {
         strictPrimitives: true,
         isUiLibraryFile: true,
-      }),
-    ).toEqual([]);
+      }).map((v) => v.rule),
+    ).toEqual([
+      'tsx-disallowed-radius',
+      'tsx-disallowed-radius',
+      'tsx-disallowed-radius',
+      'tsx-disallowed-radius',
+    ]);
   });
 
   it('enforces second-pass override, spread, surface, icon, style, spacing, z-index, motion, and Unicode glyph rules', () => {
@@ -1553,12 +1570,127 @@ describe('lintTsxSource', () => {
       '🔊',
       '🔉',
     ]);
-    // Same source inside web/ui/src/ stays exempt for library-exempt rules
+    // Same source inside web/ui/src/ stays exempt for library-exempt rules; locked scales still fire
     expect(
       lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
         strictPrimitives: true,
         isUiLibraryFile: true,
-      }).filter((v) => v.rule !== 'tsx-inline-style-prop'),
-    ).toEqual([]);
+      })
+        .filter((v) => v.rule !== 'tsx-inline-style-prop')
+        .map((v) => v.rule),
+    ).toEqual(['tsx-disallowed-radius', 'tsx-disallowed-duration']);
+  });
+
+  it('enforces locked shadow, blur, ease, duration, px/rem typography, disabled opacity, ring offset, and raw media rgb rules', () => {
+    for (const bad of ['shadow-2xs', 'shadow-xs', 'shadow-xl', 'shadow-2xl', 'hover:shadow-xl', '!shadow-2xl']) {
+      expect(isDisallowedShadow(bad), bad).toBe(true);
+    }
+    for (const ok of ['shadow-sm', 'shadow-md', 'shadow-lg', 'shadow-none', 'shadow-accent']) {
+      expect(isDisallowedShadow(ok), ok).toBe(false);
+    }
+
+    for (const bad of [
+      'backdrop-blur-xs',
+      'backdrop-blur-lg',
+      'backdrop-blur-xl',
+      'backdrop-blur-2xl',
+      'backdrop-blur-3xl',
+      'blur-xs',
+      'blur-lg',
+      'blur-xl',
+      'blur-3xl',
+      'md:backdrop-blur-lg',
+    ]) {
+      expect(isDisallowedBlur(bad), bad).toBe(true);
+    }
+    for (const ok of [
+      'backdrop-blur-sm',
+      'backdrop-blur-md',
+      'backdrop-blur-none',
+      'blur-sm',
+      'blur-md',
+      'blur-2xl',
+      'blur-none',
+    ]) {
+      expect(isDisallowedBlur(ok), ok).toBe(false);
+    }
+
+    for (const bad of ['ease-linear', 'ease-in', 'ease-[var(--ae-ease-spring)]', 'hover:ease-in']) {
+      expect(isDisallowedEase(bad), bad).toBe(true);
+    }
+    for (const ok of ['ease-out', 'ease-in-out', 'ease-spring']) {
+      expect(isDisallowedEase(ok), ok).toBe(false);
+    }
+
+    for (const bad of ['duration-0', 'duration-75', 'duration-100', 'duration-200', 'duration-300', 'duration-700', 'duration-[180ms]', 'duration-initial']) {
+      expect(isDisallowedDuration(bad), bad).toBe(true);
+    }
+    for (const ok of ['duration-150', 'duration-250', 'duration-picker']) {
+      expect(isDisallowedDuration(ok), ok).toBe(false);
+    }
+
+    for (const bad of ['text-[10px]', 'text-[13px]/5', 'text-[0.85rem]', 'sm:text-[1.25rem]/tight', '!text-[11px]', 'text-[calc(1rem+2px)]']) {
+      expect(isArbitraryPxTypography(bad), bad).toBe(true);
+    }
+    for (const ok of ['text-[0.875em]', 'text-xs', 'text-sm', 'text-base', 'text-ink']) {
+      expect(isArbitraryPxTypography(ok), ok).toBe(false);
+    }
+
+    for (const bad of [
+      'disabled:opacity-0',
+      'disabled:opacity-40',
+      'disabled:opacity-75',
+      'data-[disabled]:opacity-40',
+      'data-[disabled]:opacity-60',
+      'hover:disabled:opacity-80',
+      'data-[disabled]:opacity-[0.4]',
+    ]) {
+      expect(isDisallowedDisabledOpacity(bad), bad).toBe(true);
+    }
+    for (const ok of ['disabled:opacity-50', 'data-[disabled]:opacity-50', 'opacity-40', 'hover:opacity-90']) {
+      expect(isDisallowedDisabledOpacity(ok), ok).toBe(false);
+    }
+
+    for (const bad of ['focus-visible:ring-offset-1', 'hover:focus-visible:ring-offset-1', '!focus-visible:ring-offset-1']) {
+      expect(isDisallowedRingOffset(bad), bad).toBe(true);
+    }
+    for (const ok of ['focus-visible:ring-offset-2', 'focus-visible:ring-inset', 'ring-offset-1']) {
+      expect(isDisallowedRingOffset(ok), ok).toBe(false);
+    }
+
+    const appSrc = `
+      export const App = () => (
+        <div className="rounded-sm shadow-xl backdrop-blur-lg blur-xl ease-in ease-linear ease-[var(--ae-ease-spring)] duration-700 disabled:opacity-40 data-[disabled]:opacity-60 focus-visible:ring-offset-1 focus-visible:ring-offset-2 duration-150 duration-250 ease-spring ease-out ease-in-out shadow-sm shadow-md shadow-lg shadow-none backdrop-blur-sm backdrop-blur-md blur-2xl disabled:opacity-50 data-[disabled]:opacity-50" />
+      );
+    `;
+    const appHits = lintTsxSource(session, 'services/console/ui/src/App.tsx', appSrc);
+    const appCount = (rule: string) => appHits.filter((v) => v.rule === rule).length;
+    expect(appCount('tsx-disallowed-radius')).toBe(1);
+    expect(appCount('tsx-disallowed-shadow')).toBe(1);
+    expect(appCount('tsx-disallowed-blur')).toBe(2);
+    expect(appCount('tsx-disallowed-ease')).toBe(3);
+    expect(appCount('tsx-disallowed-duration')).toBe(0);
+    expect(appCount('tsx-disallowed-disabled-opacity')).toBe(2);
+    expect(appCount('tsx-disallowed-ring-offset')).toBe(1);
+
+    const libSrc = `
+      export const Lib = () => (
+        <div className="rounded-xl shadow-2xl backdrop-blur-2xl blur-lg backdrop-blur-[8px] ease-in ease-[var(--ae-ease-spring)] duration-300 duration-700 duration-150 duration-250 text-[10px] text-[0.85rem] text-[0.875em] disabled:opacity-40 data-[disabled]:opacity-50 focus-visible:ring-offset-1 bg-[rgb(var(--ae-media-scrim-rgb)/0.75)]" />
+      );
+    `;
+    const libHits = lintTsxSource(session, 'web/ui/src/components/Demo.tsx', libSrc, {
+      isUiLibraryFile: true,
+    });
+    const libCount = (rule: string) => libHits.filter((v) => v.rule === rule).length;
+    expect(libCount('tsx-disallowed-radius')).toBe(1);
+    expect(libCount('tsx-disallowed-shadow')).toBe(1);
+    expect(libCount('tsx-disallowed-blur')).toBe(2);
+    expect(libCount('tsx-arbitrary-backdrop')).toBe(1);
+    expect(libCount('tsx-disallowed-ease')).toBe(2);
+    expect(libCount('tsx-disallowed-duration')).toBe(2);
+    expect(libCount('tsx-arbitrary-px-typography')).toBe(2);
+    expect(libCount('tsx-disallowed-disabled-opacity')).toBe(1);
+    expect(libCount('tsx-disallowed-ring-offset')).toBe(1);
+    expect(libCount('tsx-raw-media-rgb-var')).toBe(1);
   });
 });
