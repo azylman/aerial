@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Card, Field, Heading, Icon, IconBadge, Slider, Spinner, Text, Toggle, ToggleGroup, cn } from '@aerial/ui';
+import { Card, Field, Heading, Icon, IconBadge, Separator, Slider, Spinner, Text, Toggle, ToggleGroup } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 import type { BuildConcurrencySettings, ResourceLimits } from '../types';
 
@@ -252,7 +252,7 @@ export function ResourceSettingsSection({
   return (
     <section className="flex flex-col gap-1.5" aria-label="Performance">
       <div className="px-1">
-        <Heading level={2} size="xs" tone="muted" className="m-0">
+        <Heading level={2} size="xs" tone="muted">
           Performance
         </Heading>
       </div>
@@ -352,13 +352,12 @@ export function ResourceSettingsSection({
                     />
                   </Slider.Track>
                 </Slider.Control>
-                <div className="relative -mt-0.5 h-3.5 tabular-nums" aria-hidden="true">
+                <div className="relative -mt-0.5 h-3.5" aria-hidden="true">
                   {cpuTicks.map((tick) => (
                     <span
                       key={tick.value}
-                      className="absolute top-0 -translate-x-1/2 text-xs font-medium leading-tight whitespace-nowrap text-ink-muted data-[active=true]:font-semibold data-[active=true]:text-ink data-[edge=end]:translate-x-0 data-[edge=start]:translate-x-0"
                       data-edge={tick.pct === 0 ? 'start' : tick.pct === 100 ? 'end' : undefined}
-                      data-active={tick.value === activeCpus ? 'true' : undefined}
+                      className="absolute top-0 -translate-x-1/2 whitespace-nowrap data-[edge=end]:translate-x-0 data-[edge=start]:translate-x-0"
                       style={
                         tick.pct === 0
                           ? { left: '0%' }
@@ -367,7 +366,16 @@ export function ResourceSettingsSection({
                             : { left: `${tick.pct}%` }
                       }
                     >
-                      {tick.label}
+                      <Text
+                        as="span"
+                        size="xs"
+                        weight={tick.value === activeCpus ? 'semibold' : 'medium'}
+                        tone={tick.value === activeCpus ? 'default' : 'muted'}
+                        tabular
+                        data-active={tick.value === activeCpus ? 'true' : undefined}
+                      >
+                        {tick.label}
+                      </Text>
                     </span>
                   ))}
                 </div>
@@ -411,13 +419,12 @@ export function ResourceSettingsSection({
                     />
                   </Slider.Track>
                 </Slider.Control>
-                <div className="relative -mt-0.5 h-3.5 tabular-nums" aria-hidden="true">
+                <div className="relative -mt-0.5 h-3.5" aria-hidden="true">
                   {memTicks.map((tick) => (
                     <span
                       key={tick.value}
-                      className="absolute top-0 -translate-x-1/2 text-xs font-medium leading-tight whitespace-nowrap text-ink-muted data-[active=true]:font-semibold data-[active=true]:text-ink data-[edge=end]:translate-x-0 data-[edge=start]:translate-x-0"
                       data-edge={tick.pct === 0 ? 'start' : tick.pct === 100 ? 'end' : undefined}
-                      data-active={tick.value === activeMemoryGib ? 'true' : undefined}
+                      className="absolute top-0 -translate-x-1/2 whitespace-nowrap data-[edge=end]:translate-x-0 data-[edge=start]:translate-x-0"
                       style={
                         tick.pct === 0
                           ? { left: '0%' }
@@ -426,31 +433,36 @@ export function ResourceSettingsSection({
                             : { left: `${tick.pct}%` }
                       }
                     >
-                      {tick.label}
+                      <Text
+                        as="span"
+                        size="xs"
+                        weight={tick.value === activeMemoryGib ? 'semibold' : 'medium'}
+                        tone={tick.value === activeMemoryGib ? 'default' : 'muted'}
+                        tabular
+                        data-active={tick.value === activeMemoryGib ? 'true' : undefined}
+                      >
+                        {tick.label}
+                      </Text>
                     </span>
                   ))}
                 </div>
               </Slider.Root>
             </div>
 
-            <Text size="xs" tone="muted" className="m-0">
+            <Text size="xs" tone="muted">
               Click a tier to snap both, or drag either bar.
             </Text>
 
             {showRestartHint ? (
-              <Text size="xs" tone="warn" className="m-0" role="note">
+              <Text size="xs" tone="warn" role="note">
                 Restart Aerial to apply the new resource allocation.
               </Text>
             ) : null}
           </div>
         ) : null}
 
-        <div
-          className={cn(
-            'min-w-0 px-3.5 py-2.5',
-            supportsResourceProfile && 'border-t border-border',
-          )}
-        >
+        {supportsResourceProfile ? <Separator /> : null}
+        <div className="min-w-0 px-3.5 py-2.5">
           <Field.Root size="sm" disabled={concurrencyDisabled} className="gap-2.5">
             <Slider.Root
               size="sm"

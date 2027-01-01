@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, Card, Heading, Icon, IconBadge, Text, cn } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Heading, Icon, IconBadge, Text } from '@aerial/ui';
 
 export interface FactoryStage {
   id: number;
@@ -137,10 +137,10 @@ export function FactoryStepper() {
         <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
           Software Factory · Continuous CI/CD Pipeline
         </Text>
-        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
+        <Heading level={2} size="3xl" className="mb-3">
           Autonomous Software Factory
-        </h2>
-        <Text size="base" tone="muted" className="mb-8 max-w-[760px]">
+        </Heading>
+        <Text size="base" tone="muted" className="mb-8 max-w-3xl">
           Every change Aerial authors—from a new homelab service or sidecar to a config update—moves through the same
           five-stage CI/CD pipeline from shared task list to live Flux rollout on your cluster, with automatic branch repair when CI or review fails.
         </Text>
@@ -172,51 +172,48 @@ export function FactoryStepper() {
 
       {/* Remediation Flow Callout Banner */}
       {remediationMode ? (
-        <Card
-          selected
-          className="flex-row gap-4"
+        <Banner
+          tone="accent"
+          icon={<Icon name="sync" size={16} />}
+          title={
+            <Heading level={3} size="md">Autonomous Self-Healing Loop</Heading>
+          }
           data-testid="remediation-banner"
         >
-          <IconBadge tone="accent" size="md" aria-hidden="true">
-            {STAGE_ICONS[5]}
-          </IconBadge>
-          <div className="min-w-0 flex-1">
-            <Heading level={3} size="md" className="mb-1.5">Autonomous Self-Healing Loop</Heading>
-            <Text size="sm">
-              When CI or the code review panel flags an issue, a webhook wakes a worker with the failure logs to patch
-              the branch, re-run checks, and roll out via Flux automatically.
-            </Text>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Badge tone="danger">
-                CI / Review Fails
-              </Badge>
-              <span className="inline-flex text-ink-muted">
-                <Icon name="arrow-right" size={14} />
-              </span>
-              <Badge tone="info">
-                Webhook Wake
-              </Badge>
-              <span className="inline-flex text-ink-muted">
-                <Icon name="arrow-right" size={14} />
-              </span>
-              <Badge tone="warn">
-                Isolated Fix
-              </Badge>
-              <span className="inline-flex text-ink-muted">
-                <Icon name="arrow-right" size={14} />
-              </span>
-              <Badge tone="accent">
-                Auto Re-Verify
-              </Badge>
-              <span className="inline-flex text-ink-muted">
-                <Icon name="arrow-right" size={14} />
-              </span>
-              <Badge tone="ok">
-                Flux Rollout
-              </Badge>
-            </div>
+          <Text size="sm">
+            When CI or the code review panel flags an issue, a webhook wakes a worker with the failure logs to patch
+            the branch, re-run checks, and roll out via Flux automatically.
+          </Text>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Badge tone="danger">
+              CI / Review Fails
+            </Badge>
+            <span className="inline-flex text-ink-muted">
+              <Icon name="arrow-right" size={14} />
+            </span>
+            <Badge tone="info">
+              Webhook Wake
+            </Badge>
+            <span className="inline-flex text-ink-muted">
+              <Icon name="arrow-right" size={14} />
+            </span>
+            <Badge tone="warn">
+              Isolated Fix
+            </Badge>
+            <span className="inline-flex text-ink-muted">
+              <Icon name="arrow-right" size={14} />
+            </span>
+            <Badge tone="accent">
+              Auto Re-Verify
+            </Badge>
+            <span className="inline-flex text-ink-muted">
+              <Icon name="arrow-right" size={14} />
+            </span>
+            <Badge tone="ok">
+              Flux Rollout
+            </Badge>
           </div>
-        </Card>
+        </Banner>
       ) : null}
 
       {/* Stepper Progress Bar & Details */}
@@ -225,7 +222,7 @@ export function FactoryStepper() {
         className="w-full overflow-x-auto pb-1"
         data-testid="factory-stepper-scroll"
       >
-        <nav aria-label="Software Factory Stages" className="min-w-[640px]">
+        <nav aria-label="Software Factory Stages" className="min-w-2xl">
           <ol className="m-0 flex w-full list-none items-stretch gap-2 p-0">
             {FACTORY_STAGES.map((stage) => {
               const isActive = stage.id === activeStageId;
@@ -251,19 +248,26 @@ export function FactoryStepper() {
                     }
                   >
                     <div className="flex w-full items-center gap-2">
-                      <span
+                      <IconBadge
+                        tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'}
+                        size="sm"
                         aria-hidden="true"
-                        className={cn(
-                          'inline-flex size-6 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-semibold tabular-nums',
-                          isDone
-                            ? 'border-ok-border bg-ok-soft text-ok'
-                            : isActive
-                              ? 'border-transparent bg-accent-solid text-accent-fg'
-                              : 'border-border bg-surface-elevated text-ink-muted',
-                        )}
                       >
-                        {isDone ? <Icon name="check" size={12} /> : stage.id}
-                      </span>
+                        {isDone ? (
+                          <Icon name="check" size={14} />
+                        ) : (
+                          <Text
+                            as="span"
+                            size="xs"
+                            weight="semibold"
+                            tone={isActive ? 'accent' : 'muted'}
+                            mono
+                            tabular
+                          >
+                            {stage.id}
+                          </Text>
+                        )}
+                      </IconBadge>
                       <Text as="span" size="xs" tone="muted" weight="medium">Stage {stage.id}</Text>
                       {isDone ? <span className="sr-only"> (completed)</span> : null}
                       {!isDone && !isActive ? <span className="sr-only"> (pending)</span> : null}
@@ -326,16 +330,18 @@ export function FactoryStepper() {
           </div>
         </div>
 
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(260px,100%),1fr))] gap-6 border-t border-border pt-6">
+        <div className="grid grid-cols-1 gap-6 border-t border-border pt-6 md:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3" data-testid="stage-what-happens">
             <h4>
               <Text as="span" size="sm" tone="muted" weight="bold" uppercase>
                 What Happens
               </Text>
             </h4>
-            <ul className="flex list-none flex-col gap-2 text-sm leading-normal text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+            <ul className="flex list-none flex-col gap-2 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {currentStage.whatHappens.map((item) => (
-                <li key={item}>{item}</li>
+                <li key={item}>
+                  <Text as="span" size="sm">{item}</Text>
+                </li>
               ))}
             </ul>
           </div>
@@ -350,9 +356,11 @@ export function FactoryStepper() {
                 Guardrails
               </Text>
             </h4>
-            <ul className="flex list-none flex-col gap-2 text-sm leading-normal text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+            <ul className="flex list-none flex-col gap-2 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {currentStage.guardrails.map((item) => (
-                <li key={item}>{item}</li>
+                <li key={item}>
+                  <Text as="span" size="sm">{item}</Text>
+                </li>
               ))}
             </ul>
           </Card>

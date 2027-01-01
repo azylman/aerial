@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Card, Heading, Icon, IconBadge, InlineCode, Link, Tabs, Text } from '@aerial/ui';
+import { Badge, Card, Heading, Icon, IconBadge, InlineCode, Link, Separator, Tabs, Text } from '@aerial/ui';
 
 export interface SkillEvalStage {
   id: string;
@@ -180,10 +180,10 @@ export function SkillEvalSection() {
         <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
           Engineering Skills &amp; RRSI
         </Text>
-        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
+        <Heading level={2} size="3xl" className="mb-3">
           Engineering Skills, Refined via RRSI
-        </h2>
-        <Text size="base" tone="muted" className="mb-8 max-w-[760px]">
+        </Heading>
+        <Text size="base" tone="muted" className="mb-8 max-w-3xl">
           Aerial ships eight engineering skills for coding, system design, frontend UI, MCP servers, docs, and
           operations. Built on{' '}
           <Link
@@ -210,7 +210,7 @@ export function SkillEvalSection() {
           className="gap-5"
         >
           <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="flex min-w-0 max-w-[38rem] flex-col gap-1.5">
+            <div className="flex min-w-0 max-w-xl flex-col gap-1.5">
               <Text as="span" size="xs" tone="accent" weight="bold" mono uppercase>
                 Built-in Skills · 31 Active Benchmark Suites in{' '}
                 <Link
@@ -265,7 +265,7 @@ export function SkillEvalSection() {
               <Tabs.Panel
                 key={category.id}
                 value={category.id}
-                className="grid grid-cols-1 gap-4 min-[769px]:grid-cols-2"
+                className="grid grid-cols-1 gap-4 md:grid-cols-2"
                 data-testid="skill-eval-catalog-grid"
               >
                 {categorySkills.map((skill) => (
@@ -292,14 +292,15 @@ export function SkillEvalSection() {
 
                     <Text size="sm" tone="muted">{skill.summary}</Text>
 
-                    <div className="mt-auto flex flex-wrap items-center gap-4 border-t border-border pt-1.5 font-mono text-xs">
+                    <Separator className="mt-auto" />
+                    <div className="flex flex-wrap items-center gap-4">
                       <Link
                         href={skill.skillUrl}
                         external
                         data-testid={`skill-doc-link-${skill.id}`}
                       >
                         <span className="inline-flex items-center gap-1">
-                          <span>Read SKILL.md</span>
+                          <Text as="span" size="xs" tone="accent" mono>Read SKILL.md</Text>
                           <Icon name="arrow-up-right" size={13} />
                         </span>
                       </Link>
@@ -309,7 +310,7 @@ export function SkillEvalSection() {
                         data-testid={`skill-bench-link-${skill.id}`}
                       >
                         <span className="inline-flex items-center gap-1">
-                          <span>Benchmark suites</span>
+                          <Text as="span" size="xs" tone="accent" mono>Benchmark suites</Text>
                           <Icon name="arrow-up-right" size={13} />
                         </span>
                       </Link>
@@ -324,7 +325,7 @@ export function SkillEvalSection() {
 
       {/* How the RRSI Refinement Loop Works */}
       <div className="flex flex-col gap-3.5">
-        <div className="flex max-w-[46rem] flex-col gap-1.5">
+        <div className="flex max-w-3xl flex-col gap-1.5">
           <Text as="span" size="xs" tone="accent" weight="bold" mono uppercase>
             How RRSI Hardens Every Skill
           </Text>
@@ -345,7 +346,7 @@ export function SkillEvalSection() {
           </Text>
         </div>
 
-        <div className="grid grid-cols-1 gap-5 min-[769px]:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           {SKILL_EVAL_STAGES.map((stage) => (
             <Card
               key={stage.id}
@@ -366,9 +367,12 @@ export function SkillEvalSection() {
 
               <Text size="sm" weight="semibold">{stage.summary}</Text>
 
-              <ul className="flex list-none flex-col gap-2 text-sm leading-normal text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
                 {stage.bullets.map((bullet) => (
-                  <li key={bullet}>{bullet}</li>
+                  <li key={bullet} className="flex items-start gap-2">
+                    <Text as="span" size="sm" tone="accent" weight="bold" aria-hidden="true">•</Text>
+                    <Text as="span" size="sm" className="min-w-0 flex-1">{bullet}</Text>
+                  </li>
                 ))}
               </ul>
             </Card>
