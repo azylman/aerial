@@ -19,7 +19,7 @@ const TONE_CLASSES: Record<BadgeTone, string> = {
   warn: 'border-warn-border bg-warn-soft text-warn',
   danger: 'border-transparent bg-danger text-accent-fg',
   media:
-    'border-[rgb(var(--ae-media-ink-rgb)/0.24)] bg-[rgb(var(--ae-media-scrim-rgb)/0.80)] text-[rgb(var(--ae-media-ink-rgb)/0.96)] backdrop-blur-sm',
+    'border-[var(--ae-media-border)] bg-[var(--ae-media-scrim-strong)] text-media-ink backdrop-blur-sm',
 };
 
 export function Badge({

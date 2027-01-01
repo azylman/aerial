@@ -44,7 +44,7 @@ const BACKDROP_CLASSES = cn(
 const POPUP_BASE_SURFACE_CLASSES = cn(
   MODAL_POPUP_BASE_CLASSES,
   MODAL_DIALOG_SURFACE_CLASSES,
-  'rounded-lg transition-[opacity,scale] duration-250 ease-[var(--ae-ease-spring)] data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none',
+  'rounded-lg transition-[opacity,scale] duration-250 ease-spring data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none',
 );
 
 const POPUP_SIZE_CLASSES: Record<DialogSize, string> = {

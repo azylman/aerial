@@ -322,6 +322,10 @@ const fontRefs = [...fontsCss.matchAll(/url\((['"]?)\.\/fonts\/([^'")]+)\1\)/g)]
   (match) => match[2],
 );
 assert.ok(fontRefs.length > 0, 'fonts.css must reference copied ./fonts/*.woff2 files');
+assert.ok(
+  fontRefs.includes('geist-latin-500.woff2'),
+  'fonts.css must reference geist-latin-500.woff2',
+);
 for (const fontFile of fontRefs) {
   const fontPath = join(DIST_DIR, 'fonts', fontFile);
   assert.ok(existsSync(fontPath), `Missing font asset referenced by fonts.css: ${fontFile}`);
@@ -558,7 +562,7 @@ async function verifyThemeBridgeTailwindScan() {
     const outDir = join(consumerDir, 'out');
     writeFileSync(
       sampleTsx,
-      'export const Sample = () => <div className="bg-ok bg-accent bg-media-stage text-media-ink bg-white bg-black bg-emerald-400 text-pink-700 font-sans font-mono font-serif rounded-sm rounded-md rounded-lg rounded-xl rounded-2xl rounded-full shadow-sm shadow-md shadow-lg shadow-xl shadow-2xl" />;\n',
+      'export const Sample = () => <div className="bg-ok bg-accent bg-media-stage text-media-ink bg-white bg-black bg-emerald-400 text-pink-700 font-sans font-mono font-serif rounded-sm rounded-md rounded-lg rounded-xl rounded-2xl rounded-full shadow-sm shadow-md shadow-lg shadow-xl shadow-2xl backdrop-blur-xs backdrop-blur-sm backdrop-blur-md backdrop-blur-lg backdrop-blur-xl backdrop-blur-2xl backdrop-blur-3xl ease-in ease-out ease-in-out ease-spring" />;\n',
     );
     writeFileSync(
       entryCss,
@@ -627,6 +631,21 @@ async function verifyThemeBridgeTailwindScan() {
         !compiled.includes('.shadow-xl') &&
         !compiled.includes('.shadow-2xl'),
       'theme bridge consumer CSS must NOT emit locked-out radius or shadow utilities',
+    );
+    assert.ok(
+      compiled.includes('.backdrop-blur-sm') &&
+        compiled.includes('.backdrop-blur-md') &&
+        compiled.includes('.ease-out') &&
+        compiled.includes('.ease-spring'),
+      'theme bridge consumer CSS must emit re-exposed blur and ease utilities',
+    );
+    assert.ok(
+      !compiled.includes('.backdrop-blur-xs') &&
+        !compiled.includes('.backdrop-blur-lg') &&
+        !compiled.includes('.backdrop-blur-xl') &&
+        !compiled.includes('.backdrop-blur-3xl') &&
+        !/\.ease-in(?=[\s{,:])/.test(compiled),
+      'theme bridge consumer CSS must NOT emit locked-out blur or ease utilities',
     );
     assert.ok(
       compiled.includes('data-\\[indeterminate\\]\\:ae-progress-indeterminate[data-indeterminate]') &&

@@ -68,7 +68,7 @@ const INPUT_BASE_CLASSES = cn(
 
 const TRIGGER_BASE_CLASSES = cn(
   INPUT_ICON_BUTTON_CLASSES,
-  'rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas data-[open]:text-ink',
+  'rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:text-ink',
 );
 
 const TRIGGER_SIZE_CLASSES: Record<ComboboxSize, string> = {
@@ -78,7 +78,7 @@ const TRIGGER_SIZE_CLASSES: Record<ComboboxSize, string> = {
 
 const CLEAR_CLASSES = cn(
   INPUT_ICON_BUTTON_CLASSES,
-  'size-7 rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas',
+  'size-7 rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
 );
 
 const POPUP_CLASSES = cn(
@@ -96,7 +96,7 @@ const EMPTY_CLASSES = 'shrink-0 px-3 py-2.5 text-center text-xs text-ink-muted e
 
 const GROUP_CLASSES = 'py-1';
 
-const GROUP_LABEL_CLASSES = cn(POPUP_GROUP_LABEL_BASE_CLASSES, 'px-3 uppercase tracking-wide');
+const GROUP_LABEL_CLASSES = cn(POPUP_GROUP_LABEL_BASE_CLASSES, 'px-3 uppercase tracking-wider');
 
 const STATUS_CLASSES = 'shrink-0 px-3 py-1.5 text-xs text-ink-muted';
 

@@ -2,7 +2,7 @@ export const CONTROL_INTERACTIVE_BASE_CLASSES =
   'inline-flex shrink-0 cursor-pointer items-center justify-center select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 export const CONTROL_SPRING_TRANSITION_CLASSES =
-  'transition-[background-color,border-color,box-shadow,color,opacity,scale] duration-150 ease-[var(--ae-ease-spring)]';
+  'transition-[background-color,border-color,box-shadow,color,opacity,scale] duration-150 ease-spring';
 
 export const CONTROL_FOCUS_RING_CLASSES =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas';

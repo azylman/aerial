@@ -32,6 +32,12 @@
     --ae-media-scrim-rgb: var(--ae-dark-canvas-rgb);
     --ae-media-ink: #ffffff;
     --ae-media-ink-rgb: 255 255 255;
+    --ae-media-scrim-soft: rgb(var(--ae-media-scrim-rgb) / 0.75);
+    --ae-media-scrim-strong: rgb(var(--ae-media-scrim-rgb) / 0.80);
+    --ae-media-scrim-hover: rgb(var(--ae-media-scrim-rgb) / 0.90);
+    --ae-media-border-subtle: rgb(var(--ae-media-ink-rgb) / 0.20);
+    --ae-media-border: rgb(var(--ae-media-ink-rgb) / 0.25);
+    --ae-media-border-hover: rgb(var(--ae-media-ink-rgb) / 0.45);
     /* Catppuccin Mocha (Mauve) (dark) */
     --ae-dark-canvas: #181825;
     --ae-dark-surface: #262738;
@@ -149,7 +155,6 @@ html.dark,
     --ae-accent-rgb: var(--ae-dark-accent-rgb);
     --ae-accent-solid-rgb: var(--ae-dark-accent-solid-rgb);
     --ae-accent-solid-hover-rgb: var(--ae-dark-accent-solid-hover-rgb);
-    --ae-accent-fg-rgb: var(--ae-dark-accent-fg-rgb);
     --ae-ok-rgb: var(--ae-dark-ok-rgb);
     --ae-info-rgb: var(--ae-dark-info-rgb);
     --ae-warn-rgb: var(--ae-dark-warn-rgb);
@@ -171,12 +176,12 @@ html.dark,
     --ae-danger-ring: rgb(var(--ae-danger-rgb) / 0.40);
 
     --ae-scrim: rgb(var(--ae-canvas-rgb) / 0.80);
+    --ae-backdrop: rgb(var(--ae-canvas-rgb) / 0.65);
     --ae-surface-muted: rgb(var(--ae-surface-elevated-rgb) / 0.65);
     --ae-ink-subtle: rgb(var(--ae-ink-muted-rgb) / 0.65);
 
     --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.90);
     --ae-glass-hairline: rgb(255 255 255 / 0.17);
-    --ae-glass-inset: rgb(255 255 255 / 0.05);
     --ae-shadow-sm: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 2px 8px -2px rgb(10 10 18 / 0.38), 0 1px 2px rgb(10 10 18 / 0.24);
     --ae-shadow-md: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 10px 28px rgb(10 10 18 / 0.36), 0 1px 4px rgb(10 10 18 / 0.22);
     --ae-shadow-lg: inset 0 1px 0 rgb(255 255 255 / 0.32), inset 1px 0 0 rgb(255 255 255 / 0.12), 0 20px 56px -8px rgb(10 10 18 / 0.62), 0 2px 8px rgb(10 10 18 / 0.32);
@@ -246,7 +251,6 @@ html.light,
     --ae-accent-rgb: var(--ae-light-accent-rgb);
     --ae-accent-solid-rgb: var(--ae-light-accent-solid-rgb);
     --ae-accent-solid-hover-rgb: var(--ae-light-accent-solid-hover-rgb);
-    --ae-accent-fg-rgb: var(--ae-light-accent-fg-rgb);
     --ae-ok-rgb: var(--ae-light-ok-rgb);
     --ae-info-rgb: var(--ae-light-info-rgb);
     --ae-warn-rgb: var(--ae-light-warn-rgb);
@@ -268,12 +272,12 @@ html.light,
     --ae-danger-ring: rgb(var(--ae-danger-rgb) / 0.35);
 
     --ae-scrim: rgb(var(--ae-canvas-rgb) / 0.84);
+    --ae-backdrop: rgb(var(--ae-canvas-rgb) / 0.65);
     --ae-surface-muted: rgb(var(--ae-surface-elevated-rgb) / 0.72);
     --ae-ink-subtle: rgb(var(--ae-ink-muted-rgb) / 0.65);
 
     --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.78);
     --ae-glass-hairline: rgb(255 255 255 / 0.85);
-    --ae-glass-inset: rgb(76 79 105 / 0.035);
     --ae-shadow-sm: inset 0 1px 0 rgb(255 255 255 / 0.92), 0 2px 8px -2px rgb(76 79 105 / 0.14), 0 1px 2px rgb(76 79 105 / 0.08);
     --ae-shadow-md: inset 0 1px 0 rgb(255 255 255 / 0.94), 0 8px 22px rgb(76 79 105 / 0.08), 0 1px 3px rgb(76 79 105 / 0.05);
     --ae-shadow-lg: inset 0 1px 0 rgb(255 255 255 / 0.96), inset 1px 0 0 rgb(255 255 255 / 0.68), 0 18px 48px -8px rgb(76 79 105 / 0.20), 0 2px 6px rgb(76 79 105 / 0.08);

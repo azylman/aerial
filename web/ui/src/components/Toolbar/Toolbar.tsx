@@ -27,17 +27,17 @@ const BUTTON_CLASSES = cn(
   CONTROL_INTERACTIVE_BASE_CLASSES,
   CONTROL_TOOLBAR_FOCUS_RING_CLASSES,
   CONTROL_SEGMENT_PRESSED_CLASSES,
-  'h-8 gap-1.5 rounded-full border border-transparent bg-transparent px-3 text-sm font-medium whitespace-nowrap text-ink-muted transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:bg-surface-muted hover:text-ink',
+  'h-8 gap-1.5 rounded-full border border-transparent bg-transparent px-3 text-xs font-medium whitespace-nowrap text-ink-muted transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:bg-surface-muted hover:text-ink',
 );
 
 const LINK_CLASSES = cn(
   CONTROL_INTERACTIVE_BASE_CLASSES,
   CONTROL_TOOLBAR_FOCUS_RING_CLASSES,
-  'h-8 gap-1.5 rounded-full border border-transparent px-3 text-sm font-medium whitespace-nowrap text-ink-muted no-underline transition-[background-color,color,opacity] duration-150 ease-out hover:bg-surface-muted hover:text-ink',
+  'h-8 gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium whitespace-nowrap text-ink-muted no-underline transition-[background-color,color,opacity] duration-150 ease-out hover:bg-surface-muted hover:text-ink',
 );
 
 const INPUT_CLASSES =
-  'h-8 min-w-0 rounded-full border border-border bg-scrim px-3 text-sm text-ink placeholder:text-ink-muted transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent-border focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+  'h-8 min-w-0 rounded-full border border-border bg-scrim px-3 text-xs text-ink placeholder:text-ink-muted transition-[border-color,background-color,opacity] duration-150 ease-out hover:border-accent-border focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const SEPARATOR_CLASSES =
   'shrink-0 bg-border data-[orientation=vertical]:mx-1 data-[orientation=vertical]:h-5 data-[orientation=vertical]:w-px data-[orientation=horizontal]:my-1 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full';

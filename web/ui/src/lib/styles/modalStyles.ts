@@ -2,10 +2,10 @@ export const MODAL_BACKDROP_BASE_CLASSES =
   'fixed inset-0 data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:opacity-0';
 
 export const MODAL_BACKDROP_DIALOG_CLASSES =
-  'z-[var(--ae-z-dialog)] bg-[rgb(var(--ae-canvas-rgb)/0.65)]';
+  'z-[var(--ae-z-dialog)] bg-[var(--ae-backdrop)]';
 
 export const MODAL_BACKDROP_DRAWER_CLASSES =
-  'z-[var(--ae-z-drawer)] bg-[rgb(var(--ae-canvas-rgb)/0.6)]';
+  'z-[var(--ae-z-drawer)] bg-[var(--ae-backdrop)]';
 
 export const MODAL_BACKDROP_ANIMATED_CLASSES =
   'backdrop-blur-sm transition-opacity duration-250 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none';

@@ -11,6 +11,14 @@
 @font-face {
   font-family: "Geist";
   font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../assets/fonts/geist-latin-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
   font-weight: 600;
   font-display: swap;
   src: url("../assets/fonts/geist-latin-600.woff2") format("woff2");
@@ -47,6 +55,8 @@
   --font-*: initial;
   --radius-*: initial;
   --shadow-*: initial;
+  --blur-*: initial;
+  --ease-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
 }
@@ -92,6 +102,12 @@
   --shadow-sm: var(--ae-shadow-sm);
   --shadow-md: var(--ae-shadow-md);
   --shadow-lg: var(--ae-shadow-lg);
+  --blur-sm: 8px;
+  --blur-md: 12px;
+  --blur-2xl: 40px;
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-spring: var(--ae-ease-spring);
 }
 
 @layer utilities {
@@ -331,8 +347,8 @@
         pointer-events: none;
         opacity: 0;
         transition-property: opacity;
-        transition-duration: 220ms;
-        transition-timing-function: ease;
+        transition-duration: 250ms;
+        transition-timing-function: ease-out;
         background: radial-gradient(
             110px circle at var(--ae-mx, 50%) var(--ae-my, 50%),
             var(--ae-glass-specular-highlight),

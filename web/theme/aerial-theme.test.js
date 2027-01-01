@@ -149,7 +149,6 @@ test('aerial-tokens.css defines frosted glass, soft surface, and ambient backdro
     '--ae-danger-soft',
     '--ae-glass-card',
     '--ae-glass-hairline',
-    '--ae-glass-inset',
     '--ae-shadow-sm',
     '--ae-shadow-md',
     '--ae-shadow-lg',

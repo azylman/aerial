@@ -53,12 +53,12 @@ export interface SliderThumbProps extends BaseSlider.Thumb.Props {
 
 const ROOT_CLASSES = cn(
   BAR_ROOT_BASE_CLASSES,
-  'gap-2 data-[orientation=vertical]:h-48 data-[orientation=vertical]:w-auto data-[orientation=vertical]:items-center data-[disabled]:opacity-60',
+  'gap-2 data-[orientation=vertical]:h-48 data-[orientation=vertical]:w-auto data-[orientation=vertical]:items-center data-[disabled]:opacity-50',
 );
 
-const LABEL_CLASSES = cn(BAR_LABEL_BASE_CLASSES, 'text-sm data-[disabled]:opacity-70');
+const LABEL_CLASSES = cn(BAR_LABEL_BASE_CLASSES, 'text-sm data-[disabled]:opacity-50');
 
-const VALUE_CLASSES = cn(BAR_VALUE_BASE_CLASSES, 'text-sm font-medium data-[disabled]:opacity-70');
+const VALUE_CLASSES = cn(BAR_VALUE_BASE_CLASSES, 'text-sm font-medium data-[disabled]:opacity-50');
 
 const CONTROL_BASE_CLASSES =
   'relative flex w-full cursor-pointer touch-none items-center select-none data-[orientation=vertical]:h-full data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col data-[orientation=vertical]:py-0 data-[disabled]:pointer-events-none data-[disabled]:cursor-not-allowed';
@@ -74,7 +74,7 @@ const CONTROL_TOUCH_TARGET_CLASSES =
 const TRACK_BASE_CLASSES = cn(
   BAR_TRACK_BASE_CLASSES,
   BAR_TRACK_WELL_CLASSES,
-  'grow data-[orientation=vertical]:h-full data-[disabled]:opacity-60',
+  'grow data-[orientation=vertical]:h-full data-[disabled]:opacity-50',
 );
 
 const TRACK_SIZE_CLASSES: Record<SliderSize, string> = {
@@ -93,7 +93,7 @@ const INDICATOR_TONE_CLASSES: Record<SliderTone, string> = {
 };
 
 const THUMB_BASE_CLASSES =
-  'rounded-full border border-[var(--ae-control-slider-thumb-border)] bg-[var(--ae-control-slider-thumb-bg)] shadow-sm backdrop-blur-sm outline-none transition-[scale,background-color,box-shadow,border-color] duration-250 ease-[var(--ae-ease-spring)] hover:scale-[1.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[dragging]:scale-[1.22] data-[dragging]:bg-[var(--ae-control-slider-thumb-bg-drag)] data-[dragging]:shadow-md data-[disabled]:pointer-events-none data-[disabled]:border-ink-muted data-[disabled]:bg-surface-elevated data-[disabled]:shadow-none motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:data-[dragging]:scale-100';
+  'rounded-full border border-[var(--ae-control-slider-thumb-border)] bg-[var(--ae-control-slider-thumb-bg)] shadow-sm backdrop-blur-sm outline-none transition-[scale,background-color,box-shadow,border-color] duration-250 ease-spring hover:scale-[1.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[dragging]:scale-[1.22] data-[dragging]:bg-[var(--ae-control-slider-thumb-bg-drag)] data-[dragging]:shadow-md data-[disabled]:pointer-events-none data-[disabled]:border-ink-muted data-[disabled]:bg-surface-elevated data-[disabled]:shadow-none motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:data-[dragging]:scale-100';
 
 const THUMB_TONE_CLASSES: Record<SliderTone, string> = {
   accent: 'focus-visible:ring-accent',

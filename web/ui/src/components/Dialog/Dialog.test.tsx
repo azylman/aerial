@@ -168,7 +168,7 @@ describe('Dialog', () => {
     expect(defaultPopup.className).toContain('bg-[image:var(--ae-glass-dialog-bg)]');
     expect(defaultPopup.className).toContain('transition-[opacity,scale]');
     expect(defaultPopup.className).toContain('duration-250');
-    expect(defaultPopup.className).toContain('ease-[var(--ae-ease-spring)]');
+    expect(defaultPopup.className).toContain('ease-spring');
     expect(defaultPopup.className).toContain('data-[starting-style]:');
     expect(defaultPopup.className).toContain('data-[ending-style]:');
     expect(defaultPopup.classList.contains('transition-none')).toBe(false);
