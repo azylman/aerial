@@ -268,8 +268,8 @@ describe('HandbookView component', () => {
     );
 
     const sidebar = screen.getByTestId('handbook-nav-list');
-    expect(sidebar.querySelectorAll('.handbook-category-group')).toHaveLength(6);
-    expect(sidebar.querySelectorAll('.handbook-nav-link')).toHaveLength(31);
+    expect(sidebar.querySelectorAll('[data-testid^="handbook-category-"]')).toHaveLength(6);
+    expect(sidebar.querySelectorAll('[data-testid^="handbook-nav-link-"]')).toHaveLength(31);
 
     expect(screen.queryByTestId('prev-page-btn')).toBeNull();
     const nextBtn = screen.getByTestId('next-page-btn');
@@ -407,7 +407,7 @@ describe('HandbookView component', () => {
       expect(observe).toHaveBeenCalled();
       const rail = screen.getByTestId('handbook-toc-rail');
       const secondLink = within(rail).getByText('Second Subsection');
-      expect(secondLink.classList.contains('active')).toBe(false);
+      expect(secondLink.hasAttribute('data-active')).toBe(false);
 
       const secondSection = document.getElementById('section-second-subsection')!;
       act(() => {
@@ -415,7 +415,7 @@ describe('HandbookView component', () => {
           { isIntersecting: false, target: secondSection } as unknown as IntersectionObserverEntry,
         ]);
       });
-      expect(secondLink.classList.contains('active')).toBe(false);
+      expect(secondLink.hasAttribute('data-active')).toBe(false);
 
       act(() => {
         observerCallback?.([
@@ -423,13 +423,13 @@ describe('HandbookView component', () => {
         ]);
       });
 
-      expect(secondLink.classList.contains('active')).toBe(true);
+      expect(secondLink.getAttribute('data-active')).toBe('true');
       expect(secondLink.getAttribute('aria-current')).toBe('location');
 
       const firstLink = within(rail).getByText('Synthetic Thesis Section');
       fireEvent.click(firstLink);
-      expect(firstLink.classList.contains('active')).toBe(true);
-      expect(secondLink.classList.contains('active')).toBe(false);
+      expect(firstLink.getAttribute('data-active')).toBe('true');
+      expect(secondLink.hasAttribute('data-active')).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -446,28 +446,25 @@ describe('HandbookView component', () => {
 
     const importantSection = screen.getByTestId('section-closed-loop-thesis');
     const importantCallout = screen.getByTestId('callout-closed-loop-thesis');
-    const importantSteps = importantSection.querySelector('ol.section-steps');
-    const importantBullets = importantSection.querySelector('ul.section-bullets');
+    const importantSteps = within(importantSection).getByTestId('steps-closed-loop-thesis');
+    const importantBullets = within(importantSection).getByTestId('bullets-closed-loop-thesis');
     const importantCode = screen.getByTestId('code-block-closed-loop-thesis-0');
 
-    expect(importantSteps).toBeTruthy();
-    expect(importantBullets).toBeTruthy();
     expect(
-      importantCallout.compareDocumentPosition(importantSteps!) & Node.DOCUMENT_POSITION_FOLLOWING
+      importantCallout.compareDocumentPosition(importantSteps) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(
-      importantSteps!.compareDocumentPosition(importantBullets!) & Node.DOCUMENT_POSITION_FOLLOWING
+      importantSteps.compareDocumentPosition(importantBullets) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(
-      importantBullets!.compareDocumentPosition(importantCode) & Node.DOCUMENT_POSITION_FOLLOWING
+      importantBullets.compareDocumentPosition(importantCode) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
 
     const warningSection = screen.getByTestId('section-second-subsection');
     const warningCallout = screen.getByTestId('callout-second-subsection');
-    const warningSteps = warningSection.querySelector('ol.section-steps');
-    expect(warningSteps).toBeTruthy();
+    const warningSteps = within(warningSection).getByTestId('steps-second-subsection');
     expect(
-      warningCallout.compareDocumentPosition(warningSteps!) & Node.DOCUMENT_POSITION_FOLLOWING
+      warningCallout.compareDocumentPosition(warningSteps) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
 
     cleanup();
@@ -502,12 +499,12 @@ describe('HandbookView component', () => {
     );
     expect(withBadge.getAttribute('href')).toBe('#/docs/getting-started/secrets-and-auth');
     expect(withBadge.textContent).toContain('Infisical Machine Identity');
-    expect(withBadge.querySelector('.handbook-relation-badge')?.textContent).toBe('how-to');
+    expect(withBadge.querySelector('[data-tone="neutral"]')?.textContent).toBe('how-to');
 
     const withoutBadge = within(relatedNav).getByTestId(
       'related-link-overview-closed-loop-thesis'
     );
-    expect(withoutBadge.querySelector('.handbook-relation-badge')).toBeNull();
+    expect(withoutBadge.querySelector('[data-tone="neutral"]')).toBeNull();
   });
 
   it('handles code copying successfully and restores state after timeout', async () => {

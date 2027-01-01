@@ -170,7 +170,8 @@ describe('FunnelStep', () => {
     // Wrong key type flips to disabled Enable Tailscale Funnel and shows inline error
     fireEvent.change(keyInput, { target: { value: API_TEST_KEY } });
     expect(screen.getByRole('alert').textContent).toContain('Tailscale API key');
-    expect(keyInput.className).toContain('form-input-danger');
+    expect(keyInput.getAttribute('aria-invalid')).toBe('true');
+    expect(keyInput.closest('[data-invalid]')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Enable Tailscale Funnel' }) as HTMLButtonElement).disabled).toBe(true);
     // Direct form submit while invalid is also rejected
@@ -179,7 +180,8 @@ describe('FunnelStep', () => {
 
     // Valid key turns input green inline and enables Enable Tailscale Funnel
     fireEvent.change(keyInput, { target: { value: VALID_TEST_KEY } });
-    expect(keyInput.className).toContain('form-input-ok');
+    expect(keyInput.getAttribute('aria-invalid')).toBe('false');
+    expect(keyInput.closest('[data-invalid]')).toBeNull();
     expect(screen.getByText('Valid format')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Enable Tailscale Funnel' }) as HTMLButtonElement).disabled).toBe(false);
 

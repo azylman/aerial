@@ -152,7 +152,7 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
     <Card
       role="region"
       aria-label="Aerial setup progress"
-      className="w-full text-left"
+      className="w-full"
     >
       {stepIndex !== null ? (
         <nav aria-label="Startup steps" className="min-w-0">
@@ -185,7 +185,7 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
         aria-valuetext={isDeterminate ? `${pct}%` : labelText}
         className="gap-2.5"
       >
-        <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center justify-between gap-2">
           <Progress.Label className="min-w-0 truncate">
             {labelText}
           </Progress.Label>

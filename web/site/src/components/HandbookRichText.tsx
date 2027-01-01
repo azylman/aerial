@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { InlineCode, Link } from '@aerial/ui';
+import { InlineCode, Link, Text } from '@aerial/ui';
 
 const ALLOWED_HREF_PREFIXES = ['#/', '#', 'https://', 'http://'] as const;
 const INLINE_TOKEN_RE = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)]+)\)/g;
@@ -28,7 +28,7 @@ function parseInlineNodes(text: string, keyPrefix: string): ReactNode[] {
 
     if (codeText !== undefined) {
       nodes.push(
-        <InlineCode key={key} className="handbook-inline-code">
+        <InlineCode key={key}>
           {codeText}
         </InlineCode>
       );
@@ -40,7 +40,6 @@ function parseInlineNodes(text: string, keyPrefix: string): ReactNode[] {
         nodes.push(
           <Link
             key={key}
-            className="handbook-inline-link"
             href={linkHref}
             external={external}
           >
@@ -80,7 +79,7 @@ export function RichInlineText({ text, boldLeadIn = false }: RichInlineTextProps
         const remainder = text.slice(colonIdx + 2);
         return (
           <>
-            <strong className="handbook-lead-label font-bold text-ink">{leadLabel}:</strong>{' '}
+            <Text as="strong" size="base" weight="bold">{leadLabel}:</Text>{' '}
             {parseInlineNodes(remainder, 'lead')}
           </>
         );
