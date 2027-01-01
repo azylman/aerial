@@ -41,11 +41,10 @@ type parityObservation struct {
 }
 
 // paritySynapseStep is one input synapse receives; Kind selects the
-// populated field. Rollout, promotion and attempt-failure steps are decoded
-// only by the prstate parity test.
+// populated field. Register, rollout, promotion and attempt-failure steps
+// are decoded only by the prstate parity test.
 type paritySynapseStep struct {
 	Kind        string             `json:"kind"`
-	Register    json.RawMessage    `json:"register"`
 	Event       string             `json:"event"`
 	Payload     json.RawMessage    `json:"payload"`
 	Deploy      *DeployEvent       `json:"deploy"`
@@ -124,12 +123,13 @@ func (b *acceptBus) factCount() int {
 }
 
 // parityAcceptStep reports whether a golden synapse input is a real accept
-// point (register, GitHub webhook, deploy alert, watcher observation).
-// Rollout, promotion and attempt-failure steps have no synapse accept
+// point (GitHub webhook, deploy alert, watcher observation). Register,
+// rollout, promotion and attempt-failure steps have no synapse HTTP accept
 // point; their restate-owned twins are reached through the workflow_run
-// webhook and are pinned by the restate_owned_deploy tests.
+// webhook or directly on PRObject and are pinned by the restate_owned_deploy
+// and prstate parity tests.
 func parityAcceptStep(kind string) bool {
-	return slices.Contains([]string{"register", "github", "deploy", "kustomization"}, kind)
+	return slices.Contains([]string{"github", "deploy", "kustomization"}, kind)
 }
 
 // acceptEdge is a server whose every boundary records: Restate ingress, the
@@ -146,7 +146,7 @@ func newAcceptEdge(t *testing.T) *acceptEdge {
 	e := &acceptEdge{
 		ingress: &ownedIngress{
 			sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: "{}",
-			handlerBodies: map[string]string{"Register": `{"target_id":"100000000000000001"}`, "ListRollouts": `{"rollouts":null}`},
+			handlerBodies: map[string]string{"ListRollouts": `{"rollouts":null}`},
 		},
 		disp: &mockOutboundDispatcher{}, bus: &acceptBus{},
 	}
@@ -185,8 +185,7 @@ func (e *acceptEdge) synapseEffects() int {
 	return e.bus.factCount() + len(e.disp.directMessageCalls)
 }
 
-// ownedHandlers counts the Restate writes by handler (one-way sends plus
-// the request-response Register).
+// ownedHandlers counts the Restate writes by handler (one-way sends).
 func (e *acceptEdge) ownedHandlers(t *testing.T) map[string]int {
 	t.Helper()
 	got := map[string]int{}
@@ -195,11 +194,6 @@ func (e *acceptEdge) ownedHandlers(t *testing.T) map[string]int {
 	for _, p := range paths {
 		trimmed := strings.TrimSuffix(p, "/send")
 		got[trimmed[strings.LastIndex(trimmed, "/")+1:]]++
-	}
-	for _, c := range e.ingress.calls() {
-		if strings.HasSuffix(c, "/Register") {
-			got["Register"]++
-		}
 	}
 	return got
 }
@@ -260,11 +254,6 @@ func TestRestateOwnedLifecycleEdge(t *testing.T) {
 func driveAcceptStep(ctx context.Context, t *testing.T, srv *RouterServer, step paritySynapseStep) {
 	t.Helper()
 	switch step.Kind {
-	case "register":
-		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/internal/pr/register", bytes.NewReader(step.Register))
-		rec := httptest.NewRecorder()
-		srv.Routes().ServeHTTP(rec, req)
-		require.Equal(t, http.StatusOK, rec.Code, "register = %d %s", rec.Code, rec.Body.String())
 	case "github":
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/webhooks/github", bytes.NewReader(step.Payload))
 		req.Header.Set("X-Github-Event", step.Event)

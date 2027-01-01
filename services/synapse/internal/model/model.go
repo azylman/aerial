@@ -23,27 +23,6 @@ type DeployingPR struct {
 	Metadata map[string]any `json:"metadata"`
 }
 
-// PRRegisterRequest defines the request payload for POST /internal/pr/register.
-type PRRegisterRequest struct {
-	Repo     string `json:"repo"`
-	PRNumber int    `json:"pr_number"`
-	Branch   string `json:"branch"`
-	HeadSHA  string `json:"head_sha"`
-	TargetID string `json:"target_id"`
-	Title    string `json:"title,omitempty"`
-	Metadata string `json:"metadata,omitempty"`
-	BotID    string `json:"bot_id,omitempty"`
-	Agent    string `json:"agent,omitempty"`
-}
-
-// OwningAgent returns the explicit Agent if set, otherwise falling back to BotID.
-func (r PRRegisterRequest) OwningAgent() string {
-	if r.Agent != "" {
-		return r.Agent
-	}
-	return r.BotID
-}
-
 // PRBuildLifecycle is the PRObject lifecycle fence image-build consumers read
 // without inspecting transport metadata.
 type PRBuildLifecycle struct {

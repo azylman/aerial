@@ -21,7 +21,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/httpkit"
-	"github.com/azylman/aerial/pkg/k8sauthtest"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
@@ -160,52 +159,6 @@ func fixedConfig(cfg Config) ConfigSource { return &fixedConfigSource{cfg: cfg} 
 // defaultOwnerBots is a one-bot map whose bot owns default work; tests share
 // it read-only.
 var defaultOwnerBots = map[string]BotConfig{"aerial": {DefaultOwner: true}}
-
-func TestK8sAuthEnabled(t *testing.T) {
-	t.Parallel()
-	authCfg := k8sauthtest.Config(t, &k8sauthtest.RoundTripper{})
-	tests := []struct {
-		name string
-		srv  *RouterServer
-		want bool
-	}{
-		{"no config source", &RouterServer{}, false},
-		{"config disables k8s auth", &RouterServer{cfgSrc: fixedConfig(Config{})}, false},
-		{"config enables k8s auth", &RouterServer{cfgSrc: fixedConfig(Config{K8sAuthEnabled: true, K8sAuthConfig: authCfg})}, true},
-		{"enabled authenticator without config", &RouterServer{authenticator: k8sauthtest.Authenticator(t, &k8sauthtest.RoundTripper{})}, true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, tc.srv.k8sAuthEnabled())
-		})
-	}
-}
-
-// TestGetAuthenticator pins the lazy authenticator: built once from the
-// config when k8s auth is enabled, then returned unchanged.
-func TestGetAuthenticator(t *testing.T) {
-	t.Parallel()
-	authCfg := k8sauthtest.Config(t, &k8sauthtest.RoundTripper{})
-	tests := []struct {
-		name    string
-		srv     *RouterServer
-		wantNil bool
-	}{
-		{"no config source", &RouterServer{}, true},
-		{"config disables k8s auth", &RouterServer{cfgSrc: fixedConfig(Config{})}, true},
-		{"config enables k8s auth", &RouterServer{cfgSrc: fixedConfig(Config{K8sAuthEnabled: true, K8sAuthConfig: authCfg})}, false},
-		{"preset authenticator", &RouterServer{authenticator: k8sauthtest.Authenticator(t, &k8sauthtest.RoundTripper{})}, false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			first := tc.srv.getAuthenticator()
-			require.Equal(t, tc.wantNil, first == nil, "getAuthenticator() = %v, want nil %v", first, tc.wantNil)
-			assert.Equal(t, first, tc.srv.getAuthenticator())
-		})
-	}
-}
 
 // collabAlertRouter is a router with one collaborator CI alert rule for
 // acme/mirrormere that mentions @user for author "user".
