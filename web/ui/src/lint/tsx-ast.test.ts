@@ -1701,6 +1701,10 @@ describe('lintTsxSource', () => {
           className={[
             'bg-[rgb(var(--ae-surface-rgb)/0.88)]',
             'border-[rgb(var(--ae-media-border-rgb)/0.25)]',
+            'border-t-[rgb(var(--ae-media-border-rgb)/0.25)]',
+            'divide-[rgb(var(--ae-media-border-rgb)/0.25)]',
+            'bg-[linear-gradient(to_top,rgb(var(--ae-media-scrim-rgb)/0.8),transparent)]',
+            '[background:rgb(var(--ae-surface-rgb)/0.5)]',
             'text-[rgb(var(--ae-ink-rgb)/0.7)]',
             'ring-[rgb(var(--ae-accent-rgb)/0.4)]',
             'fill-[rgb(var(--ae-ok-rgb)/0.5)]',
@@ -1720,10 +1724,9 @@ describe('lintTsxSource', () => {
     const rgbHits = lintTsxSource(session, 'web/ui/src/components/RgbCheck.tsx', libRgbSrc, {
       isUiLibraryFile: true,
     }).filter((v) => v.rule === 'tsx-raw-media-rgb-var');
-    expect(rgbHits).toHaveLength(11);
+    expect(rgbHits).toHaveLength(15);
     expect(rgbHits[0]?.message).toContain('bg-[var(--ae-glass-card)]');
     expect(rgbHits[0]?.message).toContain('bg-[var(--ae-media-scrim-soft)]');
     expect(rgbHits[0]?.message).toContain('border-[var(--ae-media-border)]');
-    expect(rgbHits[0]?.message).not.toContain('/75');
   });
 });

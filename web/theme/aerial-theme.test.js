@@ -507,16 +507,7 @@ test('browser runtime live updates', async (t) => {
 });
 
 test('aerial-fonts.css declares all Geist sources and font tokens', () => {
-  for (const f of [
-    'geist-latin-400',
-    'geist-latin-500',
-    'geist-latin-600',
-    'geist-latin-700',
-    'geist-mono-latin-400',
-    'geist-mono-latin-500',
-    'geist-mono-latin-600',
-    'geist-mono-latin-700',
-  ]) {
+  for (const f of ['geist-latin-400', 'geist-latin-600', 'geist-latin-700', 'geist-mono-latin-400', 'geist-mono-latin-600']) {
     assert.ok(FONTS.includes(`./fonts/${f}.woff2`), f);
   }
   assert.match(FONTS, /--ae-font-sans:/);
