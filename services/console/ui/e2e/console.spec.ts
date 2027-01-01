@@ -9,7 +9,7 @@ import { CONSOLE_ROWS, CONTEXT_OPTIONS, type Expectation, type Step, VIEWPORTS }
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const tabByLabel = (page: Page, label: string) =>
-  page.locator('.view-tab-btn:visible', { hasText: new RegExp(escapeRegExp(label)) });
+  page.locator('[role="tab"]:visible', { hasText: new RegExp(escapeRegExp(label)) });
 
 async function runStep(page: Page, step: Step): Promise<void> {
   switch (step.kind) {
@@ -24,7 +24,7 @@ async function runStep(page: Page, step: Step): Promise<void> {
       await page.getByPlaceholder(step.placeholder).fill(step.text);
       return;
     case 'pill':
-      await page.locator('.view-panel.active button[data-variant="segmented"][aria-pressed]', { hasText: step.label }).first().click();
+      await page.locator('[role="tabpanel"]:not([hidden]) button[data-variant="segmented"][aria-pressed]', { hasText: step.label }).first().click();
       return;
     case 'openDrawer':
       await page.getByText(step.text, { exact: true }).first().click();
@@ -48,14 +48,14 @@ async function runStep(page: Page, step: Step): Promise<void> {
 
 async function assertExpectation(page: Page, want: Expectation): Promise<void> {
   await expect(page).toHaveURL(new RegExp(`${escapeRegExp(want.hash)}$`));
-  const selected = page.locator('.view-tab-btn[aria-current="page"]:visible');
+  const selected = page.locator('[role="tab"][aria-selected="true"]:visible');
   await expect(selected).toHaveCount(1);
   await expect(selected).toContainText(want.activeTab);
   // Wait for the lazy-loaded view panel to replace the outgoing panel before querying text inside it.
-  const activePanel = page.locator(`#${want.hash.slice(1)}-view.view-panel.active`);
+  const activePanel = page.locator(`#${want.hash.slice(1)}-view[role="tabpanel"]:not([hidden])`);
   await expect(activePanel, `active panel for ${want.hash}`).toBeVisible();
   for (const [label, count] of Object.entries(want.badges)) {
-    await expect(tabByLabel(page, label).locator('.tab-badge'), `badge ${label}`).toHaveText(count);
+    await expect(tabByLabel(page, label).locator('[data-tone]'), `badge ${label}`).toHaveText(count);
   }
   for (const text of want.texts) {
     const inActive = activePanel.getByText(text, { exact: true });
