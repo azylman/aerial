@@ -396,8 +396,15 @@
 [data-glass="off"][data-theme="dark"],
 [data-glass="off"][data-theme="light"] {
     --ae-glass-card: var(--ae-surface);
+    --ae-glass-hairline: var(--ae-border);
     --ae-glass-toolbar-bg: linear-gradient(var(--ae-surface-elevated), var(--ae-surface-elevated));
+    --ae-glass-toolbar-border: var(--ae-border);
     --ae-glass-dialog-bg: linear-gradient(var(--ae-surface-elevated), var(--ae-surface-elevated));
+    --ae-glass-dialog-border: var(--ae-border);
+}
+
+[data-glass="off"] .ae-glass-specular::after {
+    display: none;
 }
 
 [data-glass="off"],

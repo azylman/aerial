@@ -122,6 +122,30 @@ describe('useAerialTheme', () => {
     }
   });
 
+  it('creates and updates a single theme-color meta tag when absent from HTML', () => {
+    document.querySelectorAll('meta[name="theme-color"]').forEach((el) => el.remove());
+    expect(document.querySelectorAll('meta[name="theme-color"]')).toHaveLength(0);
+
+    const { result } = renderHook(() => useAerialTheme());
+    let metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+    expect(metas).toHaveLength(1);
+    expect(metas[0]?.content).toBe('#181825');
+
+    act(() => {
+      result.current.setTheme('light');
+    });
+    metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+    expect(metas).toHaveLength(1);
+    expect(metas[0]?.content).toBe('#eff1f5');
+
+    act(() => {
+      result.current.setTheme('dark');
+    });
+    metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+    expect(metas).toHaveLength(1);
+    expect(metas[0]?.content).toBe('#181825');
+  });
+
   it('defaults to dark and updates theme-color meta', () => {
     const { result } = renderHook(() => useAerialTheme());
     expect(result.current.theme).toBe('dark');

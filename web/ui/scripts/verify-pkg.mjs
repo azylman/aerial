@@ -292,18 +292,28 @@ assert.ok(
   themeCss.includes('[data-glass="off"]') &&
     themeCss.includes('backdrop-filter: none') &&
     themeCss.includes('--ae-glass-card') &&
+    themeCss.includes('--ae-glass-hairline: var(--ae-border)') &&
     themeCss.includes('--ae-glass-toolbar-bg: linear-gradient(var(--ae-surface-elevated), var(--ae-surface-elevated))') &&
-    themeCss.includes('--ae-glass-dialog-bg: linear-gradient(var(--ae-surface-elevated), var(--ae-surface-elevated))'),
-  'theme.css must include unlayered [data-glass="off"] backdrop-filter and valid solid token rules',
+    themeCss.includes('--ae-glass-toolbar-border: var(--ae-border)') &&
+    themeCss.includes('--ae-glass-dialog-bg: linear-gradient(var(--ae-surface-elevated), var(--ae-surface-elevated))') &&
+    themeCss.includes('--ae-glass-dialog-border: var(--ae-border)') &&
+    /\[data-glass="off"\]\s+\.ae-glass-specular::after\s*\{\s*display:\s*none;\s*\}/.test(themeCss),
+  'theme.css must include unlayered [data-glass="off"] backdrop-filter, solid/border token overrides, and specular suppression',
 );
 assert.ok(
   /\[data-glass=["']?off["']?\]/.test(stylesCss) &&
     /(?<![-\w])backdrop-filter:\s*none/.test(stylesCss) &&
     stylesCss.includes('--ae-glass-card') &&
+    /--ae-glass-hairline:\s*var\(--ae-border\)/.test(stylesCss) &&
+    /--ae-glass-toolbar-border:\s*var\(--ae-border\)/.test(stylesCss) &&
+    /--ae-glass-dialog-border:\s*var\(--ae-border\)/.test(stylesCss) &&
     /linear-gradient\(\s*var\(--ae-surface-elevated\)\s*,\s*var\(--ae-surface-elevated\)\s*\)/.test(
       stylesCss,
+    ) &&
+    /\[data-glass=["']?off["']?\]\s*\.ae-glass-specular::?after\s*\{\s*display:\s*none\s*;?\s*\}/.test(
+      stylesCss,
     ),
-  'styles.css must include [data-glass="off"] backdrop-filter and valid solid token rules',
+  'styles.css must include [data-glass="off"] backdrop-filter, solid/border token overrides, and specular suppression',
 );
 
 const proseCss = readNonEmptyFile(join(DIST_DIR, 'prose.css'), 'dist/prose.css');
@@ -883,7 +893,7 @@ try {
   mkdirSync(join(badRepo, 'app', 'src'), { recursive: true });
   writeFileSync(
     join(badRepo, 'app', 'index.html'),
-    '<!doctype html><html><head><meta name="theme-color" content="#010203"></head><body></body></html>\n',
+    '<!doctype html><html><head><meta name="theme-color" content="#181825"></head><body></body></html>\n',
   );
   let exitCode = 0;
   let stderr = '';
@@ -897,7 +907,7 @@ try {
     stderr = err.stderr ?? '';
   }
   assert.equal(exitCode, 1, 'symlinked aerial-ui-lint must exit 1 on violations');
-  assert.match(stderr, /#010203/, 'symlinked aerial-ui-lint must report violation output');
+  assert.match(stderr, /#181825/, 'symlinked aerial-ui-lint must report hardcoded theme-color violation');
 } finally {
   rmSync(symlinkDir, { recursive: true, force: true });
 }

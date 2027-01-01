@@ -4,13 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Aerial Setup</title>
-  <meta name="theme-color" content="#181825">
   <meta name="color-scheme" content="dark light">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Aerial Setup">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-  <style>:root { color-scheme: dark; background: #181825; } :root[data-theme="light"] { color-scheme: light; background: #eff1f5; }</style>
   <script>
     (function () {
       var theme = null;
@@ -35,8 +33,6 @@
       if (theme === 'light') {
         document.documentElement.dataset.theme = 'light';
         document.documentElement.style.colorScheme = 'light';
-        var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.content = '#eff1f5';
       }
     })();
   </script>

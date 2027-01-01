@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Aerial // A Personal AI Agent for Builders</title>
     <meta name="description" content="A personal AI agent for builders: self-hosted, with its own Kubernetes app stack and closed-loop CI/CD software factory.">
-    <meta name="theme-color" content="#181825">
     <meta name="color-scheme" content="dark light">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Aerial">
@@ -20,7 +19,6 @@
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:image" content="https://aerial.zylman.com/og-image.png">
     <link rel="manifest" href="./manifest.webmanifest">
-    <style>:root { color-scheme: dark; background: #181825; } :root[data-theme="light"] { color-scheme: light; background: #eff1f5; }</style>
     <script>
         (function () {
             var theme = null;
@@ -42,8 +40,6 @@
             if (theme === 'light') {
                 document.documentElement.dataset.theme = 'light';
                 document.documentElement.style.colorScheme = 'light';
-                var meta = document.querySelector('meta[name="theme-color"]');
-                if (meta) meta.content = '#eff1f5';
             }
         })();
     </script>

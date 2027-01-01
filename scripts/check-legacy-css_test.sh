@@ -29,7 +29,7 @@ JSON
     for a in $APPS; do
         mkdir -p "$T/$a/src"
         printf '@import "tailwindcss";\n' > "$T/$a/src/index.css"
-        printf '<!doctype html><html><head><meta name="theme-color" content="#181825"></head><body><div id="root"></div></body></html>\n' > "$T/$a/index.html"
+        printf '<!doctype html><html><head></head><body><div id="root"></div></body></html>\n' > "$T/$a/index.html"
     done
 }
 pass() { ERR_OUT=$("$T/scripts/check-legacy-css.sh" 2>&1 >/dev/null) || { echo "FAIL [$1]: $ERR_OUT" >&2; exit 1; }; }
@@ -39,9 +39,8 @@ fail_all() {
     for p in "$@"; do grep -E -- "$p" >/dev/null <<<"$ERR_OUT" || { printf 'FAIL [%s]: missing /%s/ in:\n%s\n' "$label" "$p" "$ERR_OUT" >&2; exit 1; }; done
 }
 
-# Baseline + valid canonical FOUC <style> and layout-only style checks
+# Baseline + layout-only style checks
 new_repo
-printf '<!doctype html><html><head><meta name="theme-color" content="#181825"><style>:root { color-scheme: dark; background: #181825; }</style></head><body><div id="root"></div></body></html>\n' > "$T/web/site/index.html"
 printf 'export const V = ({ w }: { w: number }) => <div className="bg-surface text-ink rounded-lg rounded-[inherit]" style={{ width: w }} />;\n' > "$T/services/console/ui/src/Valid.tsx"
 pass "baseline"
 new_repo; echo 'a{}' > "$T/services/console/ui/src/foo.css"; fail_all "extra css" "extra CSS file"

@@ -42,7 +42,7 @@ Default stack: **Vite + React 19 + strict TypeScript + Zustand v5 + Vitest** wit
 - **Precision-Matched Boundary Timers**: Never run a 1Hz `setInterval` for minute-resolution displays. Use `useSyncExternalStore` on `document.hidden` (`useDocumentVisible`) with a single boundary-aligned `setTimeout`, pausing when hidden and resyncing on `visibilitychange`. Reserve 1Hz intervals strictly for seconds or live playback timecodes.
 
 ### 1.4 Head, Override CSS, Motion & Accessibility
-- **PWA & Head**: Include `<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">`, `<meta name="theme-color" content="...">`, `color-scheme` on `<html>`, and an explicit `<link rel="icon" href="data:image/svg+xml,..." />` (or `public/favicon.ico`) to prevent `/favicon.ico` 404s.
+- **PWA & Head**: Include `<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">`, `color-scheme` on `<html>`, and an explicit `<link rel="icon" href="data:image/svg+xml,..." />` (or `public/favicon.ico`) to prevent `/favicon.ico` 404s. Hardcoded `<meta name="theme-color">` tags and inline `<style>` blocks are forbidden in HTML entrypoints (the theme runtime creates and updates `theme-color` dynamically).
 - **External Override CSS**: Wrap bundled CSS in `@layer app { ... }` so unlayered overrides win regardless of specificity, and append the override `<link rel="stylesheet">` via Vite `transformIndexHtml` (`order: 'post'`)—never inject `<link>` tags imperatively in React.
 - **CSS Ergonomics & Reduced Motion**:
   - Set `overscroll-behavior: contain` on scrollable panes/lists/modals, `font-variant-numeric: tabular-nums` on clocks/timers/KPIs, and `min-width: 0` on flex/grid text children for ellipsis truncation.
