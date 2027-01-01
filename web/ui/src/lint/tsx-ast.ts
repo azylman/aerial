@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { posix, resolve } from 'node:path';
 import type { LintViolation } from './css-ast';
+import { getBuiltInIconNames } from './embedded-metadata';
 
 /**
  * Minimal structural AST interface shared by both classic TypeScript (5.x/6.x)
@@ -570,7 +571,13 @@ function evaluateSurfaceClassSet(htmlTag: string, tokens: readonly string[]): st
   if (htmlTag !== 'span' && hasSoftBg && hasTonedBorder) {
     return `banner-like <${htmlTag}> (bg-*-soft + border-*-border) is forbidden in strictPrimitives mode (use <Banner> from @azylman/aerial-ui)`;
   }
-  if (htmlTag !== 'span' && hasSurfaceBg && hasBorder && hasRounded && (hasPadding || hasShadow)) {
+  if (
+    htmlTag !== 'span' &&
+    hasSurfaceBg &&
+    hasBorder &&
+    hasRounded &&
+    (hasPadding || hasShadow || htmlTag === 'article' || htmlTag === 'section')
+  ) {
     return `card-like <${htmlTag}> is forbidden in strictPrimitives mode (use <Card> from @azylman/aerial-ui)`;
   }
   if (htmlTag === 'span' && hasRoundedFull && hasAnyBg && (hasSmallSize || (hasSmallW && hasSmallH))) {
@@ -999,6 +1006,99 @@ export function isDisallowedRingOffset(rawToken: string): boolean {
 export function isArbitraryFilter(rawToken: string): boolean {
   const { base } = splitTailwindVariants(rawToken.trim());
   return ARBITRARY_FILTER_RE.test(base);
+}
+
+const ICON_NAME_ALIASES: Readonly<Record<string, string>> = {
+  'volume-off': 'volume-x',
+};
+const SVG_VIEWBOX_ATTR_RE = /\bviewBox\s*=\s*["']([^"']+)["']/i;
+const SVG_STROKE_WIDTH_2_RE = /\bstroke-width\s*=\s*(?:["']2(?:\.0+)?["']|2(?:\.0+)?(?=[\s/>]))/i;
+const INTERACTIVE_HTML_ELEMENTS = new Set([
+  'button',
+  'a',
+  'input',
+  'select',
+  'textarea',
+  'summary',
+]);
+const INTERACTIVE_UI_COMPONENTS = new Set([
+  'Button',
+  'Link',
+  'Toggle',
+  'Checkbox',
+  'Switch',
+  'Radio',
+]);
+
+export function normalizeIconName(rawPath: string): string {
+  const withoutQuery = rawPath.split(/[?#]/, 1)[0] ?? '';
+  const base = withoutQuery.split(/[\\/]/).pop() ?? '';
+  const stem = base.replace(/\.svg$/i, '');
+  const kebab = stem
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/[_\s]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .toLowerCase()
+    .replace(/-(?:icon|glyph|svg)$/, '');
+  return ICON_NAME_ALIASES[kebab] ?? kebab;
+}
+
+export function matchDuplicateBuiltInIconName(
+  rawPath: string,
+  builtInIconNames: ReadonlySet<string>,
+): string | null {
+  const withoutQuery = rawPath.split(/[?#]/, 1)[0] ?? '';
+  const base = withoutQuery.split(/[\\/]/).pop() ?? '';
+  const stem = base.replace(/\.svg$/i, '');
+  const normalized = normalizeIconName(rawPath);
+  if (!normalized || !builtInIconNames.has(normalized)) return null;
+  if (normalized.length <= 1 && !/(?:^|[-_])(?:icon|glyph)$/i.test(stem)) {
+    return null;
+  }
+  return normalized;
+}
+
+export function checkLocalSvgIcon(
+  file: string,
+  content: string,
+  builtInIconNames: ReadonlySet<string> = getBuiltInIconNames(),
+): LintViolation[] {
+  const normFile = file.replace(/\\/g, '/');
+  if (
+    normFile === 'favicon.svg' ||
+    normFile.endsWith('/favicon.svg') ||
+    normFile.startsWith('web/theme/')
+  ) {
+    return [];
+  }
+  const out: LintViolation[] = [];
+  const dupName = matchDuplicateBuiltInIconName(normFile, builtInIconNames);
+  if (dupName) {
+    out.push({
+      file,
+      line: 1,
+      rule: 'tsx-duplicate-icon-svg',
+      message: `local SVG asset "${normFile}" duplicates built-in <Icon name="${dupName}" /> (use <Icon name="${dupName}" /> from @azylman/aerial-ui instead)`,
+    });
+  }
+  const vbMatch = SVG_VIEWBOX_ATTR_RE.exec(content);
+  const vb = parseSvgViewBoxSize(vbMatch?.[1]);
+  const isSmallUiIcon =
+    (vb !== null && vb.width <= 32 && vb.height <= 32) || /(?:^|\/)icons\//i.test(normFile);
+  if (isSmallUiIcon) {
+    const swMatch = SVG_STROKE_WIDTH_2_RE.exec(content);
+    if (swMatch) {
+      out.push({
+        file,
+        line: 1 + countNewlines(content.slice(0, swMatch.index)),
+        rule: 'tsx-duplicate-icon-svg',
+        message:
+          'local UI icon SVG uses stroke-width="2" (use <Icon name="..." /> from @azylman/aerial-ui, which enforces 1.75 strokeWidth)',
+      });
+    }
+  }
+  return out;
 }
 
 export function isArbitrarySpacing(rawToken: string): boolean {
@@ -1462,6 +1562,22 @@ function checkTextValue(
           });
         }
       }
+      if (isArbitrarySpacing(tok)) {
+        out.push({
+          file,
+          line: baseLine + li,
+          rule: 'tsx-arbitrary-spacing',
+          message: `arbitrary spacing utility "${tok}" is forbidden (use canonical Tailwind spacing scale tokens)`,
+        });
+      }
+      if (isArbitraryZIndex(tok)) {
+        out.push({
+          file,
+          line: baseLine + li,
+          rule: 'tsx-arbitrary-z-index',
+          message: `arbitrary z-index utility "${tok}" is forbidden (use canonical Tailwind z-* scale or @aerial/ui overlay tokens)`,
+        });
+      }
       if (!isUiLibraryInternal) {
         if (isArbitraryTypography(tok)) {
           out.push({
@@ -1543,14 +1659,6 @@ function checkTextValue(
             message: `arbitrary filter utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind filter scale tokens such as blur-sm/md/lg/2xl, brightness-*, saturate-*)`,
           });
         }
-        if (isArbitrarySpacing(tok)) {
-          out.push({
-            file,
-            line: baseLine + li,
-            rule: 'tsx-arbitrary-spacing',
-            message: `arbitrary spacing utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind spacing scale tokens)`,
-          });
-        }
         if (isArbitraryInset(tok)) {
           out.push({
             file,
@@ -1565,14 +1673,6 @@ function checkTextValue(
             line: baseLine + li,
             rule: 'tsx-disallowed-z-index',
             message: `raw z-index utility "${tok}" is forbidden in app TSX (use --ae-z-* CSS custom properties such as z-[var(--ae-z-sticky)], z-[var(--ae-z-header)], z-[var(--ae-z-drawer)], z-[var(--ae-z-dialog)], z-[var(--ae-z-popover)], z-[var(--ae-z-toast)], or z-[var(--ae-z-tooltip)])`,
-          });
-        }
-        if (isArbitraryZIndex(tok)) {
-          out.push({
-            file,
-            line: baseLine + li,
-            rule: 'tsx-arbitrary-z-index',
-            message: `arbitrary z-index utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind z-* scale or @aerial/ui overlay tokens)`,
           });
         }
         if (isAnyDuration(tok)) {
@@ -1647,6 +1747,7 @@ export interface TsxLintOptions {
   readonly isUiLibraryFile?: boolean;
   readonly isAerialUiPackageRepo?: boolean;
   readonly strictPrimitives?: boolean;
+  readonly builtInIconNames?: ReadonlySet<string>;
 }
 
 export function lintTsxSource(
@@ -1660,6 +1761,7 @@ export function lintTsxSource(
   const isUiLibraryInternal = options.isUiLibraryFile === true;
   const isAerialUiRepo = options.isAerialUiPackageRepo === true;
   const strictPrimitives = options.strictPrimitives === true;
+  const builtInIconNames = options.builtInIconNames ?? getBuiltInIconNames();
   const normFile = file.replace(/\\/g, '/');
   const isUiComponentFile = normFile.startsWith('web/ui/src/components/');
   const isProseRendererFile = PROSE_RENDERER_FILE_RE.test(normFile);
@@ -1690,12 +1792,16 @@ export function lintTsxSource(
     const uiComponents = new Map<string, UiComponentBinding>();
     const importedUiExports = new Set<string>();
     const uiNamespaces = new Set<string>();
+    const svgImportBindings = new Map<string, string>();
+    const themeWrites: Array<{ line: number; detail: string }> = [];
+    let hasColorSchemeSync = false;
     const checkedStyleNodes = new WeakSet<AstNode>();
     const checkedUiStyleNodes = new WeakSet<AstNode>();
     const checkedStyleAttrs = new WeakSet<AstNode>();
     const fragmentNodes = new WeakSet<AstNode>();
     const uiRenderRootNodes = new WeakSet<AstNode>();
     let unicodeIconDepth = 0;
+    let buttonDepth = 0;
 
     const recordBinding = (
       scope: LexicalScope,
@@ -1740,6 +1846,29 @@ export function lintTsxSource(
 
     const indexWalk = (node: AstNode, scope: LexicalScope) => {
       nodeScopes.set(node, scope);
+
+      if (
+        node.kind === k.ImportDeclaration &&
+        node.moduleSpecifier?.kind === k.StringLiteral &&
+        node.moduleSpecifier.text
+      ) {
+        const spec = node.moduleSpecifier.text;
+        const specPath = spec.split(/[?#]/, 1)[0] ?? '';
+        if (specPath.toLowerCase().endsWith('.svg') && !node.importClause?.isTypeOnly) {
+          const dupIcon = matchDuplicateBuiltInIconName(spec, builtInIconNames);
+          if (dupIcon) {
+            out.push({
+              file,
+              line: nodeLine(sourceFile, node.moduleSpecifier),
+              rule: 'tsx-duplicate-icon-svg',
+              message: `local SVG import "${spec}" duplicates built-in <Icon name="${dupIcon}" /> (use <Icon name="${dupIcon}" /> from @azylman/aerial-ui instead)`,
+            });
+          }
+          if (node.importClause?.name?.kind === k.Identifier && node.importClause.name.text) {
+            svgImportBindings.set(node.importClause.name.text, spec);
+          }
+        }
+      }
 
       if (
         !isUiLibraryInternal &&
@@ -2897,6 +3026,131 @@ export function lintTsxSource(
       }
     };
 
+    const isOverlayTriggerComponent = (tagNode: AstNode | undefined): string | null => {
+      if (!tagNode) return null;
+      const chain = resolveJsxTagChain(tagNode, k);
+      if (!chain) return null;
+      if (chain.length === 2 && chain[1] === 'Trigger') {
+        const direct = uiComponents.get(chain[0]!);
+        if (direct && (direct.exportedName === 'Tooltip' || direct.exportedName === 'Popover')) {
+          return `${direct.exportedName}.Trigger`;
+        }
+      } else if (
+        chain.length === 3 &&
+        uiNamespaces.has(chain[0]!) &&
+        (chain[1] === 'Tooltip' || chain[1] === 'Popover') &&
+        chain[2] === 'Trigger'
+      ) {
+        return chain.join('.');
+      }
+      return null;
+    };
+
+    const isAriaHiddenTruthy = (elNode: AstNode): boolean => {
+      const attr = getJsxAttr(elNode, 'aria-hidden');
+      if (!attr) return false;
+      if (!attr.initializer) return true;
+      const valNode =
+        attr.initializer.kind === k.JsxExpression
+          ? unwrapExpr(attr.initializer.expression, k)
+          : attr.initializer;
+      if (!valNode) return false;
+      if (valNode.kind === k.FalseKeyword) return false;
+      if (
+        (valNode.kind === k.StringLiteral || valNode.kind === k.NoSubstitutionTemplateLiteral) &&
+        valNode.text?.trim().toLowerCase() === 'false'
+      ) {
+        return false;
+      }
+      return true;
+    };
+
+    const isInteractiveElementNode = (elNode: AstNode): boolean => {
+      if (elNode.tagName?.kind === k.Identifier && elNode.tagName.text) {
+        if (INTERACTIVE_HTML_ELEMENTS.has(elNode.tagName.text)) return true;
+      }
+      const uiTarget = resolveUiComponent(elNode.tagName);
+      if (uiTarget && INTERACTIVE_UI_COMPONENTS.has(uiTarget.exportedName)) return true;
+      return false;
+    };
+
+    const isDatasetAccess = (node: AstNode | undefined): boolean => {
+      if (!node) return false;
+      if (node.kind === k.Identifier && node.text === 'dataset') return true;
+      return (
+        node.kind === k.PropertyAccessExpression &&
+        node.name?.kind === k.Identifier &&
+        node.name.text === 'dataset'
+      );
+    };
+
+    const checkOverlayTriggerRender = (node: AstNode) => {
+      if (isUiLibraryInternal) return;
+      const triggerName = isOverlayTriggerComponent(node.tagName);
+      if (!triggerName) return;
+      const renderAttr = getJsxAttr(node, 'render');
+      if (renderAttr?.initializer?.kind !== k.JsxExpression) return;
+      const renderExpr = unwrapExpr(renderAttr.initializer.expression, k);
+      const targetEl =
+        renderExpr?.kind === k.JsxSelfClosingElement
+          ? renderExpr
+          : renderExpr?.kind === k.JsxElement
+            ? renderExpr.openingElement
+            : undefined;
+      if (!targetEl) return;
+      const targetUi = resolveUiComponent(targetEl.tagName);
+      if (targetUi?.exportedName === 'StatusDot') {
+        out.push({
+          file,
+          line: nodeLine(sourceFile, targetEl),
+          rule: 'tsx-unfocusable-tooltip-trigger',
+          message: `<${triggerName}> render={<${targetUi.displayName} />} is unfocusable (wrap in a focusable <button type="button"> or <Button>)`,
+        });
+        return;
+      }
+      if (!isInteractiveElementNode(targetEl) && isAriaHiddenTruthy(targetEl)) {
+        out.push({
+          file,
+          line: nodeLine(sourceFile, targetEl),
+          rule: 'tsx-unfocusable-tooltip-trigger',
+          message: `<${triggerName}> render prop must not use an aria-hidden non-interactive element (wrap in a focusable <button type="button"> or <Button>)`,
+        });
+      }
+    };
+
+    const checkMaskIconDuplicate = (node: AstNode, uiTarget: { displayName: string; exportedName: string } | null) => {
+      const isMaskIcon =
+        uiTarget?.exportedName === 'MaskIcon' ||
+        (isUiLibraryInternal && node.tagName?.kind === k.Identifier && node.tagName.text === 'MaskIcon');
+      if (!isMaskIcon) return;
+      const srcAttr = getJsxAttr(node, 'src');
+      if (!srcAttr?.initializer) return;
+      const valNode =
+        srcAttr.initializer.kind === k.JsxExpression
+          ? unwrapExpr(srcAttr.initializer.expression, k)
+          : srcAttr.initializer;
+      if (!valNode) return;
+      let rawSrc: string | undefined;
+      if (
+        (valNode.kind === k.StringLiteral || valNode.kind === k.NoSubstitutionTemplateLiteral) &&
+        valNode.text
+      ) {
+        rawSrc = valNode.text;
+      } else if (valNode.kind === k.Identifier && valNode.text) {
+        rawSrc = svgImportBindings.get(valNode.text);
+      }
+      if (!rawSrc) return;
+      const dupIcon = matchDuplicateBuiltInIconName(rawSrc, builtInIconNames);
+      if (dupIcon) {
+        out.push({
+          file,
+          line: nodeLine(sourceFile, node),
+          rule: 'tsx-duplicate-icon-svg',
+          message: `<MaskIcon src="${rawSrc}" /> duplicates built-in <Icon name="${dupIcon}" /> (use <Icon name="${dupIcon}" /> from @azylman/aerial-ui instead)`,
+        });
+      }
+    };
+
     const walk = (node: AstNode) => {
       if (
         !isUiLibraryInternal &&
@@ -2906,11 +3160,14 @@ export function lintTsxSource(
       ) {
         const uiTarget = resolveUiComponent(node.openingElement.tagName);
         if (uiTarget && UNICODE_ICON_CONTAINER_COMPONENTS.has(uiTarget.exportedName)) {
+          const isButton = uiTarget.exportedName === 'Button';
           walk(node.openingElement);
           unicodeIconDepth += 1;
+          if (isButton) buttonDepth += 1;
           for (const child of node.children) {
             walk(child);
           }
+          if (isButton) buttonDepth -= 1;
           unicodeIconDepth -= 1;
           return;
         }
@@ -2950,6 +3207,16 @@ export function lintTsxSource(
 
       if (node.kind === k.JsxOpeningElement || node.kind === k.JsxSelfClosingElement) {
         const uiTarget = !isUiLibraryInternal ? resolveUiComponent(node.tagName) : null;
+        if (buttonDepth > 0 && uiTarget?.exportedName === 'Spinner') {
+          out.push({
+            file,
+            line: nodeLine(sourceFile, node),
+            rule: 'tsx-button-child-spinner',
+            message: `rendering <${uiTarget.displayName}> inside <Button> is forbidden (use <Button loading> instead)`,
+          });
+        }
+        checkMaskIconDuplicate(node, uiTarget);
+        checkOverlayTriggerRender(node);
         const isIconElement =
           uiTarget?.exportedName === 'Icon' ||
           (isUiLibraryInternal && node.tagName?.kind === k.Identifier && node.tagName.text === 'Icon');
@@ -3057,6 +3324,9 @@ export function lintTsxSource(
           lhs.name?.kind === k.Identifier &&
           lhs.name.text
         ) {
+          if (lhs.name.text === 'colorScheme') {
+            hasColorSchemeSync = true;
+          }
           if (!isAllowedStyleProp(lhs.name.text)) {
             out.push({
               file,
@@ -3073,16 +3343,59 @@ export function lintTsxSource(
           if (
             arg &&
             (arg.kind === k.StringLiteral || arg.kind === k.NoSubstitutionTemplateLiteral) &&
-            arg.text &&
-            !isAllowedStyleProp(arg.text)
+            arg.text
           ) {
-            out.push({
-              file,
-              line: nodeLine(sourceFile, arg),
-              rule: 'tsx-dom-style-mutation',
-              message: `imperative DOM style mutation "style['${arg.text}'] = ..." is not in the layout/geometry allowlist`,
-            });
+            if (arg.text === 'colorScheme') {
+              hasColorSchemeSync = true;
+            }
+            if (!isAllowedStyleProp(arg.text)) {
+              out.push({
+                file,
+                line: nodeLine(sourceFile, arg),
+                rule: 'tsx-dom-style-mutation',
+                message: `imperative DOM style mutation "style['${arg.text}'] = ..." is not in the layout/geometry allowlist`,
+              });
+            }
           }
+        } else if (
+          lhs.kind === k.PropertyAccessExpression &&
+          isDatasetAccess(lhs.expression) &&
+          lhs.name?.kind === k.Identifier &&
+          lhs.name.text === 'theme'
+        ) {
+          themeWrites.push({ line: nodeLine(sourceFile, lhs.name), detail: 'dataset.theme' });
+        } else if (
+          lhs.kind === k.ElementAccessExpression &&
+          isDatasetAccess(lhs.expression)
+        ) {
+          const arg = unwrapExpr(lhs.argumentExpression, k);
+          if (
+            arg &&
+            (arg.kind === k.StringLiteral || arg.kind === k.NoSubstitutionTemplateLiteral) &&
+            arg.text === 'theme'
+          ) {
+            themeWrites.push({ line: nodeLine(sourceFile, arg), detail: "dataset['theme']" });
+          }
+        }
+      }
+
+      // Check `el.setAttribute('data-theme', ...)`
+      if (
+        node.kind === k.CallExpression &&
+        node.expression?.kind === k.PropertyAccessExpression &&
+        node.expression.name?.kind === k.Identifier &&
+        node.expression.name.text === 'setAttribute'
+      ) {
+        const firstArg = unwrapExpr(node.arguments?.[0], k);
+        if (
+          firstArg &&
+          (firstArg.kind === k.StringLiteral || firstArg.kind === k.NoSubstitutionTemplateLiteral) &&
+          firstArg.text === 'data-theme'
+        ) {
+          themeWrites.push({
+            line: nodeLine(sourceFile, firstArg),
+            detail: "setAttribute('data-theme', ...)",
+          });
         }
       }
 
@@ -3099,21 +3412,36 @@ export function lintTsxSource(
         if (
           firstArg &&
           (firstArg.kind === k.StringLiteral || firstArg.kind === k.NoSubstitutionTemplateLiteral) &&
-          firstArg.text &&
-          !isAllowedStyleProp(firstArg.text)
+          firstArg.text
         ) {
-          out.push({
-            file,
-            line: nodeLine(sourceFile, firstArg),
-            rule: 'tsx-dom-style-set-property',
-            message: `imperative DOM "style.setProperty('${firstArg.text}', ...)" is not in the layout/geometry allowlist`,
-          });
+          if (firstArg.text.toLowerCase() === 'color-scheme') {
+            hasColorSchemeSync = true;
+          }
+          if (!isAllowedStyleProp(firstArg.text)) {
+            out.push({
+              file,
+              line: nodeLine(sourceFile, firstArg),
+              rule: 'tsx-dom-style-set-property',
+              message: `imperative DOM "style.setProperty('${firstArg.text}', ...)" is not in the layout/geometry allowlist`,
+            });
+          }
         }
       }
 
       session.forEachChild(node, walk);
     };
     walk(sourceFile);
+
+    if (!isCanonicalThemeFile && !hasColorSchemeSync) {
+      for (const write of themeWrites) {
+        out.push({
+          file,
+          line: write.line,
+          rule: 'tsx-theme-color-scheme-sync',
+          message: `writing ${write.detail} without also syncing style.colorScheme in the same file is forbidden (use useAerialTheme or update documentElement.style.colorScheme alongside data-theme)`,
+        });
+      }
+    }
   } finally {
     release();
   }

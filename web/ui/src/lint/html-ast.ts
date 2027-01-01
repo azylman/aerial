@@ -136,10 +136,18 @@ function decodeSvgDataUri(href: string): string {
   }
 }
 
-function hasCanonicalThemeInitScript(scriptBodies: readonly string[]): boolean {
+interface InlineScript {
+  readonly body: string;
+  readonly line: number;
+}
+
+function findCanonicalThemeInitScript(
+  scripts: readonly InlineScript[],
+): InlineScript | undefined {
   const modeAutoRe = /aerial-theme-mode['"]?\s*\)?\s*===?\s*['"]auto['"]/;
   const storeKeyRe = /(?:^|[^a-zA-Z0-9_-])aerial-theme(?![a-zA-Z0-9_-])/;
-  for (const body of scriptBodies) {
+  for (const script of scripts) {
+    const { body } = script;
     if (!modeAutoRe.test(body)) continue;
     const autoIdx = body.indexOf('aerial-theme-mode');
     const cookieIdx = body.indexOf('document.cookie');
@@ -155,10 +163,16 @@ function hasCanonicalThemeInitScript(scriptBodies: readonly string[]): boolean {
       cookieIdx < storeIdx &&
       storeIdx < osIdx
     ) {
-      return true;
+      return script;
     }
   }
-  return false;
+  return undefined;
+}
+
+function hasColorSchemeSyncInScript(body: string): boolean {
+  return /(?:\.style\.colorScheme\b|\.style\[\s*['"]colorScheme['"]\s*\]|\.style\.setProperty\(\s*['"]color-scheme['"])/.test(
+    body,
+  );
 }
 
 export function lintHtml(file: string, content: string): LintViolation[] {
@@ -168,7 +182,9 @@ export function lintHtml(file: string, content: string): LintViolation[] {
   let hasHead = false;
   let hasColorSchemeMeta = false;
   let hasModuleScript = false;
-  const inlineScripts: string[] = [];
+  let referencesTheme = false;
+  let viewportMeta: { line: number; hasViewportFitCover: boolean } | undefined;
+  const inlineScripts: InlineScript[] = [];
 
   while (i < content.length) {
     const ch = content[i]!;
@@ -236,6 +252,17 @@ export function lintHtml(file: string, content: string): LintViolation[] {
             'static data-theme attribute on <html> is forbidden (let the pre-paint theme init script set data-theme dynamically)',
         });
       }
+    } else {
+      for (const attr of attrs) {
+        if (
+          attr.name === 'data-theme' ||
+          ((tagName === 'script' || tagName === 'link') &&
+            (attr.name === 'src' || attr.name === 'href') &&
+            /aerial-theme/i.test(attr.value ?? ''))
+        ) {
+          referencesTheme = true;
+        }
+      }
     }
 
     if (tagName === 'script') {
@@ -249,7 +276,11 @@ export function lintHtml(file: string, content: string): LintViolation[] {
       const closeMatch = closeRe.exec(content);
       const bodyEnd = closeMatch ? closeMatch.index : content.length;
       if (!srcAttr) {
-        inlineScripts.push(content.slice(i, bodyEnd));
+        const body = content.slice(i, bodyEnd);
+        inlineScripts.push({ body, line: tagStartLine });
+        if (/(?:data-theme|aerial-theme|dataset\.theme)/.test(body)) {
+          referencesTheme = true;
+        }
       }
       const stop = closeMatch ? closeMatch.index + closeMatch[0].length : content.length;
       line += countNewlines(content.slice(i, stop));
@@ -309,6 +340,43 @@ export function lintHtml(file: string, content: string): LintViolation[] {
       const metaName = (getAttr(tag, 'name')?.value ?? '').trim().toLowerCase();
       if (metaName === 'color-scheme') {
         hasColorSchemeMeta = true;
+      } else if (metaName === 'viewport') {
+        const contentAttr = getAttr(tag, 'content');
+        const viewportLine = contentAttr?.valueLine ?? tagStartLine;
+        const directives = (contentAttr?.value ?? '')
+          .split(',')
+          .map((d) => d.trim())
+          .filter(Boolean);
+        let hasViewportFitCover = false;
+        for (const directive of directives) {
+          const eqIdx = directive.indexOf('=');
+          if (eqIdx === -1) continue;
+          const key = directive.slice(0, eqIdx).trim().toLowerCase();
+          const rawVal = directive.slice(eqIdx + 1).trim();
+          const val = rawVal.toLowerCase();
+          if (key === 'user-scalable' && (val === 'no' || val === '0')) {
+            out.push({
+              file,
+              line: viewportLine,
+              rule: 'html-viewport',
+              message:
+                'viewport meta must not disable zoom with user-scalable=no',
+            });
+          } else if (key === 'maximum-scale') {
+            const scale = Number.parseFloat(val);
+            if (Number.isFinite(scale) && scale <= 1) {
+              out.push({
+                file,
+                line: viewportLine,
+                rule: 'html-viewport',
+                message: `viewport meta must not restrict zoom with maximum-scale=${rawVal}`,
+              });
+            }
+          } else if (key === 'viewport-fit' && val === 'cover') {
+            hasViewportFitCover = true;
+          }
+        }
+        viewportMeta = { line: viewportLine, hasViewportFitCover };
       } else if (metaName === 'theme-color') {
         const contentAttr = getAttr(tag, 'content');
         if (!contentAttr || contentAttr.value === undefined) {
@@ -345,6 +413,16 @@ export function lintHtml(file: string, content: string): LintViolation[] {
     }
   }
 
+  if (hasHead && viewportMeta && !viewportMeta.hasViewportFitCover) {
+    out.push({
+      file,
+      line: viewportMeta.line,
+      rule: 'html-viewport',
+      message:
+        'full HTML document <meta name="viewport"> must include viewport-fit=cover',
+    });
+  }
+
   if (hasHead && !hasColorSchemeMeta) {
     out.push({
       file,
@@ -355,14 +433,25 @@ export function lintHtml(file: string, content: string): LintViolation[] {
     });
   }
 
-  if (hasHead && hasModuleScript && !hasCanonicalThemeInitScript(inlineScripts)) {
-    out.push({
-      file,
-      line: 1,
-      rule: 'html-missing-theme-init',
-      message:
-        'app index.html is missing canonical pre-paint theme init script (priority: aerial-theme-mode === "auto" -> theme cookie -> aerial-theme -> prefers-color-scheme)',
-    });
+  if (hasHead && (hasModuleScript || referencesTheme)) {
+    const initScript = findCanonicalThemeInitScript(inlineScripts);
+    if (!initScript) {
+      out.push({
+        file,
+        line: 1,
+        rule: 'html-missing-theme-init',
+        message:
+          'app index.html is missing canonical pre-paint theme init script (priority: aerial-theme-mode === "auto" -> theme cookie -> aerial-theme -> prefers-color-scheme)',
+      });
+    } else if (!hasColorSchemeSyncInScript(initScript.body)) {
+      out.push({
+        file,
+        line: initScript.line,
+        rule: 'html-theme-color-scheme-sync',
+        message:
+          'pre-paint theme init script must sync document.documentElement.style.colorScheme with data-theme',
+      });
+    }
   }
 
   return out;

@@ -113,6 +113,7 @@ js_binary(
     data = [
         ":node_modules",
         ":ui_js",
+        "//web/theme:theme_js",
     ],
     entry_point = "scripts/build-pkg.mjs",
 )
@@ -122,6 +123,7 @@ js_run_binary(
     srcs = [
         ":node_modules",
         ":ui_js",
+        "//web/theme:theme_js",
     ],
     outs = [
         "lint-cli-dist/go_ast_guard.go",

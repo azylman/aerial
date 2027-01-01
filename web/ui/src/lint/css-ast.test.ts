@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { extractCssVarDefinitions, extractIconNamesFromSource } from './embedded-metadata';
 import { lintCompiledCss, lintSourceCss } from './css-ast';
 
 describe('lintSourceCss', () => {
@@ -154,6 +155,7 @@ describe('lintSourceCss', () => {
       '6:css-private-ae-var',
       '7:css-private-ae-var',
       '7:css-private-ae-var',
+      '7:css-undefined-var',
       '8:css-private-ae-var',
       '8:css-private-ae-var',
       '8:css-private-ae-var',
@@ -835,6 +837,58 @@ describe('lintSourceCss', () => {
     );
     expect(hits.map((v) => v.line)).toEqual([2, 4, 5, 6, 7, 8, 9, 10, 11]);
     expect(hits[0]?.message).toContain('.gap-4');
+  });
+
+  it('enforces css-undefined-var against locally defined vars, exported tokens, and ignores --tw-*', () => {
+    const css = [
+      '@import "tailwindcss";',
+      '@layer components {',
+      '  .ok {',
+      '    --local-gap: 0.5rem;',
+      '    gap: var(--local-gap);',
+      '    color: var(--ae-ink);',
+      '    font-family: var(--font-mono);',
+      '    box-shadow: var(--tw-shadow);',
+      '  }',
+      '  .bad {',
+      '    color: var(--ae-does-not-exist);',
+      '    @apply text-[var(--missing-apply-var)];',
+      '  }',
+      '}',
+    ].join('\n');
+    const hits = lintSourceCss('app/src/index.css', css).filter(
+      (v) => v.rule === 'css-undefined-var',
+    );
+    expect(hits.map((v) => v.line)).toEqual([11, 12]);
+    expect(hits[0]?.message).toContain('--ae-does-not-exist');
+    expect(hits[1]?.message).toContain('--missing-apply-var');
+  });
+
+  it('supports isLibraryCss mode for web/ui/src/styles/prose.css while enforcing token and color checks', () => {
+    const proseLike = [
+      '@layer components {',
+      '  .docs-prose h1 { font-size: 1.875rem; color: var(--ae-ink); }',
+      '  .docs-prose a { transition-duration: var(--default-transition-duration); }',
+      '  .docs-prose .bad-color { color: #ff0000; }',
+      '  .docs-prose .bad-var { color: var(--ae-missing-prose-var); }',
+      '}',
+    ].join('\n');
+    const hits = lintSourceCss('web/ui/src/styles/prose.css', proseLike, {
+      strictPrimitives: true,
+      requireTailwindImport: false,
+      isLibraryCss: true,
+    });
+    expect(hits.map((v) => `${v.line}:${v.rule}`)).toEqual([
+      '4:css-color-literal',
+      '5:css-undefined-var',
+    ]);
+    expect(extractCssVarDefinitions('/* --commented: 1; */ :root { --real: 2; }')).toEqual(['--real']);
+    expect(extractIconNamesFromSource('export const x = 1;')).toEqual([]);
+    expect(
+      extractIconNamesFromSource(
+        "const PATHS = {\n  foo: 'M0',\n  'bar-baz': 'M1',\n  \"qux\": 'M2',\n} as const;",
+      ),
+    ).toEqual(['bar-baz', 'foo', 'qux']);
   });
 });
 
