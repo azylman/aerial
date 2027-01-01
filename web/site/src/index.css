@@ -13,15 +13,11 @@
 
   body {
     font-family: var(--font-sans);
-    font-size: 16px;
     line-height: 1.6;
     background-color: var(--ae-canvas);
     color: var(--ae-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    transition-property: background-color, color;
-    transition-duration: 200ms;
-    transition-timing-function: ease-out;
   }
 
   code,
@@ -35,22 +31,10 @@
   a {
     color: var(--ae-accent);
     text-decoration: none;
-    transition-property: color;
-    transition-duration: 150ms;
-    transition-timing-function: ease-out;
   }
 
   a:hover {
     text-decoration: underline;
-  }
-
-  a:focus-visible,
-  button:focus-visible,
-  input:focus-visible,
-  summary:focus-visible,
-  [tabindex]:not([tabindex="-1"]):focus-visible {
-    outline: 2px solid var(--ae-accent);
-    outline-offset: 2px;
   }
 }
 

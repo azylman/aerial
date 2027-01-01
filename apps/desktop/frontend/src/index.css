@@ -12,6 +12,11 @@
 }
 
 @layer base {
+  html {
+    /* Intentional 13px root rem scale for the compact desktop app window. */
+    font-size: 13px;
+  }
+
   html,
   body,
   #root {
@@ -21,7 +26,6 @@
   }
 
   body {
-    font-size: 13px;
     line-height: 1.4;
   }
 

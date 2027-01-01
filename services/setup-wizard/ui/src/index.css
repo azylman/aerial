@@ -64,9 +64,9 @@
 }
 
 @utility step-enter-forward {
-  animation: step-enter-forward 220ms var(--ease-out) both;
+  animation: step-enter-forward 150ms var(--ease-out) both;
 }
 
 @utility step-enter-backward {
-  animation: step-enter-backward 220ms var(--ease-out) both;
+  animation: step-enter-backward 150ms var(--ease-out) both;
 }

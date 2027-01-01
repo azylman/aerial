@@ -191,7 +191,7 @@ export const ServiceCard = memo(function ServiceCard({
             <StartpageIcon name={card.icon} size={15} />
           </IconBadge>
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm font-semibold leading-5 text-ink transition-colors duration-150 ease-out group-hover:text-accent motion-reduce:transition-none">
+            <span className="truncate text-sm font-semibold leading-5 text-ink transition-colors ease-out group-hover:text-accent motion-reduce:transition-none">
               {card.name}
             </span>
             {card.description !== undefined ? (
@@ -218,7 +218,7 @@ export const ServiceCard = memo(function ServiceCard({
         <IconBadge tone={iconTone} size="md">
           <StartpageIcon name={card.icon} size={16} />
         </IconBadge>
-        <span className="min-w-0 truncate text-sm font-semibold text-ink transition-colors duration-150 ease-out group-hover:text-accent motion-reduce:transition-none">
+        <span className="min-w-0 truncate text-sm font-semibold text-ink transition-colors ease-out group-hover:text-accent motion-reduce:transition-none">
           {card.name}
         </span>
       </Link>

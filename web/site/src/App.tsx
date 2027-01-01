@@ -357,7 +357,7 @@ export function App() {
 
   return (
     <div className="flex min-h-screen flex-col" data-testid="site-shell">
-      <div className="sr-only focus-within:not-sr-only focus-within:fixed focus-within:top-3 focus-within:left-3 focus-within:z-50 focus-within:inline-flex focus-within:items-center focus-within:rounded-md focus-within:border focus-within:border-border focus-within:bg-surface-elevated focus-within:px-3 focus-within:py-2 focus-within:shadow-sm">
+      <div className="sr-only focus-within:not-sr-only focus-within:fixed focus-within:top-3 focus-within:left-3 focus-within:z-[var(--ae-z-tooltip)] focus-within:inline-flex focus-within:items-center focus-within:rounded-md focus-within:border focus-within:border-border focus-within:bg-surface-elevated focus-within:px-3 focus-within:py-2 focus-within:shadow-sm">
         <Link
           variant="subtle"
           href="#main-content"

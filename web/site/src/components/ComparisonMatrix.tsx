@@ -96,7 +96,7 @@ export function ComparisonMatrix() {
             <div className="flex flex-1 flex-col">
               <div className="flex min-w-0 items-start gap-2.5 border-b border-border px-4.5 py-3.5">
                 <span className="mt-0.5 inline-flex shrink-0 text-ok">
-                  <Icon name="check-circle" size={18} strokeWidth={1.75} />
+                  <Icon name="check-circle" size={18} />
                 </span>
                 <Text size="sm" className="m-0 min-w-0">
                   <strong className="font-semibold text-ink">Great at:</strong> {cat.greatAt}
@@ -105,7 +105,7 @@ export function ComparisonMatrix() {
 
               <div className="flex min-w-0 items-start gap-2.5 border-b border-border px-4.5 py-3.5">
                 <span className="mt-0.5 inline-flex shrink-0 text-warn">
-                  <Icon name="ban" size={18} strokeWidth={1.75} />
+                  <Icon name="ban" size={18} />
                 </span>
                 <Text size="sm" className="m-0 min-w-0">
                   <strong className="font-semibold text-ink">Stops at:</strong> {cat.stopsAt}
@@ -131,7 +131,7 @@ export function ComparisonMatrix() {
           <path d="M 444 34 L 450 41 L 456 34" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <span className="block min-[961px]:hidden">
-          <Icon name="arrow-down" size={24} strokeWidth={1.75} />
+          <Icon name="arrow-down" size={24} />
         </span>
       </div>
 
@@ -168,7 +168,7 @@ export function ComparisonMatrix() {
               </Card>
               {idx < AERIAL_LOOP_STAGES.length - 1 && (
                 <span className="hidden shrink-0 text-ink-muted min-[961px]:inline-flex">
-                  <Icon name="arrow-right" size={18} strokeWidth={1.75} />
+                  <Icon name="arrow-right" size={18} />
                 </span>
               )}
             </li>

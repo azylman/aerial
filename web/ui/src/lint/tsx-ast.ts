@@ -198,6 +198,10 @@ const ARBITRARY_INSET_RE =
   /^-?(?:top|bottom|left|right|inset(?:-[xy])?|start|end)-\[([^\]]+)\]$/;
 const FIXED_INSET_LENGTH_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em)$/i;
 const ARBITRARY_Z_INDEX_RE = /^-?z-\[[^\]]+\]$/;
+const AE_Z_VAR_RE = /^z-\[var\(--ae-z-[a-z0-9-]+\)\]$/;
+const AE_Z_CSS_VAR_RE = /^--ae-z-[a-z0-9-]+$/;
+const DISALLOWED_Z_INDEX_RE = /^-?z-(?:30|40|50)$/;
+const SQUARE_SIZE_RE = /^size-(?:\d+(?:\.\d+)?|\[[^\]]+\])$/;
 const ARBITRARY_MOTION_RE = /^(?:duration|animate|ease)-\[[^\]]+\]$/;
 const MOTION_UTILITY_RE = /^(?:transition(?:-[a-z0-9-]+)?|animate-[a-z0-9-]+)$/;
 const UNICODE_UI_ICON_RE = /[←→↗↓✓✕⚠▾▲▼➔⏮⏸▶⏭🔉🔊]/u;
@@ -439,6 +443,10 @@ function evaluateSurfaceClassSet(htmlTag: string, tokens: readonly string[]): st
   let hasPadding = false;
   let hasShadow = false;
   let hasSmallSize = false;
+  let hasSquareSize = false;
+  let hasItemsCenter = false;
+  let hasJustifyCenter = false;
+  let hasIconBadgeRounded = false;
   let hasSmallW = false;
   let hasSmallH = false;
 
@@ -466,15 +474,31 @@ function evaluateSurfaceClassSet(htmlTag: string, tokens: readonly string[]): st
     if (base === 'rounded-sm' || base === 'rounded-md' || base === 'rounded-lg') {
       hasBadgeRounded = true;
     }
+    if (base === 'rounded-md' || base === 'rounded-lg') {
+      hasIconBadgeRounded = true;
+    }
     if (PADDING_UTILITY_RE.test(base)) hasPadding = true;
     if (SHADOW_UTILITY_RE.test(base)) hasShadow = true;
     if (base.startsWith('size-') && isSmallDotLength(base.slice(5))) hasSmallSize = true;
+    if (SQUARE_SIZE_RE.test(base)) hasSquareSize = true;
+    if (base === 'items-center') hasItemsCenter = true;
+    if (base === 'justify-center') hasJustifyCenter = true;
     if (base.startsWith('w-') && isSmallDotLength(base.slice(2))) hasSmallW = true;
     if (base.startsWith('h-') && isSmallDotLength(base.slice(2))) hasSmallH = true;
   }
 
   if ((hasBeforeRoundedFull && hasBeforeBg) || (hasAfterRoundedFull && hasAfterBg)) {
     return `pseudo-element status dot on <${htmlTag}> (before:/after: rounded-full + bg-*) is forbidden in strictPrimitives mode (use <StatusDot> from @azylman/aerial-ui)`;
+  }
+  if (
+    (htmlTag === 'div' || htmlTag === 'span') &&
+    hasSquareSize &&
+    hasIconBadgeRounded &&
+    hasSoftBg &&
+    hasItemsCenter &&
+    hasJustifyCenter
+  ) {
+    return `icon-badge lookalike <${htmlTag}> (size-* + rounded-md/lg + bg-*-soft + items-center + justify-center) is forbidden in strictPrimitives mode (use <IconBadge> from @azylman/aerial-ui)`;
   }
   if (htmlTag !== 'span' && hasSoftBg && hasTonedBorder) {
     return `banner-like <${htmlTag}> (bg-*-soft + border-*-border) is forbidden in strictPrimitives mode (use <Banner> from @azylman/aerial-ui)`;
@@ -846,6 +870,16 @@ export function isDisallowedDuration(rawToken: string): boolean {
   return DURATION_UTILITY_RE.test(base) && base !== 'duration-150' && base !== 'duration-250';
 }
 
+export function isAnyDuration(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return DURATION_UTILITY_RE.test(base);
+}
+
+export function isDisallowedZIndex(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return DISALLOWED_Z_INDEX_RE.test(base);
+}
+
 export function isArbitraryPxTypography(rawToken: string): boolean {
   const { base } = splitTailwindVariants(rawToken.trim());
   return ARBITRARY_PX_REM_TYPOGRAPHY_RE.test(base);
@@ -889,6 +923,7 @@ export function isArbitraryInset(rawToken: string): boolean {
 
 export function isArbitraryZIndex(rawToken: string): boolean {
   const { base } = splitTailwindVariants(rawToken.trim());
+  if (AE_Z_VAR_RE.test(base)) return false;
   return ARBITRARY_Z_INDEX_RE.test(base);
 }
 
@@ -1216,6 +1251,7 @@ function checkTextValue(
   if (!isUiLibraryInternal) {
     ANY_CSS_VAR_RE.lastIndex = 0;
     while ((match = ANY_CSS_VAR_RE.exec(rawText)) !== null) {
+      if (AE_Z_CSS_VAR_RE.test(match[1]!)) continue;
       out.push({
         file,
         line: baseLine + countNewlines(rawText.slice(0, match.index)),
@@ -1226,6 +1262,7 @@ function checkTextValue(
 
     TW_CSS_VAR_SHORTHAND_RE.lastIndex = 0;
     while ((match = TW_CSS_VAR_SHORTHAND_RE.exec(rawText)) !== null) {
+      if (AE_Z_CSS_VAR_RE.test(match[1]!)) continue;
       out.push({
         file,
         line: baseLine + countNewlines(rawText.slice(0, match.index)),
@@ -1426,12 +1463,28 @@ function checkTextValue(
             message: `arbitrary fixed-length inset utility "${tok}" is forbidden outside @aerial/ui (use standard Tailwind scale utilities or CSS Grid/flex layout)`,
           });
         }
+        if (isDisallowedZIndex(tok)) {
+          out.push({
+            file,
+            line: baseLine + li,
+            rule: 'tsx-disallowed-z-index',
+            message: `raw z-index utility "${tok}" is forbidden in app TSX (use --ae-z-* CSS custom properties such as z-[var(--ae-z-sticky)], z-[var(--ae-z-header)], z-[var(--ae-z-drawer)], z-[var(--ae-z-dialog)], z-[var(--ae-z-popover)], z-[var(--ae-z-toast)], or z-[var(--ae-z-tooltip)])`,
+          });
+        }
         if (isArbitraryZIndex(tok)) {
           out.push({
             file,
             line: baseLine + li,
             rule: 'tsx-arbitrary-z-index',
             message: `arbitrary z-index utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind z-* scale or @aerial/ui overlay tokens)`,
+          });
+        }
+        if (isAnyDuration(tok)) {
+          out.push({
+            file,
+            line: baseLine + li,
+            rule: 'tsx-disallowed-duration',
+            message: `disallowed duration utility "${tok}" is forbidden in app TSX (inherit the 150ms default transition duration from @azylman/aerial-ui theme.css)`,
           });
         }
         if (isArbitraryMotion(tok)) {

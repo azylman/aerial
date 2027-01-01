@@ -248,7 +248,7 @@ function ScopeIcon({ iconKey }: { iconKey: string }): ReactNode {
   const name = SCOPE_ICON_NAMES[iconKey] ?? 'shield';
   return (
     <span className="inline-flex shrink-0 text-accent">
-      <Icon name={name} size={16} strokeWidth={1.75} />
+      <Icon name={name} size={16} />
     </span>
   );
 }
@@ -324,7 +324,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
                   <BrandMark variant="monochrome" size="sm" />
                 </IconBadge>
                 <span className="inline-flex text-ink-muted opacity-75">
-                  <Icon name="arrow-left-right" size={16} strokeWidth={1.75} />
+                  <Icon name="arrow-left-right" size={16} />
                 </span>
                 <IconBadge tone="neutral" size="md">
                   <span className="inline-flex text-ink">
@@ -334,11 +334,11 @@ export function OAuthApp({ state }: OAuthAppProps) {
               </div>
             ) : state.variant === 'success' ? (
               <IconBadge tone="ok" size="md" className="mb-1">
-                <Icon name="check" size={24} strokeWidth={1.75} />
+                <Icon name="check" size={24} />
               </IconBadge>
             ) : (
               <IconBadge tone="danger" size="md" className="mb-1">
-                <Icon name="alert" size={24} strokeWidth={1.75} />
+                <Icon name="alert" size={24} />
               </IconBadge>
             )}
 

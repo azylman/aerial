@@ -100,7 +100,7 @@ const ADDON_SHORT_TITLES: Readonly<Record<string, string>> = {
   custom: 'Custom',
 };
 
-const SUBSTEP_CHECK_ICON = <Icon name="check" size={11} strokeWidth={1.75} />;
+const SUBSTEP_CHECK_ICON = <Icon name="check" size={11} />;
 
 const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
   google: 'Connect Gmail and Google Calendar with optional proactive email & calendar monitoring.',

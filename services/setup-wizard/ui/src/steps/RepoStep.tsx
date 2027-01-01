@@ -5,15 +5,15 @@ import type { BootstrapRequest, GitHubInstallationsResponse } from '../api/schem
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
 
-const GITHUB_HERO_ICON = <Icon name="code" size={30} strokeWidth={1.75} />;
+const GITHUB_HERO_ICON = <Icon name="code" size={30} />;
 
 const CONNECTED_CHECK_ICON = (
   <span className="mt-0.5 inline-flex shrink-0 text-ok">
-    <Icon name="check-circle" size={20} strokeWidth={1.75} />
+    <Icon name="check-circle" size={20} />
   </span>
 );
 
-const MINI_CHECK_ICON = <Icon name="check" size={15} strokeWidth={1.75} />;
+const MINI_CHECK_ICON = <Icon name="check" size={15} />;
 
 const CARD_SHELL_CLASS = 'w-full';
 const STEP_SECTION_CLASS =

@@ -166,7 +166,7 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
                   <div aria-current={isActive ? 'step' : undefined}>
                     <Badge tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'}>
                       <span aria-hidden="true" className="inline-flex items-center font-mono tabular-nums">
-                        {isDone ? <Icon name="check" size={11} strokeWidth={2.25} /> : idx + 1}
+                        {isDone ? <Icon name="check" size={11} /> : idx + 1}
                       </span>
                       <span>{label}</span>
                     </Badge>

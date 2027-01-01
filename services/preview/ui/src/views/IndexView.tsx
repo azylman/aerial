@@ -20,9 +20,9 @@ type IndexState =
   | { status: 'error'; message: string }
   | { status: 'ready'; data: PreviewListResponse };
 
-const REFRESH_ICON = <Icon name="refresh" size={16} strokeWidth={1.75} />;
+const REFRESH_ICON = <Icon name="refresh" size={16} />;
 
-const PREVIEW_ICON = <Icon name="app-window" size={20} strokeWidth={1.75} />;
+const PREVIEW_ICON = <Icon name="app-window" size={20} />;
 
 function subscribeVisibility(listener: () => void): () => void {
   document.addEventListener('visibilitychange', listener);

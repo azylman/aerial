@@ -23,6 +23,8 @@ import {
   isDisallowedBlur,
   isDisallowedDisabledOpacity,
   isDisallowedDuration,
+  isAnyDuration,
+  isDisallowedZIndex,
   isDisallowedEase,
   isDisallowedRadius,
   isDisallowedRingOffset,
@@ -1472,6 +1474,17 @@ describe('lintTsxSource', () => {
     expect(isArbitraryZIndex('z-[1]')).toBe(true);
     expect(isArbitraryZIndex('-z-[5]')).toBe(true);
     expect(isArbitraryZIndex('z-10')).toBe(false);
+    expect(isArbitraryZIndex('z-[var(--ae-z-header)]')).toBe(false);
+    expect(isArbitraryZIndex('z-[var(--ae-z-tooltip)]')).toBe(false);
+    expect(isArbitraryZIndex('focus-within:z-[var(--ae-z-tooltip)]')).toBe(false);
+    expect(isDisallowedZIndex('z-30')).toBe(true);
+    expect(isDisallowedZIndex('z-40')).toBe(true);
+    expect(isDisallowedZIndex('z-50')).toBe(true);
+    expect(isDisallowedZIndex('focus-within:z-50')).toBe(true);
+    expect(isDisallowedZIndex('-z-40')).toBe(true);
+    expect(isDisallowedZIndex('z-10')).toBe(false);
+    expect(isDisallowedZIndex('z-20')).toBe(false);
+    expect(isDisallowedZIndex('z-[var(--ae-z-header)]')).toBe(false);
     expect(isArbitraryMotion('duration-[160ms]')).toBe(true);
     expect(isArbitraryMotion('animate-[step-enter_200ms_both]')).toBe(true);
     expect(isArbitraryMotion('ease-[cubic-bezier(0.22,1,0.36,1)]')).toBe(true);
@@ -1628,6 +1641,10 @@ describe('lintTsxSource', () => {
     for (const ok of ['duration-150', 'duration-250', 'duration-picker']) {
       expect(isDisallowedDuration(ok), ok).toBe(false);
     }
+    for (const appBad of ['duration-150', 'duration-250', 'duration-700', 'duration-[180ms]', 'hover:duration-150']) {
+      expect(isAnyDuration(appBad), appBad).toBe(true);
+    }
+    expect(isAnyDuration('duration-picker')).toBe(false);
 
     for (const bad of ['text-[10px]', 'text-[13px]/5', 'text-[0.85rem]', 'sm:text-[1.25rem]/tight', '!text-[11px]', 'text-[calc(1rem+2px)]']) {
       expect(isArbitraryPxTypography(bad), bad).toBe(true);
@@ -1669,7 +1686,7 @@ describe('lintTsxSource', () => {
     expect(appCount('tsx-disallowed-shadow')).toBe(1);
     expect(appCount('tsx-disallowed-blur')).toBe(2);
     expect(appCount('tsx-disallowed-ease')).toBe(3);
-    expect(appCount('tsx-disallowed-duration')).toBe(0);
+    expect(appCount('tsx-disallowed-duration')).toBe(3);
     expect(appCount('tsx-disallowed-disabled-opacity')).toBe(2);
     expect(appCount('tsx-disallowed-ring-offset')).toBe(1);
 
@@ -1692,6 +1709,34 @@ describe('lintTsxSource', () => {
     expect(libCount('tsx-disallowed-disabled-opacity')).toBe(1);
     expect(libCount('tsx-disallowed-ring-offset')).toBe(1);
     expect(libCount('tsx-raw-media-rgb-var')).toBe(1);
+
+    const lockedAppSrc = `
+      export const Locked = () => (
+        <div>
+          <div className="z-30" />
+          <div className="z-40" />
+          <div className="focus-within:z-50" />
+          <div className="z-[var(--ae-z-header)]" />
+          <div className="focus-within:z-[var(--ae-z-tooltip)]" />
+          <div className="z-[var(--ae-z-sticky)]" />
+          <div className="bg-[var(--ae-surface)]" />
+          <div className="size-8 rounded-lg bg-accent-soft flex items-center justify-center" />
+          <span className="inline-flex size-9 rounded-md bg-ok-soft items-center justify-center" />
+          <div className="size-6 rounded-full bg-ok-soft flex items-center justify-center" />
+          <div className="size-8 rounded-lg bg-surface-elevated flex items-center justify-center" />
+          <div className="transition-colors ease-out motion-reduce:transition-none" />
+        </div>
+      );
+    `;
+    const lockedHits = lintTsxSource(session, 'services/console/ui/src/Locked.tsx', lockedAppSrc, {
+      strictPrimitives: true,
+    });
+    const lockedCount = (rule: string) => lockedHits.filter((v) => v.rule === rule).length;
+    expect(lockedCount('tsx-disallowed-z-index')).toBe(3);
+    expect(lockedCount('tsx-arbitrary-z-index')).toBe(0);
+    expect(lockedCount('tsx-css-var')).toBe(1);
+    expect(lockedCount('tsx-raw-surface-primitive')).toBe(2);
+    expect(lockedHits.filter((v) => v.rule === 'tsx-raw-surface-primitive').every((v) => v.message.includes('<IconBadge>'))).toBe(true);
 
     // Broadened tsx-raw-media-rgb-var rejects all color utilities using rgb(var(--ae-*-rgb)/...)
     // while keeping shadow-[...] progress/slider glows allowed and recommending semantic tokens.

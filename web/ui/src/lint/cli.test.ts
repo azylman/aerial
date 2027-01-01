@@ -78,7 +78,7 @@ describe('runLint', () => {
     writeFileSync(join(root, '.aerial-ui-lint.json'), JSON.stringify({ tokenDirs: ['app/src/tokens'] }));
     writeFileSync(join(root, 'app/src/tokens/tokens.css'), ':root { --ae-canvas: #181825; }\n');
     writeFileSync(join(root, 'app/src/index.css'), '@import "tailwindcss";\n@layer components { .a { color: var(--ae-ink); } }\n');
-    writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head></head><body></body></html>\n');
+    writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head><meta name="color-scheme" content="dark light"></head><body></body></html>\n');
     writeFileSync(join(root, 'app/src/App.tsx'), 'export const App = () => <div className="bg-surface text-ink" />;\n');
     writeFileSync(join(root, 'app/src/App.test.tsx'), 'export const t = <div className="bg-[#ff0000]" />;\n');
     writeFileSync(join(root, 'app/dist/app.css'), ':root{--ae-canvas:#181825}.btn{color:var(--ae-ink)}\n');
@@ -100,7 +100,7 @@ describe('runLint', () => {
     mkdirSync(join(root, 'app/.storybook'), { recursive: true });
     mkdirSync(join(root, 'out'), { recursive: true });
 
-    writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head><meta name="theme-color" content="#010203"></head><body></body></html>\n');
+    writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head><meta name="color-scheme" content="dark light"><meta name="theme-color" content="#010203"></head><body></body></html>\n');
     writeFileSync(join(root, 'app/src/index.css'), '@import "tailwindcss";\n.x { color: #ff0000; }\n');
     writeFileSync(join(root, 'app/src/styles.css'), '@import "tailwindcss";\n');
     writeFileSync(join(root, 'app/src/extra.css'), '.e {}\n');
@@ -169,7 +169,7 @@ describe('runLint', () => {
     const root = makeRepo();
     mkdirSync(join(root, 'app/src/lint'), { recursive: true });
     mkdirSync(join(root, 'app/src/features/vendor'), { recursive: true });
-    writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head></head><body></body></html>\n');
+    writeFileSync(join(root, 'app/index.html'), '<!doctype html><html><head><meta name="color-scheme" content="dark light"></head><body></body></html>\n');
     writeFileSync(join(root, 'app/src/index.css'), '@import "tailwindcss";\n');
     writeFileSync(join(root, 'app/src/lint/Panel.tsx'), 'export const P = () => <div className="bg-[#ff0000]" />;\n');
     writeFileSync(join(root, 'app/src/features/vendor/Card.tsx'), 'export const C = () => <div className="bg-[#123456]" />;\n');
@@ -193,7 +193,7 @@ describe('runLint', () => {
         canonicalThemeHexFiles: ['src/theme.ts'],
       }),
     );
-    writeFileSync(join(root, 'index.html'), '<!doctype html><html><head></head><body></body></html>\n');
+    writeFileSync(join(root, 'index.html'), '<!doctype html><html><head><meta name="color-scheme" content="dark light"></head><body></body></html>\n');
     writeFileSync(join(root, 'src/styles.css'), '@import "tailwindcss";\n');
     writeFileSync(join(root, 'src/theme.ts'), 'export const C = "#181825";\n');
     writeFileSync(join(root, 'src/types.d.ts'), 'export type X = "#ff0000";\n');
@@ -294,7 +294,7 @@ describe('runLint', () => {
     // Clean app-a under strictPrimitives + exact CSS allowlist
     writeFileSync(
       join(root, 'app-a/index.html'),
-      '<!doctype html><html><head></head><body></body></html>\n',
+      '<!doctype html><html><head><meta name="color-scheme" content="dark light"></head><body></body></html>\n',
     );
     writeFileSync(
       join(root, 'app-a/src/index.css'),
@@ -308,7 +308,7 @@ describe('runLint', () => {
     // Dirty app-b under strictPrimitives
     writeFileSync(
       join(root, 'app-b/index.html'),
-      '<!doctype html><html><head></head><body></body></html>\n',
+      '<!doctype html><html><head><meta name="color-scheme" content="dark light"></head><body></body></html>\n',
     );
     writeFileSync(
       join(root, 'app-b/src/index.css'),
@@ -406,7 +406,7 @@ describe('runLint', () => {
 
     writeFileSync(
       join(root, 'docs/sms-opt-in.html'),
-      '<!doctype html><html><head><meta name="theme-color" content="#010203"></head><body></body></html>\n',
+      '<!doctype html><html><head><meta name="color-scheme" content="dark light"><meta name="theme-color" content="#010203"></head><body></body></html>\n',
     );
     writeFileSync(join(root, 'docs/sms.css'), '@layer components { .sms { color: #ff0000; } }\n');
     writeFileSync(join(root, 'splat/viewer/styles.css'), '@layer components { .viewer { color: var(--ae-ink); } }\n');

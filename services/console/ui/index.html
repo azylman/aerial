@@ -13,14 +13,21 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/console/favicon-16x16.png">
     <link rel="apple-touch-icon" sizes="180x180" href="/console/apple-touch-icon.png">
     <script>
-        // Pre-paint: same priority as @aerial/ui useAerialTheme. The shared `theme` cookie (first
-        // dark|light entry) wins, then shared storage key, then legacy Console mirror, then the OS.
+        // Pre-paint: same priority as @aerial/ui useAerialTheme. Explicit auto mode defers to
+        // the OS, then shared `theme` cookie, shared storage key, legacy Console mirror, then OS.
         (function () {
             var theme = null;
             try {
-                var m = /(?:^|;\s*)theme=(dark|light)(?=;|\s|$)/.exec(document.cookie);
-                if (m) theme = m[1];
+                if (localStorage.getItem('aerial-theme-mode') === 'auto') {
+                    theme = window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches ? 'light' : 'dark';
+                }
             } catch (_) {}
+            if (!theme) {
+                try {
+                    var m = /(?:^|;\s*)theme=(dark|light)(?=;|\s|$)/.exec(document.cookie);
+                    if (m) theme = m[1];
+                } catch (_) {}
+            }
             if (!theme) {
                 try {
                     var keys = ['aerial-theme', 'aerial-console-theme'];
@@ -35,10 +42,9 @@
                     if (window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches) theme = 'light';
                 } catch (_) {}
             }
-            if (theme === 'light') {
-                document.documentElement.dataset.theme = 'light';
-                document.documentElement.style.colorScheme = 'light';
-            }
+            var resolved = theme === 'light' ? 'light' : 'dark';
+            document.documentElement.dataset.theme = resolved;
+            document.documentElement.style.colorScheme = resolved;
         })();
     </script>
 </head>

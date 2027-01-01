@@ -53,11 +53,11 @@ function readStoredModels(): Record<string, string> {
   }
 }
 
-const BRAIN_HERO_ICON = <Icon name="brain" size={30} strokeWidth={1.75} />;
+const BRAIN_HERO_ICON = <Icon name="brain" size={30} />;
 
 const CHECK_CIRCLE_ICON = (
   <span className="inline-flex shrink-0 text-ok">
-    <Icon name="check-circle" size={18} strokeWidth={1.75} />
+    <Icon name="check-circle" size={18} />
   </span>
 );
 
@@ -762,7 +762,7 @@ export default function EnginesStep() {
                                 aria-hidden="true"
                               >
                                 {openedAuthPage ? (
-                                  <Icon name="check" size={14} strokeWidth={2} />
+                                  <Icon name="check" size={14} />
                                 ) : (
                                   <Text as="span" size="xs" weight="bold" tone="accent" tabular>1</Text>
                                 )}
@@ -848,7 +848,7 @@ export default function EnginesStep() {
                               aria-hidden="true"
                             >
                               {copiedDeviceStep ? (
-                                <Icon name="check" size={14} strokeWidth={2} />
+                                <Icon name="check" size={14} />
                               ) : (
                                 <Text as="span" size="xs" weight="bold" tone="accent" tabular>1</Text>
                               )}

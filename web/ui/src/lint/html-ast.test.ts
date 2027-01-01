@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { lintHtml } from './html-ast';
 
+const CANONICAL_INIT_SCRIPT = `<script>(function(){var t=null;try{if(localStorage.getItem('aerial-theme-mode')==='auto'){t=window.matchMedia&&!window.matchMedia('(prefers-color-scheme: dark)').matches?'light':'dark';}}catch(_){}if(!t){try{var m=/(?:^|;\\s*)theme=(dark|light)(?=;|\\s|$)/.exec(document.cookie);if(m)t=m[1];}catch(_){}}if(!t){try{var s=localStorage.getItem('aerial-theme');if(s==='dark'||s==='light')t=s;}catch(_){}}if(!t){try{if(window.matchMedia&&!window.matchMedia('(prefers-color-scheme: dark)').matches)t='light';}catch(_){}}document.documentElement.dataset.theme=t==='light'?'light':'dark';})();</script>`;
+
 describe('lintHtml', () => {
   it('passes clean HTML without theme-color meta or inline style blocks, ignoring scripts and comments', () => {
     const validSvg = encodeURIComponent('<svg><rect fill="#181825" stroke="#cba6f7"/></svg>');
@@ -9,13 +11,15 @@ describe('lintHtml', () => {
     const html = [
       '<!doctype html>',
       '<html><head>',
+      '<meta name="color-scheme" content="dark light">',
       '<meta name="description" content="Aerial">',
       `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${validSvg}">`,
       `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,${b64Svg}">`,
       '<link rel="icon" href="./favicon.svg">',
       '<script>const x = "<link href=https://fonts.googleapis.com><style>body{color:red}</style>";</script>',
+      CANONICAL_INIT_SCRIPT,
       '<!-- <link href="https://fonts.gstatic.com/x"> <meta name="theme-color" content="#211c30"> -->',
-      '</head><body class="min-h-screen"><div id="root"></div></body></html>',
+      '</head><body class="min-h-screen"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>',
     ].join('\n');
     expect(lintHtml('app/index.html', html)).toEqual([]);
   });
@@ -23,6 +27,7 @@ describe('lintHtml', () => {
   it('flags formerly-allowed theme-color hexes and 1-line FOUC style blocks', () => {
     const html = [
       '<!doctype html><html><head>',
+      '<meta name="color-scheme" content="dark light">',
       '<meta name="theme-color" content="#181825">',
       '<meta name="theme-color" content="#eff1f5">',
       '<style>:root { color-scheme: dark; background: #181825; } :root[data-theme="light"] { color-scheme: light; background: #eff1f5; }</style>',
@@ -39,6 +44,7 @@ describe('lintHtml', () => {
     const staleSvg = encodeURIComponent('<svg><rect fill="#211c30"/></svg>');
     const html = [
       '<!doctype html><html><head>',
+      '<meta name="color-scheme" content="dark light">',
       '<link\n  href="https://fonts.googleapis.com/css2?family=Inter"\n>',
       '<link href="https://fonts.gstatic.com">',
       `<link rel="icon" href="data:image/svg+xml,${staleSvg}">`,
@@ -59,11 +65,25 @@ describe('lintHtml', () => {
     expect(rules.filter((r) => r === 'html-theme-color')).toHaveLength(3);
     expect(rules.filter((r) => r === 'html-style-tag')).toHaveLength(2);
     expect(rules.filter((r) => r === 'html-body-backdrop')).toHaveLength(1);
-    expect(hits.some((v) => v.line === 3 && v.rule === 'html-external-font')).toBe(true);
+    expect(hits.some((v) => v.line === 4 && v.rule === 'html-external-font')).toBe(true);
+  });
+
+  it('flags static data-theme on html, missing color-scheme, and missing/out-of-order theme init script', () => {
+    const staticTheme = '<!doctype html><html data-theme="dark"><head><meta name="color-scheme" content="dark light"></head><body></body></html>';
+    expect(lintHtml('app/index.html', staticTheme).map((v) => v.rule)).toEqual(['html-static-theme']);
+
+    const missingColorScheme = '<!doctype html><html><head></head><body></body></html>';
+    expect(lintHtml('app/index.html', missingColorScheme).map((v) => v.rule)).toEqual(['html-missing-color-scheme']);
+
+    const missingInit = '<!doctype html><html><head><meta name="color-scheme" content="dark light"></head><body><script type="module" src="/src/main.tsx"></script></body></html>';
+    expect(lintHtml('app/index.html', missingInit).map((v) => v.rule)).toEqual(['html-missing-theme-init']);
+
+    const wrongOrderInit = '<!doctype html><html><head><meta name="color-scheme" content="dark light"><script>document.cookie; localStorage.getItem("aerial-theme-mode") === "auto"; localStorage.getItem("aerial-theme"); matchMedia("(prefers-color-scheme: dark)");</script></head><body><script type="module" src="/src/main.tsx"></script></body></html>';
+    expect(lintHtml('app/index.html', wrongOrderInit).map((v) => v.rule)).toEqual(['html-missing-theme-init']);
   });
 
   it('handles unquoted/boolean attributes, stray < characters, and multiline tags cleanly', () => {
-    const html = '<!doctype html><html><head><meta disabled name\n =\n \'description\' content = ok></head><body class=""> < 3</body></html>';
+    const html = '<!doctype html><html><head><meta name="color-scheme" content="dark light"><meta disabled name\n =\n \'description\' content = ok></head><body class=""> < 3</body></html>';
     expect(lintHtml('app/index.html', html)).toEqual([]);
     expect(lintHtml('app/index.html', '<!-- unclosed')).toEqual([]);
     expect(lintHtml('app/index.html', '<script>var x = 1')).toEqual([]);

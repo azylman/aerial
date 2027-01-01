@@ -19,7 +19,7 @@ describe('Icon', () => {
     expect(svg?.getAttribute('viewBox')).toBe('0 0 24 24');
     expect(svg?.getAttribute('fill')).toBe('none');
     expect(svg?.getAttribute('stroke')).toBe('currentColor');
-    expect(svg?.getAttribute('stroke-width')).toBe('2');
+    expect(svg?.getAttribute('stroke-width')).toBe('1.75');
     expect(svg?.getAttribute('aria-hidden')).toBe('true');
     expect(svg?.getAttribute('role')).toBeNull();
     expect(svg?.getAttribute('aria-label')).toBeNull();
@@ -30,12 +30,11 @@ describe('Icon', () => {
   });
 
   it('renders an accessible img landmark when label is provided', () => {
-    render(<Icon name="warning" size={20} label="Warning status" strokeWidth={1.75} />);
+    render(<Icon name="warning" size={20} label="Warning status" />);
 
     const svg = screen.getByRole('img', { name: 'Warning status' });
     expect(svg.getAttribute('width')).toBe('20');
     expect(svg.getAttribute('height')).toBe('20');
-    expect(svg.getAttribute('stroke-width')).toBe('1.75');
     expect(svg.getAttribute('aria-hidden')).toBeNull();
   });
 

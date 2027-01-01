@@ -348,7 +348,7 @@ function CircleCheckIcon({
 }) {
   return (
     <span className={cn('inline-flex shrink-0', tone === 'warn' ? 'text-warn' : 'text-ok', className)}>
-      <Icon name="check-circle" size={16} strokeWidth={2} />
+      <Icon name="check-circle" size={16} />
     </span>
   );
 }
@@ -466,7 +466,7 @@ export function UseCaseGallery() {
                               >
                                 {opt.selected ? (
                                   <span className="inline-flex text-ok">
-                                    <Icon name="check" size={12} strokeWidth={2.5} />
+                                    <Icon name="check" size={12} />
                                   </span>
                                 ) : null}
                                 <span>{opt.label}</span>
@@ -594,7 +594,7 @@ export function UseCaseGallery() {
                               {step.prLabel ? (
                                 <Badge tone="neutral" className="ml-auto shrink-0">
                                   <span>{step.prLabel}</span>
-                                  <Icon name="arrow-up-right" size={11} strokeWidth={2.25} />
+                                  <Icon name="arrow-up-right" size={11} />
                                 </Badge>
                               ) : null}
                             </div>

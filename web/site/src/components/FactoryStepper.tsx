@@ -262,7 +262,7 @@ export function FactoryStepper() {
                               : 'border-border bg-surface-elevated text-ink-muted',
                         )}
                       >
-                        {isDone ? <Icon name="check" size={12} strokeWidth={2.25} /> : stage.id}
+                        {isDone ? <Icon name="check" size={12} /> : stage.id}
                       </span>
                       <Text as="span" size="xs" tone="muted" weight="medium">Stage {stage.id}</Text>
                       {isDone ? <span className="sr-only"> (completed)</span> : null}

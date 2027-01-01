@@ -453,7 +453,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                 const isHighlighted = hasSelection && edge.edgeIds.some((id) => neighborhood.edgeIds.has(id));
                 const isDimmed = hasSelection && !isHighlighted;
                 const edgeClass = cn(
-                  'entity-edge transition-opacity duration-150 ease-out motion-reduce:transition-none',
+                  'entity-edge transition-opacity ease-out motion-reduce:transition-none',
                   isHighlighted ? 'highlighted' : isDimmed ? 'dimmed opacity-20' : 'opacity-100',
                 );
                 const markerUrl = isHighlighted ? 'url(#entity-arrow-active)' : 'url(#entity-arrow)';
@@ -521,7 +521,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                     data-entity-node="true"
                     data-entity-id={entity.id}
                     className={cn(
-                      'entity-node group cursor-pointer outline-none transition-opacity duration-150 ease-out motion-reduce:transition-none',
+                      'entity-node group cursor-pointer outline-none transition-opacity ease-out motion-reduce:transition-none',
                       kindCls,
                       stateClass,
                       isDimmed ? 'opacity-30' : 'opacity-100',

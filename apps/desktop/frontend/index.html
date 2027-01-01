@@ -4,6 +4,37 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Aerial</title>
+    <meta name="color-scheme" content="dark light" />
+    <script>
+      (function () {
+        var theme = null;
+        try {
+          if (localStorage.getItem('aerial-theme-mode') === 'auto') {
+            theme = window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches ? 'light' : 'dark';
+          }
+        } catch (_) {}
+        if (!theme) {
+          try {
+            var m = /(?:^|;\s*)theme=(dark|light)(?=;|\s|$)/.exec(document.cookie);
+            if (m) theme = m[1];
+          } catch (_) {}
+        }
+        if (!theme) {
+          try {
+            var s = localStorage.getItem('aerial-theme');
+            if (s === 'dark' || s === 'light') theme = s;
+          } catch (_) {}
+        }
+        if (!theme) {
+          try {
+            if (window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches) theme = 'light';
+          } catch (_) {}
+        }
+        var resolved = theme === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = resolved;
+        document.documentElement.style.colorScheme = resolved;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

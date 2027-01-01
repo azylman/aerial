@@ -12,14 +12,14 @@ import type {
 const LogDrawer = lazy(() => import('../components/LogDrawer'));
 
 const SETTINGS_ICONS = {
-  launch: <Icon name="log-in" size={13} strokeWidth={1.75} />,
-  autostart: <Icon name="bolt" size={13} strokeWidth={1.75} />,
-  keepAwake: <Icon name="coffee" size={13} strokeWidth={1.75} />,
-  version: <Icon name="info" size={13} strokeWidth={1.75} />,
-  refresh: <Icon name="sync" size={13} strokeWidth={1.75} />,
-  logs: <Icon name="terminal" size={13} strokeWidth={1.75} />,
-  reset: <Icon name="rotate-ccw" size={13} strokeWidth={1.75} />,
-  repo: <Icon name="git-branch" size={13} strokeWidth={1.75} />,
+  launch: <Icon name="log-in" size={13} />,
+  autostart: <Icon name="bolt" size={13} />,
+  keepAwake: <Icon name="coffee" size={13} />,
+  version: <Icon name="info" size={13} />,
+  refresh: <Icon name="sync" size={13} />,
+  logs: <Icon name="terminal" size={13} />,
+  reset: <Icon name="rotate-ccw" size={13} />,
+  repo: <Icon name="git-branch" size={13} />,
 } as const;
 
 const ROW_CLASSES = 'flex min-w-0 items-center justify-between gap-3 px-3.5 py-2.5';

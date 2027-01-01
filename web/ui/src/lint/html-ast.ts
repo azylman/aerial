@@ -136,10 +136,39 @@ function decodeSvgDataUri(href: string): string {
   }
 }
 
+function hasCanonicalThemeInitScript(scriptBodies: readonly string[]): boolean {
+  const modeAutoRe = /aerial-theme-mode['"]?\s*\)?\s*===?\s*['"]auto['"]/;
+  const storeKeyRe = /(?:^|[^a-zA-Z0-9_-])aerial-theme(?![a-zA-Z0-9_-])/;
+  for (const body of scriptBodies) {
+    if (!modeAutoRe.test(body)) continue;
+    const autoIdx = body.indexOf('aerial-theme-mode');
+    const cookieIdx = body.indexOf('document.cookie');
+    const storeMatch = storeKeyRe.exec(body);
+    const storeIdx = storeMatch ? storeMatch.index : -1;
+    const osIdx = body.lastIndexOf('prefers-color-scheme');
+    if (
+      autoIdx !== -1 &&
+      cookieIdx !== -1 &&
+      storeIdx !== -1 &&
+      osIdx !== -1 &&
+      autoIdx < cookieIdx &&
+      cookieIdx < storeIdx &&
+      storeIdx < osIdx
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function lintHtml(file: string, content: string): LintViolation[] {
   const out: LintViolation[] = [];
   let i = 0;
   let line = 1;
+  let hasHead = false;
+  let hasColorSchemeMeta = false;
+  let hasModuleScript = false;
+  const inlineScripts: string[] = [];
 
   while (i < content.length) {
     const ch = content[i]!;
@@ -192,10 +221,36 @@ export function lintHtml(file: string, content: string): LintViolation[] {
     const tag: HtmlTag = { name: tagName, line: tagStartLine, attrs };
     i = j + 1;
 
+    if (tagName === 'head') {
+      hasHead = true;
+    }
+
+    if (tagName === 'html') {
+      const themeAttr = getAttr(tag, 'data-theme');
+      if (themeAttr) {
+        out.push({
+          file,
+          line: themeAttr.valueLine,
+          rule: 'html-static-theme',
+          message:
+            'static data-theme attribute on <html> is forbidden (let the pre-paint theme init script set data-theme dynamically)',
+        });
+      }
+    }
+
     if (tagName === 'script') {
+      const typeAttr = (getAttr(tag, 'type')?.value ?? '').trim().toLowerCase();
+      const srcAttr = getAttr(tag, 'src');
+      if (typeAttr === 'module') {
+        hasModuleScript = true;
+      }
       const closeRe = /<\/script\s*>/gi;
       closeRe.lastIndex = i;
       const closeMatch = closeRe.exec(content);
+      const bodyEnd = closeMatch ? closeMatch.index : content.length;
+      if (!srcAttr) {
+        inlineScripts.push(content.slice(i, bodyEnd));
+      }
       const stop = closeMatch ? closeMatch.index + closeMatch[0].length : content.length;
       line += countNewlines(content.slice(i, stop));
       i = stop;
@@ -252,7 +307,9 @@ export function lintHtml(file: string, content: string): LintViolation[] {
       }
     } else if (tagName === 'meta') {
       const metaName = (getAttr(tag, 'name')?.value ?? '').trim().toLowerCase();
-      if (metaName === 'theme-color') {
+      if (metaName === 'color-scheme') {
+        hasColorSchemeMeta = true;
+      } else if (metaName === 'theme-color') {
         const contentAttr = getAttr(tag, 'content');
         if (!contentAttr || contentAttr.value === undefined) {
           out.push({
@@ -286,6 +343,26 @@ export function lintHtml(file: string, content: string): LintViolation[] {
         }
       }
     }
+  }
+
+  if (hasHead && !hasColorSchemeMeta) {
+    out.push({
+      file,
+      line: 1,
+      rule: 'html-missing-color-scheme',
+      message:
+        'full HTML document is missing <meta name="color-scheme" content="dark light">',
+    });
+  }
+
+  if (hasHead && hasModuleScript && !hasCanonicalThemeInitScript(inlineScripts)) {
+    out.push({
+      file,
+      line: 1,
+      rule: 'html-missing-theme-init',
+      message:
+        'app index.html is missing canonical pre-paint theme init script (priority: aerial-theme-mode === "auto" -> theme cookie -> aerial-theme -> prefers-color-scheme)',
+    });
   }
 
   return out;

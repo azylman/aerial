@@ -565,7 +565,7 @@ func safeReturnURL(raw string) string {
 }
 
 const pageHTML = `<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -577,12 +577,19 @@ const pageHTML = `<!doctype html>
 (function () {
   var theme = null;
   try {
-    var m = /(?:^|;\s*)theme=(dark|light)(?=;|\s|$)/.exec(document.cookie);
-    if (m) theme = m[1];
+    if (localStorage.getItem('aerial-theme-mode') === 'auto') {
+      theme = window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches ? 'light' : 'dark';
+    }
   } catch (_) {}
   if (!theme) {
     try {
-      var keys = ['aerial-setup-theme', 'aerial-theme'];
+      var m = /(?:^|;\s*)theme=(dark|light)(?=;|\s|$)/.exec(document.cookie);
+      if (m) theme = m[1];
+    } catch (_) {}
+  }
+  if (!theme) {
+    try {
+      var keys = ['aerial-theme', 'aerial-setup-theme'];
       for (var i = 0; i < keys.length && !theme; i++) {
         var s = localStorage.getItem(keys[i]);
         if (s === 'dark' || s === 'light') theme = s;

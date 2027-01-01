@@ -21,7 +21,7 @@ type PickBannerState =
 
 type LiveState = 'connecting' | 'connected' | 'reconnecting';
 
-const BACK_ICON = <Icon name="arrow-left" size={15} strokeWidth={1.75} />;
+const BACK_ICON = <Icon name="arrow-left" size={15} />;
 
 function describeLoadError(err: unknown): { code: number; message: string } {
   if (err instanceof ApiError) {

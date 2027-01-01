@@ -143,7 +143,7 @@ export const ICON_NAMES: readonly IconName[] = Object.freeze(
 /** Solid glyphs (status dots) fill instead of stroking. */
 const FILLED: ReadonlySet<IconName> = new Set<IconName>(['dot']);
 
-export interface IconProps extends Omit<ComponentPropsWithRef<'svg'>, 'name' | 'children'> {
+export interface IconProps extends Omit<ComponentPropsWithRef<'svg'>, 'name' | 'children' | 'strokeWidth'> {
   name: IconName;
   /** Rendered width/height in CSS pixels; defaults to 16px chrome size. */
   size?: number;
@@ -156,7 +156,6 @@ export function Icon({
   size = 16,
   label,
   className,
-  strokeWidth = 2,
   ...props
 }: IconProps) {
   const filled = FILLED.has(name);
@@ -171,7 +170,7 @@ export function Icon({
       viewBox="0 0 24 24"
       fill={filled ? 'currentColor' : 'none'}
       stroke={filled ? 'none' : 'currentColor'}
-      strokeWidth={strokeWidth}
+      strokeWidth={1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
       role={isLabeled ? 'img' : undefined}

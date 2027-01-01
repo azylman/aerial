@@ -53,7 +53,7 @@ export const CLOUD_SHELL_URL =
 
 export const COPY_ICON = <Icon name="copy" size={14} />;
 
-export const CHECK_ICON = <Icon name="check" size={14} strokeWidth={2.5} />;
+export const CHECK_ICON = <Icon name="check" size={14} />;
 
 export const ALERT_ICON = <Icon name="alert" size={14} />;
 

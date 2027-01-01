@@ -18,6 +18,7 @@ go_library(
 go_test(
     name = "server_test",
     srcs = ["server_test.go"],
+    data = ["//services/preview/ui:index.html"],
     embed = [":server"],
     deps = [
         "//services/preview/internal/config",

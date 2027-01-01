@@ -70,9 +70,9 @@ function buildSliderTicks(
   return ticks;
 }
 
-const PERFORMANCE_ICON = <Icon name="gauge" size={13} strokeWidth={1.75} />;
+const PERFORMANCE_ICON = <Icon name="gauge" size={13} />;
 
-const CONCURRENCY_ICON = <Icon name="menu" size={13} strokeWidth={1.75} />;
+const CONCURRENCY_ICON = <Icon name="menu" size={13} />;
 
 type ConcurrencyViewState =
   | { readonly kind: 'loading' }
