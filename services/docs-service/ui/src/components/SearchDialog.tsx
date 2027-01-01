@@ -1,4 +1,4 @@
-import { Card, Dialog, SearchInput, Spinner, Text } from '@aerial/ui';
+import { Badge, Card, Dialog, SearchInput, Spinner, Text } from '@aerial/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildSearchSnippet, extractSearchText } from '../markdown';
 import { fetchMarkdownFile, formatDocTitle, toDocHash, type SidebarDocLink } from '../sidebar';
@@ -234,9 +234,9 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                             {hit.doc.title}
                           </Text>
                           {hit.doc.section ? (
-                            <span className="shrink-0 rounded border border-border bg-surface-elevated px-1.5 py-0.5 text-xs font-medium text-ink-muted">
+                            <Badge tone="neutral" className="shrink-0">
                               {hit.doc.section}
-                            </span>
+                            </Badge>
                           ) : null}
                         </div>
                         {hit.snippet ? (

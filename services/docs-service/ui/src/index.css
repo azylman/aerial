@@ -6,19 +6,13 @@
 @source not "../../../../web/ui/src/**/*.test.{ts,tsx}";
 @source not "../../../../web/ui/src/**/*.stories.{ts,tsx}";
 
-#root {
-  isolation: isolate;
-}
-
 @layer base {
-  html,
-  body {
-    min-height: 100%;
-    color: var(--ae-ink);
-    font-family: var(--font-sans);
-  }
-
   body {
     background-color: var(--ae-canvas);
+    color: var(--ae-ink);
   }
+}
+
+#root {
+  isolation: isolate;
 }

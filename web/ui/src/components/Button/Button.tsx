@@ -10,6 +10,7 @@ import {
   CONTROL_SPRING_TRANSITION_CLASSES,
   CONTROL_TOUCH_TARGET_CENTERED_CLASSES,
 } from '../../lib/styles/buttonStyles';
+import { Spinner } from '../Spinner/Spinner';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md';
@@ -55,36 +56,6 @@ const ICON_ONLY_SIZE_CLASSES: Record<ButtonSize, string> = {
   md: 'size-9 p-0',
 };
 
-const SPINNER_SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'size-3.5',
-  md: 'size-4',
-};
-
-function LoadingSpinner({ size }: { size: ButtonSize }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={cn('shrink-0 animate-spin motion-reduce:animate-none', SPINNER_SIZE_CLASSES[size])}
-      viewBox="0 0 24 24"
-      fill="none"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="3"
-      />
-      <path
-        className="opacity-90"
-        fill="currentColor"
-        d="M12 2a10 10 0 0 1 10 10h-3a7 7 0 0 0-7-7V2Z"
-      />
-    </svg>
-  );
-}
-
 export function Button({
   variant = 'primary',
   size = 'md',
@@ -129,7 +100,7 @@ export function Button({
       className={mergeClassName(composedClasses, className)}
       {...props}
     >
-      {loading ? <LoadingSpinner size={size} /> : null}
+      {loading ? <Spinner size="sm" /> : null}
       {children}
     </BaseButton>
   );

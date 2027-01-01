@@ -12,7 +12,6 @@ import {
   Table,
   Text,
   ThemeToggle,
-  cn,
   type ResolvedAerialTheme,
 } from '@aerial/ui';
 import {
@@ -66,7 +65,7 @@ function CodeBlock({
       className="my-5"
     >
       <span
-        className={cn('[tab-size:2]', lang ? `hljs language-${lang}` : 'hljs')}
+        className={lang ? `hljs language-${lang}` : 'hljs'}
         dangerouslySetInnerHTML={{ __html: highlightedHtml }}
       />
     </UiCodeBlock>
@@ -425,7 +424,7 @@ export function DocView({
           {h2Headings.length > 0 ? (
             <nav
               aria-label="On this page"
-              className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
             >
               {h2Headings.map((heading) => {
                 const isActive = heading.id === activeSectionId;
