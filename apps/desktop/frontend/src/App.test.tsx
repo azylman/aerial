@@ -465,13 +465,16 @@ describe('Aerial Desktop Popover View', () => {
     await waitFor(() => {
       expect(consoleTile.disabled).toBe(true);
     });
-    for (const tile of [consoleTile, discordTile, connectionsTile]) {
+    for (const tile of [consoleTile, discordTile]) {
       expect(tile.disabled).toBe(true);
-      expect(tile.className).toContain('disabled:cursor-not-allowed');
-      expect(tile.className).toContain('disabled:opacity-50');
-      expect(tile.className).toContain('enabled:hover:border-accent-border');
-      expect(tile.className.split(/\s+/)).not.toContain('hover:border-accent-border');
+      expect(tile.className).toContain('data-[disabled]:pointer-events-none');
+      expect(tile.className).toContain('data-[disabled]:opacity-50');
     }
+    expect(connectionsTile.disabled).toBe(true);
+    expect(connectionsTile.className).toContain('disabled:cursor-not-allowed');
+    expect(connectionsTile.className).toContain('disabled:opacity-50');
+    expect(connectionsTile.className).toContain('enabled:hover:border-accent-border');
+    expect(connectionsTile.className.split(/\s+/)).not.toContain('hover:border-accent-border');
 
     act(() => {
       resolveRestart?.();
