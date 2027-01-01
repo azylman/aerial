@@ -48,6 +48,7 @@ export interface LintConfig {
   readonly goExemptions: readonly GoExemption[];
   readonly strictPrimitives: boolean;
   readonly allowedCssSelectors: readonly string[];
+  readonly allowedCssVars: readonly string[];
 }
 
 export interface CliArgs {
@@ -67,6 +68,7 @@ const DEFAULT_CONFIG: LintConfig = {
   goExemptions: [],
   strictPrimitives: false,
   allowedCssSelectors: [],
+  allowedCssVars: [],
 };
 
 const USAGE = `Usage: aerial-ui-lint [--root <dir>] [--config <path>] [--dist <path>...] [--include <dir>...] [--strict-primitives] [--skip-go]
@@ -140,6 +142,9 @@ export function loadLintConfig(root: string, explicitConfig?: string): LintConfi
     goExemptions: parsed.goExemptions ?? [],
     strictPrimitives: parsed.strictPrimitives === true,
     allowedCssSelectors: (parsed.allowedCssSelectors ?? [])
+      .map((s) => s.trim())
+      .filter(Boolean),
+    allowedCssVars: (parsed.allowedCssVars ?? [])
       .map((s) => s.trim())
       .filter(Boolean),
   };
@@ -314,6 +319,7 @@ export async function runLint(
   const discovered = discoverRepo(absRoot, config);
   const strictPrimitives = args.strictPrimitives || config.strictPrimitives;
   const allowedCssSelectors = new Set(config.allowedCssSelectors);
+  const allowedCssVars = new Set(config.allowedCssVars);
   const isAerialUiRepo = isAerialUiPackageRepo(absRoot);
   const builtInIconNames = getBuiltInIconNames();
   const includePrefixes = resolveIncludePrefixes(absRoot, args.includePaths);
@@ -382,6 +388,7 @@ export async function runLint(
         ...lintSourceCss(entry, text, {
           strictPrimitives,
           allowedCssSelectors,
+          allowedCssVars,
         }),
       );
     }
@@ -399,6 +406,7 @@ export async function runLint(
       ...lintSourceCss(cssRel, text, {
         strictPrimitives,
         allowedCssSelectors,
+        allowedCssVars,
         requireTailwindImport: false,
         isLibraryCss,
       }),

@@ -56,6 +56,7 @@ interface BlockContext {
 export interface SourceCssLintOptions {
   readonly strictPrimitives?: boolean;
   readonly allowedCssSelectors?: ReadonlySet<string> | readonly string[];
+  readonly allowedCssVars?: ReadonlySet<string> | readonly string[];
   readonly requireTailwindImport?: boolean;
   readonly isLibraryCss?: boolean;
   readonly exportedCssVars?: ReadonlySet<string>;
@@ -979,6 +980,7 @@ function checkUndefinedCssVars(
   baseLine: number,
   locallyDefinedVars: ReadonlySet<string>,
   exportedCssVars: ReadonlySet<string>,
+  allowedCssVars: ReadonlySet<string>,
   out: LintViolation[],
 ): void {
   CSS_VAR_REF_RE.lastIndex = 0;
@@ -986,7 +988,13 @@ function checkUndefinedCssVars(
   while ((match = CSS_VAR_REF_RE.exec(text)) !== null) {
     const token = match[1]!;
     if (token.startsWith('--tw-')) continue;
-    if (locallyDefinedVars.has(token) || exportedCssVars.has(token)) continue;
+    if (
+      locallyDefinedVars.has(token) ||
+      exportedCssVars.has(token) ||
+      allowedCssVars.has(token)
+    ) {
+      continue;
+    }
     out.push({
       file,
       line: baseLine + countNewlines(text.slice(0, match.index)),
@@ -1003,6 +1011,7 @@ function checkApply(
   inHtmlOrBodySubject: boolean,
   locallyDefinedVars: ReadonlySet<string>,
   exportedCssVars: ReadonlySet<string>,
+  allowedCssVars: ReadonlySet<string>,
   out: LintViolation[],
 ): void {
   const applyMatch = /^\s*@apply\s+/i.exec(text);
@@ -1014,7 +1023,15 @@ function checkApply(
   checkLegacyAliases(file, body, bodyLine, out);
   checkPrivateAeVars(file, body, bodyLine, out, true);
   checkRawPaletteVars(file, body, bodyLine, out);
-  checkUndefinedCssVars(file, body, bodyLine, locallyDefinedVars, exportedCssVars, out);
+  checkUndefinedCssVars(
+    file,
+    body,
+    bodyLine,
+    locallyDefinedVars,
+    exportedCssVars,
+    allowedCssVars,
+    out,
+  );
   checkColorLiterals(file, colorBody, bodyLine, 'css-color-literal', '@apply', false, false, out);
   checkImportant(file, body, bodyLine, 'css-important', out);
 
@@ -1061,6 +1078,9 @@ export function lintSourceCss(
   const requireTailwindImport = options.requireTailwindImport !== false;
   const allowedCssSelectors = new Set(
     Array.from(options.allowedCssSelectors ?? [], (s) => s.trim()).filter(Boolean),
+  );
+  const allowedCssVars = new Set(
+    Array.from(options.allowedCssVars ?? [], (s) => s.trim()).filter(Boolean),
   );
   const exportedCssVars = options.exportedCssVars ?? getExportedCssVars();
   const locallyDefinedVars = new Set(extractCssVarDefinitions(scanCommentsAndStrings(content).clean));
@@ -1231,6 +1251,7 @@ export function lintSourceCss(
           Boolean(top?.isHtmlOrBodySubject),
           locallyDefinedVars,
           exportedCssVars,
+          allowedCssVars,
           out,
         );
         return;
@@ -1260,7 +1281,15 @@ export function lintSourceCss(
       checkLegacyAliases(file, stmt, line, out);
       checkPrivateAeVars(file, stmt, line, out);
       checkRawPaletteVars(file, stmt, line, out);
-      checkUndefinedCssVars(file, stmt, line, locallyDefinedVars, exportedCssVars, out);
+      checkUndefinedCssVars(
+        file,
+        stmt,
+        line,
+        locallyDefinedVars,
+        exportedCssVars,
+        allowedCssVars,
+        out,
+      );
       checkLegacyClasses(file, stmt, line, out);
       checkImportant(file, stmt, line, 'css-important', out);
 
