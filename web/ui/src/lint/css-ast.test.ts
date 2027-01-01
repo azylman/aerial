@@ -682,10 +682,12 @@ describe('lintSourceCss', () => {
       '    animation-duration: 250ms, 0.15s, var(--default-transition-duration);',
       '    animation: fade 150ms ease-out 50ms both;',
       '    animation: none;',
+      '    transition: color 150ms ease-out 50ms, opacity 250ms var(--ease-out);',
+      '    transition: none;',
       '  }',
       '}',
       '@media (prefers-reduced-motion: reduce) {',
-      '  .ok { transition-duration: 0ms; animation-duration: 0s; }',
+      '  .ok { transition-duration: 0ms; animation-duration: 0s; transition: color 0ms; }',
       '}',
     ].join('\n');
     expect(
@@ -697,6 +699,7 @@ describe('lintSourceCss', () => {
       '@layer base {',
       '  body { transition-duration: 200ms; }',
       '  a { transition-duration: 150ms; }',
+      '  span { transition: color 400ms ease-out; }',
       '}',
       '@utility step-enter {',
       '  animation: step-enter 220ms var(--ease-out) both;',
@@ -709,7 +712,7 @@ describe('lintSourceCss', () => {
     const hits = lintSourceCss('app/src/index.css', bad).filter(
       (v) => v.rule === 'css-disallowed-duration',
     );
-    expect(hits.map((v) => v.line)).toEqual([3, 4, 7, 10, 10, 11]);
+    expect(hits.map((v) => v.line)).toEqual([3, 4, 5, 8, 11, 11, 12]);
   });
 
   it('enforces css-disallowed-font-size allowing 1 root html/:root scale, relative em on inline code, and .glance-shim', () => {

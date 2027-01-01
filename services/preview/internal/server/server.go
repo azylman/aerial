@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +43,26 @@ const (
 	storybookCSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'"
 	uiCSP        = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
 )
+
+var (
+	inlineScriptRE  = regexp.MustCompile(`(?is)<script([^>]*)>(.*?)</script\s*>`)
+	scriptSrcAttrRE = regexp.MustCompile(`(?i)\bsrc\s*=`)
+)
+
+func uiCSPForIndex(html []byte) string {
+	var hashes []string
+	for _, m := range inlineScriptRE.FindAllSubmatch(html, -1) {
+		if scriptSrcAttrRE.Match(m[1]) || len(m[2]) == 0 {
+			continue
+		}
+		sum := sha256.Sum256(m[2])
+		hashes = append(hashes, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
+	}
+	if len(hashes) == 0 {
+		return uiCSP
+	}
+	return strings.Replace(uiCSP, "script-src 'self'", "script-src 'self' "+strings.Join(hashes, " "), 1)
+}
 
 // PreviewStore persists and serves preview bundles and pick events.
 type PreviewStore interface {
@@ -252,7 +274,7 @@ func (s *Server) serveUIIndex(w http.ResponseWriter, r *http.Request, indexPath 
 	if theme := readThemeCookie(r); theme != "" {
 		data = bytes.Replace(data, []byte(`<html lang="en">`), []byte(`<html lang="en" data-theme="`+theme+`">`), 1)
 	}
-	setHostSecurityHeaders(w, uiCSP)
+	setHostSecurityHeaders(w, uiCSPForIndex(data))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	httpkit.WriteResponse(w, r, "preview", data)

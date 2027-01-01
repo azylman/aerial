@@ -289,7 +289,7 @@ function checkDisallowedDuration(
     }
     return;
   }
-  if (prop === 'animation') {
+  if (prop === 'animation' || prop === 'transition') {
     const items = splitTopLevel(cleaned, (ch) => ch === ',');
     let offset = 0;
     for (const item of items) {
@@ -318,7 +318,7 @@ function checkDisallowedDuration(
               file,
               line: baseLine + countNewlines(cleaned.slice(0, startOffset)),
               rule: 'css-disallowed-duration',
-              message: `disallowed animation duration "${tok}" is forbidden in app CSS (use 150ms, 250ms, or var(--default-transition-duration))`,
+              message: `disallowed ${prop} duration "${tok}" is forbidden in app CSS (use 150ms, 250ms, or var(--default-transition-duration))`,
             });
           }
         }

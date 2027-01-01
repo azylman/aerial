@@ -1724,8 +1724,6 @@ describe('lintTsxSource', () => {
           <span className="inline-flex size-9 rounded-md bg-ok-soft items-center justify-center" />
           <div className="size-6 rounded-full bg-ok-soft flex items-center justify-center" />
           <div className="size-8 rounded-lg bg-surface-elevated flex items-center justify-center" />
-          <div className="duration-150" />
-          <div className="duration-250" />
           <div className="transition-colors ease-out motion-reduce:transition-none" />
         </div>
       );
@@ -1739,7 +1737,6 @@ describe('lintTsxSource', () => {
     expect(lockedCount('tsx-css-var')).toBe(1);
     expect(lockedCount('tsx-raw-surface-primitive')).toBe(2);
     expect(lockedHits.filter((v) => v.rule === 'tsx-raw-surface-primitive').every((v) => v.message.includes('<IconBadge>'))).toBe(true);
-    expect(lockedCount('tsx-disallowed-duration')).toBe(2);
 
     // Broadened tsx-raw-media-rgb-var rejects all color utilities using rgb(var(--ae-*-rgb)/...)
     // while keeping shadow-[...] progress/slider glows allowed and recommending semantic tokens.

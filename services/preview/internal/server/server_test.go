@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -1210,4 +1212,42 @@ func TestServer_UISPAServingAndThemePrecedence(t *testing.T) {
 	if os.Geteuid() != 0 {
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
 	}
+}
+
+func TestServer_RealUIIndexCSPAllowsInlineThemeScript(t *testing.T) {
+	t.Parallel()
+
+	realIndexPath := filepath.Join("..", "..", "ui", "index.html")
+	rawIndex, err := os.ReadFile(realIndexPath)
+	require.NoError(t, err)
+
+	uiDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(uiDir, "index.html"), rawIndex, 0o644))
+
+	st := newFakeStore(t)
+	cfg := testConfig()
+	cfg.UIDir = uiDir
+	srv, err := NewServer(st, cfg, nil, nil)
+	require.NoError(t, err)
+
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	csp := rec.Header().Get("Content-Security-Policy")
+	assert.NotContains(t, csp, "script-src 'self' 'unsafe-inline'")
+	assert.NotContains(t, csp, "'unsafe-eval'")
+
+	matches := inlineScriptRE.FindAllSubmatch(rec.Body.Bytes(), -1)
+	var foundInline int
+	for _, m := range matches {
+		if scriptSrcAttrRE.Match(m[1]) || len(m[2]) == 0 {
+			continue
+		}
+		foundInline++
+		sum := sha256.Sum256(m[2])
+		wantHash := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+		assert.Contains(t, csp, "script-src 'self' "+wantHash)
+	}
+	assert.Equal(t, 1, foundInline, "expected exactly one inline pre-paint theme script in services/preview/ui/index.html")
 }

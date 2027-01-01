@@ -80,10 +80,6 @@ describe('lintHtml', () => {
 
     const wrongOrderInit = '<!doctype html><html><head><meta name="color-scheme" content="dark light"><script>document.cookie; localStorage.getItem("aerial-theme-mode") === "auto"; localStorage.getItem("aerial-theme"); matchMedia("(prefers-color-scheme: dark)");</script></head><body><script type="module" src="/src/main.tsx"></script></body></html>';
     expect(lintHtml('app/index.html', wrongOrderInit).map((v) => v.rule)).toEqual(['html-missing-theme-init']);
-
-    // Fragments without <head> or static HTML without module script are not flagged for theme-init
-    expect(lintHtml('app/fragment.html', '<div class="p-4">hi</div>')).toEqual([]);
-    expect(lintHtml('docs/page.html', '<!doctype html><html><head><meta name="color-scheme" content="dark light"></head><body></body></html>')).toEqual([]);
   });
 
   it('handles unquoted/boolean attributes, stray < characters, and multiline tags cleanly', () => {

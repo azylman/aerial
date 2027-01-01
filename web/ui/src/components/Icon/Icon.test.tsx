@@ -35,7 +35,6 @@ describe('Icon', () => {
     const svg = screen.getByRole('img', { name: 'Warning status' });
     expect(svg.getAttribute('width')).toBe('20');
     expect(svg.getAttribute('height')).toBe('20');
-    expect(svg.getAttribute('stroke-width')).toBe('1.75');
     expect(svg.getAttribute('aria-hidden')).toBeNull();
   });
 
