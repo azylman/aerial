@@ -77,21 +77,18 @@ afterEach(() => {
 
 describe('ServiceCard states', () => {
   it.each([
-    { name: 'aerial-eri', wantDot: 'ok', wantBadge: undefined, wantText: undefined, wantUptime: '1h 0m' },
-    { name: 'aerial-vision', wantDot: 'warn', wantBadge: 'badge degraded', wantText: 'DEGRADED', wantUptime: '12h 11m' },
-    { name: 'aerial-kernel-mcp', wantDot: 'danger', wantBadge: 'badge down', wantText: 'DOWN', wantUptime: '0s' },
-    { name: 'aerial-console', wantDot: 'ok', wantBadge: undefined, wantText: undefined, wantUptime: '2m 5s' },
-  ])('$name renders badge $wantText', ({ name, wantDot, wantBadge, wantText, wantUptime }) => {
+    { name: 'aerial-eri', wantDot: 'ok', wantStatus: undefined, wantText: undefined, wantUptime: '1h 0m' },
+    { name: 'aerial-vision', wantDot: 'warn', wantStatus: 'degraded', wantText: 'DEGRADED', wantUptime: '12h 11m' },
+    { name: 'aerial-kernel-mcp', wantDot: 'danger', wantStatus: 'down', wantText: 'DOWN', wantUptime: '0s' },
+    { name: 'aerial-console', wantDot: 'ok', wantStatus: undefined, wantText: undefined, wantUptime: '2m 5s' },
+  ])('$name renders badge $wantText', ({ name, wantDot, wantStatus, wantText, wantUptime }) => {
     render(<ServicesGrid />);
     seed(cluster());
     const card = screen.getByRole('button', { name: `${name} diagnostics` });
     expect(card.querySelector('.title')?.textContent).toBe(name);
     expect(card.querySelector('[aria-hidden="true"][data-tone]')?.getAttribute('data-tone')).toBe(wantDot);
-    const badge = card.querySelector('.badge');
-    const badgeMarker = badge
-      ? [...badge.classList].filter((cls) => cls === 'badge' || cls === 'degraded' || cls === 'down').join(' ')
-      : undefined;
-    expect([badgeMarker, badge?.textContent]).toEqual([wantBadge, wantText]);
+    const badge = card.querySelector('[data-status]');
+    expect([badge?.getAttribute('data-status') ?? undefined, badge?.textContent]).toEqual([wantStatus, wantText]);
     expect(within(card).getByText(wantUptime)).toBeTruthy();
   });
 });
@@ -213,7 +210,7 @@ describe('ServiceDiagnostics', () => {
     expect([...container.querySelectorAll('.diag-item .val')].map((e) => e.textContent)).toEqual(want);
     const healthVal = container.querySelectorAll('.diag-item .val')[1];
     expect(wantHealthClass.split(' ').every((cls) => healthVal?.classList.contains(cls))).toBe(true);
-    expect([...container.querySelectorAll('.console-box > div')].map((e) => e.textContent)).toEqual([
+    expect([...container.querySelectorAll('.console-box code > span')].map((e) => e.textContent)).toEqual([
       '[TELEMETRY LOG STREAM]',
       wantLog,
       '> Healthcheck ping: 200 OK (latency < 2ms)',
@@ -329,7 +326,7 @@ describe('Deployments', () => {
     );
     const badge = document.querySelector('.step-status-badge');
     expect(badge?.getAttribute('data-tone')).toBe('danger');
-    expect(chips.map((el) => el.querySelector('span')?.className.match(/\btext-(ok|warn|ink-muted|danger)\b/)?.[0])).toEqual([
+    expect(chips.map((el) => el.querySelector('[data-slot="text"]')?.className.match(/\btext-(ok|warn|ink-muted|danger)\b/)?.[0])).toEqual([
       'text-ok',
       'text-warn',
       'text-ink-muted',
@@ -368,8 +365,8 @@ describe('Deployments', () => {
     seed(cluster({ services: [svc('aerial-mystery', 'starting', 10)] }));
     const card = screen.getByRole('button', { name: 'aerial-mystery diagnostics' });
     expect(card.querySelector('[aria-hidden="true"][data-tone]')?.getAttribute('data-tone')).toBe('neutral');
-    expect(card.querySelector('.badge')?.getAttribute('data-tone')).toBe('neutral');
-    expect(card.querySelector('.badge')?.textContent).toBe('STARTING');
+    expect(card.querySelector('[data-status]')?.getAttribute('data-tone')).toBe('neutral');
+    expect(card.querySelector('[data-status]')?.textContent).toBe('STARTING');
   });
 });
 

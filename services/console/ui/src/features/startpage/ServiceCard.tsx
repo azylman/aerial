@@ -1,4 +1,4 @@
-import { Banner, Card, cn, IconBadge, Link, Skeleton, Spinner, StatusDot, Text } from '@aerial/ui';
+import { Banner, Card, cn, IconBadge, Link, Separator, Skeleton, Spinner, StatusDot, Text, type TextTone } from '@aerial/ui';
 import { memo } from 'react';
 import {
   isExternalHref,
@@ -45,7 +45,7 @@ function HealthDot({
         ring
         aria-label={label}
         title={label}
-        className="relative z-10"
+        className="relative z-[var(--ae-z-sticky)]"
       />
     );
   }
@@ -60,34 +60,34 @@ function HealthDot({
       ring
       aria-label={unavailableLabel}
       title={unavailableLabel}
-      className="relative z-10"
+      className="relative z-[var(--ae-z-sticky)]"
     />
   );
 }
 
-function rowValueClass(tone?: string): string {
+function rowValueTone(tone?: string): TextTone {
   switch (tone?.toLowerCase()) {
     case 'ok':
     case 'positive':
     case 'healthy':
-      return 'text-ok';
+      return 'ok';
     case 'warn':
     case 'warning':
     case 'degraded':
-      return 'text-warn';
+      return 'warn';
     case 'crit':
     case 'critical':
     case 'danger':
     case 'error':
     case 'down':
     case 'negative':
-      return 'text-danger';
+      return 'danger';
     case 'info':
-      return 'text-info';
+      return 'info';
     case 'accent':
-      return 'text-accent';
+      return 'accent';
     default:
-      return 'text-ink';
+      return 'default';
   }
 }
 
@@ -105,8 +105,10 @@ function NativeWidgetBody({
   }
   if (widget === null) {
     return (
-      <div className="flex min-w-0 items-center px-3 py-2.5 text-xs font-semibold text-ink-muted">
-        No widget data
+      <div className="flex min-w-0 items-center px-3 py-2.5">
+        <Text as="span" size="xs" weight="semibold" tone="muted">
+          No widget data
+        </Text>
       </div>
     );
   }
@@ -120,23 +122,31 @@ function NativeWidgetBody({
   const rows = widget.rows ?? [];
   if (rows.length === 0) {
     return (
-      <div className="flex min-w-0 items-center px-3 py-2.5 text-xs font-semibold text-ink-muted">
-        No metrics reported
+      <div className="flex min-w-0 items-center px-3 py-2.5">
+        <Text as="span" size="xs" weight="semibold" tone="muted">
+          No metrics reported
+        </Text>
       </div>
     );
   }
   return (
     <dl
       className={cn(
-        'grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs',
+        'grid grid-cols-2 gap-x-3 gap-y-1.5',
         featured && 'sm:grid-cols-3',
       )}
     >
       {rows.map((row, idx) => (
         <Card key={`${row.label}-${idx}`} variant="recessed" className="gap-0.5">
-          <dt className="truncate text-xs font-medium text-ink-muted">{row.label}</dt>
-          <dd className={`truncate font-mono font-semibold tabular-nums ${rowValueClass(row.tone)}`}>
-            {row.value === '' ? '—' : row.value}
+          <dt className="min-w-0">
+            <Text as="span" size="xs" weight="medium" tone="muted" truncate className="block">
+              {row.label}
+            </Text>
+          </dt>
+          <dd className="min-w-0">
+            <Text as="span" size="xs" weight="semibold" mono tabular truncate tone={rowValueTone(row.tone)} className="block">
+              {row.value === '' ? '—' : row.value}
+            </Text>
           </dd>
         </Card>
       ))}
@@ -179,7 +189,7 @@ export const ServiceCard = memo(function ServiceCard({
         interactive
         data-card-id={card.id}
         data-layout="tile"
-        className="group h-full flex-row items-center justify-between gap-2.5"
+        className="h-full flex-row items-center justify-between gap-2.5"
       >
         <Link
           variant="stretched"
@@ -191,9 +201,9 @@ export const ServiceCard = memo(function ServiceCard({
             <StartpageIcon name={card.icon} size={15} />
           </IconBadge>
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm font-semibold leading-5 text-ink transition-colors ease-out group-hover:text-accent motion-reduce:transition-none">
+            <Text as="span" size="sm" weight="semibold" truncate>
               {card.name}
-            </span>
+            </Text>
             {card.description !== undefined ? (
               <Text as="span" size="xs" tone="muted" truncate>{card.description}</Text>
             ) : null}
@@ -218,9 +228,9 @@ export const ServiceCard = memo(function ServiceCard({
         <IconBadge tone={iconTone} size="md">
           <StartpageIcon name={card.icon} size={16} />
         </IconBadge>
-        <span className="min-w-0 truncate text-sm font-semibold text-ink transition-colors ease-out group-hover:text-accent motion-reduce:transition-none">
+        <Text as="span" size="sm" weight="semibold" truncate className="min-w-0">
           {card.name}
-        </span>
+        </Text>
       </Link>
       {card.has_health ? <HealthDot name={card.name} health={health} loading={widgetsLoading} /> : null}
     </>
@@ -231,29 +241,27 @@ export const ServiceCard = memo(function ServiceCard({
       interactive
       data-card-id={card.id}
       data-layout="widget"
-      className="group h-full"
+      className="h-full"
     >
-      <div
-        className={cn(
-          'flex min-w-0 items-center justify-between gap-2 font-semibold text-ink',
-          hasBody && 'border-b border-border pb-3',
-        )}
-      >
+      <div className="flex min-w-0 items-center justify-between gap-2">
         {headerContent}
       </div>
       {hasBody ? (
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-          {card.description !== undefined ? (
-            <Text size="xs" tone="muted" className="m-0">{card.description}</Text>
-          ) : null}
-          {hasWidget ? (
-            card.widget_type === 'glance_custom_api' ? (
-              <GlanceShimWidget widget={widget} loading={widgetsLoading} />
-            ) : (
-              <NativeWidgetBody widget={widget} loading={widgetsLoading} featured={featured} />
-            )
-          ) : null}
-        </div>
+        <>
+          <Separator />
+          <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+            {card.description !== undefined ? (
+              <Text size="xs" tone="muted">{card.description}</Text>
+            ) : null}
+            {hasWidget ? (
+              card.widget_type === 'glance_custom_api' ? (
+                <GlanceShimWidget widget={widget} loading={widgetsLoading} />
+              ) : (
+                <NativeWidgetBody widget={widget} loading={widgetsLoading} featured={featured} />
+              )
+            ) : null}
+          </div>
+        </>
       ) : null}
     </Card>
   );
