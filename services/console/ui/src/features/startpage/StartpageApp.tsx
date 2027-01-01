@@ -96,34 +96,31 @@ export function StartpageApp() {
   }, []);
 
   return (
-    <div className="startpage-shell relative z-10 flex min-h-screen w-full flex-col gap-4 pt-3 pb-6 max-md:gap-3 max-md:pt-2 max-md:pb-5">
-      <AppHeader
-        sticky
-        maxWidth="default"
-        className="startpage-header"
-      >
+    <div className="relative z-[var(--ae-z-sticky)] flex min-h-screen w-full flex-col gap-4 pt-3 pb-6 max-md:gap-3 max-md:pt-2 max-md:pb-5">
+      <AppHeader sticky maxWidth="default">
         <div className="flex w-full flex-wrap items-center justify-between gap-2.5 py-2 max-md:gap-2">
           <div className="flex min-w-0 shrink-0 items-center gap-2.5 max-md:order-1">
             <BrandMark size="sm" />
-            <Heading level={1} size="md" truncate className="m-0">
+            <Heading level={1} size="md" truncate>
               {title}
             </Heading>
           </div>
 
-          <SearchInput
-            ref={searchInputRef}
-            size="sm"
-            shortcut="/"
-            value={searchQuery}
-            onValueChange={setSearchQuery}
-            onKeyDown={handleSearchKeyDown}
-            onClear={handleClearSearch}
-            aria-label="Search services and bookmarks"
-            placeholder="Search services…"
-            autoComplete="off"
-            spellCheck={false}
-            className="min-w-[180px] flex-1 max-w-md max-md:order-3 max-md:max-w-none max-md:basis-full"
-          />
+          <div className="min-w-44 flex-1 max-w-md max-md:order-3 max-md:max-w-none max-md:basis-full">
+            <SearchInput
+              ref={searchInputRef}
+              size="sm"
+              shortcut="/"
+              value={searchQuery}
+              onValueChange={setSearchQuery}
+              onKeyDown={handleSearchKeyDown}
+              onClear={handleClearSearch}
+              aria-label="Search services and bookmarks"
+              placeholder="Search services…"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
 
           <div className="flex flex-wrap items-center gap-2 max-md:contents">
             <div className="flex min-w-0 flex-wrap items-center gap-2 max-md:order-4 max-md:w-full">
@@ -139,7 +136,7 @@ export function StartpageApp() {
           </div>
         </div>
       </AppHeader>
-      <main className="mx-auto flex w-[calc(100%-1.5rem)] max-w-7xl flex-col gap-5 max-md:gap-4">
+      <main className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-3 max-md:gap-4">
         <TabActiveContext value={true}>
           <StartpageView showHeader={false} searchQuery={searchQuery} />
         </TabActiveContext>

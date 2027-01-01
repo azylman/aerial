@@ -1,4 +1,4 @@
-import { Banner, Skeleton } from '@aerial/ui';
+import { Banner, Skeleton, Text } from '@aerial/ui';
 import { memo } from 'react';
 import type { StartpageWidgetResult } from '../../api/startpage';
 
@@ -18,8 +18,10 @@ export const GlanceShimWidget = memo(function GlanceShimWidget({ widget, loading
   }
   if (widget === null) {
     return (
-      <div className="flex min-w-0 items-center px-3 py-2.5 text-xs font-semibold text-ink-muted">
-        No widget data
+      <div className="flex min-w-0 items-center px-3 py-2.5">
+        <Text as="span" size="xs" weight="semibold" tone="muted">
+          No widget data
+        </Text>
       </div>
     );
   }
@@ -33,15 +35,19 @@ export const GlanceShimWidget = memo(function GlanceShimWidget({ widget, loading
   const html = widget.html ?? '';
   if (html.trim() === '') {
     return (
-      <div className="flex min-w-0 items-center px-3 py-2.5 text-xs font-semibold text-ink-muted">
-        No widget output
+      <div className="flex min-w-0 items-center px-3 py-2.5">
+        <Text as="span" size="xs" weight="semibold" tone="muted">
+          No widget output
+        </Text>
       </div>
     );
   }
   return (
-    <div
-      className="glance-shim min-w-0 text-xs leading-5 text-ink [&_a]:relative [&_a]:z-10 [&_[title]]:relative [&_[title]]:z-10 [&_pre]:relative [&_pre]:z-10"
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
+    <Text as="div" size="xs" className="min-w-0">
+      <div
+        className="glance-shim min-w-0 [&_a]:relative [&_a]:z-[var(--ae-z-sticky)] [&_[title]]:relative [&_[title]]:z-[var(--ae-z-sticky)] [&_pre]:relative [&_pre]:z-[var(--ae-z-sticky)]"
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    </Text>
   );
 });

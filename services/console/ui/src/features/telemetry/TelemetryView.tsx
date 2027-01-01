@@ -34,8 +34,6 @@ const SECTION_HEADER_CLASS =
 const SECTION_TITLE_CLASS = 'flex min-w-0 items-center gap-2.5';
 const SECTION_ACTIONS_CLASS = 'section-header-actions flex shrink-0 items-center gap-2';
 
-const EXPAND_BTN_CLASS = 'task-inspect-btn expand-tasks-btn gap-1.5';
-
 const OVERVIEW_STATUS_TONE: Readonly<Record<string, BadgeTone>> = {
   running: 'warn',
   queued: 'neutral',
@@ -72,9 +70,9 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconTone }: KpiCardProps
           <Icon name={icon} size={13} />
         </IconBadge>
       </div>
-      <div className="overview-kpi-value font-mono text-2xl font-bold leading-none text-ink tabular-nums">
+      <Heading as="div" size="2xl" mono className="overview-kpi-value tabular-nums">
         {value}
-      </div>
+      </Heading>
       <Text as="div" size="xs" tone="muted" mono tabular truncate className="overview-kpi-sub">
         {sublabel}
       </Text>
@@ -208,7 +206,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
     <Card
       interactive
       className={cn(
-        'hud-section bento-cell overview-bento-section',
+        'overview-bento-section',
         BENTO_CELL_CLASS,
       )}
       role="region"
@@ -216,16 +214,14 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
     >
       <div className={SECTION_HEADER_CLASS}>
         <div className={SECTION_TITLE_CLASS}>
-          <span className="text-lg">
-            <Icon name="wrench" size={14} />
-          </span>
+          <Icon name="wrench" size={14} />
           <Heading level={2} size="lg">Vanadis Build Pipeline</Heading>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
           <Badge tone="neutral" id="overview-builds-badge">
             {activeCount} ACTIVE
           </Badge>
-          <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={viewAllBuilds}>
+          <Button variant="secondary" size="sm" onClick={viewAllBuilds}>
             <span className="inline-flex items-center gap-1">
               Builds <Icon name="arrow-up-right" size={12} />
             </span>
@@ -290,7 +286,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                   <Accordion.Header>
                     <Accordion.Trigger className="overview-build-header gap-2">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-                        <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
+                        <div className="overview-row-left flex min-w-36 flex-1 items-center gap-2">
                           <Text as="span" size="sm" weight="bold" truncate className="overview-row-title">
                             {build.title || `Build #${build.id}`}
                           </Text>
@@ -298,7 +294,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                         <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
                           <Badge
                             tone={OVERVIEW_STATUS_TONE[badge.tone] ?? 'neutral'}
-                            className={`overview-status-pill status-${badge.tone}`}
+                            data-status={badge.tone}
                           >
                             {badge.label}
                           </Badge>
@@ -392,7 +388,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
     <Card
       interactive
       className={cn(
-        'hud-section bento-cell overview-bento-section',
+        'overview-bento-section',
         BENTO_CELL_CLASS,
       )}
       role="region"
@@ -400,16 +396,14 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
     >
       <div className={SECTION_HEADER_CLASS}>
         <div className={SECTION_TITLE_CLASS}>
-          <span className="text-lg">
-            <Icon name="alarm" size={14} />
-          </span>
+          <Icon name="alarm" size={14} />
           <Heading level={2} size="lg">Upcoming Schedules</Heading>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
           <Badge tone="neutral" id="overview-schedules-badge">
             {activeCount} ACTIVE
           </Badge>
-          <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={viewSchedules}>
+          <Button variant="secondary" size="sm" onClick={viewSchedules}>
             <span className="inline-flex items-center gap-1">
               Schedules <Icon name="arrow-up-right" size={12} />
             </span>
@@ -447,17 +441,17 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                   <Accordion.Header>
                     <Accordion.Trigger className="overview-schedule-header gap-2">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-                        <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
+                        <div className="overview-row-left flex min-w-36 flex-1 items-center gap-2">
                           <Text as="span" size="sm" weight="bold" truncate className="overview-row-title">
                             {item.title}
                           </Text>
                         </div>
                         <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-                          <Badge tone="info" className="overview-cron-expr">
+                          <Badge tone="info">
                             {item.expr}
                           </Badge>
                           {item.desc ? (
-                            <Text as="span" size="xs" tone="muted" truncate className="overview-cron-desc max-w-[180px] max-md:hidden">
+                            <Text as="span" size="xs" tone="muted" truncate className="max-w-44 max-md:hidden">
                               {item.desc}
                             </Text>
                           ) : null}
@@ -502,22 +496,20 @@ export default function TelemetryView() {
         <ActiveSchedulesKpiCard />
       </section>
 
-      <div className="overview-bento-grid grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
-        <div className="overview-primary-col flex min-w-0 flex-col gap-4">
+      <div className="overview-bento-grid grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+        <div className="overview-primary-col flex min-w-0 flex-col gap-4 lg:col-span-2">
           <OverviewBuildsSection />
 
           <Card
             interactive
             className={cn(
-              'hud-section bento-cell services-grid-section',
+              'services-grid-section',
               BENTO_CELL_CLASS,
             )}
           >
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
-                <span className="text-lg">
-                  <Icon name="bolt" size={14} />
-                </span>
+                <Icon name="bolt" size={14} />
                 <Heading level={2} size="lg">Cluster Service Matrix</Heading>
               </div>
               <HealthyCount />
@@ -528,15 +520,13 @@ export default function TelemetryView() {
           <Card
             interactive
             className={cn(
-              'hud-section bento-cell deployment-pipeline-section',
+              'deployment-pipeline-section',
               BENTO_CELL_CLASS,
             )}
           >
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
-                <span className="text-lg">
-                  <Icon name="rocket" size={14} />
-                </span>
+                <Icon name="rocket" size={14} />
                 <Heading level={2} size="lg">Deployment Pipeline</Heading>
               </div>
               <div className="section-header-badges flex shrink-0 items-center gap-2">
@@ -551,21 +541,19 @@ export default function TelemetryView() {
           <Card
             interactive
             className={cn(
-              'hud-section bento-cell active-tasks-section',
+              'active-tasks-section',
               BENTO_CELL_CLASS,
             )}
             aria-live="polite"
           >
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
-                <span className="text-lg">
-                  <Icon name="bolt" size={14} />
-                </span>
+                <Icon name="bolt" size={14} />
                 <Heading level={2} size="lg">Active Agent Turns</Heading>
               </div>
               <div className={SECTION_ACTIONS_CLASS}>
                 <QueueBadge id="tasks-count-badge" />
-                <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={expandTasks}>
+                <Button variant="secondary" size="sm" onClick={expandTasks}>
                   <span className="inline-flex items-center gap-1">
                     Tasks <Icon name="arrow-up-right" size={12} />
                   </span>

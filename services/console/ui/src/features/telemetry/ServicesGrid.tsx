@@ -50,10 +50,7 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
           pulse={svc.status === 'unhealthy' || svc.status === 'down'}
         />
         {svc.status !== 'healthy' && (
-          <Badge
-            tone={statusTone}
-            className={`badge ${svc.status}`}
-          >
+          <Badge tone={statusTone} data-status={svc.status}>
             {svc.status.toUpperCase()}
           </Badge>
         )}
@@ -70,7 +67,7 @@ export const ServicesGrid = memo(function ServicesGrid() {
   const names = useConsoleStore(useShallow((s) => selectServices(s).map((svc) => svc.name)));
   const shown = useFirstPassLimit(names.length, FIRST_PASS_SERVICES);
   return (
-    <div className="services-grid grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2 max-[480px]:grid-cols-1">
+    <div className="services-grid grid grid-cols-1 gap-2 sm:grid-cols-2 2xl:grid-cols-3">
       {names.slice(0, shown).map((name) => (
         <ServiceCard key={name} name={name} />
       ))}
