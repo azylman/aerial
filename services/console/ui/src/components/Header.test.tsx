@@ -36,9 +36,9 @@ const BUILDS = { running_count: 2, queued_count: 3, builds: [] } as unknown as B
 
 function badges(): Record<string, string | null> {
   const out: Record<string, string | null> = {};
-  for (const tab of screen.getAllByRole('button').filter((el) => el.classList.contains('view-tab-btn'))) {
-    const label = tab.querySelector('span:nth-child(2)')?.textContent ?? '';
-    out[label] = tab.querySelector('.tab-badge')?.textContent ?? null;
+  for (const tab of screen.getAllByRole('tab')) {
+    const label = tab.querySelector('span')?.textContent ?? '';
+    out[label] = tab.querySelector('[data-tone]')?.textContent ?? null;
   }
   return out;
 }
@@ -65,8 +65,8 @@ describe('Header', () => {
     expect(screen.getByText('Aerial Console')).toBeTruthy();
     expect(screen.getByText('Ready')).toBeTruthy();
     expect(badges()).toEqual({ Overview: null, Tasks: '0', Schedules: '0', Memory: '0', Builds: '0', Docket: null });
-    const telemetry = screen.getByRole('button', { name: /Overview/ });
-    expect(telemetry.getAttribute('aria-current')).toBe('page');
+    const telemetry = screen.getByRole('tab', { name: /Overview/ });
+    expect(telemetry.getAttribute('aria-selected')).toBe('true');
     const rail = document.getElementById('command-rail');
     expect(rail?.getAttribute('data-collapsed')).toBe('false');
     expect(document.querySelectorAll('#permet-score-val')).toHaveLength(1);
@@ -175,22 +175,21 @@ describe('Header', () => {
     });
     expect(badges()).toEqual({ Overview: null, Tasks: '2', Schedules: '40', Memory: '150', Builds: '5', Docket: null });
     const score = screen.getByText('3 / 4 Healthy');
-    expect(score.closest('.permet-gauge')?.getAttribute('data-tone')).toBe('warn');
+    expect(score.closest('[data-tone]')?.getAttribute('data-tone')).toBe('warn');
   });
 
   it('clicking a tab navigates through the store', () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     render(<Header />);
-    act(() => screen.getByRole('button', { name: /Builds/ }).click());
+    act(() => screen.getByRole('tab', { name: /Builds/ }).click());
     expect(useConsoleStore.getState().ui.activeTab).toBe('builds');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Builds');
-    expect(screen.getByRole('button', { name: /Builds/ }).classList.contains('view-tab-btn')).toBe(true);
-    expect(screen.getByRole('button', { name: /Builds/ }).classList.contains('active')).toBe(true);
-    expect(screen.getByRole('button', { name: /Overview/ }).getAttribute('aria-current')).toBeNull();
+    expect(screen.getByRole('tab', { name: /Builds/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: /Overview/ }).getAttribute('aria-selected')).toBe('false');
     expect(scrollTo).not.toHaveBeenCalled();
 
     Object.defineProperty(window, 'scrollY', { value: 240, configurable: true });
-    act(() => screen.getByRole('button', { name: /Builds/ }).click());
+    act(() => screen.getByRole('tab', { name: /Builds/ }).click());
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' });
     Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
   });
@@ -209,13 +208,13 @@ describe('Header', () => {
     const aerial = screen.getByRole('button', { name: 'Aerial' });
 
     expect(all.getAttribute('aria-pressed')).toBe('true');
-    expect(all.className).toContain('active');
+    expect(all.hasAttribute('data-pressed')).toBe(true);
     expect(aerial.getAttribute('aria-pressed')).toBe('false');
 
     act(() => aerial.click());
     expect(useConsoleStore.getState().selectedAgent).toBe('aerial');
     expect(aerial.getAttribute('aria-pressed')).toBe('true');
-    expect(aerial.className).toContain('active');
+    expect(aerial.hasAttribute('data-pressed')).toBe(true);
     expect(all.getAttribute('aria-pressed')).toBe('false');
 
     // Re-clicking the active agent toggle keeps it selected.
@@ -258,7 +257,8 @@ const isolationRows: IsolationRow[] = [
     name: 'ui slice: only the two affected tab buttons re-render, never the header shell',
     update: () => useConsoleStore.getState().setActiveTab('memory'),
     wantIcons: ['bolt:14', 'brain:14'],
-    wantCommits: 1,
+    // Commit 1 switches the tab and title; commit 2 measures the active tab for Base UI Tabs.Indicator.
+    wantCommits: 2,
   },
   {
     name: 'drawer slice: nothing in the header renders',

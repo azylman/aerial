@@ -4,7 +4,7 @@
 // -/*/• and 1. lists, paragraphs (soft breaks become <br>), fenced code, `inline code`, **bold** /
 // __bold__, *italic* and [links](...) restricted to http(s) and same-origin absolute paths.
 
-import { CodeBlock, InlineCode, Link, Separator } from '@aerial/ui';
+import { CodeBlock, Heading, InlineCode, Link, Separator, Text } from '@aerial/ui';
 import { Fragment, memo, type ReactNode } from 'react';
 
 export type MdInline =
@@ -200,35 +200,28 @@ export function parseMarkdown(src: string | null | undefined): MdNode[] {
 // ---- rendering ----
 
 function renderInline(nodes: readonly MdInline[], compact: boolean): ReactNode[] {
+  const size = compact ? 'xs' : 'sm';
   return nodes.map((n, i) => {
     switch (n.type) {
       case 'text':
         return <Fragment key={i}>{n.text}</Fragment>;
       case 'code':
-        return (
-          <InlineCode
-            key={i}
-            className="md-inline-code"
-          >
-            {n.text}
-          </InlineCode>
-        );
+        return <InlineCode key={i}>{n.text}</InlineCode>;
       case 'strong':
         return (
-          <strong key={i} className="font-bold text-ink">
+          <Text key={i} as="strong" size={size} weight="bold">
             {renderInline(n.children, compact)}
-          </strong>
+          </Text>
         );
       case 'em':
-        return <em key={i}>{renderInline(n.children, compact)}</em>;
+        return (
+          <Text key={i} as="em" size={size}>
+            {renderInline(n.children, compact)}
+          </Text>
+        );
       case 'link':
         return (
-          <Link
-            key={i}
-            href={n.href}
-            external
-            className="md-link"
-          >
+          <Link key={i} href={n.href} external>
             {renderInline(n.children, compact)}
           </Link>
         );
@@ -237,59 +230,54 @@ function renderInline(nodes: readonly MdInline[], compact: boolean): ReactNode[]
 }
 
 function renderBlock(node: MdNode, key: number, compact: boolean): ReactNode {
+  const size = compact ? 'xs' : 'sm';
   switch (node.type) {
     case 'heading': {
-      const H = `h${node.level}` as const;
-      const toneClass = node.level <= 2 ? 'text-sm text-accent' : 'text-sm text-info';
       const spacingClass = compact ? 'mt-2.5 mb-1 first:mt-0' : 'mt-2.5 mb-1.5 first:mt-0';
       return (
-        <H
+        <Heading
           key={key}
-          className={`md-heading md-h${node.level} font-sans font-bold leading-snug ${spacingClass} ${toneClass}`}
+          level={node.level}
+          size="sm"
+          tone={node.level <= 2 ? 'accent' : 'default'}
+          className={spacingClass}
         >
           {renderInline(node.children, compact)}
-        </H>
+        </Heading>
       );
     }
     case 'blockquote':
       return (
-        <blockquote
-          key={key}
-          className="md-blockquote my-1.5 border-l-2 border-info pl-2.5 text-ink-muted"
-        >
-          {renderInline(node.children, compact)}
+        <blockquote key={key} className="my-1.5 border-l-2 border-info pl-2.5">
+          <Text as="span" size={size} tone="muted">
+            {renderInline(node.children, compact)}
+          </Text>
         </blockquote>
       );
     case 'hr':
-      return <Separator key={key} className="md-hr my-2.5" />;
+      return <Separator key={key} className="my-2.5" />;
     case 'list': {
       const items = node.items.map((item, i) => <li key={i}>{renderInline(item, compact)}</li>);
       return node.ordered ? (
-        <ol
-          key={key}
-          className="md-list md-ol mt-1 mb-2 ml-5 flex list-decimal flex-col gap-1"
-        >
+        <ol key={key} className="mt-1 mb-2 ml-5 flex list-decimal flex-col gap-1">
           {items}
         </ol>
       ) : (
-        <ul
-          key={key}
-          className="md-list mt-1 mb-2 ml-5 flex list-disc flex-col gap-1"
-        >
+        <ul key={key} className="mt-1 mb-2 ml-5 flex list-disc flex-col gap-1">
           {items}
         </ul>
       );
     }
     case 'paragraph':
       return (
-        <p key={key} className="md-p m-0 mb-2 last:mb-0">
+        <Text key={key} as="p" size={size} className="mb-2 last:mb-0">
           {node.lines.map((line, i) => (
             <Fragment key={i}>
               {i > 0 && <br />}
               {renderInline(line, compact)}
             </Fragment>
           ))}
-        </p>
+        </Text>
       );
     case 'code':
       return (
@@ -298,7 +286,7 @@ function renderBlock(node: MdNode, key: number, compact: boolean): ReactNode {
           code={node.text}
           {...(node.lang ? { language: node.lang } : {})}
           copyable={false}
-          className={compact ? 'md-code-block my-1.5' : 'md-code-block my-2'}
+          className={compact ? 'my-1.5' : 'my-2'}
         />
       );
   }

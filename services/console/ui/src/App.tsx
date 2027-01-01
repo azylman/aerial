@@ -1,4 +1,4 @@
-import { Tooltip } from '@aerial/ui';
+import { Tabs, Tooltip } from '@aerial/ui';
 import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react';
 import {
   loadBuildsView,
@@ -12,8 +12,8 @@ import {
 } from './boot';
 import { Drawer, type DrawerPanels } from './components/Drawer';
 import { Header } from './components/Header';
-import { ServiceDiagnostics } from './features/telemetry/ServiceDiagnostics';
 import { TabBar, tabButtonId, tabPanelId } from './components/TabBar';
+import { ServiceDiagnostics } from './features/telemetry/ServiceDiagnostics';
 import { useHashRoute } from './hooks/useHashRoute';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { usePollingSync } from './hooks/usePollingSync';
@@ -79,23 +79,19 @@ function ViewPanel({ tab, visible }: { readonly tab: TabId; readonly visible: bo
   // under the shared Suspense boundary. The choice is fixed per panel: switching a mounted lazy
   // view to its resolved component would change the element type and remount (and reset) it.
   const [View] = useState<ComponentType>(() => loadedView(tab) ?? VIEWS[tab]);
-  // A hidden panel stays laid out (content-visibility: hidden in base.css), so revealing it skips
-  // a full re-layout; its polling and live clocks idle on the TabActiveContext signal instead.
   return (
-    <section
+    <Tabs.Panel
+      value={tab}
+      keepMounted
       id={tabPanelId(tab)}
-      className={
-        visible
-          ? 'view-panel active mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-5 py-4 max-md:px-3.5 max-md:py-3 max-md:pb-20 [animation:panelFadeIn_0.2s_ease-out] motion-reduce:animate-none'
-          : 'view-panel pointer-events-none absolute inset-x-0 top-0 mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-5 py-4 [content-visibility:hidden] animate-none max-md:px-3.5 max-md:py-3 max-md:pb-20'
-      }
       aria-labelledby={tabButtonId(tab)}
-      aria-hidden={visible ? undefined : true}
     >
-      <TabActiveContext value={visible}>
-        <View />
-      </TabActiveContext>
-    </section>
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-5 py-4 max-md:px-3.5 max-md:py-3 max-md:pb-20">
+        <TabActiveContext value={visible}>
+          <View />
+        </TabActiveContext>
+      </div>
+    </Tabs.Panel>
   );
 }
 
@@ -152,18 +148,20 @@ export function App() {
   useShellData(activeTab);
   useIdlePrefetch();
 
-  // Visited panels stay mounted with their layout cached; hidden ones idle their polling and live
-  // clocks through TabActiveContext (see ViewPanel).
+  // Visited panels stay mounted under Tabs.Panel keepMounted; hidden ones idle their polling and
+  // live clocks through TabActiveContext (see ViewPanel).
   return (
     <Tooltip.Provider>
-      <Header>
-        <Suspense fallback={null}>
-          {visited.map((tab) => (
-            <ViewPanel key={tab} tab={tab} visible={tab === viewTab} />
-          ))}
-        </Suspense>
-      </Header>
-      <TabBar mobile />
+      <Tabs.Root value={viewTab} className="w-full gap-0">
+        <Header>
+          <Suspense fallback={null}>
+            {visited.map((tab) => (
+              <ViewPanel key={tab} tab={tab} visible={tab === viewTab} />
+            ))}
+          </Suspense>
+        </Header>
+        <TabBar mobile />
+      </Tabs.Root>
       <Drawer panels={DRAWER_PANELS} />
     </Tooltip.Provider>
   );

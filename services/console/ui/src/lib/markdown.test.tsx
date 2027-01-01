@@ -155,14 +155,14 @@ describe('Markdown', () => {
       name: 'full sample',
       source: SAMPLE,
       want:
-        '<h3>Build Spec</h3>' +
-        '<p>Use <strong>strict</strong> and <em>clean</em> <code data-slot="inline-code">go test</code> with ' +
+        '<h3 data-slot="heading" data-level="3" data-size="sm" data-tone="default">Build Spec</h3>' +
+        '<p data-slot="text" data-size="sm" data-tone="default" data-weight="normal">Use <strong data-slot="text" data-size="sm" data-tone="default" data-weight="bold">strict</strong> and <em data-slot="text" data-size="sm" data-tone="default" data-weight="normal">clean</em> <code data-slot="inline-code">go test</code> with ' +
         '<a data-slot="link" data-variant="default" data-external="true" target="_blank" rel="noopener noreferrer" href="https://github.com/azylman/aerial">Docs</a> and Evil).</p>' +
         '<ul><li>First bullet</li><li>Second <code data-slot="inline-code">code</code> bullet</li></ul>' +
         '<ol><li>Step one</li><li>Step two</li></ol>' +
-        '<blockquote>Quoted invariant</blockquote>' +
+        '<blockquote><span data-slot="text" data-size="sm" data-tone="muted" data-weight="normal">Quoted invariant</span></blockquote>' +
         '<div data-orientation="horizontal" role="separator" aria-orientation="horizontal"></div>' +
-        '<p>two<br>lines</p>' +
+        '<p data-slot="text" data-size="sm" data-tone="default" data-weight="normal">two<br>lines</p>' +
         '<div data-slot="code-block" data-language="go"><div data-slot="code-block-header"><div><span>go</span></div></div><pre><code>func main() { fmt.Println("&lt;ok&gt;") }</code></pre></div>',
     },
     { name: 'code without language has no data-language', source: '```\n<b>\n```', want: '<div data-slot="code-block"><pre><code>&lt;b&gt;</code></pre></div>' },
@@ -178,7 +178,7 @@ describe('InlineMarkdown', () => {
     {
       name: 'acceptance criterion',
       source: 'Verify `node --test` passes **cleanly**',
-      want: 'Verify <code data-slot="inline-code">node --test</code> passes <strong>cleanly</strong>',
+      want: 'Verify <code data-slot="inline-code">node --test</code> passes <strong data-slot="text" data-size="sm" data-tone="default" data-weight="bold">cleanly</strong>',
     },
     { name: 'html is escaped', source: '<script>x</script>', want: '&lt;script&gt;x&lt;/script&gt;' },
   ])('$name', ({ source, want }) => {
