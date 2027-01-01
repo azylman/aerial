@@ -64,9 +64,9 @@
 }
 
 @utility step-enter-forward {
-  animation: step-enter-forward 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: step-enter-forward 220ms var(--ease-out) both;
 }
 
 @utility step-enter-backward {
-  animation: step-enter-backward 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: step-enter-backward 220ms var(--ease-out) both;
 }

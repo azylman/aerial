@@ -21,7 +21,7 @@
     -moz-osx-font-smoothing: grayscale;
     transition-property: background-color, color;
     transition-duration: 200ms;
-    transition-timing-function: ease;
+    transition-timing-function: ease-out;
   }
 
   code,
@@ -37,7 +37,7 @@
     text-decoration: none;
     transition-property: color;
     transition-duration: 150ms;
-    transition-timing-function: ease;
+    transition-timing-function: ease-out;
   }
 
   a:hover {
