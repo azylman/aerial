@@ -8,7 +8,7 @@ export const CONTROL_FOCUS_RING_CLASSES =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas';
 
 export const CONTROL_TOOLBAR_FOCUS_RING_CLASSES =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface';
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
 
 export const CONTROL_SPECULAR_CLASS = 'ae-glass-specular';
 

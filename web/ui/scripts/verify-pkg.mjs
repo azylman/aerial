@@ -338,6 +338,118 @@ assert.ok(tokensCss.includes('--ae-dark-canvas'), 'tokens.css must include --ae-
 assert.ok(tokensCss.includes('--ae-light-canvas'), 'tokens.css must include --ae-light-canvas');
 assert.ok(!tokensCss.includes('@font-face'), 'tokens.css must not include @font-face declarations');
 
+// 4b. Font-weight coverage gate: every font-* weight used in components/ & lib/ must exist in dist/fonts.css for Geist
+const FONT_WEIGHT_UTILITY_MAP = {
+  thin: 100,
+  extralight: 200,
+  light: 300,
+  normal: 400,
+  medium: 500,
+  semibold: 600,
+  bold: 700,
+  extrabold: 800,
+  black: 900,
+};
+const FONT_WEIGHT_UTILITY_RE =
+  /(?<![a-zA-Z0-9_-])font-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black)\b/g;
+
+function verifyFontWeightCoverage() {
+  const geistWeights = new Set();
+  for (const blockMatch of fontsCss.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
+    const block = blockMatch[1];
+    const familyMatch = /font-family\s*:\s*["']?([^"';]+?)["']?\s*(?:;|$)/.exec(block);
+    if (!familyMatch || familyMatch[1].trim() !== 'Geist') continue;
+    const weightMatch = /font-weight\s*:\s*(\d+)/.exec(block);
+    if (weightMatch) {
+      geistWeights.add(Number(weightMatch[1]));
+    }
+  }
+  assert.ok(geistWeights.size > 0, 'dist/fonts.css must declare @font-face weights for Geist');
+
+  const usedWeights = new Map();
+  for (const sub of ['components', 'lib']) {
+    const baseDir = join(SRC_DIR, sub);
+    for (const rel of walkFiles(baseDir)) {
+      if (!/\.(?:ts|tsx)$/.test(rel) || rel.includes('.test.') || rel.includes('.stories.')) continue;
+      const src = readFileSync(join(baseDir, rel), 'utf8');
+      for (const match of src.matchAll(FONT_WEIGHT_UTILITY_RE)) {
+        const utility = match[1];
+        const weight = FONT_WEIGHT_UTILITY_MAP[utility];
+        if (!usedWeights.has(weight)) usedWeights.set(weight, new Set());
+        usedWeights.get(weight).add(`${sub}/${rel} (font-${utility})`);
+      }
+    }
+  }
+
+  const missing = [];
+  for (const [weight, locations] of [...usedWeights.entries()].sort(([a], [b]) => a - b)) {
+    if (!geistWeights.has(weight)) {
+      missing.push(`weight ${weight} used in ${[...locations].slice(0, 3).join(', ')}`);
+    }
+  }
+  assert.equal(
+    missing.length,
+    0,
+    `Missing Geist @font-face declarations in dist/fonts.css for: ${missing.join('; ')} (available: ${[...geistWeights].sort((a, b) => a - b).join(', ')})`,
+  );
+}
+verifyFontWeightCoverage();
+
+// 4c. Dead --ae-* token check across web/theme/aerial-tokens.css, web/ui/src/, and web/ui/dist-pkg/dist/
+const PUBLIC_TOKEN_ALLOWLIST = new Set([
+  // Required -rgb twins for --ae-dark-accent-fg / --ae-light-accent-fg (enforced by web/theme/aerial-theme.test.js).
+  '--ae-dark-accent-fg-rgb',
+  '--ae-light-accent-fg-rgb',
+]);
+
+function verifyNoDeadTokens() {
+  const sourceTokensPath = resolve(UI_DIR, '..', 'theme', 'aerial-tokens.css');
+  const sourceTokensCss = readNonEmptyFile(sourceTokensPath, 'web/theme/aerial-tokens.css');
+  const declared = new Set();
+  for (const match of sourceTokensCss.matchAll(/(--ae-[a-zA-Z0-9-]+)\s*:/g)) {
+    declared.add(match[1]);
+  }
+  assert.ok(declared.size > 0, 'Expected --ae-* declarations in web/theme/aerial-tokens.css');
+
+  const referenced = new Set();
+  const varRefRe = /var\s*\(\s*(--ae-[a-zA-Z0-9-]+)(?![a-zA-Z0-9-])/g;
+  const anyRefRe = /(--ae-[a-zA-Z0-9-]+)(?![a-zA-Z0-9-])/g;
+
+  for (const match of sourceTokensCss.matchAll(varRefRe)) {
+    referenced.add(match[1]);
+  }
+
+  for (const rel of walkFiles(SRC_DIR)) {
+    if (rel.startsWith('lint/') || rel.includes('.test.') || rel.includes('.stories.')) continue;
+    if (!/\.(?:ts|tsx|css|js|mjs|html)$/.test(rel)) continue;
+    const text = readFileSync(join(SRC_DIR, rel), 'utf8');
+    const re = rel.endsWith('.css') ? varRefRe : anyRefRe;
+    for (const match of text.matchAll(re)) {
+      referenced.add(match[1]);
+    }
+  }
+
+  for (const rel of walkFiles(DIST_DIR)) {
+    if (rel.startsWith('cli/')) continue;
+    if (!/\.(?:js|mjs|css|d\.ts)$/.test(rel)) continue;
+    const text = readFileSync(join(DIST_DIR, rel), 'utf8');
+    const re = rel.endsWith('.css') ? varRefRe : anyRefRe;
+    for (const match of text.matchAll(re)) {
+      referenced.add(match[1]);
+    }
+  }
+
+  const dead = [...declared]
+    .filter((tok) => !referenced.has(tok) && !PUBLIC_TOKEN_ALLOWLIST.has(tok))
+    .sort();
+  assert.equal(
+    dead.length,
+    0,
+    `Unreferenced --ae-* tokens in web/theme/aerial-tokens.css: ${dead.join(', ')}`,
+  );
+}
+verifyNoDeadTokens();
+
 // 5. Typecheck a consumer importing @azylman/aerial-ui under both bundler and nodenext
 function resolveTscEntry() {
   const localBin = join(UI_DIR, 'node_modules', '.bin', 'tsc');

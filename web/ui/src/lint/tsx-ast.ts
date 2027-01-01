@@ -204,6 +204,14 @@ const UNICODE_UI_ICON_RE = /[←→↗↓✓✕⚠▾▲▼➔⏮⏸▶⏭🔉�
 const UNICODE_ICON_CONTAINER_COMPONENTS = new Set(['Button', 'Link', 'Banner']);
 const DISALLOWED_RADIUS_RE =
   /^rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?-(?:xs|sm|xl|[2-9]xl)$/;
+const DISALLOWED_SHADOW_RE = /^shadow-(?:2xs|xs|xl|2xl)$/;
+const DISALLOWED_BLUR_RE = /^(?:backdrop-blur-(?:xs|lg|xl|2xl|3xl)|blur-(?:xs|lg|xl|3xl))$/;
+const DISALLOWED_EASE_RE = /^ease-(?:linear|in|\[var\(--ae-ease-spring\)\])$/;
+const DURATION_UTILITY_RE = /^duration-(?:\d+|\[[^\]]+\]|initial)$/;
+const ARBITRARY_PX_REM_TYPOGRAPHY_RE =
+  /^text-\[[^\]]*\d(?:px|rem)\b[^\]]*\](?:\/(?:[a-zA-Z0-9._-]+|\[[^\]]+\]|\([^)]+\)))?$/i;
+const RAW_MEDIA_RGB_VAR_RE = /\[[^\]]*rgb\s*\(\s*var\s*\(\s*--ae-media-/i;
+const DISABLED_OPACITY_RE = /^opacity-(?:\d+|\[[^\]]+\])$/;
 const RAW_GLASS_UTILITY_RE =
   /^(?:(?:bg|border(?:-(?:t|r|b|l|x|y|s|e|bs|be))?|ring|outline|divide)-glass-(?:card|inset|hairline)|shadow-glass(?:-sm)?|ae-glass-specular)$/;
 const HEX_COLOR_RE =
@@ -817,6 +825,42 @@ export function isDisallowedRadius(rawToken: string): boolean {
   return DISALLOWED_RADIUS_RE.test(base);
 }
 
+export function isDisallowedShadow(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return DISALLOWED_SHADOW_RE.test(base);
+}
+
+export function isDisallowedBlur(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return DISALLOWED_BLUR_RE.test(base);
+}
+
+export function isDisallowedEase(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return DISALLOWED_EASE_RE.test(base);
+}
+
+export function isDisallowedDuration(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return DURATION_UTILITY_RE.test(base) && base !== 'duration-150' && base !== 'duration-250';
+}
+
+export function isArbitraryPxTypography(rawToken: string): boolean {
+  const { base } = splitTailwindVariants(rawToken.trim());
+  return ARBITRARY_PX_REM_TYPOGRAPHY_RE.test(base);
+}
+
+export function isDisallowedDisabledOpacity(rawToken: string): boolean {
+  const { variants, base } = splitTailwindVariants(rawToken.trim());
+  if (!variants.some((v) => v === 'disabled' || v === 'data-[disabled]')) return false;
+  return DISABLED_OPACITY_RE.test(base) && base !== 'opacity-50';
+}
+
+export function isDisallowedRingOffset(rawToken: string): boolean {
+  const { variants, base } = splitTailwindVariants(rawToken.trim());
+  return variants.includes('focus-visible') && base === 'ring-offset-1';
+}
+
 export function isArbitraryFilter(rawToken: string): boolean {
   const { base } = splitTailwindVariants(rawToken.trim());
   return ARBITRARY_FILTER_RE.test(base);
@@ -1183,6 +1227,19 @@ function checkTextValue(
     }
   }
 
+  if (isUiLibraryInternal) {
+    RAW_MEDIA_RGB_VAR_RE.lastIndex = 0;
+    const mediaMatch = RAW_MEDIA_RGB_VAR_RE.exec(norm);
+    if (mediaMatch) {
+      out.push({
+        file,
+        line: baseLine + countNewlines(norm.slice(0, mediaMatch.index)),
+        rule: 'tsx-raw-media-rgb-var',
+        message: 'raw rgb(var(--ae-media-...)) bracket utility is forbidden inside @azylman/aerial-ui (use semantic Tailwind opacity modifiers such as bg-media-scrim/75 or border-media-ink/25)',
+      });
+    }
+  }
+
   const lines = rawText.split('\n');
   for (let li = 0; li < lines.length; li += 1) {
     for (const tok of lines[li]!.split(/\s+/)) {
@@ -1194,6 +1251,80 @@ function checkTextValue(
           rule: 'tsx-color-opacity-modifier',
           message: `Tailwind color opacity modifier "${tok}" is forbidden (use canonical semantic theme tokens such as bg-scrim, bg-surface-muted, border-*-border, or ring-*-ring)`,
         });
+      }
+      if (isArbitraryBackdrop(tok)) {
+        out.push({
+          file,
+          line: baseLine + li,
+          rule: 'tsx-arbitrary-backdrop',
+          message: `arbitrary backdrop utility "${tok}" is forbidden (use canonical Tailwind backdrop-blur-sm/md/none tokens or @aerial/ui components)`,
+        });
+      }
+      if (isDisallowedRadius(tok)) {
+        out.push({
+          file,
+          line: baseLine + li,
+          rule: 'tsx-disallowed-radius',
+          message: `disallowed border-radius utility "${tok}" is forbidden (use rounded-md, rounded-lg, rounded-full, or rounded-none)`,
+        });
+      }
+      if (isDisallowedShadow(tok)) {
+        out.push({
+          file,
+          line: baseLine + li,
+          rule: 'tsx-disallowed-shadow',
+          message: `disallowed shadow utility "${tok}" is forbidden (use shadow-sm, shadow-md, shadow-lg, or shadow-none)`,
+        });
+      }
+      if (isDisallowedBlur(tok)) {
+        out.push({
+          file,
+          line: baseLine + li,
+          rule: 'tsx-disallowed-blur',
+          message: `disallowed blur utility "${tok}" is forbidden (use backdrop-blur-sm/md/none or blur-sm/md/2xl/none)`,
+        });
+      }
+      if (isDisallowedEase(tok)) {
+        out.push({
+          file,
+          line: baseLine + li,
+          rule: 'tsx-disallowed-ease',
+          message: `disallowed easing utility "${tok}" is forbidden (use ease-out, ease-in-out, or ease-spring)`,
+        });
+      }
+      if (isDisallowedDisabledOpacity(tok)) {
+        out.push({
+          file,
+          line: baseLine + li,
+          rule: 'tsx-disallowed-disabled-opacity',
+          message: `disallowed disabled opacity utility "${tok}" is forbidden (use opacity-50 on disabled:/data-[disabled]: states)`,
+        });
+      }
+      if (isDisallowedRingOffset(tok)) {
+        out.push({
+          file,
+          line: baseLine + li,
+          rule: 'tsx-disallowed-ring-offset',
+          message: `disallowed focus ring offset utility "${tok}" is forbidden (use focus-visible:ring-offset-2 or focus-visible:ring-inset)`,
+        });
+      }
+      if (isUiLibraryInternal) {
+        if (isDisallowedDuration(tok)) {
+          out.push({
+            file,
+            line: baseLine + li,
+            rule: 'tsx-disallowed-duration',
+            message: `disallowed duration utility "${tok}" is forbidden inside @azylman/aerial-ui (use duration-150 or duration-250)`,
+          });
+        }
+        if (isArbitraryPxTypography(tok)) {
+          out.push({
+            file,
+            line: baseLine + li,
+            rule: 'tsx-arbitrary-px-typography',
+            message: `arbitrary px/rem typography utility "${tok}" is forbidden inside @azylman/aerial-ui (use canonical Tailwind text-* scale tokens or relative em)`,
+          });
+        }
       }
       if (!isUiLibraryInternal) {
         if (isArbitraryTypography(tok)) {
@@ -1218,14 +1349,6 @@ function checkTextValue(
             line: baseLine + li,
             rule: 'tsx-arbitrary-shadow',
             message: `arbitrary shadow utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind shadow-* scale tokens or @aerial/ui components)`,
-          });
-        }
-        if (isArbitraryBackdrop(tok)) {
-          out.push({
-            file,
-            line: baseLine + li,
-            rule: 'tsx-arbitrary-backdrop',
-            message: `arbitrary backdrop utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind backdrop-blur-sm/md/lg/xl tokens or @aerial/ui components)`,
           });
         }
         if (isRawGlassUtility(tok)) {
@@ -1274,14 +1397,6 @@ function checkTextValue(
             line: baseLine + li,
             rule: 'tsx-arbitrary-outline',
             message: `arbitrary outline utility "${tok}" is forbidden outside @aerial/ui (use canonical Tailwind outline-* / outline-offset-* scale tokens)`,
-          });
-        }
-        if (isDisallowedRadius(tok)) {
-          out.push({
-            file,
-            line: baseLine + li,
-            rule: 'tsx-disallowed-radius',
-            message: `disallowed border-radius utility "${tok}" is forbidden outside @azylman/aerial-ui (use rounded-md, rounded-lg, rounded-full, or rounded-none)`,
           });
         }
         if (isArbitraryFilter(tok)) {
