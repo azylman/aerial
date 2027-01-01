@@ -28,27 +28,7 @@
     color: var(--ae-ink);
     font-family: var(--font-sans);
     min-height: 100vh;
-    padding: 0;
     overflow-x: hidden;
-    position: relative;
-  }
-
-  @media (max-width: 768px) {
-    body {
-      padding: 0 0 calc(80px + env(safe-area-inset-bottom, 0px));
-    }
-  }
-}
-
-/* Required panel entry keyframe. */
-@keyframes panelFadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -115,7 +95,8 @@
 
 /* Glance custom-api utility overrides sit in @layer utilities with higher specificity
    than bare Tailwind utility classes so .glance-shim .gap-4 stays 4px without affecting
-   the surrounding app UI. */
+   the surrounding app UI. Runtime HTML classes from sanitize.go cannot trigger Tailwind
+   utility generation on their own. */
 @layer utilities {
   .glance-shim .size-h1 {
     font-size: 1.5rem;

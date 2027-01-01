@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Combobox, Dialog, Icon, Kbd, Text, cn } from '@aerial/ui';
+import { Combobox, Dialog, Icon, Kbd, Separator, Text, cn } from '@aerial/ui';
 import {
   type HandbookSearchDocument,
   type HandbookSearchHit,
@@ -102,42 +102,42 @@ export function HandbookSearchModal({
               }
             }}
           >
-            <div className="flex items-center gap-2.5 border-b border-border bg-surface px-4 py-3.5">
-              <span className="inline-flex shrink-0 text-ink-muted">
-                <Icon name="search" size={18} />
-              </span>
-              <Combobox.Input
-                ref={inputRef}
-                autoFocus
-                placeholder="Search Docs pages, commands, or concepts..."
-                aria-label="Search docs query"
-                data-testid="handbook-search-palette-input"
-                className="min-w-0 flex-1"
-              />
+            <Dialog.Header>
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <span className="inline-flex shrink-0 text-ink-muted">
+                  <Icon name="search" size={18} />
+                </span>
+                <Combobox.Input
+                  ref={inputRef}
+                  autoFocus
+                  placeholder="Search Docs pages, commands, or concepts..."
+                  aria-label="Search docs query"
+                  data-testid="handbook-search-palette-input"
+                  className="min-w-0 flex-1"
+                />
+              </div>
               <Dialog.Close
                 aria-label="Close search"
                 data-testid="handbook-search-close"
               >
                 Esc
               </Dialog.Close>
-            </div>
+            </Dialog.Header>
 
-            <div
-              className="border-b border-border bg-surface-elevated px-4 py-1.5"
+            <Combobox.Status
               role="status"
               aria-live="polite"
               data-testid="handbook-search-status"
             >
-              <Text as="span" size="xs" tone="muted">
-                {statusText}
-              </Text>
-            </div>
+              {statusText}
+            </Combobox.Status>
+            <Separator />
 
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-2">
               {!hasQuery ? (
                 <div
                   data-testid="handbook-search-initial"
-                  className="flex min-w-0 flex-col items-center justify-center gap-3 px-4 py-3.5 text-center text-sm text-ink-muted"
+                  className="flex min-w-0 flex-col items-center justify-center gap-3 px-4 py-3.5 text-center"
                 >
                   <Text size="sm" tone="muted" className="max-w-md">
                     Search across all 30 Docs pages by topic, command, config key, or service concept. Multi-word queries match sections containing every term.
@@ -147,7 +147,7 @@ export function HandbookSearchModal({
                 <Combobox.Empty>
                   <div
                     data-testid="handbook-search-empty"
-                    className="flex min-w-0 flex-col items-center justify-center gap-3 px-4 py-3.5 text-center text-sm text-ink-muted"
+                    className="flex min-w-0 flex-col items-center justify-center gap-3 px-4 py-3.5 text-center"
                   >
                     <div className="max-w-md min-w-0 space-y-1">
                       <Text as="div" size="sm" weight="semibold">
@@ -164,7 +164,7 @@ export function HandbookSearchModal({
                 aria-label="Docs search results"
                 data-testid={hasQuery && results.length > 0 ? 'handbook-search-results' : undefined}
                 className={cn(
-                  'flex max-h-none flex-col gap-1 overflow-visible',
+                  'flex flex-col gap-1',
                   (!hasQuery || results.length === 0) && 'hidden',
                 )}
               >
@@ -183,7 +183,7 @@ export function HandbookSearchModal({
                         <Text as="span" size="sm" weight="bold">
                           {hit.sectionTitle}
                         </Text>
-                        <span className="break-words text-sm leading-normal text-ink-muted [&_mark]:bg-accent-soft [&_mark]:px-1 [&_mark]:py-0.5 [&_mark]:font-bold [&_mark]:text-ink">
+                        <Text as="span" size="sm" tone="muted" className="break-words">
                           {hit.snippetSegments.map((seg, segIdx) =>
                             seg.match ? (
                               <mark key={segIdx}>{seg.text}</mark>
@@ -191,7 +191,7 @@ export function HandbookSearchModal({
                               <span key={segIdx}>{seg.text}</span>
                             ),
                           )}
-                        </span>
+                        </Text>
                       </div>
                       <Combobox.ItemIndicator className="hidden" />
                     </Combobox.Item>
@@ -201,24 +201,21 @@ export function HandbookSearchModal({
             </div>
           </Combobox.Root>
 
-          <div
-            className="flex flex-wrap items-center gap-2.5 border-t border-border bg-surface-elevated px-4 py-2 text-xs text-ink-muted sm:gap-4"
-            aria-hidden="true"
-          >
+          <Dialog.Footer className="justify-start gap-2.5 sm:gap-4" aria-hidden="true">
             <span className="inline-flex items-center gap-1">
               <Kbd>&uarr;</Kbd>
               <Kbd>&darr;</Kbd>
-              <span>Navigate</span>
+              <Text as="span" size="xs" tone="muted">Navigate</Text>
             </span>
             <span className="inline-flex items-center gap-1">
               <Kbd>&crarr;</Kbd>
-              <span>Open section</span>
+              <Text as="span" size="xs" tone="muted">Open section</Text>
             </span>
             <span className="inline-flex items-center gap-1">
               <Kbd>Esc</Kbd>
-              <span>Close</span>
+              <Text as="span" size="xs" tone="muted">Close</Text>
             </span>
-          </div>
+          </Dialog.Footer>
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

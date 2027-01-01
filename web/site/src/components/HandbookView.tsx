@@ -147,14 +147,9 @@ export function HandbookView({
 
   return (
     <section data-testid="handbook-view">
-      <div
-        className={cn(
-          'grid grid-cols-1 items-start gap-8 min-[901px]:grid-cols-[240px_minmax(0,1fr)] min-[901px]:gap-10',
-          showToc && 'xl:grid-cols-[240px_minmax(0,72ch)_210px] xl:justify-center xl:gap-10'
-        )}
-      >
+      <div className="flex flex-col items-start gap-8 lg:flex-row lg:gap-10 xl:justify-center">
         {/* Sticky 2-Level Sidebar Navigation */}
-        <div className="w-full min-[901px]:sticky min-[901px]:top-28 min-[901px]:max-h-[calc(100vh-8.5rem)] min-[901px]:overflow-y-auto">
+        <div className="w-full shrink-0 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-7rem)] lg:w-64 lg:overflow-y-auto">
           <Sidebar
             side="left"
             width="md"
@@ -162,7 +157,7 @@ export function HandbookView({
             aria-label="Docs navigation"
             className="w-full"
           >
-          <div className="py-1 [scrollbar-width:thin] min-[901px]:pr-3">
+          <div className="py-1 lg:pr-3">
           <div className="mb-4 border-b border-border pb-2.5">
             <Text as="div" size="xs" tone="muted" weight="semibold" mono uppercase>
               Deep-Dive Docs
@@ -173,7 +168,7 @@ export function HandbookView({
             {categories.map((cat) => (
               <div
                 key={cat.id}
-                className="handbook-category-group flex flex-col gap-1"
+                className="flex flex-col gap-1"
                 data-testid={`handbook-category-${cat.id}`}
               >
                 <div className="px-2 py-1">
@@ -189,10 +184,10 @@ export function HandbookView({
                     return (
                       <li key={page.id}>
                         <Link
-                          variant="subtle"
+                          variant={isActive ? 'default' : 'subtle'}
                           active={isActive}
                           href={`#/docs/${cat.id}/${page.id}`}
-                          className={cn('handbook-nav-link w-full', isActive && 'active')}
+                          className="w-full"
                           data-testid={`handbook-nav-link-${cat.id}-${page.id}`}
                         >
                           {page.title}
@@ -210,7 +205,7 @@ export function HandbookView({
 
         {/* Main Article Content */}
         <article
-          className="min-w-0 max-w-[72ch] py-1 sm:py-2"
+          className="w-full min-w-0 max-w-3xl flex-1 py-1 sm:py-2"
           data-testid="handbook-article"
         >
           <Badge
@@ -223,35 +218,44 @@ export function HandbookView({
           <Heading level={1} size="3xl" className="mb-6">
             {displayPage.title}
           </Heading>
-          <div className="leading-relaxed text-ink [&_p]:mb-5">
-            <p>
+          <div className="leading-relaxed">
+            <Text size="base" className="mb-5">
               <RichInlineText text={displayPage.summary} />
-            </p>
+            </Text>
 
             {/* Optional Inline Section Table of Contents (shown below 1280px) */}
             {showToc && (
               <Card
                 render={<nav aria-label="Section table of contents" />}
-                className="my-6 mb-10 gap-3 xl:hidden"
+                className="mt-6 mb-10 gap-3 xl:hidden"
               >
                 <Text as="div" size="xs" tone="accent" weight="semibold" mono uppercase>
                   On This Page
                 </Text>
-                <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
-                  {displayPage.sections.map((sec) => (
-                    <li key={sec.id}>
-                      <Link
-                        variant={currentActiveSection === sec.id ? 'default' : 'subtle'}
-                        href={`#/docs/${displayCategory.id}/${displayPage.id}#section-${sec.id}`}
-                        className={cn(currentActiveSection === sec.id && 'active')}
-                        onClick={(e) => handleTocClick(e, sec.id)}
-                      >
-                        <span className={cn(currentActiveSection === sec.id && 'font-semibold')}>
-                          {sec.title}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
+                <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+                  {displayPage.sections.map((sec) => {
+                    const isActive = currentActiveSection === sec.id;
+                    return (
+                      <li key={sec.id}>
+                        <Link
+                          variant={isActive ? 'default' : 'subtle'}
+                          active={isActive}
+                          aria-current={isActive ? 'location' : undefined}
+                          href={`#/docs/${displayCategory.id}/${displayPage.id}#section-${sec.id}`}
+                          onClick={(e) => handleTocClick(e, sec.id)}
+                        >
+                          <Text
+                            as="span"
+                            size="sm"
+                            weight={isActive ? 'semibold' : 'normal'}
+                            tone={isActive ? 'accent' : 'muted'}
+                          >
+                            {sec.title}
+                          </Text>
+                        </Link>
+                      </li>
+                    );
+                  })}
                 </ul>
               </Card>
             )}
@@ -284,9 +288,9 @@ export function HandbookView({
                   {sec.diagram && <HandbookDiagramView diagram={sec.diagram} />}
 
                   {sec.paragraphs.map((p, idx) => (
-                    <p key={idx}>
+                    <Text key={idx} size="base" className="mb-5">
                       <RichInlineText text={p} />
-                    </p>
+                    </Text>
                   ))}
 
                   {sec.callout &&
@@ -294,7 +298,7 @@ export function HandbookView({
                     renderCallout(sec.id, sec.callout)}
 
                   {sec.steps && sec.steps.length > 0 && (
-                    <ol className="section-steps m-0 my-5 mb-7 flex list-none flex-col p-0 leading-relaxed text-ink">
+                    <ol className="mt-5 mb-7 flex list-none flex-col p-0 leading-relaxed" data-testid={`steps-${sec.id}`}>
                       {sec.steps.map((step, idx) => {
                         const isLast = idx === sec.steps!.length - 1;
                         return (
@@ -309,8 +313,10 @@ export function HandbookView({
                                 <span aria-hidden="true" className="mt-1 w-px flex-1 bg-border" />
                               ) : null}
                             </div>
-                            <div className="min-w-0 flex-1 pt-1">
-                              <RichInlineText text={step} />
+                            <div className="min-w-0 flex-1 pt-1 leading-relaxed">
+                              <Text as="span" size="base">
+                                <RichInlineText text={step} />
+                              </Text>
                             </div>
                           </li>
                         );
@@ -319,10 +325,12 @@ export function HandbookView({
                   )}
 
                   {sec.bullets && sec.bullets.length > 0 && (
-                    <ul className="section-bullets my-4 mb-6 ml-6 list-disc leading-relaxed text-ink [&>li]:mb-2">
+                    <ul className="mt-4 mb-6 ml-6 flex list-disc flex-col gap-2 leading-relaxed" data-testid={`bullets-${sec.id}`}>
                       {sec.bullets.map((bullet, idx) => (
                         <li key={idx}>
-                          <RichInlineText text={bullet} boldLeadIn />
+                          <Text as="span" size="base">
+                            <RichInlineText text={bullet} boldLeadIn />
+                          </Text>
                         </li>
                       ))}
                     </ul>
@@ -400,7 +408,7 @@ export function HandbookView({
                           Expected Result
                         </Text>
                       }
-                      className="my-5 mb-6"
+                      className="my-6"
                       data-testid={`checkpoint-${sec.id}`}
                     >
                       <Text as="div" size="sm">
@@ -441,9 +449,9 @@ export function HandbookView({
                       }
                       className="flex-row items-center gap-2"
                     >
-                      <span className="font-medium">{link.label}</span>
+                      <Text as="span" size="sm" weight="medium">{link.label}</Text>
                       {link.relation && (
-                        <Badge tone="neutral" className="handbook-relation-badge">
+                        <Badge tone="neutral">
                           {link.relation}
                         </Badge>
                       )}
@@ -473,7 +481,7 @@ export function HandbookView({
                 className="flex-row items-center gap-2"
               >
                 <Icon name="arrow-left" size={15} />
-                <span className="font-semibold">{prevEntry.page.title}</span>
+                <Text as="span" size="sm" weight="semibold">{prevEntry.page.title}</Text>
               </Card>
             ) : (
               <div className="hidden sm:block" />
@@ -491,7 +499,7 @@ export function HandbookView({
                 }
                 className="flex-row items-center gap-2"
               >
-                <span className="font-semibold">{nextEntry.page.title}</span>
+                <Text as="span" size="sm" weight="semibold">{nextEntry.page.title}</Text>
                 <Icon name="arrow-right" size={15} />
               </Card>
             ) : (
@@ -502,14 +510,13 @@ export function HandbookView({
 
         {/* Sticky Right-Hand On This Page Rail (desktop >= 1280px) */}
         {showToc && (
-          <div className="hidden xl:sticky xl:top-28 xl:block xl:max-h-[calc(100vh-8.5rem)] xl:w-52 xl:overflow-y-auto">
+          <div className="hidden w-56 shrink-0 xl:sticky xl:top-28 xl:block xl:max-h-[calc(100dvh-7rem)] xl:overflow-y-auto">
             <Sidebar
               side="right"
               width="sm"
               sticky={false}
               aria-label="On this page"
               data-testid="handbook-toc-rail"
-              className="w-full"
             >
             <div className="py-1 pl-3.5 pr-1">
             <Text as="div" size="xs" tone="muted" weight="semibold" mono uppercase className="mb-2.5">
@@ -521,10 +528,10 @@ export function HandbookView({
                 return (
                   <li key={sec.id}>
                     <Link
-                      variant="subtle"
+                      variant={isActive ? 'default' : 'subtle'}
                       active={isActive}
                       href={`#/docs/${displayCategory.id}/${displayPage.id}#section-${sec.id}`}
-                      className={cn('w-full', isActive && 'active')}
+                      className="w-full"
                       aria-current={isActive ? 'location' : undefined}
                       onClick={(e) => handleTocClick(e, sec.id)}
                     >
