@@ -122,13 +122,13 @@ func collapseAfterLimit(tag string, attrs []html.Attribute) (int, bool) {
 }
 
 func buildCollapsedList(tag string, attrs []html.Attribute, children []*html.Node, limit int) []*html.Node {
-	var liNodes []*html.Node
+	liCount := 0
 	for _, ch := range children {
 		if ch.Type == html.ElementNode && ch.Data == "li" {
-			liNodes = append(liNodes, ch)
+			liCount++
 		}
 	}
-	if len(liNodes) <= limit {
+	if liCount <= limit {
 		clean := &html.Node{
 			Type:     html.ElementNode,
 			DataAtom: atom.Lookup([]byte(tag)),
@@ -150,21 +150,25 @@ func buildCollapsedList(tag string, attrs []html.Attribute, children []*html.Nod
 		Data:     tag,
 		Attr:     attrs,
 	}
-	for _, ch := range liNodes[:limit] {
-		primary.AppendChild(ch)
-	}
-
 	overflow := &html.Node{
 		Type:     html.ElementNode,
 		DataAtom: atom.Lookup([]byte(tag)),
 		Data:     tag,
 		Attr:     overflowAttrs,
 	}
-	for _, ch := range liNodes[limit:] {
+	seenLI := 0
+	for _, ch := range children {
+		if seenLI < limit {
+			primary.AppendChild(ch)
+			if ch.Type == html.ElementNode && ch.Data == "li" {
+				seenLI++
+			}
+			continue
+		}
 		overflow.AppendChild(ch)
 	}
 
-	remaining := len(liNodes) - limit
+	remaining := liCount - limit
 	summary := &html.Node{
 		Type:     html.ElementNode,
 		DataAtom: atom.Summary,

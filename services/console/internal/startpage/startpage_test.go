@@ -328,6 +328,11 @@ func TestSanitizeGlanceHTML(t *testing.T) {
 			want:  `<ol class="list"><li>first</li></ol><details class="glance-collapse"><summary class="color-subdue size-h6">Show 1 more</summary><ol class="list"><li>second</li></ol></details>`,
 		},
 		{
+			name:  "preserves non-li children when collapsing overflow list",
+			input: `<ul data-collapse-after="1">intro<li>a</li><li>b</li>outro</ul>`,
+			want:  `<ul>intro<li>a</li></ul><details class="glance-collapse"><summary class="color-subdue size-h6">Show 1 more</summary><ul><li>b</li>outro</ul></details>`,
+		},
+		{
 			name:  "keeps list intact when within data-collapse-after or invalid value",
 			input: `<ul data-collapse-after="3"><li>a</li><li>b</li></ul><ul data-collapse-after="0"><li>c</li><li>d</li></ul><ul data-collapse-after="abc"><li>e</li></ul>`,
 			want:  `<ul><li>a</li><li>b</li></ul><ul><li>c</li><li>d</li></ul><ul><li>e</li></ul>`,
