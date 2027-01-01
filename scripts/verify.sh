@@ -43,7 +43,6 @@ try_bazel_slot() {
 }
 
 acquire_bazel_slot() {
-    [ "${BAZEL_SLOTS_DISABLE:-0}" = "1" ] && return 0
     command -v flock >/dev/null 2>&1 || return 0
     if [ -n "${HOME:-}" ] && [ -f "${HOME}/.bazelrc" ] && grep -Eq '^[[:space:]]*([^#].*)?--output_base=' "${HOME}/.bazelrc"; then return 0; fi
     local root="${BAZEL_SLOTS_ROOT:-}"

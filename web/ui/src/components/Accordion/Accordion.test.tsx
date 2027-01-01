@@ -67,6 +67,10 @@ describe('Accordion', () => {
     expect(root.className).toContain('border-border');
     expect(root.className).toContain('bg-surface');
     expect(item.className).toContain('min-w-0');
+    const trigger = screen.getByRole('button', { name: 'One' });
+    expect(trigger.className).toContain('focus-visible:ring-accent-ring');
+    const chevron = trigger.querySelector('svg');
+    expect(chevron?.getAttribute('data-name')).toBe('chevron-down');
   });
 
   it('disables height animation when overflow="visible" on Accordion.Panel', () => {

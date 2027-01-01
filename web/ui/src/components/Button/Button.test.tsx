@@ -117,7 +117,10 @@ describe('Button', () => {
     expect(smBtn.className).toContain('h-8');
     expect(smBtn.className).toContain('px-3');
     expect(smBtn.className).toContain('text-xs');
-    expect(smBtn.querySelector('svg')?.getAttribute('class')).toContain('size-3.5');
+    const smSpinner = smBtn.querySelector('[data-size="sm"]');
+    expect(smSpinner).not.toBeNull();
+    expect(smSpinner?.getAttribute('aria-hidden')).toBe('true');
+    expect(smSpinner?.className).toContain('size-4');
 
     const ghostBtn = screen.getByRole('button', { name: 'Dismiss' });
     fireEvent.pointerMove(ghostBtn, { clientX: 10, clientY: 10 });

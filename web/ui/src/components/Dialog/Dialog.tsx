@@ -17,6 +17,7 @@ import {
   MODAL_POPUP_BASE_CLASSES,
   MODAL_TITLE_CLASSES,
 } from '../../lib/styles/modalStyles';
+import { Icon } from '../Icon/Icon';
 
 export type DialogSize = 'md' | 'lg' | 'fullscreen';
 
@@ -55,26 +56,12 @@ const POPUP_SIZE_CLASSES: Record<DialogSize, string> = {
 
 const HEADER_CLASSES = cn(
   MODAL_HEADER_BASE_CLASSES,
-  'sticky top-0 z-10 items-start border-[var(--ae-glass-dialog-border)] bg-transparent',
+  'sticky top-0 z-[var(--ae-z-sticky)] items-start border-[var(--ae-glass-dialog-border)] bg-transparent',
 );
 
 const CLOSE_ICON_CLASSES = cn(MODAL_CLOSE_ICON_BASE_CLASSES, 'rounded-full');
 
 const CLOSE_TEXT_CLASSES = cn(MODAL_CLOSE_TEXT_BASE_CLASSES, 'rounded-full');
-
-function CloseIcon() {
-  return (
-    <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none">
-      <path
-        d="m18 6-12 12M6 6l12 12"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 function DialogRoot(props: DialogRootProps) {
   return <BaseDialog.Root {...props} />;
@@ -178,7 +165,7 @@ function DialogClose({
       className={mergeClassName(baseClasses, className)}
       {...props}
     >
-      {isIconOnly ? <CloseIcon /> : children}
+      {isIconOnly ? <Icon name="x" size={16} /> : children}
     </BaseDialog.Close>
   );
 }

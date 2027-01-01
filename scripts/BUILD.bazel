@@ -6,6 +6,7 @@ exports_files(
         "affected-oci-images.sh",
         "affected-restate-tests.sh",
         "atlas-diff.sh",
+        "bazel-slot-wrapper.sh",
         "hooks/hooks.json",
         "install.sh",
         "install-linux.sh",
@@ -78,4 +79,10 @@ sh_test(
     name = "quickstart_test",
     srcs = ["quickstart_test.sh"],
     data = ["quickstart.sh"],
+)
+
+sh_test(
+    name = "bazel_slot_wrapper_test",
+    srcs = ["bazel-slot-wrapper_test.sh"],
+    data = ["bazel-slot-wrapper.sh"],
 )
