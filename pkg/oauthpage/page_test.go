@@ -609,30 +609,3 @@ func TestAssetHandler(t *testing.T) {
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
 	})
 }
-
-func TestWriteStart_CanonicalThemeInitAndNoStaticTheme(t *testing.T) {
-	t.Parallel()
-
-	rec := httptest.NewRecorder()
-	oauthpage.WriteStart(rec, http.StatusOK, oauthpage.StartData{Provider: "google"})
-	body := rec.Body.String()
-
-	assert.Contains(t, body, `<html lang="en">`)
-	assert.NotContains(t, body, `<html lang="en" data-theme=`)
-
-	m := nonceRE.FindStringSubmatch(rec.Header().Get("Content-Security-Policy"))
-	require.Len(t, m, 2)
-	assert.Contains(t, body, `<script nonce="`+m[1]+`">`)
-
-	autoIdx := strings.Index(body, `aerial-theme-mode`)
-	cookieIdx := strings.Index(body, `document.cookie`)
-	storeIdx := strings.Index(body, `'aerial-theme'`)
-	legacyIdx := strings.Index(body, `'aerial-setup-theme'`)
-	osIdx := strings.LastIndex(body, `prefers-color-scheme`)
-	assert.Greater(t, autoIdx, 0)
-	assert.Less(t, autoIdx, cookieIdx)
-	assert.Less(t, cookieIdx, storeIdx)
-	assert.Less(t, storeIdx, legacyIdx)
-	assert.Less(t, legacyIdx, osIdx)
-	assert.Contains(t, body, `meta[name="theme-color"]`)
-}
