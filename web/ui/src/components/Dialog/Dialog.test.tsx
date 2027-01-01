@@ -37,7 +37,7 @@ describe('Dialog', () => {
     expect(dialog.getAttribute('data-prevent-screen-swipe')).toBe('true');
     expect(dialog.getAttribute('data-size')).toBe('md');
     expect(dialog.className).toContain('popup-open');
-    expect(dialog.querySelector('.custom-header')).not.toBeNull();
+    expect(dialog.querySelector('.custom-header')?.className).toContain('z-[var(--ae-z-sticky)]');
     expect(dialog.querySelector('.custom-footer')).not.toBeNull();
     expect(screen.getByText('Rollout details').className).toContain('custom-body');
     expect(screen.getByText('This rolls out the latest image to the cluster.').className).toContain(
@@ -45,7 +45,9 @@ describe('Dialog', () => {
     );
     expect(document.querySelector('.custom-backdrop')).not.toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    const closeBtn = screen.getByRole('button', { name: 'Close dialog' });
+    expect(closeBtn.querySelector('svg')?.getAttribute('data-name')).toBe('x');
+    fireEvent.click(closeBtn);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

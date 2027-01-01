@@ -36,8 +36,9 @@ describe('Checkbox', () => {
         <span>Enable alerts</span>
       </label>,
     );
-    const checkedSvg = checkbox.querySelector('.custom-indicator svg path');
-    expect(checkedSvg?.getAttribute('d')).toBe('m5 12 4.5 4.5L19 7');
+    const checkedSvg = checkbox.querySelector('.custom-indicator svg');
+    expect(checkedSvg?.getAttribute('data-name')).toBe('check');
+    expect(checkedSvg?.getAttribute('stroke-width')).toBe('1.75');
 
     rerender(
       <label className="flex items-center gap-2">
@@ -48,8 +49,9 @@ describe('Checkbox', () => {
       </label>,
     );
     expect(checkbox.getAttribute('aria-checked')).toBe('mixed');
-    const indSvg = checkbox.querySelector('.custom-indicator svg path');
-    expect(indSvg?.getAttribute('d')).toBe('M6 12h12');
+    const indSvg = checkbox.querySelector('.custom-indicator svg');
+    expect(indSvg?.getAttribute('data-name')).toBe('minus');
+    expect(indSvg?.getAttribute('stroke-width')).toBe('1.75');
   });
 
   it('supports CheckboxGroup size inheritance, touchTarget, per-item override, and callback classNames', () => {
@@ -97,7 +99,10 @@ describe('Checkbox', () => {
     expect(email.className).toContain('data-[checked]:bg-accent-solid');
     const emailIndicator = email.querySelector('.i-checked');
     expect(emailIndicator?.className).toContain('inline-flex');
-    expect(emailIndicator?.querySelector('svg')?.getAttribute('class')).toContain('size-3.5');
+    const emailIcon = emailIndicator?.querySelector('svg');
+    expect(emailIcon?.getAttribute('data-name')).toBe('check');
+    expect(emailIcon?.getAttribute('width')).toBe('14');
+    expect(emailIcon?.getAttribute('height')).toBe('14');
     expect(sms.getAttribute('data-size')).toBe('sm');
 
     fireEvent.click(sms);

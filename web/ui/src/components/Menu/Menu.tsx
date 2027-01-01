@@ -10,6 +10,7 @@ import {
   POPUP_SEPARATOR_CLASSES,
   POPUP_SURFACE_CLASSES,
 } from '../../lib/styles/popupStyles';
+import { Icon } from '../Icon/Icon';
 
 export type MenuRootProps<Payload = unknown> = BaseMenu.Root.Props<Payload>;
 export type MenuTriggerProps<Payload = unknown> = BaseMenu.Trigger.Props<Payload>;
@@ -50,20 +51,6 @@ const GROUP_LABEL_CLASSES = cn(
 const RADIO_INDICATOR_DOT_CLASSES = 'block size-1.5 rounded-full bg-accent';
 
 const INDICATOR_CUSTOM_CLASSES = cn(POPUP_ITEM_INDICATOR_CLASSES, 'justify-center');
-
-function CheckIcon() {
-  return (
-    <svg aria-hidden="true" className="size-3.5 shrink-0 text-accent" viewBox="0 0 24 24" fill="none">
-      <path
-        d="m5 12 4.5 4.5L19 7"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 function MenuRoot<Payload = unknown>(props: MenuRootProps<Payload>) {
   return <BaseMenu.Root {...props} />;
@@ -171,7 +158,7 @@ function MenuCheckboxItemIndicator({
       className={mergeClassName(INDICATOR_CUSTOM_CLASSES, className)}
       {...props}
     >
-      {isDefaultIcon ? <CheckIcon /> : children}
+      {isDefaultIcon ? <Icon name="check" size={14} className="text-accent" /> : children}
     </BaseMenu.CheckboxItemIndicator>
   );
 }
