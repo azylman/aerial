@@ -133,7 +133,7 @@ export function HandbookSearchModal({
             </Combobox.Status>
             <Separator />
 
-            <div className="min-h-0 flex-1 overflow-hidden p-2">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-2">
               {!hasQuery ? (
                 <div
                   data-testid="handbook-search-initial"

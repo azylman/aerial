@@ -450,8 +450,6 @@ describe('HandbookView component', () => {
     const importantBullets = within(importantSection).getByTestId('bullets-closed-loop-thesis');
     const importantCode = screen.getByTestId('code-block-closed-loop-thesis-0');
 
-    expect(importantSteps).toBeTruthy();
-    expect(importantBullets).toBeTruthy();
     expect(
       importantCallout.compareDocumentPosition(importantSteps) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
@@ -465,7 +463,6 @@ describe('HandbookView component', () => {
     const warningSection = screen.getByTestId('section-second-subsection');
     const warningCallout = screen.getByTestId('callout-second-subsection');
     const warningSteps = within(warningSection).getByTestId('steps-second-subsection');
-    expect(warningSteps).toBeTruthy();
     expect(
       warningCallout.compareDocumentPosition(warningSteps) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();

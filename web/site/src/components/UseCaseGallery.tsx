@@ -464,6 +464,7 @@ export function UseCaseGallery() {
                               <Badge
                                 key={opt.id}
                                 tone={opt.selected ? 'accent' : 'neutral'}
+                                className="max-w-full whitespace-normal"
                                 data-testid={`usecase-option-${opt.id}`}
                               >
                                 {opt.selected ? (
