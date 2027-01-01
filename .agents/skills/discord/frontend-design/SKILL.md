@@ -117,6 +117,21 @@ Verify HTTP 200 OK on `http://preview.aerial/api/v1/previews/<slug>` / `https://
   ```
 - **Shared Tokens**: Lock stroke widths, label sizes, gridlines, legends, and tooltip/focus rules once across panels.
 
+### Aesthetic Direction, Surface Modes & Microcopy
+
+- **Surface Modes**: Match visual posture to the surface's job:
+  - **Operate** (dashboards, consoles, tools): Prioritize restraint, familiar interaction patterns, crisp scan hierarchy, and state-rich semantics (loading, empty, error, stale, active).
+  - **Read** (docs, guides, long-form views): Favor calm density, predictable navigation, and uninterrupted reading rhythm over chrome.
+  - **Persuade** (landing, marketing, showcase pages): Commit to a clear visual point of view, intentional hierarchy, and purposeful focal contrast.
+- **Anti-Slop Craft Floor**:
+  - **Ban**: tracked ALL-CAPS eyebrows above headings, nested cards inside cards, double elevation (border + wide soft shadow on the same surface), decorative `01`/`02`/`03` markers on non-sequential content, and scattered section fade-up entrances.
+  - **Require**: `65ch`–`75ch` prose measure on reading copy, `text-wrap: balance` on headings, trigger-anchored `transform-origin` on popovers/menus, and themed `::selection` / `caret-color` tokens.
+- **Active-Voice UX Microcopy**:
+  - Use plain user-facing terminology over internal jargon.
+  - Write specific action CTAs (`"Save changes"`, `"Create schedule"` over `"Submit"`), and match action verbs to confirmation toasts (`"Save changes"` -> `"Changes saved"`).
+  - Use the typographic ellipsis (`…`) on loading/pending states (`"Saving…"`, `"Loading…"`).
+  - Make error and empty states actionable with a clear next step or recovery control (`Retry`, primary create action).
+
 ## 4. Completion Gate
 
 Re-verify after the final edit:
@@ -135,3 +150,4 @@ Re-verify after the final edit:
 - 1Hz polling for minute-resolution views, parent subscriptions to mutable maps, `transition: all` / `0.01ms` reduced-motion hacks, `<div onClick>`, `role="tab"` on screen nav buttons, astral emoji, or `window.alert`/`confirm`/`prompt`.
 - Per-move `setState`/layout reads, stale inline `style.transform` on swipe cancel/snap-back, ignoring `pointerType === 'touch'`, aborting on `e.buttons === 0`, unwrapped `setPointerCapture`, or `content-visibility: auto` on large tables or lazy-image gallery cards inside transformed panes.
 - Full-DOM large tables rationalized with `content-visibility: auto`, per-edge background `<line>`/`<path>` elements (bypassed by Fit-All zoom), multi-shape zoomed-out nodes, mounted zoomed-out node or edge `<text>` labels, highlighting/dimming only on `<g>` wrappers or with SVG presentation attributes (which lose to any author CSS rule like `svg path {}`) instead of inline `style` or higher-specificity selectors directly on edge `<path>` elements, `inert` canvas behind non-modal inspectors, reparented media elements, render-time `ref.current` mutation, or retained legacy OOP DOM controllers.
+- Tracked ALL-CAPS eyebrows above headings, nested cards, double elevation (border + wide soft shadow), non-sequence `01`/`02`/`03` markers, scattered fade-up entrances, generic `"Submit"` CTAs, mismatched action-to-toast verbs, or ASCII `...` instead of `…` in loading copy.
