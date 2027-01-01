@@ -5,30 +5,13 @@
 @source not "../../../../web/ui/src/**/*.test.{ts,tsx}";
 @source not "../../../../web/ui/src/**/*.stories.{ts,tsx}";
 
-#root {
-  isolation: isolate;
-}
-
 @layer base {
-  :root,
-  :root[data-theme="dark"] {
-    color-scheme: dark;
-  }
-
-  :root[data-theme="light"] {
-    color-scheme: light;
-  }
-
-  html,
-  body {
-    margin: 0;
-    padding: 0;
-    color: var(--ae-ink);
-    font-family: var(--font-sans);
-    min-height: 100%;
-  }
-
   body {
     background-color: var(--ae-canvas);
+    color: var(--ae-ink);
   }
+}
+
+#root {
+  isolation: isolate;
 }
