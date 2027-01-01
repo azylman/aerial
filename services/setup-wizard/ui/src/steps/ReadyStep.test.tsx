@@ -761,6 +761,7 @@ describe('ReadyStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check my calendar for today' }));
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith('Check my calendar for today');
+      expect(screen.getByRole('button', { name: 'Copied!' })).toBeTruthy();
     });
     fireEvent.click(screen.getByRole('button', { name: 'Set a reminder for tomorrow at 9 AM' }));
     await waitFor(() => {
@@ -770,8 +771,8 @@ describe('ReadyStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hey Aerial, what can you help me with?' }));
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith('Hey Aerial, what can you help me with?');
+      expect(screen.getByRole('button', { name: 'Copy failed' })).toBeTruthy();
     });
-    expect(screen.getByRole('button', { name: 'Hey Aerial, what can you help me with?' })).toBeTruthy();
 
     useWizardStore.setState({
       status: {

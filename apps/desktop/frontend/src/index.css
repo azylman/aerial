@@ -5,12 +5,6 @@
 @source not "../../../../web/ui/src/**/*.test.{ts,tsx}";
 @source not "../../../../web/ui/src/**/*.stories.{ts,tsx}";
 
-:root {
-  color-scheme: light dark;
-  font-family: var(--font-sans);
-  font-optical-sizing: auto;
-}
-
 @layer base {
   html {
     /* Intentional 13px root rem scale for the compact desktop app window. */
@@ -21,17 +15,12 @@
   body,
   #root {
     min-height: 100%;
-    color: var(--ae-ink);
-    -webkit-font-smoothing: antialiased;
   }
 
-  body {
-    line-height: 1.4;
-  }
-
-  html,
   body {
     background-color: rgb(var(--ae-canvas-rgb) / 0.84);
+    color: var(--ae-ink);
+    -webkit-font-smoothing: antialiased;
   }
 }
 

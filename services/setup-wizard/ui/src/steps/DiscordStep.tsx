@@ -37,9 +37,9 @@ type ChannelLookupState =
   | { kind: 'resolved'; name: string; guildName?: string }
   | { kind: 'error' };
 
-const CHAT_HERO_ICON = <Icon name="chat" size={30} />;
+const CHAT_HERO_ICON = <Icon name="chat" size={18} />;
 
-const CHECK_HERO_ICON = <Icon name="check" size={30} />;
+const CHECK_HERO_ICON = <Icon name="check" size={18} />;
 
 const STRIP_CHECK_ICON = <Icon name="check" size={15} />;
 
@@ -52,8 +52,7 @@ const STEP_SECTION_CLASS =
   'flex flex-col gap-2.5 border-t border-border first:border-t-0 first:pt-0';
 const STEP_INPUT_CLASS = 'flex-1 min-w-0';
 const SECRET_GROUP_CLASS = 'flex-1 min-w-0';
-const READINESS_ITEM_CLASS =
-  'flex min-w-0 flex-wrap items-center gap-2 px-3.5 py-2.5 text-sm leading-snug text-ink';
+const READINESS_ITEM_CLASS = 'flex min-w-0 flex-wrap items-center gap-2 px-3.5 py-2.5';
 
 export default function DiscordStep() {
   const {
@@ -549,21 +548,23 @@ export default function DiscordStep() {
         aria-label="Discord setup readiness"
       >
       <li className={READINESS_ITEM_CLASS} data-state="done">
-        <span className="inline-flex shrink-0 items-center justify-center text-ok" aria-hidden="true">
+        <Text as="span" tone="ok" className="inline-flex shrink-0 items-center justify-center" aria-hidden="true">
           {STRIP_CHECK_ICON}
-        </span>
+        </Text>
         <Text as="span" weight="medium">Bot connected</Text>
       </li>
       <li
         className={`${READINESS_ITEM_CLASS} border-t border-border`}
         data-state={isIntentDisabled ? 'warn' : 'done'}
       >
-        <span
-          className={`inline-flex shrink-0 items-center justify-center ${isIntentDisabled ? 'text-warn' : 'text-ok'}`}
+        <Text
+          as="span"
+          tone={isIntentDisabled ? 'warn' : 'ok'}
+          className="inline-flex shrink-0 items-center justify-center"
           aria-hidden="true"
         >
           {isIntentDisabled ? CHECKLIST_WARN_ICON : STRIP_CHECK_ICON}
-        </span>
+        </Text>
         <Text as="span" weight="medium">
           {isIntentDisabled ? 'Message Content Intent disabled' : 'Message Content Intent enabled'}
         </Text>
@@ -584,7 +585,11 @@ export default function DiscordStep() {
               </Button>
             </div>
             <Text size="xs" tone="muted" className="mt-0.5 ml-6 basis-full">
-              Toggle Message Content Intent on, click <strong>Save Changes</strong>, then return here.
+              Toggle Message Content Intent on, click{' '}
+              <Text as="strong" size="xs" weight="semibold" tone="muted">
+                Save Changes
+              </Text>
+              , then return here.
             </Text>
           </>
         ) : null}
@@ -593,12 +598,14 @@ export default function DiscordStep() {
         className={`${READINESS_ITEM_CLASS} border-t border-border`}
         data-state={resolvedChannel !== null ? 'done' : 'pending'}
       >
-        <span
-          className={`inline-flex shrink-0 items-center justify-center ${resolvedChannel !== null ? 'text-ok' : 'text-ink-muted'}`}
+        <Text
+          as="span"
+          tone={resolvedChannel !== null ? 'ok' : 'muted'}
+          className="inline-flex shrink-0 items-center justify-center"
           aria-hidden="true"
         >
           {resolvedChannel !== null ? STRIP_CHECK_ICON : CHECKLIST_PENDING_ICON}
-        </span>
+        </Text>
         <Text as="span" weight="medium" tone={resolvedChannel === null ? 'muted' : 'default'}>
           {resolvedChannel !== null
             ? `Default channel selected (#${resolvedChannel.name})`
@@ -801,7 +808,7 @@ export default function DiscordStep() {
           <Heading level={1} id="step-discord-heading" className="mb-3">
             {heroHeading}
           </Heading>
-          <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
+          <Text size="base" tone="muted" className="mx-auto max-w-lg">
             {heroSubtitle}
           </Text>
         </div>
@@ -977,7 +984,7 @@ export default function DiscordStep() {
                 {tokenForm}
 
                 <Disclosure summary="Need help getting a Discord bot token?">
-                  <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-ink-muted">
+                  <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5">
                     <li>
                       Open the{' '}
                       <Link href="https://discord.com/developers/applications" external>
@@ -997,7 +1004,7 @@ export default function DiscordStep() {
                 </Disclosure>
               </div>
 
-              <div className={`${STEP_SECTION_CLASS} px-4 py-3 opacity-72`}>
+              <div className={`${STEP_SECTION_CLASS} px-4 py-3 opacity-75`}>
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                     <IconBadge size="sm" tone="neutral" aria-hidden="true">

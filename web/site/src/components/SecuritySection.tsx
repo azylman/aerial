@@ -70,16 +70,16 @@ export function SecuritySection() {
         <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
           Defense-in-Depth Guardrails
         </Text>
-        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
+        <Heading level={2} size="3xl" className="mb-3">
           Security Enforced at the Boundary
-        </h2>
-        <Text size="base" tone="muted" className="mb-8 max-w-[760px]">
+        </Heading>
+        <Text size="base" tone="muted" className="mb-8 max-w-3xl">
           Giving an autonomous agent shell, GitHub, and browser access requires deterministic controls outside the
           prompt. Every layer below runs out-of-band from the model.
         </Text>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 min-[769px]:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {SECURITY_PILLARS.map((pillar) => (
           <Card
             key={pillar.id}
@@ -100,9 +100,12 @@ export function SecuritySection() {
 
             <Text size="sm" weight="semibold">{pillar.summary}</Text>
 
-            <ul className="flex list-none flex-col gap-2 text-sm leading-normal text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+            <ul className="m-0 flex list-none flex-col gap-2 p-0">
               {pillar.bullets.map((bullet) => (
-                <li key={bullet}>{bullet}</li>
+                <li key={bullet} className="flex items-start gap-2">
+                  <Text as="span" size="sm" tone="accent" weight="bold" aria-hidden="true">•</Text>
+                  <Text as="span" size="sm" className="min-w-0 flex-1">{bullet}</Text>
+                </li>
               ))}
             </ul>
           </Card>

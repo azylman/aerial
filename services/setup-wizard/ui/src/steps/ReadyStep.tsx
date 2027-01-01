@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, Heading, Icon, IconBadge, Link, Text } from '@aerial/ui';
+import { Badge, Banner, Button, Card, CopyButton, Heading, Icon, IconBadge, Link, Text } from '@aerial/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBanner } from '../components/StatusBanner';
 import {
@@ -51,15 +51,15 @@ type RoutinesState =
   | { kind: 'active' }
   | { kind: 'error'; message: string };
 
-const READY_HERO_ICON = <Icon name="check" size={34} />;
+const READY_HERO_ICON = <Icon name="check" />;
 
-const ITEM_CHECK_ICON = <Icon name="check" size={14} />;
+const ITEM_CHECK_ICON = <Icon name="check" />;
 
-const ITEM_OPTIONAL_ICON = <Icon name="circle" size={14} />;
+const ITEM_OPTIONAL_ICON = <Icon name="circle" />;
 
-const ITEM_ERROR_ICON = <Icon name="x-circle" size={14} />;
+const ITEM_ERROR_ICON = <Icon name="x-circle" />;
 
-const TIP_INFO_ICON = <Icon name="info" size={16} />;
+const TIP_INFO_ICON = <Icon name="info" />;
 
 function getErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Unexpected error';
@@ -101,23 +101,13 @@ export default function ReadyStep() {
   const [routinesState, setRoutinesState] = useState<RoutinesState>(() =>
     isAlreadyActivated ? { kind: 'active' } : { kind: 'idle' },
   );
-  const [copiedPrompt, setCopiedPrompt] = useState<string | null>(null);
   const activatedChannelRef = useRef<string | null>(isAlreadyActivated ? targetChannel : null);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const normalizedChannelName = discordChannelName.trim().replace(/^#+/, '');
   const channelLabel = normalizedChannelName ? `#${normalizedChannelName}` : '';
   const tz = timezone.trim() || 'America/Los_Angeles';
 
   const isClusterReady = Boolean(status?.cluster?.all_ready);
   const isServicesStarting = !isClusterReady;
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     void refreshStatus();
@@ -247,22 +237,6 @@ export default function ReadyStep() {
     thirdPrompt,
   ];
 
-  async function handleCopyPrompt(prompt: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(prompt);
-      setCopiedPrompt(prompt);
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = setTimeout(() => {
-        copyTimerRef.current = null;
-        setCopiedPrompt(null);
-      }, 1500);
-    } catch {
-      // Clipboard write may be rejected in restricted contexts.
-    }
-  }
-
   useEffect(() => {
     if (!isServicesStarting) return;
     let timerId: ReturnType<typeof setInterval> | null = null;
@@ -358,7 +332,7 @@ export default function ReadyStep() {
           <Heading level={1} id="step-ready-heading" className="mb-3">
             {assistantName} is live!
           </Heading>
-          <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
+          <Text size="base" tone="muted" className="mx-auto max-w-lg">
             {subtitleCopy}
           </Text>
         </div>
@@ -369,15 +343,12 @@ export default function ReadyStep() {
           </Text>
           <div className="flex w-full flex-wrap justify-center gap-2">
             {starterPrompts.map((prompt) => (
-              <Button
+              <CopyButton
                 key={prompt}
-                variant="secondary"
-                size="sm"
-                data-copied={copiedPrompt === prompt ? 'true' : undefined}
-                onClick={() => void handleCopyPrompt(prompt)}
-              >
-                <span>{copiedPrompt === prompt ? 'Copied!' : prompt}</span>
-              </Button>
+                value={prompt}
+                label={prompt}
+                copiedLabel="Copied!"
+              />
             ))}
           </div>
         </div>
@@ -422,11 +393,11 @@ export default function ReadyStep() {
             </Button>
           </div>
           {discordAppHref ? (
-            <span className="text-sm font-medium">
+            <Text as="span" size="sm" weight="medium">
               <Link href={discordWebHref} variant="subtle" external>
                 Open in browser
               </Link>
-            </span>
+            </Text>
           ) : null}
         </div>
 
@@ -444,7 +415,7 @@ export default function ReadyStep() {
           </div>
         ) : null}
 
-        <Card variant="recessed" className="w-full gap-3.5 text-left">
+        <Card variant="recessed" className="w-full text-left">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <Text as="span" weight="semibold">
               What&apos;s Active
@@ -562,7 +533,7 @@ export default function ReadyStep() {
           You can customize {assistantName}&apos;s personality and routines anytime—just ask directly in Discord.
         </Banner>
 
-        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 text-sm text-ink-muted">
+        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2">
           <Button
             variant="ghost"
             size="sm"
@@ -571,15 +542,15 @@ export default function ReadyStep() {
           >
             Resend intro
           </Button>
-          <span className="opacity-50" aria-hidden="true">
+          <Text as="span" size="sm" tone="subtle" aria-hidden="true">
             ·
-          </span>
+          </Text>
           <Button variant="ghost" size="sm" onClick={() => setStep(6)}>
             Connect more apps
           </Button>
-          <span className="opacity-50" aria-hidden="true">
+          <Text as="span" size="sm" tone="subtle" aria-hidden="true">
             ·
-          </span>
+          </Text>
           <Button variant="ghost" size="sm" onClick={() => setStep(1)}>
             Re-run setup
           </Button>

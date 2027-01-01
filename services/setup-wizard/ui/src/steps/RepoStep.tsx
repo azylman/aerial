@@ -5,13 +5,9 @@ import type { BootstrapRequest, GitHubInstallationsResponse } from '../api/schem
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
 
-const GITHUB_HERO_ICON = <Icon name="code" size={30} />;
+const GITHUB_HERO_ICON = <Icon name="code" size={18} />;
 
-const CONNECTED_CHECK_ICON = (
-  <span className="mt-0.5 inline-flex shrink-0 text-ok">
-    <Icon name="check-circle" size={20} />
-  </span>
-);
+const CONNECTED_CHECK_ICON = <Icon name="check-circle" size={16} />;
 
 const MINI_CHECK_ICON = <Icon name="check" size={15} />;
 
@@ -163,7 +159,7 @@ export default function RepoStep() {
             <Heading level={1} id="step-repo-heading" className="mb-3">
               Connect GitHub
             </Heading>
-            <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
+            <Text size="base" tone="muted" className="mx-auto max-w-lg">
               Your private GitHub repository is already connected and syncing automatically.
             </Text>
           </div>
@@ -315,7 +311,7 @@ export default function RepoStep() {
           <Heading level={1} id="step-repo-heading" className="mb-3">
             Connect GitHub
           </Heading>
-          <Text size="base" tone="muted" className="mx-auto max-w-[480px]">
+          <Text size="base" tone="muted" className="mx-auto max-w-lg">
             Create a private repository from{' '}
             <Link href="https://github.com/azylman/aerial-config-example" external>
               azylman/aerial-config-example
@@ -385,7 +381,7 @@ export default function RepoStep() {
               {...(installationsData?.install_url
                 ? {
                     action: (
-                      <span className="whitespace-nowrap text-sm font-semibold">
+                      <Text as="span" weight="semibold" className="whitespace-nowrap">
                         <Link
                           href={installationsData.install_url}
                           variant="subtle"
@@ -395,7 +391,7 @@ export default function RepoStep() {
                           Manage
                           <Icon name="arrow-up-right" size={14} />
                         </Link>
-                      </span>
+                      </Text>
                     ),
                   }
                 : {})}
@@ -579,9 +575,9 @@ export default function RepoStep() {
                     autoComplete="off"
                   />
                   {manualUrlOpen && !appConfigured ? (
-                    <Text tone="muted">
+                    <Field.Description>
                       Requires connecting a GitHub App in Step 2 to authenticate.
-                    </Text>
+                    </Field.Description>
                   ) : null}
                 </Field.Root>
               )}
@@ -594,12 +590,13 @@ export default function RepoStep() {
                 <div className="mt-2 flex flex-col gap-2" role="status">
                   <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
                     {bootstrapState.actions.map((action) => (
-                      <li
-                        key={action}
-                        className="flex items-center gap-2 text-sm font-semibold text-ok"
-                      >
-                        {MINI_CHECK_ICON}
-                        <span>{action}</span>
+                      <li key={action} className="flex items-center gap-2">
+                        <Text as="span" tone="ok" className="inline-flex shrink-0" aria-hidden="true">
+                          {MINI_CHECK_ICON}
+                        </Text>
+                        <Text as="span" weight="semibold" tone="ok">
+                          {action}
+                        </Text>
                       </li>
                     ))}
                   </ul>
@@ -610,7 +607,7 @@ export default function RepoStep() {
               ) : null}
             </div>
           ) : (
-            <div className={`${STEP_SECTION_CLASS} px-4 py-3 opacity-72`}>
+            <div className={`${STEP_SECTION_CLASS} px-4 py-3 opacity-75`}>
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <IconBadge size="sm" tone="neutral" aria-hidden="true">
