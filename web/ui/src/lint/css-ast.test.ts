@@ -418,6 +418,9 @@ describe('lintSourceCss', () => {
   it('rejects unlayered and @layer utilities surface/color/border overrides while preserving .glance-shim', () => {
     const allowed = [
       '@import "tailwindcss";',
+      '@layer components {',
+      '  .glance-shim { --color-positive: var(--ae-ok); --color-widget-background: var(--ae-surface); }',
+      '}',
       '@layer utilities {',
       '  .glance-shim .color-primary { color: var(--ae-accent); }',
       '  .glance-shim .list-with-separator > li + li { border-top: 1px solid var(--ae-border); }',
@@ -464,6 +467,17 @@ describe('lintSourceCss', () => {
       11,
     ]);
     expect(hits.find((v) => v.line === 11)?.message).toContain('".app-mixed"');
+
+    const badProps = [
+      '@import "tailwindcss";',
+      '@layer components {',
+      '  .glance-shim { --color-positive: #00ff00; --custom-foo: var(--ae-ok); }',
+      '  .app-other { --color-positive: var(--ae-ok); }',
+      '}',
+    ].join('\n');
+    const propHits = lintSourceCss('app/src/index.css', badProps);
+    expect(propHits.filter((v) => v.rule === 'css-custom-prop').map((v) => v.line)).toEqual([3, 3, 4]);
+    expect(propHits.filter((v) => v.rule === 'css-color-literal').map((v) => v.line)).toEqual([3]);
   });
 
   it('flags radial-gradient, text-shadow, and box-shadow in @layer components even when allowlisted while exempting .docs-prose*, .hljs-*, and .glance-shim', () => {

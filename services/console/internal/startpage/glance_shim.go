@@ -432,13 +432,13 @@ func executeGlanceCustomAPI(ctx context.Context, client *http.Client, w WidgetCo
 		return WidgetResult{Type: WidgetTypeGlanceCustomAPI, Status: statusError, Error: "template render failed"}, oops.In(errDomain).Wrapf(execErr, "startpage: failed to execute glance template")
 	}
 
-	sanitized, err := SanitizeGlanceHTML(out.buf.String())
+	transformed, err := TransformGlanceHTML(out.buf.String())
 	if err != nil {
-		return WidgetResult{Type: WidgetTypeGlanceCustomAPI, Status: statusError, Error: "sanitize failed"}, err
+		return WidgetResult{Type: WidgetTypeGlanceCustomAPI, Status: statusError, Error: "transform failed"}, err
 	}
 	return WidgetResult{
 		Type:   WidgetTypeGlanceCustomAPI,
 		Status: "ok",
-		HTML:   sanitized,
+		HTML:   transformed,
 	}, nil
 }

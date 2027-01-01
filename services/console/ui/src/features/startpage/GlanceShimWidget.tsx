@@ -8,9 +8,11 @@ export interface GlanceShimWidgetProps {
 }
 
 /**
- * Renders server-sanitized Glance custom-api HTML inside a scoped `.glance-shim` container whose
- * utility classes map onto `@aerial/ui` CSS tokens. Raw HTML is sanitized server-side with an
- * allowlist `golang.org/x/net/html` AST walker.
+ * Renders server-transformed Glance custom-api HTML inside a scoped `.glance-shim` container whose
+ * CSS custom properties and utility classes map onto `@aerial/ui` tokens. Matches upstream Glance's
+ * security model: admin-authored YAML templates are trusted while dynamic JSON values are escaped
+ * by Go's `html/template`, followed by lightweight DOM transforms for popover stripping and
+ * `data-collapse-after` list folding.
  */
 export const GlanceShimWidget = memo(function GlanceShimWidget({ widget, loading }: GlanceShimWidgetProps) {
   if (loading && widget === null) {

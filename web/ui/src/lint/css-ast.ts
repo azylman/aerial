@@ -23,6 +23,8 @@ const UI_SLOT_SELECTOR_RE = /\[\s*data-slot(?=[\s=~|^$*\]])/gi;
 const THEME_BRANCH_SELECTOR_RE =
   /\[\s*data-theme\s*[~|^$*]?=|\.(?:dark|light)(?=$|[^a-zA-Z0-9_-])/i;
 const CUSTOM_PROP_DECL_RE = /(^|[^a-zA-Z0-9_-])(--[a-zA-Z0-9_-]+)\s*:/g;
+const GLANCE_COLOR_ALIAS_NAME_RE = /^--color-[a-z-]+$/i;
+const GLANCE_COLOR_ALIAS_VAL_RE = /^\s*var\(\s*--ae-[a-z0-9-]+\s*\)\s*$/i;
 const COLOR_FN_RE =
   /(^|[^a-z0-9_-])((?:rgb|rgba|hsl|hsla|oklch|oklab|lch|lab)\s*\(\s*(?:[0-9]|\.[0-9]))/gi;
 const HEX_COLOR_RE = /(^|[^a-zA-Z0-9_-])(#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3}))(?=[^a-zA-Z0-9_-]|$)/g;
@@ -1196,6 +1198,14 @@ export function lintSourceCss(
       while ((match = CUSTOM_PROP_DECL_RE.exec(stmt)) !== null) {
         const lead = match[1]!;
         const token = match[2]!;
+        const declVal = stmt.slice(match.index + match[0].length);
+        if (
+          top?.isGlanceShimScope &&
+          GLANCE_COLOR_ALIAS_NAME_RE.test(token) &&
+          GLANCE_COLOR_ALIAS_VAL_RE.test(declVal)
+        ) {
+          continue;
+        }
         out.push({
           file,
           line: line + countNewlines(stmt.slice(0, match.index + lead.length)),

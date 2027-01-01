@@ -263,7 +263,7 @@ func TestResolveSecret(t *testing.T) {
 	}
 }
 
-func TestSanitizeGlanceHTML(t *testing.T) {
+func TestTransformGlanceHTML(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name    string
@@ -273,39 +273,39 @@ func TestSanitizeGlanceHTML(t *testing.T) {
 	}{
 		{name: "empty", input: "   ", want: ""},
 		{
-			name:  "safe structural markup",
+			name:  "structural markup passes through",
 			input: `<div class="card"><strong>CPU</strong>: <span>42%</span><br><hr></div>`,
 			want:  `<div class="card"><strong>CPU</strong>: <span>42%</span><br/><hr/></div>`,
 		},
 		{
-			name:  "drops script style iframe svg form",
-			input: `<div>ok<script>alert(1)</script><style>body{color:red}</style><iframe src="https://evil"></iframe><svg><circle/></svg><form><input name="x"/></form><object></object><embed src="x"></div>`,
-			want:  `<div>ok</div>`,
+			name:  "preserves inline styles for grid layout and CSS tokens",
+			input: `<div style="display: grid; grid-template-columns: 1fr 1fr 1fr;"><span style="margin-left: auto; background-color: var(--color-positive);">ok</span></div>`,
+			want:  `<div style="display: grid; grid-template-columns: 1fr 1fr 1fr;"><span style="margin-left: auto; background-color: var(--color-positive);">ok</span></div>`,
 		},
 		{
-			name:  "strips style and event handlers",
-			input: `<p style="background:url(x)" onclick="alert(1)" onmouseover="x()">hello</p>`,
-			want:  `<p>hello</p>`,
+			name:  "preserves svg namespace camelCase viewBox and nested elements",
+			input: `<svg class="monitor-site-icon flat-icon" viewBox="0 0 24 24" fill="var(--color-positive)"><defs><linearGradient id="g"><stop offset="0%"/></linearGradient></defs><path d="M12 0"/></svg>`,
+			want:  `<svg class="monitor-site-icon flat-icon" viewBox="0 0 24 24" fill="var(--color-positive)"><defs><linearGradient id="g"><stop offset="0%"></stop></linearGradient></defs><path d="M12 0"></path></svg>`,
 		},
 		{
-			name:  "anchor href allowlist and target blank rel",
-			input: `<a href="https://example.com" target="_blank">ext</a><a href="http://local.example">http</a><a href="/console/">rel</a><a href="//evil.example">pr</a><a href="javascript:alert(1)">js</a><a href="data:text/html,x">data</a>`,
-			want:  `<a href="https://example.com" target="_blank" rel="noopener noreferrer">ext</a><a href="http://local.example">http</a><a href="/console/">rel</a><a>pr</a><a>js</a><a>data</a>`,
+			name:  "preserves template tags like section and style",
+			input: `<section><style>.x{color:red}</style><p>hello</p></section>`,
+			want:  `<section><style>.x{color:red}</style><p>hello</p></section>`,
 		},
 		{
-			name:  "img src restricted to https or relative",
-			input: `<img src="https://cdn.example/a.png" alt="a" width="16" height="bad" loading="lazy"/><img src="/icons/a.svg"/><img src="http://insecure.example/a.png"/><img src="javascript:alert(1)"/>`,
-			want:  `<img src="https://cdn.example/a.png" alt="a" width="16" loading="lazy"/><img src="/icons/a.svg"/><img/><img/>`,
+			name:  "anchor target blank injects or replaces rel",
+			input: `<a href="https://example.com" target="_blank">ext</a><a href="https://example.com" target="_blank" rel="nofollow">rep</a><a href="/console/" target="_self">rel</a>`,
+			want:  `<a href="https://example.com" target="_blank" rel="noopener noreferrer">ext</a><a href="https://example.com" rel="noopener noreferrer" target="_blank">rep</a><a href="/console/" target="_self">rel</a>`,
 		},
 		{
-			name:  "unwraps disallowed container tag and keeps table attrs",
-			input: `<section><table><thead><tr><th colspan="2" rowspan="abc">H</th></tr></thead><tbody><tr><td>V</td></tr></tbody></table></section>`,
-			want:  `<table><thead><tr><th colspan="2">H</th></tr></thead><tbody><tr><td>V</td></tr></tbody></table>`,
+			name:  "preserves table attributes and image attributes verbatim",
+			input: `<table><thead><tr><th colspan="2">H</th></tr></thead><tbody><tr><td><img src="https://cdn.example/a.png" alt="a" width="16" loading="lazy"/></td></tr></tbody></table>`,
+			want:  `<table><thead><tr><th colspan="2">H</th></tr></thead><tbody><tr><td><img src="https://cdn.example/a.png" alt="a" width="16" loading="lazy"/></td></tr></tbody></table>`,
 		},
 		{
-			name:  "blocks control char bypass in href",
-			input: "<a href=\"java\tscript:alert(1)\">x</a>",
-			want:  `<a>x</a>`,
+			name:  "trims indentation-only newlines outside pre and code",
+			input: "<div>\n  <span>a</span>\n  <pre>\n  keep\n</pre>\n  <code>\n  c\n</code>\n</div>",
+			want:  "<div><span>a</span><pre>  keep\n</pre><code>\n  c\n</code></div>",
 		},
 		{
 			name:  "drops data-popover-html subtrees case-insensitively",
@@ -335,17 +335,17 @@ func TestSanitizeGlanceHTML(t *testing.T) {
 		{
 			name:  "keeps list intact when within data-collapse-after or invalid value",
 			input: `<ul data-collapse-after="3"><li>a</li><li>b</li></ul><ul data-collapse-after="0"><li>c</li><li>d</li></ul><ul data-collapse-after="abc"><li>e</li></ul>`,
-			want:  `<ul><li>a</li><li>b</li></ul><ul><li>c</li><li>d</li></ul><ul><li>e</li></ul>`,
+			want:  `<ul><li>a</li><li>b</li></ul><ul data-collapse-after="0"><li>c</li><li>d</li></ul><ul data-collapse-after="abc"><li>e</li></ul>`,
 		},
 		{
-			name:  "allows raw HTML over 64 KiB when dropped popovers bring sanitized output under 64 KiB",
+			name:  "allows raw HTML over 64 KiB when dropped popovers bring transformed output under 64 KiB",
 			input: `<div>ok` + strings.Repeat(`<div data-popover-html>`+strings.Repeat("p", 1000)+`</div>`, 80) + `</div>`,
 			want:  `<div>ok</div>`,
 		},
 		{
-			name:    "rejects sanitized output exceeding 64 KiB",
+			name:    "rejects transformed output exceeding 64 KiB",
 			input:   strings.Repeat("a", maxGlanceHTMLBytes+1),
-			wantErr: "sanitized HTML exceeds 65536 byte limit",
+			wantErr: "transformed HTML exceeds 65536 byte limit",
 		},
 		{
 			name:    "rejects raw input exceeding 256 KiB",
@@ -356,7 +356,7 @@ func TestSanitizeGlanceHTML(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := SanitizeGlanceHTML(tc.input)
+			got, err := TransformGlanceHTML(tc.input)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 				return
@@ -641,7 +641,7 @@ func TestGlanceCustomAPI_ExecutionAndLimits(t *testing.T) {
 		switch r.URL.Path {
 		case "/primary":
 			primaryAuth = r.Header.Get("Authorization")
-			_, _ = w.Write([]byte(`{"title":"Cluster","count":1520,"big_id":1500000,"active":true,"ratio":0.5,"ts":"2026-12-27T11:30:00Z","items":[{"name":"alpha"}]}`))
+			_, _ = w.Write([]byte(`{"title":"Cluster","xss":"<script>alert(1)</script>","count":1520,"big_id":1500000,"active":true,"ratio":0.5,"ts":"2026-12-27T11:30:00Z","items":[{"name":"alpha"}]}`))
 		case "/extra":
 			sameSubAuth = r.Header.Get("Authorization")
 			_, _ = w.Write([]byte(`{"version":"2.4"}`))
@@ -667,11 +667,11 @@ func TestGlanceCustomAPI_ExecutionAndLimits(t *testing.T) {
 			{Name: "meta", URL: srv.URL + "/extra"},
 			{Name: "ext", URL: otherSrv.URL + "/info"},
 		},
-		Template: `<div class="g">{{ .JSON.String "title" }} {{ .JSON.String "big_id" }} {{ formatApproxNumber (.JSON.Int "count") }} v{{ (.Subrequest "meta").JSON.String "version" }} {{ (.Subrequest "ext").JSON.String "ext" }} {{ toRelativeTime (.JSON.String "ts") }} {{ range .JSON.Array "items" }}<span>{{ .String "name" }}</span>{{ end }}<script>alert(1)</script><a href="https://example.com" target="_blank">link</a></div>`,
+		Template: `<div class="g">{{ .JSON.String "title" }} {{ .JSON.String "xss" }} {{ .JSON.String "big_id" }} {{ formatApproxNumber (.JSON.Int "count") }} v{{ (.Subrequest "meta").JSON.String "version" }} {{ (.Subrequest "ext").JSON.String "ext" }} {{ toRelativeTime (.JSON.String "ts") }} {{ range .JSON.Array "items" }}<span>{{ .String "name" }}</span>{{ end }}<a href="https://example.com" target="_blank">link</a></div>`,
 	}, "gl-secret", nil, func() time.Time { return fixedNow })
 	require.NoError(t, err)
 	assert.Equal(t, "ok", res.Status)
-	assert.Equal(t, `<div class="g">Cluster 1500000 1.5k v2.4 ok 30m <span>alpha</span><a href="https://example.com" target="_blank" rel="noopener noreferrer">link</a></div>`, res.HTML)
+	assert.Equal(t, `<div class="g">Cluster &lt;script&gt;alert(1)&lt;/script&gt; 1500000 1.5k v2.4 ok 30m <span>alpha</span><a href="https://example.com" target="_blank" rel="noopener noreferrer">link</a></div>`, res.HTML)
 	assert.Equal(t, "Bearer gl-secret", primaryAuth)
 	assert.Equal(t, "Bearer gl-secret", sameSubAuth)
 	assert.Empty(t, crossSubAuth, "cross-origin subrequest must not receive primary widget secret")
@@ -802,10 +802,11 @@ func TestGlanceCustomAPI_CommunityWidgets(t *testing.T) {
 	assert.Contains(t, gatusRes.HTML, `<p class="size-h3 color-highlight">53</p>`)
 	assert.Contains(t, gatusRes.HTML, `<p class="size-h3 color-highlight">1</p>`)
 	assert.Contains(t, gatusRes.HTML, `<p class="size-h3 color-highlight">98.1%</p>`)
+	assert.Contains(t, gatusRes.HTML, `style="display: grid; grid-template-columns: 1fr 1fr 1fr;"`)
 	assert.Contains(t, gatusRes.HTML, `<details class="glance-collapse"><summary class="color-subdue size-h6">Show 49 more</summary>`)
+	assert.Contains(t, gatusRes.HTML, `<svg width="20" height="20"><path d="M10 5"></path></svg>`)
 	assert.NotContains(t, gatusRes.HTML, "secret-cond-")
 	assert.NotContains(t, gatusRes.HTML, "data-popover-html")
-	assert.NotContains(t, gatusRes.HTML, "<svg")
 
 	githubTmpl := `<div>
   <div class="flex items-center gap-15 margin-bottom-20">
@@ -841,9 +842,9 @@ func TestGlanceCustomAPI_CommunityWidgets(t *testing.T) {
 	assert.Contains(t, ghRes.HTML, `Updated 5m`)
 	assert.Contains(t, ghRes.HTML, `Git Operations`)
 	assert.Contains(t, ghRes.HTML, `Degraded`)
+	assert.Contains(t, ghRes.HTML, `<svg class="monitor-site-icon flat-icon" viewBox="0 0 24 24"><path d="M12 0"></path></svg>`)
+	assert.Contains(t, ghRes.HTML, `style="margin-left: auto;"`)
 	assert.NotContains(t, ghRes.HTML, `Hidden`)
-	assert.NotContains(t, ghRes.HTML, `<svg`)
-	assert.NotContains(t, ghRes.HTML, `style=`)
 
 	apodTmpl := `{{- if eq (.JSON.String "0.media_type") "image" -}}
   <div style="display:flex; flex-direction:column; justify-content:center; align-items:center; width:100%; height:100%;">
@@ -865,8 +866,8 @@ func TestGlanceCustomAPI_CommunityWidgets(t *testing.T) {
 	}, "", nil, func() time.Time { return fixedNow })
 	require.NoError(t, err)
 	assert.Equal(t, "ok", apodRes.Status)
-	assert.Contains(t, apodRes.HTML, `<a href="https://science.nasa.gov/apod/carina" target="_blank" rel="noopener noreferrer">`)
-	assert.Contains(t, apodRes.HTML, `<img src="https://science.nasa.gov/images/carina.jpg" alt="Carina Nebula"/>`)
+	assert.Contains(t, apodRes.HTML, `<a href="https://science.nasa.gov/apod/carina" rel="noopener noreferrer" style="color: inherit; text-decoration: none;" target="_blank">`)
+	assert.Contains(t, apodRes.HTML, `<img src="https://science.nasa.gov/images/carina.jpg" alt="Carina Nebula" style="max-width:100%; height:auto; display:block; border-radius:4px;"/>`)
 
 	apodVideoRes, err := executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
 		Type:     WidgetTypeGlanceCustomAPI,
@@ -874,7 +875,7 @@ func TestGlanceCustomAPI_CommunityWidgets(t *testing.T) {
 		Template: apodTmpl,
 	}, "", nil, func() time.Time { return fixedNow })
 	require.NoError(t, err)
-	assert.Equal(t, `<p class="color-negative">No image available today.</p>`, apodVideoRes.HTML)
+	assert.Equal(t, `<p class="color-negative" style="text-align:center;">No image available today.</p>`, apodVideoRes.HTML)
 }
 
 func TestGlanceHelpers(t *testing.T) {
@@ -1395,10 +1396,10 @@ func TestFormattingGlanceAndSanitizerGuards(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "<div>hi</div>", gRes.HTML)
 
-	// Sanitizer extra branches: comments, rel replacement, bad URLs, empty unsigned int.
-	out, err := SanitizeGlanceHTML(`<!-- comment --><a href="https://example.com" rel="nofollow" target="_blank">x</a><a target="_self">y</a><a target="_top">z</a><img src="http://::bad"/><img width="" src="/a.png"/>`)
+	// Transform extra branches: comments, rel replacement, target preservation, verbatim attrs.
+	out, err := TransformGlanceHTML(`<!-- comment --><a href="https://example.com" rel="nofollow" target="_blank">x</a><a target="_self">y</a><a target="_top">z</a><img src="/a.png"/>`)
 	require.NoError(t, err)
-	assert.Equal(t, `<a href="https://example.com" target="_blank" rel="noopener noreferrer">x</a><a target="_self">y</a><a>z</a><img/><img src="/a.png"/>`, out)
+	assert.Equal(t, `<a href="https://example.com" rel="noopener noreferrer" target="_blank">x</a><a target="_self">y</a><a target="_top">z</a><img src="/a.png"/>`, out)
 }
 
 func mustParseURL(t *testing.T, raw string) *http.Request {
