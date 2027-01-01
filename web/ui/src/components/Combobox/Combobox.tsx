@@ -22,6 +22,7 @@ import {
   POPUP_POSITIONER_CLASSES,
   POPUP_SURFACE_CLASSES,
 } from '../../lib/styles/popupStyles';
+import { Icon } from '../Icon/Icon';
 
 export type ComboboxSize = 'sm' | 'md';
 
@@ -102,48 +103,6 @@ const STATUS_CLASSES = 'shrink-0 px-3 py-1.5 text-xs text-ink-muted';
 
 const ICON_CLASSES = 'inline-flex shrink-0 items-center justify-center text-ink-muted';
 
-function ChevronIcon() {
-  return (
-    <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
-      <path
-        d="m6 9 6 6 6-6"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function ClearIcon() {
-  return (
-    <svg aria-hidden="true" className="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none">
-      <path
-        d="m18 6-12 12M6 6l12 12"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg aria-hidden="true" className="size-3.5 shrink-0 text-accent" viewBox="0 0 24 24" fill="none">
-      <path
-        d="m5 12 4.5 4.5L19 7"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 function ComboboxRoot<
   Value = unknown,
   Multiple extends boolean | undefined = false,
@@ -189,7 +148,7 @@ function ComboboxTrigger({
       className={mergeClassName(baseClasses, className)}
       {...props}
     >
-      {isDefaultIcon ? <ChevronIcon /> : children}
+      {isDefaultIcon ? <Icon name="chevron-down" size={16} /> : children}
     </BaseCombobox.Trigger>
   );
 }
@@ -210,7 +169,7 @@ function ComboboxClear({
       className={mergeClassName(baseClasses, className)}
       {...props}
     >
-      {isDefaultIcon ? <ClearIcon /> : children}
+      {isDefaultIcon ? <Icon name="x" size={14} /> : children}
     </BaseCombobox.Clear>
   );
 }
@@ -281,7 +240,7 @@ function ComboboxItem({ size, className, children, ...props }: ComboboxItemProps
         indicators
       ) : (
         <BaseCombobox.ItemIndicator className={POPUP_ITEM_INDICATOR_CLASSES}>
-          <CheckIcon />
+          <Icon name="check" size={14} className="text-accent" />
         </BaseCombobox.ItemIndicator>
       )}
     </BaseCombobox.Item>
@@ -301,7 +260,7 @@ function ComboboxItemIndicator({
       className={mergeClassName(POPUP_ITEM_INDICATOR_CLASSES, className)}
       {...props}
     >
-      {isDefaultIcon ? <CheckIcon /> : children}
+      {isDefaultIcon ? <Icon name="check" size={14} className="text-accent" /> : children}
     </BaseCombobox.ItemIndicator>
   );
 }
@@ -340,7 +299,7 @@ function ComboboxIcon({ className, children, render, ...props }: ComboboxIconPro
       className={mergeClassName(ICON_CLASSES, className)}
       {...props}
     >
-      {isDefaultIcon ? <ChevronIcon /> : children}
+      {isDefaultIcon ? <Icon name="chevron-down" size={16} /> : children}
     </BaseCombobox.Icon>
   );
 }
