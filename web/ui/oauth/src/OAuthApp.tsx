@@ -311,7 +311,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
 
   return (
     <div className="relative flex min-h-dvh w-full items-center justify-center bg-canvas safe-px-4 safe-py-6 font-sans text-ink antialiased ae-ambient-backdrop">
-      <div className="fixed safe-top-4 safe-right-4">
+      <div className="fixed safe-top-4 safe-right-4 z-[var(--ae-z-sticky)]">
         <ThemeToggle aria-label="Toggle color theme" />
       </div>
 
