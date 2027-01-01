@@ -170,17 +170,97 @@ func formatApproxNumber(val any) string {
 	}
 }
 
-func toRelativeTime(raw string, now time.Time) string {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return ""
-	}
-	t, err := time.Parse(time.RFC3339, s)
-	if err != nil {
-		t, err = time.Parse(time.RFC3339Nano, s)
-		if err != nil {
-			return s
+func asInt64(val any) (int64, bool) {
+	switch v := val.(type) {
+	case int:
+		return int64(v), true
+	case int8:
+		return int64(v), true
+	case int16:
+		return int64(v), true
+	case int32:
+		return int64(v), true
+	case int64:
+		return v, true
+	case uint:
+		if uint64(v) > math.MaxInt64 {
+			return 0, false
 		}
+		return int64(v), true
+	case uint8:
+		return int64(v), true
+	case uint16:
+		return int64(v), true
+	case uint32:
+		return int64(v), true
+	case uint64:
+		if v > math.MaxInt64 {
+			return 0, false
+		}
+		return int64(v), true
+	case uintptr:
+		if uint64(v) > math.MaxInt64 {
+			return 0, false
+		}
+		return int64(v), true
+	default:
+		return 0, false
+	}
+}
+
+func parseTime(layout, raw string) (time.Time, error) {
+	s := strings.TrimSpace(raw)
+	switch strings.ToLower(strings.TrimSpace(layout)) {
+	case "rfc3339":
+		t, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			return time.Time{}, oops.In(errDomain).With("layout", layout).Wrapf(err, "startpage: failed to parse rfc3339 time")
+		}
+		return t, nil
+	case "rfc3339nano":
+		t, err := time.Parse(time.RFC3339Nano, s)
+		if err != nil {
+			return time.Time{}, oops.In(errDomain).With("layout", layout).Wrapf(err, "startpage: failed to parse rfc3339nano time")
+		}
+		return t, nil
+	case "unix":
+		sec, err := strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			return time.Time{}, oops.In(errDomain).With("layout", layout).Wrapf(err, "startpage: failed to parse unix timestamp")
+		}
+		return time.Unix(sec, 0).UTC(), nil
+	default:
+		t, err := time.Parse(layout, s)
+		if err != nil {
+			return time.Time{}, oops.In(errDomain).With("layout", layout).Wrapf(err, "startpage: failed to parse time")
+		}
+		return t, nil
+	}
+}
+
+func toRelativeTime(val any, now time.Time) string {
+	var t time.Time
+	switch v := val.(type) {
+	case time.Time:
+		if v.IsZero() {
+			return ""
+		}
+		t = v
+	case string:
+		s := strings.TrimSpace(v)
+		if s == "" {
+			return ""
+		}
+		var err error
+		t, err = time.Parse(time.RFC3339, s)
+		if err != nil {
+			t, err = time.Parse(time.RFC3339Nano, s)
+			if err != nil {
+				return s
+			}
+		}
+	default:
+		return ""
 	}
 	diff := now.Sub(t)
 	if diff < 0 {
@@ -213,8 +293,9 @@ func glanceFuncMap(now func() time.Time) template.FuncMap {
 			}
 			return fmt.Sprint(v)
 		},
-		"toRelativeTime": func(raw string) string {
-			return toRelativeTime(raw, now())
+		"parseTime": parseTime,
+		"toRelativeTime": func(val any) string {
+			return toRelativeTime(val, now())
 		},
 		"toFloat": func(v any) float64 {
 			f, _ := asFloat64(v)
@@ -224,17 +305,32 @@ func glanceFuncMap(now func() time.Time) template.FuncMap {
 			f, _ := asFloat64(v)
 			return int64(f)
 		},
-		"add": func(a, b any) float64 {
+		"add": func(a, b any) any {
+			if ia, okA := asInt64(a); okA {
+				if ib, okB := asInt64(b); okB {
+					return ia + ib
+				}
+			}
 			fa, _ := asFloat64(a)
 			fb, _ := asFloat64(b)
 			return fa + fb
 		},
-		"sub": func(a, b any) float64 {
+		"sub": func(a, b any) any {
+			if ia, okA := asInt64(a); okA {
+				if ib, okB := asInt64(b); okB {
+					return ia - ib
+				}
+			}
 			fa, _ := asFloat64(a)
 			fb, _ := asFloat64(b)
 			return fa - fb
 		},
-		"mul": func(a, b any) float64 {
+		"mul": func(a, b any) any {
+			if ia, okA := asInt64(a); okA {
+				if ib, okB := asInt64(b); okB {
+					return ia * ib
+				}
+			}
 			fa, _ := asFloat64(a)
 			fb, _ := asFloat64(b)
 			return fa * fb
@@ -331,7 +427,7 @@ func executeGlanceCustomAPI(ctx context.Context, client *http.Client, w WidgetCo
 		return WidgetResult{Type: WidgetTypeGlanceCustomAPI, Status: statusError, Error: "invalid template"}, oops.In(errDomain).Wrapf(err, "startpage: failed to parse glance template")
 	}
 
-	out := &limitedBuffer{limit: maxGlanceHTMLBytes}
+	out := &limitedBuffer{limit: maxGlanceRawHTMLBytes}
 	if execErr := tmpl.Execute(out, rootCtx); execErr != nil {
 		return WidgetResult{Type: WidgetTypeGlanceCustomAPI, Status: statusError, Error: "template render failed"}, oops.In(errDomain).Wrapf(execErr, "startpage: failed to execute glance template")
 	}
