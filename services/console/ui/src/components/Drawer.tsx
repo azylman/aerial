@@ -1,14 +1,5 @@
-import { cn, Drawer as UiDrawer, Icon, type IconName } from '@aerial/ui';
-import {
-  type ComponentType,
-  Suspense,
-  type TransitionEvent,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { Drawer as UiDrawer, Icon, IconBadge, type IconName } from '@aerial/ui';
+import { type ComponentType, Suspense, useState } from 'react';
 import type { BuildDetailAPIResponse, DocketTaskLookup } from '../api/types';
 import { taskDrawerTitle } from '../features/docket/model';
 import { buildDrawerLabel } from '../store/selectors';
@@ -48,7 +39,7 @@ export function drawerTitle(
 }
 
 /** The header reads only the open target's detail slice, so only it re-renders when a poll lands. */
-function DrawerHeading({ drawer, id }: { readonly drawer: OpenDrawer; readonly id: string }) {
+function DrawerHeading({ drawer }: { readonly drawer: OpenDrawer }) {
   const title = useConsoleStore((s: ConsoleState) =>
     drawerTitle(
       drawer,
@@ -56,7 +47,7 @@ function DrawerHeading({ drawer, id }: { readonly drawer: OpenDrawer; readonly i
       drawer.kind === 'task' ? s.docket.detail.data : null,
     ),
   );
-  return <UiDrawer.Title render={<h3 id={id} />}>{title}</UiDrawer.Title>;
+  return <UiDrawer.Title>{title}</UiDrawer.Title>;
 }
 
 const closeDrawer = (): void => useConsoleStore.getState().closeDrawer();
@@ -78,164 +69,60 @@ function DrawerBody({ drawer, panels }: { readonly drawer: OpenDrawer; readonly 
   }
 }
 
-const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
-const prefersReducedMotion = (): boolean => window.matchMedia?.(REDUCED_MOTION).matches === true;
+const selectDrawer = (s: ConsoleState): DrawerState => s.drawer;
 
-const BACKDROP_CLASS = 'drawer-overlay';
-
-const POPUP_CLASS = 'diagnostic-drawer';
-
-function DrawerPanel({
-  drawer,
-  open,
-  panels,
-  onClosed,
-}: {
-  readonly drawer: OpenDrawer | null;
-  readonly open: boolean;
-  readonly panels: DrawerPanels;
-  readonly onClosed: () => void;
-}) {
+/**
+ * The single drawer host built directly on unmodified @aerial/ui Drawer primitives,
+ * relying on Base UI Dialog for modal behavior, focus management, and dismissal.
+ */
+export function Drawer({ panels }: { readonly panels: DrawerPanels }) {
   const isDesktop = useIsDesktop();
-  const titleId = useId();
-  const [panelEl, setPanelEl] = useState<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLElement | null>(null);
+  const drawer = useConsoleStore(selectDrawer);
+  const [lastOpen, setLastOpen] = useState<OpenDrawer | null>(
+    drawer.kind !== 'closed' ? drawer : null,
+  );
+  if (drawer.kind !== 'closed' && drawer !== lastOpen) {
+    setLastOpen(drawer);
+  }
 
-  // Focus moves into the dialog on open and returns to whatever opened it on close, without
-  // scrolling the page: closing leaves the page where the user left it. Tracking the portaled
-  // element in state ensures focus still applies when the drawer mounts already open (after
-  // Base UI's Portal commits). The restore runs as a layout effect, not a cleanup: cleanups run
-  // before React's own post-commit focus restore.
-  useLayoutEffect(() => {
-    if (open) {
-      if (panelEl === null) return;
-      // StrictMode re-runs this on mount with the panel already focused; keep the real trigger.
-      const active = document.activeElement;
-      if (active !== panelEl) triggerRef.current = active instanceof HTMLElement ? active : null;
-      panelEl.focus();
-      return;
-    }
-    // The shell stays mounted, so let go of focus even when there is no trigger to return to.
-    panelEl?.blur();
-    triggerRef.current?.focus({ preventScroll: true });
-    triggerRef.current = null;
-  }, [open, panelEl]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      closeDrawer();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open]);
-
-  // The close transition has finished (or was cut short) once the panel's own opacity settles.
-  // React only gives transitionend a TransitionEvent interface, so read the native property name.
-  const onTransitionDone = (event: TransitionEvent<HTMLDivElement>): void => {
-    if (event.target === event.currentTarget && event.nativeEvent.propertyName === 'opacity') onClosed();
-  };
+  const open = drawer.kind !== 'closed';
+  const active = open ? drawer : lastOpen;
 
   return (
     <UiDrawer.Root
       open={open}
-      modal={false}
-      // Also disables Base UI's closeOnFocusOut handler for non-modal dialogs.
-      disablePointerDismissal
       onOpenChange={(nextOpen) => {
         if (!nextOpen) closeDrawer();
       }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setLastOpen(null);
+      }}
     >
-      <UiDrawer.Portal keepMounted>
-        <UiDrawer.Backdrop
-          className={cn(BACKDROP_CLASS, open ? 'active pointer-events-auto' : 'pointer-events-none')}
-          aria-hidden="true"
-          hidden={!open && drawer === null}
-          onClick={closeDrawer}
-        />
+      <UiDrawer.Portal>
+        <UiDrawer.Backdrop />
         <UiDrawer.Popup
-          ref={setPanelEl}
           side={isDesktop ? 'right' : 'bottom'}
           size="md"
           showHandle
-          initialFocus={false}
-          finalFocus={false}
-          className={cn(
-            POPUP_CLASS,
-            open
-              ? 'active pointer-events-auto visible'
-              : 'pointer-events-none invisible',
-          )}
-          aria-modal="true"
-          aria-labelledby={titleId}
-          aria-hidden={open ? undefined : true}
-          hidden={!open && drawer === null}
-          tabIndex={-1}
-          onTransitionEnd={onTransitionDone}
-          onTransitionCancel={onTransitionDone}
         >
-          <UiDrawer.Header className="drawer-header">
-            <div className="drawer-title flex min-w-0 items-center gap-3">
-              <span className="drawer-icon inline-flex text-accent">
-                <Icon name={drawer ? DRAWER_ICON[drawer.kind] : 'bolt'} size={16} />
-              </span>
-              {drawer ? (
-                <DrawerHeading drawer={drawer} id={titleId} />
-              ) : (
-                <UiDrawer.Title render={<h3 id={titleId} />} />
-              )}
+          <UiDrawer.Header>
+            <div className="flex min-w-0 items-center gap-3">
+              <IconBadge tone="accent" size="sm">
+                <Icon name={active ? DRAWER_ICON[active.kind] : 'bolt'} size={16} />
+              </IconBadge>
+              {active ? <DrawerHeading drawer={active} /> : <UiDrawer.Title />}
             </div>
-            <UiDrawer.Close
-              aria-label="Close drawer"
-              className="drawer-close"
-              onClick={closeDrawer}
-            />
+            <UiDrawer.Close aria-label="Close drawer" />
           </UiDrawer.Header>
-          <UiDrawer.Body className="drawer-body">
-            {drawer && (
+          <UiDrawer.Body>
+            {active ? (
               <Suspense fallback={null}>
-                <DrawerBody drawer={drawer} panels={panels} />
+                <DrawerBody drawer={active} panels={panels} />
               </Suspense>
-            )}
+            ) : null}
           </UiDrawer.Body>
         </UiDrawer.Popup>
       </UiDrawer.Portal>
     </UiDrawer.Root>
-  );
-}
-
-const selectDrawer = (s: ConsoleState): DrawerState => s.drawer;
-
-/**
- * The single drawer host: built on @aerial/ui Drawer with keepMounted so open and close are a
- * compositor-only transition. Opening renders the new target's body at once; closing keeps the
- * last body painted until the panel's fade ends, then drops it, so a closed drawer renders no
- * body and costs nothing while hidden.
- */
-export function Drawer({ panels }: { readonly panels: DrawerPanels }) {
-  const drawer = useConsoleStore(selectDrawer);
-  const [prev, setPrev] = useState(drawer);
-  const [closing, setClosing] = useState<OpenDrawer | null>(null);
-  if (drawer !== prev) {
-    setPrev(drawer);
-    // Reopening while the close transition runs drops the outgoing body for the new one.
-    setClosing(drawer.kind === 'closed' && prev.kind !== 'closed' ? prev : null);
-  }
-
-  // Reduced motion turns the transition off, so no transitionend would ever arrive.
-  useLayoutEffect(() => {
-    if (closing && prefersReducedMotion()) setClosing(null);
-  }, [closing]);
-
-  const open = drawer.kind !== 'closed';
-  return (
-    <DrawerPanel
-      drawer={open ? drawer : closing}
-      open={open}
-      panels={panels}
-      onClosed={() => setClosing(null)}
-    />
   );
 }
