@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Button, Card, cn, Heading, Icon, Link, StatusDot, type StatusDotTone, Text, Tooltip } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Banner, Button, Card, cn, Heading, Icon, Link, StatusDot, type StatusDotTone, Text, Tooltip } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { usePollingSync } from '../../hooks/usePollingSync';
@@ -229,9 +229,16 @@ export function BuildDagGraph({
                               />
                             }
                           >
-                            <span className="chunk-title line-clamp-3 min-w-0 overflow-hidden px-2.5 py-1.5 text-xs font-semibold leading-tight whitespace-normal text-ink [overflow-wrap:break-word]">
-                              {titleText}
-                            </span>
+                            <div className="min-w-0 px-2.5 py-1.5">
+                              <Text
+                                as="span"
+                                size="xs"
+                                weight="semibold"
+                                className="chunk-title line-clamp-3 min-w-0 overflow-hidden whitespace-normal wrap-anywhere"
+                              >
+                                {titleText}
+                              </Text>
+                            </div>
                           </Card>
                         }
                       />
@@ -285,7 +292,7 @@ export const ChunkCard = memo(function ChunkCard({
           <Text as="span" size="xs" tone="accent" weight="bold" mono className="chunk-index-badge">
             #{number}
           </Text>
-          <Heading level={4} size="sm" className="chunk-title m-0 min-w-0">
+          <Heading level={4} size="sm" className="chunk-title min-w-0">
             {chunk.title || `Chunk ${number}`}
           </Heading>
         </div>
@@ -336,8 +343,10 @@ export const ChunkCard = memo(function ChunkCard({
                 </Accordion.Header>
                 <Accordion.Panel overflow="visible">
                   <Card className="chunk-instructions-box mt-1.5">
-                    <div className="markdown-body font-sans text-sm leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
-                      <Markdown source={chunk.instructions} />
+                    <div className="markdown-body leading-relaxed break-words wrap-anywhere [&>:last-child]:mb-0">
+                      <Text as="div" size="sm" tone="muted">
+                        <Markdown source={chunk.instructions} />
+                      </Text>
                     </div>
                   </Card>
                 </Accordion.Panel>
@@ -352,7 +361,7 @@ export const ChunkCard = memo(function ChunkCard({
             <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="chunk-section-label">
               ACCEPTANCE CRITERIA
             </Text>
-            <ul className="chunk-criteria-list markdown-body ml-5 list-disc font-sans text-xs leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
+            <ul className="chunk-criteria-list markdown-body ml-5 list-disc font-sans text-xs leading-relaxed text-ink-muted break-words [&>:last-child]:mb-0">
               {criteria.map((c, i) => (
                 <li key={i}>
                   <InlineMarkdown source={c} />
@@ -399,8 +408,10 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
           <Text as="span" size="xs" tone="info" weight="bold" mono uppercase className="build-drawer-section-label mb-1.5 block">
             OBJECTIVE
           </Text>
-          <div className="build-objective-text markdown-body font-sans text-sm leading-relaxed text-ink [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
-            <Markdown source={build.objective || 'No objective provided'} />
+          <div className="build-objective-text markdown-body leading-relaxed break-words wrap-anywhere [&>:last-child]:mb-0">
+            <Text as="div" size="sm">
+              <Markdown source={build.objective || 'No objective provided'} />
+            </Text>
           </div>
         </div>
         {build.shared_context ? (
@@ -409,8 +420,10 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
               SHARED BUILD CONTEXT
             </Text>
             <Card variant="recessed" className="build-context-box">
-              <div className="markdown-body max-h-[240px] overflow-y-auto font-sans text-sm leading-relaxed text-ink-muted [overflow-wrap:break-word] break-words [&>:last-child]:mb-0">
-                <Markdown source={build.shared_context} />
+              <div className="markdown-body max-h-60 overflow-y-auto leading-relaxed break-words wrap-anywhere [&>:last-child]:mb-0">
+                <Text as="div" size="sm" tone="muted">
+                  <Markdown source={build.shared_context} />
+                </Text>
               </div>
             </Card>
           </div>
@@ -425,8 +438,8 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
         </Heading>
         <div className="chunks-list flex flex-col gap-3">
           {chunks.length === 0 ? (
-            <Card variant="recessed" className="drawer-no-chunks items-center text-center">
-              <Text size="sm" tone="muted" mono>NO CHUNKS REGISTERED</Text>
+            <Card variant="recessed" className="drawer-no-chunks items-center">
+              <Text size="sm" tone="muted" mono align="center">NO CHUNKS REGISTERED</Text>
             </Card>
           ) : (
             <>
@@ -464,18 +477,16 @@ export function BuildDetail({ id, chunkId }: { readonly id: string; readonly chu
   if (model !== null) return <BuildDetailContent build={model.build} chunks={model.chunks} chunkId={chunkId} />;
   if (error !== null) {
     return (
-      <div className="empty-state">
-        <span className="empty-icon text-danger">
-          <Icon name="alert" size={14} />
-        </span>
-        <p>FAILED TO LOAD BUILD DETAILS</p>
-        <span className="empty-sub">{error || 'Network error'}</span>
-      </div>
+      <Banner tone="danger" title="FAILED TO LOAD BUILD DETAILS">
+        <Text as="span" size="xs" tone="muted" mono>
+          {error || 'Network error'}
+        </Text>
+      </Banner>
     );
   }
   return (
     <Text as="div" size="xs" tone="muted" mono className="drawer-loading-box flex items-center gap-2">
-      <StatusDot tone="ok" /> <span>LOADING BUILD TELEMETRY // {id}...</span>
+      <StatusDot tone="ok" /> LOADING BUILD TELEMETRY // {id}...
     </Text>
   );
 }

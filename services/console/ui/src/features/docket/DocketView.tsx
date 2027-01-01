@@ -1,4 +1,4 @@
-import { Banner, Button, Card, Icon, SearchInput, Skeleton, Text, Toggle, ToggleGroup } from '@aerial/ui';
+import { Banner, Card, Icon, SearchInput, Skeleton, Text, Toggle, ToggleGroup, Toolbar } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DocketScoredTaskDTO, DocketStatusFilter } from '../../api/types';
 import { useSearchShortcutTarget } from '../../hooks/useKeyboardShortcuts';
@@ -62,19 +62,11 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh,
         }}
         className="min-w-[min(280px,100%)] flex-1"
       />
-      <div className="toolbar-actions flex items-center gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          title="Sync Docket tasks"
-          onClick={onRefresh}
-        >
-          <span className="inline-flex items-center">
-            <Icon name="refresh" size={14} />
-          </span>{' '}
-          Sync
-        </Button>
-      </div>
+      <Toolbar.Root aria-label="Docket actions">
+        <Toolbar.Button title="Sync Docket tasks" onClick={onRefresh}>
+          <Icon name="refresh" size={14} /> Sync
+        </Toolbar.Button>
+      </Toolbar.Root>
     </Card>
   );
 });
@@ -104,8 +96,8 @@ const StatusPills = memo(function StatusPills({
           key={pill.filter}
           value={pill.filter}
           variant="segmented"
-          size="md" touchTarget
-          className="gap-1.5"
+          size="md"
+          touchTarget
         >
           {pill.label}
         </Toggle>
@@ -136,13 +128,13 @@ function TaskCards({
         role="alert"
         className="docket-empty docket-error"
       >
-        <span className="[overflow-wrap:anywhere]">Unable to reach Docket: {error}</span>
+        <Text as="span" size="sm" className="wrap-anywhere">Unable to reach Docket: {error}</Text>
       </Banner>
     );
   } else if (tasks.length === 0) {
     body = (
-      <Card variant="recessed" className="docket-empty items-center justify-center gap-2 text-center">
-        <Text size="xs" tone="muted">
+      <Card variant="recessed" className="docket-empty items-center justify-center gap-2">
+        <Text size="xs" tone="muted" align="center">
           {searching ? 'No matching tasks' : 'No tasks'}
         </Text>
       </Card>

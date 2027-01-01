@@ -1,4 +1,4 @@
-import { Card, Heading, Icon, StatusDot, Text } from '@aerial/ui';
+import { Banner, Card, Heading, Icon, IconBadge, Spinner, Text } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { DocketTaskCommentDTO, DocketTaskDTO } from '../../api/types';
 import { useLiveNow } from '../../hooks/useLiveNow';
@@ -26,15 +26,17 @@ function CommentAge({ at }: { readonly at: string }) {
 function Comment({ comment }: { readonly comment: DocketTaskCommentDTO }) {
   return (
     <li className="min-w-0">
-      <Card variant="recessed" className="docket-comment min-w-0 gap-0">
+      <Card variant="recessed" className="docket-comment gap-0">
         <Text as="div" size="xs" mono className="docket-comment-head mb-1.5 flex justify-between gap-2">
           <Text as="span" size="xs" tone="info" weight="bold" mono className="docket-comment-author min-w-0 wrap-anywhere">
             {comment.author || 'unknown'}
           </Text>
           <CommentAge at={comment.created_at} />
         </Text>
-        <div className="docket-markdown markdown-body min-w-0 text-sm leading-relaxed text-ink-muted [overflow-wrap:anywhere] break-words [&>:last-child]:mb-0">
-          <Markdown source={comment.comment} compact />
+        <div className="docket-markdown markdown-body min-w-0 leading-relaxed break-words wrap-anywhere [&>:last-child]:mb-0">
+          <Text as="div" size="sm" tone="muted">
+            <Markdown source={comment.comment} compact />
+          </Text>
         </div>
       </Card>
     </li>
@@ -58,8 +60,10 @@ const TaskDetailContent = memo(function TaskDetailContent({ task }: { readonly t
         <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="docket-section-label">
           DESCRIPTION
         </Text>
-        <div className="docket-markdown markdown-body min-w-0 text-sm leading-relaxed text-ink-muted [overflow-wrap:anywhere] break-words [&>:last-child]:mb-0">
-          <Markdown source={task.description || 'No description provided'} compact />
+        <div className="docket-markdown markdown-body min-w-0 leading-relaxed break-words wrap-anywhere [&>:last-child]:mb-0">
+          <Text as="div" size="sm" tone="muted">
+            <Markdown source={task.description || 'No description provided'} compact />
+          </Text>
         </div>
       </section>
       <section className="docket-detail-section flex min-w-0 flex-col gap-2">
@@ -73,8 +77,8 @@ const TaskDetailContent = memo(function TaskDetailContent({ task }: { readonly t
           COMMENTS ({comments.length})
         </Text>
         {comments.length === 0 ? (
-          <Card variant="recessed" className="docket-empty items-center text-center">
-            <Text size="xs" tone="muted" mono>NO COMMENTS</Text>
+          <Card variant="recessed" className="docket-empty items-center">
+            <Text size="xs" tone="muted" mono align="center">NO COMMENTS</Text>
           </Card>
         ) : (
           <ul className="docket-comments flex list-none flex-col gap-2.5">
@@ -99,34 +103,32 @@ function TaskDetail({ id }: { readonly id: number }) {
   if (task !== null) return <TaskDetailContent task={task} />;
   if (taskMissing(id, detail)) {
     return (
-      <div className="docket-state flex flex-col items-center gap-1.5 px-4 py-8 text-center font-mono text-ink-muted">
-        <span className="docket-state-icon">
-          <Icon name="ban" size={14} />
-        </span>
-        <p>TASK #{id} NOT FOUND</p>
-        <Text as="span" size="xs" tone="muted" mono className="docket-state-sub wrap-anywhere">
+      <Card variant="recessed" className="docket-state items-center gap-2">
+        <IconBadge tone="neutral" size="sm">
+          <Icon name="ban" size={16} />
+        </IconBadge>
+        <Text as="p" size="xs" weight="semibold" mono align="center">
+          TASK #{id} NOT FOUND
+        </Text>
+        <Text as="span" size="xs" tone="muted" mono align="center" className="docket-state-sub wrap-anywhere">
           It may have been deleted or moved out of the project.
         </Text>
-      </div>
+      </Card>
     );
   }
   if (error !== null) {
     return (
-      <div className="docket-state flex flex-col items-center gap-1.5 px-4 py-8 text-center font-mono text-ink-muted">
-        <span className="docket-state-icon text-danger">
-          <Icon name="alert" size={14} />
-        </span>
-        <p>FAILED TO LOAD TASK</p>
+      <Banner tone="danger" title="FAILED TO LOAD TASK">
         <Text as="span" size="xs" tone="muted" mono className="docket-state-sub wrap-anywhere">
           {error}
         </Text>
-      </div>
+      </Banner>
     );
   }
   return (
-    <div className="docket-state flex flex-col items-center gap-1.5 px-4 py-8 text-center font-mono text-ink-muted">
-      <StatusDot tone="ok" /> <span>LOADING TASK #{id}...</span>
-    </div>
+    <Card variant="recessed" className="docket-state items-center justify-center">
+      <Spinner size="sm" label={`LOADING TASK #${id}...`} srOnly={false} />
+    </Card>
   );
 }
 

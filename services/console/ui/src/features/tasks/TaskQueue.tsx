@@ -63,7 +63,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
           {m.timerStart === null ? null : <TimerBadge startedAt={m.timerStart} />}
           <Badge
             tone={m.processing ? 'accent' : 'warn'}
-            className={cn(m.pillClass, 'gap-1')}
+            className={m.pillClass}
           >
             <GlyphText icon={m.pillIcon} text={m.pillText} />
           </Badge>
@@ -80,11 +80,9 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
 
 function TaskIdleCard() {
   return (
-    <Card variant="recessed" className="task-idle-card flex-row items-center justify-between gap-3.5 text-left max-md:flex-col max-md:items-start max-md:gap-2">
+    <Card variant="recessed" className="task-idle-card flex-row items-center justify-between gap-3.5 max-md:flex-col max-md:items-start max-md:gap-2">
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <span aria-hidden="true" className="inline-flex shrink-0 items-center text-ink-muted">
-          <StatusDot tone="ok" />
-        </span>
+        <StatusDot tone="ok" />
         <Text as="div" size="sm" tone="ok" className="min-w-0 flex-1">
           ALL WORKERS IDLE // NO PENDING TURNS
         </Text>
