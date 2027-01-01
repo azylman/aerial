@@ -316,6 +316,44 @@ assert.ok(
 );
 assert.ok(!proseCss.includes('@font-face'), 'prose.css must not include @font-face declarations');
 
+function verifyProseCssRadii() {
+  const disallowed = [];
+  const stripped = proseCss.replace(/\/\*[\s\S]*?\*\//g, '');
+  const radiusDeclRe = /(^|[;{\s])(border-(?:[a-z-]+-)?radius)\s*:\s*([^;{}]+)/gi;
+  const allowedTokenRe =
+    /^(?:0|0px|inherit|initial|unset|50%|9999px|var\(\s*--ae-radius-(?:md|lg|full)\s*\))$/i;
+  for (const match of stripped.matchAll(radiusDeclRe)) {
+    const prop = match[2].toLowerCase();
+    const val = match[3].trim();
+    const tokens = [];
+    let buf = '';
+    let depth = 0;
+    for (let i = 0; i < val.length; i += 1) {
+      const ch = val[i];
+      if (ch === '(') depth += 1;
+      else if (ch === ')' && depth > 0) depth -= 1;
+      if (depth === 0 && (/\s/.test(ch) || ch === '/')) {
+        if (buf.trim()) tokens.push(buf.trim());
+        buf = '';
+      } else {
+        buf += ch;
+      }
+    }
+    if (buf.trim()) tokens.push(buf.trim());
+    for (const tok of tokens) {
+      if (!allowedTokenRe.test(tok)) {
+        disallowed.push(`${prop}: ${val} (token "${tok}")`);
+      }
+    }
+  }
+  assert.equal(
+    disallowed.length,
+    0,
+    `dist/prose.css must not contain raw/disallowed border-radius values: ${disallowed.join('; ')}`,
+  );
+}
+verifyProseCssRadii();
+
 const fontsCss = readNonEmptyFile(join(DIST_DIR, 'fonts.css'), 'dist/fonts.css');
 assert.ok(fontsCss.includes('@font-face'), 'fonts.css must include @font-face declarations');
 const fontRefs = [...fontsCss.matchAll(/url\((['"]?)\.\/fonts\/([^'")]+)\1\)/g)].map(
@@ -338,7 +376,7 @@ assert.ok(tokensCss.includes('--ae-dark-canvas'), 'tokens.css must include --ae-
 assert.ok(tokensCss.includes('--ae-light-canvas'), 'tokens.css must include --ae-light-canvas');
 assert.ok(!tokensCss.includes('@font-face'), 'tokens.css must not include @font-face declarations');
 
-// 4b. Font-weight coverage gate: every font-* weight used in components/ & lib/ must exist in dist/fonts.css for Geist
+// 4b. Font-weight coverage & aerial-fonts.css parity gate
 const FONT_WEIGHT_UTILITY_MAP = {
   thin: 100,
   extralight: 200,
@@ -350,23 +388,48 @@ const FONT_WEIGHT_UTILITY_MAP = {
   extrabold: 800,
   black: 900,
 };
+const REQUIRED_FONT_WEIGHTS = [400, 500, 600, 700];
 const FONT_WEIGHT_UTILITY_RE =
   /(?<![a-zA-Z0-9_-])font-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black)\b/g;
 
-function verifyFontWeightCoverage() {
-  const geistWeights = new Set();
-  for (const blockMatch of fontsCss.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
+function parseFontFaces(css, label) {
+  const entries = [];
+  for (const blockMatch of css.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
     const block = blockMatch[1];
     const familyMatch = /font-family\s*:\s*["']?([^"';]+?)["']?\s*(?:;|$)/.exec(block);
-    if (!familyMatch || familyMatch[1].trim() !== 'Geist') continue;
     const weightMatch = /font-weight\s*:\s*(\d+)/.exec(block);
-    if (weightMatch) {
-      geistWeights.add(Number(weightMatch[1]));
+    const urlMatch = /url\((['"]?)\.\/fonts\/([^'")]+)\1\)/.exec(block);
+    assert.ok(familyMatch && weightMatch && urlMatch, `Malformed @font-face block in ${label}`);
+    entries.push({
+      family: familyMatch[1].trim(),
+      weight: Number(weightMatch[1]),
+      filename: urlMatch[2].trim(),
+    });
+  }
+  return entries;
+}
+
+function verifyFontWeightCoverage() {
+  const distFaces = parseFontFaces(fontsCss, 'dist/fonts.css');
+  const weightsByFamily = new Map();
+  for (const face of distFaces) {
+    if (!weightsByFamily.has(face.family)) weightsByFamily.set(face.family, new Set());
+    weightsByFamily.get(face.family).add(face.weight);
+  }
+
+  for (const family of ['Geist', 'Geist Mono']) {
+    const available = weightsByFamily.get(family) ?? new Set();
+    assert.ok(available.size > 0, `dist/fonts.css must declare @font-face weights for ${family}`);
+    for (const requiredWeight of REQUIRED_FONT_WEIGHTS) {
+      assert.ok(
+        available.has(requiredWeight),
+        `dist/fonts.css must declare ${family} weight ${requiredWeight} (available: ${[...available].sort((a, b) => a - b).join(', ')})`,
+      );
     }
   }
-  assert.ok(geistWeights.size > 0, 'dist/fonts.css must declare @font-face weights for Geist');
 
-  const usedWeights = new Map();
+  const usedGeistWeights = new Map();
+  const usedMonoWeights = new Map();
   for (const sub of ['components', 'lib']) {
     const baseDir = join(SRC_DIR, sub);
     for (const rel of walkFiles(baseDir)) {
@@ -375,22 +438,49 @@ function verifyFontWeightCoverage() {
       for (const match of src.matchAll(FONT_WEIGHT_UTILITY_RE)) {
         const utility = match[1];
         const weight = FONT_WEIGHT_UTILITY_MAP[utility];
-        if (!usedWeights.has(weight)) usedWeights.set(weight, new Set());
-        usedWeights.get(weight).add(`${sub}/${rel} (font-${utility})`);
+        if (!usedGeistWeights.has(weight)) usedGeistWeights.set(weight, new Set());
+        usedGeistWeights.get(weight).add(`${sub}/${rel} (font-${utility})`);
+      }
+      const lines = src.split('\n');
+      for (const line of lines) {
+        if (!/\bfont-mono\b/.test(line)) continue;
+        for (const match of line.matchAll(FONT_WEIGHT_UTILITY_RE)) {
+          const utility = match[1];
+          const weight = FONT_WEIGHT_UTILITY_MAP[utility];
+          if (!usedMonoWeights.has(weight)) usedMonoWeights.set(weight, new Set());
+          usedMonoWeights.get(weight).add(`${sub}/${rel} (font-${utility})`);
+        }
       }
     }
   }
 
-  const missing = [];
-  for (const [weight, locations] of [...usedWeights.entries()].sort(([a], [b]) => a - b)) {
-    if (!geistWeights.has(weight)) {
-      missing.push(`weight ${weight} used in ${[...locations].slice(0, 3).join(', ')}`);
+  for (const [family, usedWeights] of [
+    ['Geist', usedGeistWeights],
+    ['Geist Mono', usedMonoWeights],
+  ]) {
+    const available = weightsByFamily.get(family) ?? new Set();
+    const missing = [];
+    for (const [weight, locations] of [...usedWeights.entries()].sort(([a], [b]) => a - b)) {
+      if (!available.has(weight)) {
+        missing.push(`weight ${weight} used in ${[...locations].slice(0, 3).join(', ')}`);
+      }
     }
+    assert.equal(
+      missing.length,
+      0,
+      `Missing ${family} @font-face declarations in dist/fonts.css for: ${missing.join('; ')} (available: ${[...available].sort((a, b) => a - b).join(', ')})`,
+    );
   }
-  assert.equal(
-    missing.length,
-    0,
-    `Missing Geist @font-face declarations in dist/fonts.css for: ${missing.join('; ')} (available: ${[...geistWeights].sort((a, b) => a - b).join(', ')})`,
+
+  const aerialFontsPath = resolve(UI_DIR, '..', 'theme', 'aerial-fonts.css');
+  const aerialFontsCss = readNonEmptyFile(aerialFontsPath, 'web/theme/aerial-fonts.css');
+  const aerialFaces = parseFontFaces(aerialFontsCss, 'web/theme/aerial-fonts.css');
+  const toKeys = (faces) =>
+    faces.map((f) => `${f.family}|${f.weight}|${f.filename}`).sort();
+  assert.deepEqual(
+    toKeys(aerialFaces),
+    toKeys(distFaces),
+    'web/theme/aerial-fonts.css must declare the exact same (family, weight, filename) set as dist/fonts.css',
   );
 }
 verifyFontWeightCoverage();

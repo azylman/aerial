@@ -210,7 +210,8 @@ const DISALLOWED_EASE_RE = /^ease-(?:linear|in|\[var\(--ae-ease-spring\)\])$/;
 const DURATION_UTILITY_RE = /^duration-(?:\d+|\[[^\]]+\]|initial)$/;
 const ARBITRARY_PX_REM_TYPOGRAPHY_RE =
   /^text-\[[^\]]*\d(?:px|rem)\b[^\]]*\](?:\/(?:[a-zA-Z0-9._-]+|\[[^\]]+\]|\([^)]+\)))?$/i;
-const RAW_MEDIA_RGB_VAR_RE = /\[[^\]]*rgb\s*\(\s*var\s*\(\s*--ae-media-/i;
+const RAW_MEDIA_RGB_VAR_RE =
+  /(?<![a-z0-9-])(?:bg|border|text|ring|fill|stroke|outline|from|via|to)-\[\s*rgb\s*\(\s*var\s*\(\s*--ae-[a-z0-9-]+-rgb\s*\)/i;
 const DISABLED_OPACITY_RE = /^opacity-(?:\d+|\[[^\]]+\])$/;
 const RAW_GLASS_UTILITY_RE =
   /^(?:(?:bg|border(?:-(?:t|r|b|l|x|y|s|e|bs|be))?|ring|outline|divide)-glass-(?:card|inset|hairline)|shadow-glass(?:-sm)?|ae-glass-specular)$/;
@@ -1235,7 +1236,7 @@ function checkTextValue(
         file,
         line: baseLine + countNewlines(norm.slice(0, mediaMatch.index)),
         rule: 'tsx-raw-media-rgb-var',
-        message: 'raw rgb(var(--ae-media-...)) bracket utility is forbidden inside @azylman/aerial-ui (use semantic Tailwind opacity modifiers such as bg-media-scrim/75 or border-media-ink/25)',
+        message: 'raw rgb(var(--ae-*-rgb)/...) color utility is forbidden inside @azylman/aerial-ui (use semantic tokens such as bg-[var(--ae-glass-card)], bg-[var(--ae-media-scrim-soft)], or border-[var(--ae-media-border)])',
       });
     }
   }

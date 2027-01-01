@@ -503,6 +503,57 @@ describe('lintSourceCss', () => {
     expect(surfaceHacks[0]?.message).toContain('bg-linear-to-* from-media-scrim to-transparent');
     expect(surfaceHacks[0]?.message).toContain('text-shadow-sm');
   });
+
+  it('enforces css-disallowed-radius on border-radius and directional border-*-radius including .docs-prose and .glance-shim', () => {
+    const allowed = [
+      '@import "tailwindcss";',
+      '@layer components {',
+      '  .docs-prose blockquote { border-radius: 0 var(--ae-radius-md) var(--ae-radius-md) 0; }',
+      '  .docs-prose img { border-radius: var(--ae-radius-md); }',
+      '  .glance-shim code { border-radius: var(--ae-radius-lg); }',
+      '  .pill { border-radius: var(--ae-radius-full); }',
+      '  .circle { border-radius: 50%; }',
+      '  .capsule { border-radius: 9999px; }',
+      '  .sharp { border-radius: 0; border-top-left-radius: 0px; }',
+      '  .kw { border-radius: inherit; border-bottom-right-radius: initial; border-start-end-radius: unset; }',
+      '  .ellip { border-radius: var(--ae-radius-md) / var(--ae-radius-lg); }',
+      '  .spaced { border-radius: var( --ae-radius-md ); }',
+      '}',
+    ].join('\n');
+    expect(
+      lintSourceCss('app/src/index.css', allowed).filter((v) => v.rule === 'css-disallowed-radius'),
+    ).toEqual([]);
+
+    const bad = [
+      '@import "tailwindcss";',
+      '@layer components {',
+      '  .docs-prose :not(pre) > code { border-radius: 0.375rem; }',
+      '  .docs-prose img { border-radius: 0.5rem; }',
+      '  .docs-prose blockquote { border-radius: 0 0.5rem 0.5rem 0; }',
+      '  .glance-shim img { border-radius: 4px; }',
+      '  .card { border-top-left-radius: 6px; }',
+      '  .card2 { border-start-end-radius: var(--ae-radius-xl); }',
+      '  .card3 { border-radius: var(--ae-radius-md, 4px); }',
+      '  .card4 { border-radius: calc(var(--ae-radius-md) + 2px); }',
+      '  .card5 { border-radius: 4px !important; }',
+      '}',
+    ].join('\n');
+    const hits = lintSourceCss('app/src/index.css', bad).filter(
+      (v) => v.rule === 'css-disallowed-radius',
+    );
+    expect(hits.map((v) => `${v.line}:${v.message.match(/value "([^"]+)"/)?.[1]}`)).toEqual([
+      '3:0.375rem',
+      '4:0.5rem',
+      '5:0.5rem',
+      '5:0.5rem',
+      '6:4px',
+      '7:6px',
+      '8:var(--ae-radius-xl)',
+      '9:var(--ae-radius-md, 4px)',
+      '10:calc(var(--ae-radius-md) + 2px)',
+      '11:4px',
+    ]);
+  });
 });
 
 describe('lintCompiledCss', () => {

@@ -56,6 +56,9 @@ const LAYER_BLOCK_RE = /^@layer\s+([a-zA-Z0-9_-]+)\s*$/i;
 const CLASS_SELECTOR_RE = /\.[a-zA-Z_-][a-zA-Z0-9_-]*/;
 const RADIAL_GRADIENT_RE = /(^|[^a-z0-9_-])radial-gradient\s*\(/i;
 const SURFACE_HACK_EXEMPT_SELECTOR_RE = /^(?:\.docs-prose(?:$|[ >+~.:[#_-])|\.hljs-[a-zA-Z0-9_-])/;
+const CSS_RADIUS_PROP_RE = /^border-(?:[a-z-]+-)?radius$/;
+const ALLOWED_CSS_RADIUS_TOKEN_RE =
+  /^(?:0|0px|inherit|initial|unset|50%|9999px|var\(\s*--ae-radius-(?:md|lg|full)\s*\))$/i;
 const CSS_SURFACE_COLOR_BORDER_PROP_RE =
   /^(?:background(?:-(?:color|image|clip|origin|size|position|repeat|attachment))?|color|border(?:-(?:top|right|bottom|left|inline|block|start|end|width|style|color|radius|spacing))?(?:-(?:width|style|color|radius))?|border-(?:top|bottom)-(?:left|right)-radius|border-(?:start|end)-(?:start|end)-radius|outline(?:-(?:color|width|style|offset))?|box-shadow|text-shadow|backdrop-filter|fill|stroke)$/;
 const CSS_APPLY_SURFACE_COLOR_BORDER_RE =
@@ -270,6 +273,50 @@ function isSafeTailwindZeroHex(
     if (allowTransparentHex && val.trim().toLowerCase() === '#0000') return true;
   }
   return false;
+}
+
+function checkDisallowedRadius(
+  file: string,
+  prop: string,
+  val: string,
+  baseLine: number,
+  out: LintViolation[],
+): void {
+  if (!CSS_RADIUS_PROP_RE.test(prop)) return;
+  const cleaned = val.replace(/!\s*important\s*$/i, '');
+  let buf = '';
+  let bufStart = 0;
+  let depth = 0;
+  const flush = (endIdx: number): void => {
+    const raw = buf;
+    const leadWs = raw.length - raw.trimStart().length;
+    const tok = raw.trim();
+    buf = '';
+    if (!tok || tok === '/') return;
+    if (!ALLOWED_CSS_RADIUS_TOKEN_RE.test(tok)) {
+      const line = baseLine + countNewlines(cleaned.slice(0, bufStart + leadWs));
+      out.push({
+        file,
+        line,
+        rule: 'css-disallowed-radius',
+        message: `disallowed ${prop} value "${tok}" is forbidden (use var(--ae-radius-md), var(--ae-radius-lg), var(--ae-radius-full), 0, 0px, 50%, 9999px, inherit, initial, or unset)`,
+      });
+    }
+    void endIdx;
+  };
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const ch = cleaned[i]!;
+    if (ch === '(') depth += 1;
+    else if (ch === ')' && depth > 0) depth -= 1;
+    if (depth === 0 && (/\s/.test(ch) || ch === '/')) {
+      flush(i);
+      bufStart = i + 1;
+    } else {
+      if (buf.length === 0) bufStart = i;
+      buf += ch;
+    }
+  }
+  flush(cleaned.length);
 }
 
 function checkColorLiterals(
@@ -796,6 +843,7 @@ export function lintSourceCss(
         const val = stmt.slice(colonIdx + 1);
         const valLine = line + countNewlines(stmt.slice(0, colonIdx + 1));
         checkColorLiterals(file, val, valLine, 'css-color-literal', prop, false, false, out);
+        checkDisallowedRadius(file, prop, val, valLine, out);
 
         if (top?.overrideClassSelector && CSS_SURFACE_COLOR_BORDER_PROP_RE.test(prop)) {
           const scopeLabel = top.layerName === 'utilities' ? '@layer utilities' : 'unlayered';

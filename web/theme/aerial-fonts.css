@@ -11,6 +11,14 @@
 @font-face {
   font-family: "Geist";
   font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/geist-latin-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
   font-weight: 600;
   font-display: swap;
   src: url("./fonts/geist-latin-600.woff2") format("woff2");
@@ -35,9 +43,25 @@
 @font-face {
   font-family: "Geist Mono";
   font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/geist-mono-latin-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
   font-weight: 600;
   font-display: swap;
   src: url("./fonts/geist-mono-latin-600.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/geist-mono-latin-700.woff2") format("woff2");
 }
 
 :root {
