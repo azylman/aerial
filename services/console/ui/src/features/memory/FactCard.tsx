@@ -25,7 +25,6 @@ export interface FactCardProps {
 export const FactCard = memo(function FactCard({ fact, count, query, now }: FactCardProps) {
   return (
     <Card
-      interactive
       selected={count >= 2}
       className={cn(
         'fact-card justify-between gap-4',

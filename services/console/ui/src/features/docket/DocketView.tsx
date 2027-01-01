@@ -145,7 +145,7 @@ function TaskCards({
   return (
     <>
       <div className="mb-3 flex items-center justify-between px-1">
-        <Text as="span" size="xs" tone="muted" mono id="docket-results-count">
+        <Text as="span" size="xs" tone="muted" mono tabular id="docket-results-count">
           {resultsLabel(tasks.length, searching)}
         </Text>
         {loaded && error !== null ? (

@@ -142,7 +142,6 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
   const badgeKey = suffixToken(m.badgeClass);
   return (
     <Card
-      interactive
       className={cn(m.className, 'gap-0')}
     >
       <div className="deploy-card-header flex flex-wrap items-center justify-between gap-2">
@@ -264,7 +263,6 @@ export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { read
   return (
     <Card
       padding="none"
-      interactive
       className={cn(m.className, 'mb-2')}
     >
       <div className="flex w-full items-center justify-between gap-3 px-3.5 py-2">

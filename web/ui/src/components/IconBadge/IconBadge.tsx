@@ -20,7 +20,7 @@ const TONE_CLASSES: Record<IconBadgeTone, string> = {
 
 const SIZE_CLASSES: Record<IconBadgeSize, string> = {
   sm: 'size-8 [&_svg]:size-4',
-  md: 'size-9 [&_svg]:size-[18px]',
+  md: 'size-9 [&_svg]:size-4.5',
 };
 
 export function IconBadge({

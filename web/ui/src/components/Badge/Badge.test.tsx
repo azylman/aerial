@@ -40,6 +40,7 @@ describe('Badge', () => {
     const pulsingDot = pulsingBadge.querySelector('[data-dot="pulse"]');
     expect(pulsingDot).toBeTruthy();
     expect(pulsingDot?.className).toContain('animate-pulse');
+    expect(pulsingDot?.className).toContain('motion-reduce:animate-none');
 
     rerender(<Badge>Plain</Badge>);
     const plainBadge = screen.getByText('Plain');

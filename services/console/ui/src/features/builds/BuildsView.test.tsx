@@ -222,42 +222,36 @@ describe('BuildsView rendering cost', () => {
 });
 
 describe('BuildCard expands inline DAG and opens chunk detail overlay', () => {
-  it.each([
-    { name: 'click', key: null, wantExpanded: true },
-    { name: 'Enter', key: 'Enter', wantExpanded: true },
-    { name: 'Space', key: ' ', wantExpanded: true },
-    { name: 'other keys do nothing', key: 'a', wantExpanded: false },
-  ])('$name toggles inline DAG expansion', ({ key, wantExpanded }) => {
+  it('uses a native button trigger without nested headings and toggles inline DAG expansion', () => {
     seed(payload());
     render(<BuildsView />);
     const target = card('b-q');
     const summary = target.querySelector('.build-card-summary') as HTMLElement;
-    const trigger = (el: HTMLElement, k: string | null): void => {
-      if (k === null) fireEvent.click(el);
-      else {
-        fireEvent.keyDown(el, { key: k });
-        if (k === ' ') fireEvent.keyUp(el, { key: k });
-      }
-    };
-    trigger(summary, key);
-    expect(target.classList.contains('expanded')).toBe(wantExpanded);
-    expect(summary.getAttribute('aria-expanded')).toBe(String(wantExpanded));
-    expect(target.querySelector('.build-card-dag') !== null).toBe(wantExpanded);
+    expect(summary.tagName).toBe('BUTTON');
+    expect(summary.querySelector('h1, h2, h3, h4, h5, h6')).toBeNull();
+    expect(summary.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(summary);
+    expect(target.classList.contains('expanded')).toBe(true);
+    expect(summary.getAttribute('aria-expanded')).toBe('true');
+    expect(target.querySelector('.build-card-dag') !== null).toBe(true);
     expect(useConsoleStore.getState().drawer.kind).toBe('closed');
-    if (wantExpanded) {
-      fireEvent.click(target.querySelector('.build-dag-node[data-chunk-id="q1"]') as Element);
-      expect(useConsoleStore.getState().drawer).toEqual({ kind: 'build', id: 'b-q', chunkId: 'q1' });
-      trigger(summary, key);
-      expect(target.classList.contains('expanded')).toBe(false);
-    }
+
+    fireEvent.click(target.querySelector('.build-dag-node[data-chunk-id="q1"]') as Element);
+    expect(useConsoleStore.getState().drawer).toEqual({ kind: 'build', id: 'b-q', chunkId: 'q1' });
+
+    fireEvent.click(summary);
+    expect(target.classList.contains('expanded')).toBe(false);
+    expect(summary.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('clicking outer card container also toggles expansion', () => {
+  it('ignores non-activation keys and outer card container clicks', () => {
     seed(payload());
     render(<BuildsView />);
     const target = card('b-q');
-    fireEvent.click(target);
-    expect(target.classList.contains('expanded')).toBe(true);
+    const summary = target.querySelector('.build-card-summary') as HTMLElement;
+    fireEvent.keyDown(summary, { key: 'a' });
+    expect(target.classList.contains('expanded')).toBe(false);
     fireEvent.click(target);
     expect(target.classList.contains('expanded')).toBe(false);
   });

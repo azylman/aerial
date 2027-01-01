@@ -186,7 +186,6 @@ export const ServiceCard = memo(function ServiceCard({
   if (isTile) {
     return (
       <Card
-        interactive
         data-card-id={card.id}
         data-layout="tile"
         className="h-full flex-row items-center justify-between gap-2.5"
@@ -239,7 +238,6 @@ export const ServiceCard = memo(function ServiceCard({
 
   return (
     <Card
-      interactive
       data-card-id={card.id}
       data-layout="widget"
       className="h-full"

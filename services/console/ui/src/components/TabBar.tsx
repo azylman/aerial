@@ -131,7 +131,7 @@ export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }
 
   if (mobile) {
     return (
-      <div className="safe-pb fixed inset-x-0 bottom-0 z-[var(--ae-z-header)] w-full border-t border-border bg-surface backdrop-blur-md backdrop-saturate-150 md:hidden">
+      <div className="safe-pb fixed inset-x-0 bottom-0 z-[var(--ae-z-header)] w-full border-t border-border bg-surface md:hidden">
         <div className="w-full px-2 py-1">
           <Tabs.Root
             value={activeTab}

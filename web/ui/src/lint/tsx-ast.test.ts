@@ -1428,6 +1428,8 @@ describe('lintTsxSource', () => {
       'tsx-raw-icon-svg',
       'tsx-raw-icon-svg',
       'tsx-raw-icon-svg',
+      'tsx-missing-motion-reduce',
+      'tsx-missing-motion-reduce',
     ]);
   });
 
@@ -1593,7 +1595,7 @@ describe('lintTsxSource', () => {
       '🔊',
       '🔉',
     ]);
-    // Same source inside web/ui/src/ stays exempt for library-exempt rules; locked scales and tsx-raw-icon-svg still fire
+    // Same source inside web/ui/src/ stays exempt for app-only rules; locked scales, tsx-raw-icon-svg, and tsx-missing-motion-reduce still fire
     expect(
       lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
         strictPrimitives: true,
@@ -1606,6 +1608,8 @@ describe('lintTsxSource', () => {
       'tsx-raw-icon-svg',
       'tsx-raw-icon-svg',
       'tsx-disallowed-duration',
+      'tsx-missing-motion-reduce',
+      'tsx-missing-motion-reduce',
     ]);
   });
 
@@ -1985,6 +1989,68 @@ describe('lintTsxSource', () => {
       lintTsxSource(session, 'web/ui/src/components/Tabs/Tabs.tsx', shadowSrc, {
         isUiLibraryFile: true,
       }).filter((v) => v.rule === 'tsx-ui-symbol-shadow'),
+    ).toEqual([]);
+  });
+
+  it('enforces tsx-missing-motion-reduce inside web/ui/src/, tsx-card-interactive-semantics, and tsx-opaque-backdrop-blur', () => {
+    const uiMotionSrc = `
+      export const Widget = () => (
+        <div>
+          <div className="transition-colors" />
+          <span className="animate-pulse" />
+          <div className="transition-opacity motion-reduce:transition-none" />
+        </div>
+      );
+    `;
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Widget/Widget.tsx', uiMotionSrc, {
+        isUiLibraryFile: true,
+      }).filter((v) => v.rule === 'tsx-missing-motion-reduce'),
+    ).toHaveLength(2);
+
+    const cardSrc = `
+      import { Card } from '@azylman/aerial-ui';
+      import * as UI from '@azylman/aerial-ui';
+      export const Cards = ({ go }: { go: () => void }) => (
+        <div>
+          <Card interactive>Static interactive</Card>
+          <Card interactive={true}>Explicit true</Card>
+          <Card interactive={false}>Disabled</Card>
+          <Card onClick={go}>Clickable div</Card>
+          <Card interactive onClick={go}>Interactive clickable div</Card>
+          <UI.Card interactive>Namespaced</UI.Card>
+          <Card interactive render={<button type="button" onClick={go} />}>Semantic button</Card>
+          <Card interactive render={<a href="/docs" />}>Semantic link</Card>
+          <Card onClick={go} render={<button type="button" />}>Click with render</Card>
+          <Card>Plain static</Card>
+        </div>
+      );
+    `;
+    const cardHits = lintTsxSource(session, 'app/src/Cards.tsx', cardSrc).filter(
+      (v) => v.rule === 'tsx-card-interactive-semantics',
+    );
+    expect(cardHits).toHaveLength(5);
+
+    const backdropSrc = `
+      export const Panels = () => (
+        <div>
+          <div className="bg-surface backdrop-blur-md" />
+          <footer className="bg-canvas backdrop-saturate-150" />
+          <div className="bg-surface backdrop-blur-none" />
+          <div className="bg-surface-muted backdrop-blur-sm" />
+          <div className="bg-surface" />
+        </div>
+      );
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/Panels.tsx', backdropSrc).filter(
+        (v) => v.rule === 'tsx-opaque-backdrop-blur',
+      ),
+    ).toHaveLength(2);
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Panel/Panel.tsx', backdropSrc, {
+        isUiLibraryFile: true,
+      }).filter((v) => v.rule === 'tsx-opaque-backdrop-blur'),
     ).toEqual([]);
   });
 });

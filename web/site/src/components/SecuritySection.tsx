@@ -83,7 +83,6 @@ export function SecuritySection() {
         {SECURITY_PILLARS.map((pillar) => (
           <Card
             key={pillar.id}
-            interactive
             role="article"
             className="gap-3.5"
             data-testid={`security-card-${pillar.id}`}

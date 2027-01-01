@@ -89,14 +89,14 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
   const metrics = memoryMetrics(data, index);
   return (
     <section className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
-      <Card interactive className={SUMMARY_CARD_CLASS}>
+      <Card className={SUMMARY_CARD_CLASS}>
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>TOTAL MEMORY NODES</Text>{' '}
         <Text as="span" size="lg" weight="bold" tabular id="memory-total-count">
           {metrics.total}
         </Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>{metrics.reinforced}</Text>
       </Card>
-      <Card interactive className={SUMMARY_CARD_CLASS}>
+      <Card className={SUMMARY_CARD_CLASS}>
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>PERMET SYNAPSE STORE</Text>{' '}
         <Text as="span" size="lg" weight="bold" tone={failed ? 'danger' : 'ok'} tabular id="memory-store-status">
           {failed ? 'DEGRADED' : 'OPTIMAL'}
@@ -105,14 +105,14 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
           {data === null ? 'SYNCED' : `SYNCED ${new Date(syncedAt).toLocaleTimeString()}`}
         </Text>
       </Card>
-      <Card interactive className={SUMMARY_CARD_CLASS}>
+      <Card className={SUMMARY_CARD_CLASS}>
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>AVG REINFORCEMENTS</Text>{' '}
         <Text as="span" size="lg" weight="bold" tabular id="memory-avg-importance">
           {metrics.average}
         </Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>EMPIRICAL ACTIVATION</Text>
       </Card>
-      <Card interactive className={SUMMARY_CARD_CLASS}>
+      <Card className={SUMMARY_CARD_CLASS}>
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>VECTOR EMBEDDING MODEL</Text>{' '}
         <Text as="span" size="lg" weight="bold" tabular>SENSES</Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>bge-small-en-v1.5 (384d)</Text>

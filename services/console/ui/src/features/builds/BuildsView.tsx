@@ -67,7 +67,7 @@ function MetricCard({ label, value, sub, id, tone = 'default' }: {
   readonly tone?: 'default' | 'ok';
 }) {
   return (
-    <Card interactive className="gap-0">
+    <Card className="gap-0">
       <Text as="span" size="xs" tone="muted" weight="bold" uppercase className="mb-2 block">{label}</Text>{' '}
       <Text as="span" size="lg" tone={tone === 'ok' ? 'ok' : 'default'} weight="bold" tabular id={id}>
         {value}

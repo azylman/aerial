@@ -46,7 +46,7 @@ const CARD_CLASS = 'schedule-card justify-between gap-3.5';
 export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSchedule }) {
   const statusLabel = cron.enabled ? 'Active & Enabled' : 'Disabled';
   return (
-    <Card interactive className={`${CARD_CLASS} cron-card`}>
+    <Card className={`${CARD_CLASS} cron-card`}>
       <div className="flex items-center justify-between gap-2">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
           <Badge tone="accent">
@@ -59,14 +59,12 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
         </div>
         <div className="schedule-status-group flex min-w-0 items-center gap-2">
           <Tooltip.Root>
-            <Tooltip.Trigger
-              render={
-                <StatusDot
-                  tone={cron.enabled ? 'ok' : 'danger'}
-                  pulse={!cron.enabled}
-                />
-              }
-            />
+            <Tooltip.Trigger aria-label={statusLabel}>
+              <StatusDot
+                tone={cron.enabled ? 'ok' : 'danger'}
+                pulse={!cron.enabled}
+              />
+            </Tooltip.Trigger>
             <Tooltip.Portal>
               <Tooltip.Positioner>
                 <Tooltip.Popup>{statusLabel}</Tooltip.Popup>
@@ -110,7 +108,7 @@ function ThreadRef({ threadId }: { readonly threadId: string }) {
 
 export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly oneShot: OneShotSchedule }) {
   return (
-    <Card interactive className={`${CARD_CLASS} oneshot-card`}>
+    <Card className={`${CARD_CLASS} oneshot-card`}>
       <div className="flex items-center justify-between gap-2">
         <div className="schedule-badge-group flex min-w-0 items-center gap-1.5">
           <Badge tone="info">
@@ -120,7 +118,9 @@ export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly one
         </div>
         <div className="schedule-status-group flex min-w-0 items-center gap-2">
           <Tooltip.Root>
-            <Tooltip.Trigger render={<StatusDot tone="ok" />} />
+            <Tooltip.Trigger aria-label="Pending execution">
+              <StatusDot tone="ok" />
+            </Tooltip.Trigger>
             <Tooltip.Portal>
               <Tooltip.Positioner>
                 <Tooltip.Popup>Pending execution</Tooltip.Popup>

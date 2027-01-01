@@ -117,7 +117,6 @@ function InstallPill({
   return (
     <Tooltip.Provider delay={150}>
       <Card
-        interactive
         className={cn(
           'mx-auto mb-8 max-w-3xl gap-2.5 sm:gap-2',
           className,
@@ -357,7 +356,6 @@ export function LandingView() {
         {PILLAR_CARDS.map((pillar) => (
           <Card
             key={pillar.id}
-            interactive
             className="gap-0"
             data-testid={`pillar-card-${pillar.id}`}
           >

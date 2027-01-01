@@ -37,7 +37,7 @@ function ThemePane({ theme, label, subtitle, panePadding, children }: ThemePaneP
       ref={setContainer}
       data-theme={theme}
       style={theme === 'light' ? LIGHT_SCOPED_STYLE : DARK_SCOPED_STYLE}
-      className={`${theme} flex min-w-0 flex-col bg-canvas bg-[image:var(--ae-ambient-backdrop)] text-ink antialiased`}
+      className={`${theme} flex min-w-0 flex-col bg-canvas ae-ambient-backdrop text-ink antialiased`}
     >
       <div className="flex items-center justify-between border-b border-border bg-surface px-4 py-2 text-xs font-medium text-ink-muted">
         <span>{label}</span>
@@ -106,7 +106,7 @@ const preview: Preview = {
           <div
             data-theme={rootTheme}
             style={rootTheme === 'light' ? LIGHT_SCOPED_STYLE : DARK_SCOPED_STYLE}
-            className={`${rootTheme} bg-canvas bg-[image:var(--ae-ambient-backdrop)] text-ink antialiased`}
+            className={`${rootTheme} bg-canvas ae-ambient-backdrop text-ink antialiased`}
           >
             <Story />
           </div>

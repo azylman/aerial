@@ -25,14 +25,14 @@ const QueueKpis = memo(function QueueKpis() {
   const workersTone: TextTone = kpis.workersClass === 'text-accent' ? 'accent' : 'ok';
   return (
     <>
-      <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+      <Card data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>Queue Concurrency</Text>
         {' '}
         <Text as="span" size="lg" tone={workersTone} weight="bold" tabular>{kpis.workers}</Text>
         {' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>{kpis.workersSub}</Text>
       </Card>
-      <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+      <Card data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>Queued Backlog</Text>
         {' '}
         <Text as="span" size="lg" tone="warn" weight="bold" tabular>{kpis.queued}</Text>
@@ -50,7 +50,7 @@ const ClusterHealthKpi = memo(function ClusterHealthKpi() {
   const valueTone: TextTone = score.tone === 'warning' ? 'danger' : score.tone === 'stable' ? 'warn' : 'ok';
   const subLabel = services === null ? 'Awaiting cluster status' : `${score.percent}% services healthy`;
   return (
-    <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+    <Card data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
       <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>Cluster Health</Text>
       {' '}
       <Text as="span" size="lg" tone={valueTone} weight="bold" tabular>{score.label}</Text>
@@ -69,7 +69,7 @@ const RetryingTurnsKpi = memo(function RetryingTurnsKpi() {
     [allTasks, selectedAgent],
   );
   return (
-    <Card interactive data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
+    <Card data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
       <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>Retrying Turns</Text>
       {' '}
       <Text as="span" size="lg" tone={retrying > 0 ? 'warn' : 'ok'} weight="bold" tabular>

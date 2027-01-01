@@ -1,5 +1,5 @@
-import { Accordion, Badge, type BadgeTone, Card, cn, Heading, Progress, Separator, StatusDot, Text } from '@aerial/ui';
-import { type MouseEvent, memo, useCallback, useMemo, useState } from 'react';
+import { Accordion, Badge, type BadgeTone, Card, cn, Progress, Separator, StatusDot, Text } from '@aerial/ui';
+import { memo, useCallback, useMemo, useState } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
 import { GlyphText } from '../../components/Glyph';
@@ -159,21 +159,11 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
   const timing = getBuildTimingInfo(build, 0);
   const running = classifyBuildQueueState(build) === 'running';
 
-  const toggle = (): void => {
-    if (build.id) onToggle(build.id);
-  };
-
-  const onCardClick = (event: MouseEvent<HTMLDivElement>): void => {
-    if (event.target === event.currentTarget) toggle();
-  };
-
   return (
     <Card
-      interactive
       selected={expanded}
       className={cn('build-card justify-between', expanded && 'expanded')}
       data-build-id={build.id || ''}
-      onClick={onCardClick}
     >
       <Accordion.Root
         value={expanded ? ['dag'] : []}
@@ -184,11 +174,7 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
       >
         <Accordion.Item value="dag">
           <Accordion.Header>
-            <Accordion.Trigger
-              nativeButton={false}
-              render={<div />}
-              className="build-card-summary"
-            >
+            <Accordion.Trigger className="build-card-summary">
               <div className="flex w-full min-w-0 flex-col items-stretch justify-between gap-3.5">
                 <div className="build-card-header flex items-center justify-between gap-2 max-md:flex-col max-md:items-start max-md:gap-1.5">
                   <div className="build-badge-group flex flex-wrap items-center gap-1.5">
@@ -198,9 +184,9 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
                   {running ? <LiveDuration build={build} /> : <DurationBadge text={timing.durationText} />}
                 </div>
                 <div className="build-card-body flex min-w-0 flex-col gap-2">
-                  <Heading level={3} size="md" className="build-title min-w-0">
+                  <Text as="span" size="base" weight="bold" className="build-title min-w-0">
                     {build.title || build.id || 'Untitled Build'}
-                  </Heading>
+                  </Text>
                   <Text as="div" size="xs" tone="muted" mono tabular className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5">
                     <span className="build-time-item">
                       <Text as="strong" size="xs" tone="muted" weight="bold" mono uppercase>START:</Text> {timing.startText}

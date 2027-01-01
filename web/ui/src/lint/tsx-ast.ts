@@ -94,6 +94,7 @@ interface SyntaxKindMap {
   readonly NonNullExpression: number;
   readonly TypeAssertionExpression: number;
   readonly NumericLiteral: number;
+  readonly FalseKeyword: number;
   readonly Identifier: number;
   readonly Block: number;
   readonly ObjectBindingPattern: number;
@@ -2596,8 +2597,10 @@ export function lintTsxSource(
       return collectClassBranches(init, nodeScopes.get(classAttr)!, new Set(), false);
     };
 
+    const OPAQUE_BACKDROP_BG_CLASSES = new Set(['bg-surface', 'bg-canvas']);
+
     const checkMotionReduce = (node: AstNode, branches: string[][]) => {
-      if (isUiLibraryInternal || branches.length === 0) return;
+      if (branches.length === 0) return;
       for (const tokens of branches) {
         const motionTok = findUnprotectedMotionToken(tokens);
         if (motionTok) {
@@ -2606,6 +2609,71 @@ export function lintTsxSource(
             line: nodeLine(sourceFile, node),
             rule: 'tsx-missing-motion-reduce',
             message: `motion utility "${motionTok}" is missing a motion-reduce: or motion-ready: guard (add motion-reduce:transition-none / motion-reduce:animate-none or gate with motion-ready:)`,
+          });
+          return;
+        }
+      }
+    };
+
+    const checkCardInteractiveSemantics = (node: AstNode) => {
+      if (isUiLibraryInternal) return;
+      const uiTarget = resolveUiComponent(node.tagName);
+      if (uiTarget?.exportedName !== 'Card') return;
+      const interactiveAttr = getJsxAttr(node, 'interactive');
+      const hasOnClick = Boolean(getJsxAttr(node, 'onClick'));
+      const hasRender = Boolean(getJsxAttr(node, 'render'));
+      const line = nodeLine(sourceFile, node);
+      if (hasOnClick && !hasRender) {
+        out.push({
+          file,
+          line,
+          rule: 'tsx-card-interactive-semantics',
+          message: `<${uiTarget.displayName} onClick={...}> requires a semantic render prop (e.g. render={<button type="button" />}) instead of a clickable <div>`,
+        });
+        return;
+      }
+      if (!interactiveAttr) return;
+      const interactiveExpr =
+        interactiveAttr.initializer?.kind === k.JsxExpression
+          ? unwrapExpr(interactiveAttr.initializer.expression, k)
+          : undefined;
+      if (interactiveExpr?.kind === k.FalseKeyword) return;
+      if (!hasOnClick && !hasRender) {
+        out.push({
+          file,
+          line,
+          rule: 'tsx-card-interactive-semantics',
+          message: `<${uiTarget.displayName} interactive> requires onClick or a semantic render prop (e.g. render={<button type="button" />})`,
+        });
+      }
+    };
+
+    const checkOpaqueBackdropBlur = (node: AstNode, branches: string[][]) => {
+      if (isUiLibraryInternal || branches.length === 0) return;
+      for (const tokens of branches) {
+        let backdropTok: string | undefined;
+        let opaqueBgTok: string | undefined;
+        for (const tok of tokens) {
+          const { variants, base } = splitTailwindVariants(tok);
+          if (isInteractiveStateOrPseudoVariant(variants)) continue;
+          if (
+            !backdropTok &&
+            (base === 'backdrop-blur' ||
+              (base.startsWith('backdrop-blur-') && base !== 'backdrop-blur-none') ||
+              base.startsWith('backdrop-saturate-'))
+          ) {
+            backdropTok = tok;
+          }
+          if (!opaqueBgTok && OPAQUE_BACKDROP_BG_CLASSES.has(base)) {
+            opaqueBgTok = tok;
+          }
+        }
+        if (backdropTok && opaqueBgTok) {
+          out.push({
+            file,
+            line: nodeLine(sourceFile, node),
+            rule: 'tsx-opaque-backdrop-blur',
+            message: `"${backdropTok}" paired with opaque "${opaqueBgTok}" has no visible glass effect outside @azylman/aerial-ui (remove backdrop-blur/backdrop-saturate or use an @azylman/aerial-ui glass primitive)`,
           });
           return;
         }
@@ -2912,10 +2980,11 @@ export function lintTsxSource(
           checkedStyleAttrs.add(styleAttr);
           checkStyleExpr(styleAttr.initializer.expression, nodeScopes.get(styleAttr)!, new Set(), Boolean(uiTarget));
         }
-        const elementBranches =
-          !isUiLibraryInternal || checkRawIconSvgHere ? getElementClassBranches(node) : [];
+        const elementBranches = getElementClassBranches(node);
         checkUiComponentClassName(node);
         checkMotionReduce(node, elementBranches);
+        checkCardInteractiveSemantics(node);
+        checkOpaqueBackdropBlur(node, elementBranches);
         checkRawIconSvg(node, elementBranches);
         checkStrictPrimitives(node, elementBranches);
       }
