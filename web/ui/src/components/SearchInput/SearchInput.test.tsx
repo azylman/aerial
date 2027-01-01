@@ -31,6 +31,7 @@ describe('SearchInput', () => {
     expect(wrapper?.getAttribute('data-size')).toBe('md');
     expect(wrapper?.getAttribute('data-has-value')).toBeNull();
     expect(wrapper?.className).toContain('max-w-md');
+    expect(wrapper?.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('search');
 
     const input = screen.getByRole('searchbox', { name: 'Search docs' });
     expect(ref.current).toBe(input);
@@ -46,6 +47,9 @@ describe('SearchInput', () => {
     expect(screen.queryByText('⌘K')).toBeNull();
 
     const clearBtn = screen.getByRole('button', { name: 'Clear search' });
+    expect(clearBtn.className).not.toContain('size-6');
+    expect(clearBtn.className).not.toContain('size-7');
+    expect(clearBtn.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('x');
     fireEvent.click(clearBtn);
     expect((input as HTMLInputElement).value).toBe('');
     expect(onClear).toHaveBeenCalledTimes(1);

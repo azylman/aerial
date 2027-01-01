@@ -14,6 +14,7 @@ import {
   INPUT_SURFACE_CLASSES,
 } from '../../lib/styles/inputStyles';
 import { Button } from '../Button/Button';
+import { Icon } from '../Icon/Icon';
 import { Kbd } from '../Kbd/Kbd';
 
 export type SearchInputSize = 'sm' | 'md';
@@ -41,51 +42,13 @@ const SIZE_CLASSES: Record<SearchInputSize, string> = {
   md: cn(INPUT_SIZE_CLASSES.md, 'gap-2'),
 };
 
-const ICON_SIZE_CLASSES: Record<SearchInputSize, string> = {
-  sm: 'size-3.5',
-  md: 'size-4',
-};
-
 const CLEAR_BUTTON_CLASSES: Record<SearchInputSize, string> = {
-  sm: '-mr-1 size-6',
-  md: '-mr-1.5 size-7',
+  sm: '-mr-1',
+  md: '-mr-1.5',
 };
 
 const INPUT_CLASSES =
   'h-full w-full min-w-0 flex-1 appearance-none bg-transparent text-inherit placeholder:text-ink-muted focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden [&::-webkit-search-results-button]:hidden [&::-webkit-search-results-decoration]:hidden';
-
-function SearchIcon({ size }: { size: SearchInputSize }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={cn('pointer-events-none shrink-0 text-ink-muted', ICON_SIZE_CLASSES[size])}
-      viewBox="0 0 24 24"
-      fill="none"
-    >
-      <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.75" />
-      <path d="m20 20-3.5-3.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function ClearIcon({ size }: { size: SearchInputSize }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={cn('shrink-0', ICON_SIZE_CLASSES[size])}
-      viewBox="0 0 24 24"
-      fill="none"
-    >
-      <path
-        d="m18 6-12 12M6 6l12 12"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 export function SearchInput({
   value,
@@ -152,6 +115,7 @@ export function SearchInput({
   };
 
   const showClear = hasValue && !disabled && !readOnly;
+  const iconSize = size === 'sm' ? 14 : 16;
   const showShortcut =
     !hasValue &&
     shortcut !== undefined &&
@@ -166,7 +130,7 @@ export function SearchInput({
       data-has-value={hasValue ? 'true' : undefined}
       className={cn(WRAPPER_BASE_CLASSES, SIZE_CLASSES[size], className)}
     >
-      <SearchIcon size={size} />
+      <Icon name="search" size={iconSize} className="pointer-events-none text-ink-muted" />
       <input
         {...props}
         ref={setInputRef}
@@ -186,7 +150,7 @@ export function SearchInput({
           onClick={handleClear}
           className={CLEAR_BUTTON_CLASSES[size]}
         >
-          <ClearIcon size={size} />
+          <Icon name="x" size={iconSize} />
         </Button>
       ) : showShortcut ? (
         <span className="pointer-events-none shrink-0" data-slot="shortcut">

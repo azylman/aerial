@@ -36,11 +36,16 @@ describe('NumberField', () => {
     expect(document.querySelector('.custom-group')?.getAttribute('data-size')).toBe('md');
     expect(document.querySelector('.custom-scrub')).not.toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Increase' }));
+    const decBtn = screen.getByRole('button', { name: 'Decrease' });
+    const incBtn = screen.getByRole('button', { name: 'Increase' });
+    expect(decBtn.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('minus');
+    expect(incBtn.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('plus');
+
+    fireEvent.click(incBtn);
     expect(input.value).toBe('6');
     expect(onValueChange).toHaveBeenCalledWith(6, expect.anything());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Decrease' }));
+    fireEvent.click(decBtn);
     expect(input.value).toBe('5');
   });
 

@@ -47,11 +47,13 @@ describe('ThemeToggle', () => {
     expect(button.getAttribute('data-variant')).toBe('secondary');
     expect(button.getAttribute('data-size')).toBe('sm');
     expect(button.getAttribute('data-theme-mode')).toBe('dark');
+    expect(button.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('sun');
     expect(button.className).toContain('custom-toggle');
 
     fireEvent.click(button);
     expect(button.getAttribute('aria-label')).toBe('Switch to dark theme');
     expect(button.getAttribute('data-theme-mode')).toBe('light');
+    expect(button.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('moon');
     expect(document.documentElement.dataset.theme).toBe('light');
   });
 

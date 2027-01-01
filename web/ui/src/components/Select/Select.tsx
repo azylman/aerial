@@ -17,6 +17,7 @@ import {
   POPUP_POSITIONER_CLASSES,
   POPUP_SURFACE_CLASSES,
 } from '../../lib/styles/popupStyles';
+import { Icon } from '../Icon/Icon';
 
 export type SelectSize = 'sm' | 'md';
 
@@ -67,34 +68,6 @@ const POPUP_CLASSES = cn(
 
 const ITEM_BASE_CLASSES = cn(POPUP_ITEM_BASE_CLASSES, POPUP_LIST_ITEM_CLASSES);
 
-function ChevronIcon() {
-  return (
-    <svg aria-hidden="true" className="size-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none">
-      <path
-        d="m6 9 6 6 6-6"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg aria-hidden="true" className="size-3.5 shrink-0 text-accent" viewBox="0 0 24 24" fill="none">
-      <path
-        d="m5 12 4.5 4.5L19 7"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 function SelectRoot<Value = unknown, Multiple extends boolean | undefined = false>({
   size = 'md',
   touchTarget = false,
@@ -124,7 +97,7 @@ function SelectTrigger({ size, touchTarget, className, children, ...props }: Sel
       {...props}
     >
       <span className="min-w-0 truncate">{children}</span>
-      <BaseSelect.Icon><ChevronIcon /></BaseSelect.Icon>
+      <BaseSelect.Icon><Icon name="chevron-down" className="text-ink-muted" /></BaseSelect.Icon>
     </BaseSelect.Trigger>
   );
 }
@@ -185,7 +158,7 @@ function SelectItem({ size, touchTarget, className, children, ...props }: Select
       {...props}
     >
       <BaseSelect.ItemText className="min-w-0 truncate">{children}</BaseSelect.ItemText>
-      <BaseSelect.ItemIndicator><CheckIcon /></BaseSelect.ItemIndicator>
+      <BaseSelect.ItemIndicator><Icon name="check" size={14} className="text-accent" /></BaseSelect.ItemIndicator>
     </BaseSelect.Item>
   );
 }

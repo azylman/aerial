@@ -86,6 +86,7 @@ describe('Toast', () => {
 
     fireEvent.mouseEnter(vp);
     const closeButtons = screen.getAllByRole('button', { name: 'Close notification' });
+    expect(closeButtons[0]?.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('x');
     fireEvent.click(closeButtons[0]!);
     expect(screen.queryByText('Fallback neutral')).toBeNull();
   });

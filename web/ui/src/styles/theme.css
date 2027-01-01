@@ -250,7 +250,7 @@
 }
 
 @utility ae-progress-indeterminate {
-    animation: ae-progress-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    animation: ae-progress-indeterminate 1.4s var(--ease-in-out) infinite;
     will-change: transform;
     &[data-paused="true"],
     [data-paused="true"] & {
@@ -277,7 +277,7 @@
         scroll-behavior: auto !important;
     }
     .ae-progress-active-pulse {
-        animation: ae-progress-pulse 2.2s ease-in-out infinite;
+        animation: ae-progress-pulse 2.2s var(--ease-in-out) infinite;
         will-change: opacity;
     }
     .ae-progress-pulse-halo {
@@ -285,7 +285,7 @@
         inset: 0;
         border-radius: inherit;
         pointer-events: none;
-        animation: ae-progress-pulse-glow 2.2s ease-in-out infinite;
+        animation: ae-progress-pulse-glow 2.2s var(--ease-in-out) infinite;
         will-change: opacity;
     }
     .ae-progress-pulse-sheen {
@@ -294,7 +294,7 @@
         border-radius: inherit;
         pointer-events: none;
         background: var(--ae-progress-pulse-sheen);
-        animation: ae-progress-pulse-glow 2.2s ease-in-out infinite;
+        animation: ae-progress-pulse-glow 2.2s var(--ease-in-out) infinite;
         will-change: opacity;
     }
     .ae-progress-shimmer-clip {
@@ -311,7 +311,7 @@
         left: 0;
         width: 62%;
         background: var(--ae-progress-shimmer-bg);
-        animation: ae-progress-shimmer 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        animation: ae-progress-shimmer 2.2s var(--ease-in-out) infinite;
         will-change: transform;
     }
     .ae-progress-active-pulse[data-paused="true"],
@@ -366,7 +366,7 @@
         opacity: 0;
         transition-property: opacity;
         transition-duration: 250ms;
-        transition-timing-function: ease-out;
+        transition-timing-function: var(--ease-out);
         background: radial-gradient(
             110px circle at var(--ae-mx, 50%) var(--ae-my, 50%),
             var(--ae-glass-specular-highlight),
