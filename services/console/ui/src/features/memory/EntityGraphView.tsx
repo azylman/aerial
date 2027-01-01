@@ -121,7 +121,7 @@ export default function EntityGraphView() {
   return (
     <div className="entity-graph-view flex min-w-0 max-w-full flex-col gap-2">
       <Card
-        className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3"
+        className="mb-3 flex-row flex-wrap items-center gap-3"
       >
         <SearchInput
           size="md"
@@ -137,10 +137,7 @@ export default function EntityGraphView() {
         />
         <div className="toolbar-actions flex items-center gap-2">
           <Button variant="secondary" size="sm" title="Sync entity graph" onClick={refresh}>
-            <span className="inline-flex items-center">
-              <Icon name="refresh" size={14} />
-            </span>{' '}
-            Sync
+            <Icon name="refresh" size={14} /> Sync
           </Button>
         </div>
       </Card>
@@ -165,26 +162,26 @@ export default function EntityGraphView() {
             className="gap-1.5"
           >
             {kind.toUpperCase()}{' '}
-            <Badge tone="neutral" className="tabular-nums">
+            <Badge tone="neutral">
               {counts[kind]}
             </Badge>
           </Toggle>
         ))}
       </ToggleGroup>
 
-      <div className="mb-3 flex items-center justify-between px-1 max-[900px]:flex-wrap max-[900px]:gap-x-3 max-[900px]:gap-y-1.5">
+      <div className="mb-3 flex items-center justify-between px-1 max-lg:flex-wrap max-lg:gap-x-3 max-lg:gap-y-1.5">
         <Text as="span" size="xs" tone="muted" mono tabular aria-live="polite">
           SHOWING {filtered.entities.length} / {allEntities.length} ENTITIES · {filtered.edges.length} EDGES
         </Text>
-        <span className="opacity-70">
-          <Text as="span" size="xs" tone="muted" mono tabular>Drag canvas to pan · Scroll to zoom</Text>
-        </span>
+        <Text as="span" size="xs" tone="subtle" mono tabular>
+          Drag canvas to pan · Scroll to zoom
+        </Text>
       </div>
 
       {error !== null && data !== null ? (
         <Banner
           tone="danger"
-          className="entity-graph-inline-alert items-center"
+          className="items-center"
           action={
             <Button variant="secondary" size="sm" onClick={refresh}>
               Retry
@@ -196,9 +193,9 @@ export default function EntityGraphView() {
       ) : null}
 
       {phase === 'loading' ? (
-        <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" role="status" aria-busy="true">
-          <Skeleton variant="block" className="min-h-[540px] max-[900px]:min-h-[400px]" />
-          <Skeleton variant="block" className="min-h-[540px] max-[900px]:min-h-[400px]" />
+        <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-lg:grid-cols-1" role="status" aria-busy="true">
+          <Skeleton variant="block" className="min-h-100 lg:min-h-135" />
+          <Skeleton variant="block" className="min-h-100 lg:min-h-135" />
         </div>
       ) : null}
 
@@ -219,12 +216,12 @@ export default function EntityGraphView() {
       ) : null}
 
       {phase === 'empty' ? (
-        <Card variant="recessed" className="col-span-full items-center justify-center gap-3 text-center">
+        <Card variant="recessed" className="col-span-full items-center justify-center gap-3">
           <div className="max-w-md min-w-0 space-y-1">
-            <Text as="div" size="sm" weight="bold">
+            <Text as="div" size="sm" weight="bold" align="center">
               {allEntities.length === 0 ? 'No entities in memory graph yet' : 'No entities match your filters'}
             </Text>
-            <Text size="xs" tone="muted" className="mt-1.5">
+            <Text size="xs" tone="muted" align="center" className="mt-1.5">
               {allEntities.length === 0
                 ? 'Entities and relationships will appear here as memory extracts them.'
                 : 'Try clearing your search query or selecting ALL entity kinds.'}
@@ -234,7 +231,7 @@ export default function EntityGraphView() {
       ) : null}
 
       {phase === 'ready' ? (
-        <div className="entity-graph-workspace mb-8 grid min-h-[540px] grid-cols-[minmax(0,1fr)_340px] items-stretch gap-4 max-[900px]:grid-cols-1">
+        <div className="entity-graph-workspace mb-8 grid min-h-135 grid-cols-[minmax(0,1fr)_340px] items-stretch gap-4 max-lg:grid-cols-1">
           <EntityGraphCanvas
             layout={layout}
             selectedId={activeSelectedId}

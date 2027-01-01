@@ -28,7 +28,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
       interactive
       className={cn('run-card', `run-${status.key}`, 'gap-2.5')}
     >
-      <div className="run-card-header flex flex-wrap items-center justify-between gap-2 max-md:flex-col max-md:items-start">
+      <div className="flex flex-wrap items-center justify-between gap-2 max-md:flex-col max-md:items-start">
         <div className="run-header-left flex min-w-0 flex-wrap items-center gap-2.5">
           <Badge
             tone={CHIP_TONE[status.chipClass] ?? 'neutral'}
@@ -36,32 +36,34 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           >
             <Glyph name={status.icon} /> {status.label}
           </Badge>
-          <Text as="span" size="sm" weight="bold" className="run-title min-w-0">
+          <Text as="span" size="sm" weight="bold" className="min-w-0">
             <QueryHighlight text={run.title || 'Schedule Run'} />
           </Text>
-          <Badge tone="neutral" className="run-type-tag">
+          <Badge tone="neutral">
             {(run.schedule_type || 'cron').toUpperCase()}
           </Badge>
         </div>
         <div className="run-header-right flex items-center gap-2.5">
           {run.duration_ms ? (
-            <Badge tone="accent" className="run-duration-badge tabular-nums">
+            <Badge tone="accent">
               <Glyph name="timer" /> {formatDuration(run.duration_ms)}
             </Badge>
           ) : null}
           <RunAge at={run.started_at} />
         </div>
       </div>
-      <Card variant="recessed" className="run-prompt-preview">
-        <div className="run-prompt-text max-h-[80px] overflow-y-auto text-xs leading-normal whitespace-pre-wrap break-words text-ink">
-          <QueryHighlight text={run.prompt || ''} />
+      <Card variant="recessed">
+        <div className="max-h-20 overflow-y-auto">
+          <Text as="div" size="xs" className="whitespace-pre-wrap wrap-break-word">
+            <QueryHighlight text={run.prompt || ''} />
+          </Text>
         </div>
         {run.error ? (
           <Banner tone="danger" icon={null} role="group" className="run-error-box mt-1.5">
-            <span className="run-error-label mr-1 font-bold">ERROR:</span>{' '}
-            <span className="run-error-text">
+            <Text as="span" size="sm" weight="bold" className="mr-1">ERROR:</Text>{' '}
+            <Text as="span" size="sm">
               <QueryHighlight text={run.error} />
-            </span>
+            </Text>
           </Banner>
         ) : null}
       </Card>
