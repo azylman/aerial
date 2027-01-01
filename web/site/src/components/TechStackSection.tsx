@@ -72,16 +72,16 @@ export function TechStackSection() {
         <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
           Under the Hood · Tech Stack
         </Text>
-        <h2 className="mb-3 text-2xl sm:text-4xl font-extrabold leading-tight text-ink">
+        <Heading level={2} size="3xl" className="mb-3">
           Built on Proven Open-Source Infrastructure
-        </h2>
-        <Text size="base" tone="muted" className="mb-8 max-w-[760px]">
+        </Heading>
+        <Text size="base" tone="muted" className="mb-8 max-w-3xl">
           Rather than reinventing databases, queues, or deployment scripts inside a fragile wrapper, Aerial glues
           together battle-tested self-hosted components—and exposes the same stack to the apps it builds for you.
         </Text>
       </div>
 
-      <div className="grid grid-cols-1 gap-4.5 min-[641px]:grid-cols-2 min-[1025px]:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {TECH_STACK_LAYERS.map((layer) => (
           <Card
             key={layer.id}

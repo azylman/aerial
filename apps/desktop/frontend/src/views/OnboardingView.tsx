@@ -1,11 +1,8 @@
-import { Banner, Button, Card, Heading, Icon, IconBadge, Text } from '@aerial/ui';
-import aerialOnboardingLogo from '../assets/aerial-onboarding-logo.svg';
+import { Banner, BrandMark, Button, Card, Heading, Icon, IconBadge, Text } from '@aerial/ui';
 import { ProgressBanner } from '../components/ProgressBanner';
 import { useDesktopStore } from '../store/desktopStore';
 
-const ONBOARDING_LOGO = (
-  <img src={aerialOnboardingLogo} alt="" width={56} height={56} aria-hidden="true" />
-);
+const ONBOARDING_LOGO = <BrandMark size="lg" />;
 
 export interface OnboardingViewProps {
   readonly cancelling: boolean;
@@ -38,15 +35,15 @@ export default function OnboardingView({
   return (
     <main className="relative flex min-h-screen items-center justify-center overscroll-contain px-6 pt-14 pb-6">
       <div
-        className="fixed inset-x-0 top-0 z-10 h-[52px] [-webkit-app-region:drag] [--wails-draggable:drag]"
+        className="fixed inset-x-0 top-0 z-[var(--ae-z-header)] h-14 [-webkit-app-region:drag] [--wails-draggable:drag]"
         aria-hidden="true"
       />
       <div className="flex w-full max-w-[400px] flex-col items-center gap-3 text-center">
         <div className="flex items-center justify-center">{ONBOARDING_LOGO}</div>
-        <Heading level={1} size="xl" className="m-0">
+        <Heading level={1} size="xl">
           {isRunning ? 'Aerial is Ready' : 'Welcome to Aerial'}
         </Heading>
-        <Text size="sm" tone="muted" className="m-0 max-w-[340px]">
+        <Text size="sm" tone="muted" className="max-w-[340px]">
           {isRunning
             ? 'Finish setting up your personal assistant in your browser.'
             : isBusy
@@ -74,7 +71,16 @@ export default function OnboardingView({
                         {isDone ? (
                           <Icon name="check" size={12} />
                         ) : (
-                          <span className="font-mono text-xs font-semibold tabular-nums">{index + 1}</span>
+                          <Text
+                            as="span"
+                            size="xs"
+                            weight="semibold"
+                            tone={isActive ? 'accent' : 'muted'}
+                            mono
+                            tabular
+                          >
+                            {index + 1}
+                          </Text>
                         )}
                       </IconBadge>
                       <Text
@@ -100,7 +106,9 @@ export default function OnboardingView({
             onDismiss={() => useDesktopStore.getState().setErrorMessage(null)}
             className="text-left"
           >
-            <span className="break-words">{errorMessage}</span>
+            <Text as="span" size="sm" className="break-words">
+              {errorMessage}
+            </Text>
           </Banner>
         ) : null}
 
@@ -122,7 +130,7 @@ export default function OnboardingView({
               >
                 Open Setup in Browser
               </Button>
-              <Text size="xs" tone="muted" className="m-0">
+              <Text size="xs" tone="muted">
                 Aerial stays accessible anytime from your menu bar.
               </Text>
             </>

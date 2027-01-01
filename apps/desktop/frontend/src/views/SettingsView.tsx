@@ -163,10 +163,10 @@ export default function SettingsView({
 
   return (
     <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 pb-6">
-      <div className="sticky top-0 z-10 -mx-5 [-webkit-app-region:drag] [--wails-draggable:drag]">
+      <div className="sticky top-0 z-[var(--ae-z-header)] -mx-5 [-webkit-app-region:drag] [--wails-draggable:drag]">
         <AppHeader sticky={false} maxWidth="full">
           <div className="flex w-full min-w-0 select-none items-center justify-center px-16">
-            <Heading level={1} size="sm" truncate className="m-0">
+            <Heading level={1} size="sm" truncate>
               Aerial Settings
             </Heading>
           </div>
@@ -186,7 +186,9 @@ export default function SettingsView({
           }}
         >
           <div className="flex flex-col gap-2">
-            <span className="break-words">{activeSelfUpdateError}</span>
+            <Text as="span" size="sm" className="break-words">
+              {activeSelfUpdateError}
+            </Text>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="primary"
@@ -216,7 +218,9 @@ export default function SettingsView({
           dismissLabel="Dismiss error"
           onDismiss={() => useDesktopStore.getState().setErrorMessage(null)}
         >
-          <span className="break-words">{errorMessage}</span>
+          <Text as="span" size="sm" className="break-words">
+            {errorMessage}
+          </Text>
         </Banner>
       ) : null}
 
@@ -233,7 +237,7 @@ export default function SettingsView({
 
       <section className="flex flex-col gap-1.5" aria-label="Preferences">
         <div className="px-1">
-          <Heading level={2} size="xs" tone="muted" className="m-0">
+          <Heading level={2} size="xs" tone="muted">
             General
           </Heading>
         </div>
@@ -353,7 +357,7 @@ export default function SettingsView({
 
       <section className="flex flex-col gap-1.5" aria-label="Updates and maintenance">
         <div className="px-1">
-          <Heading level={2} size="xs" tone="muted" className="m-0">
+          <Heading level={2} size="xs" tone="muted">
             Updates &amp; Maintenance
           </Heading>
         </div>
@@ -373,11 +377,15 @@ export default function SettingsView({
                 {allUpdates?.any_update ? (
                   <>
                     <ul
-                      className="mt-1 mb-0 list-disc pl-4 text-xs leading-normal text-ink"
+                      className="mt-1 mb-0 list-disc pl-4"
                       aria-label="Available updates"
                     >
                       {availableUpdates.map((item) => (
-                        <li key={item}>{item}</li>
+                        <li key={item}>
+                          <Text as="span" size="xs">
+                            {item}
+                          </Text>
+                        </li>
                       ))}
                     </ul>
                     {hasCoreCheckpoint ? (
@@ -501,7 +509,7 @@ export default function SettingsView({
 
       <section className="flex flex-col gap-1.5" aria-label="Reset">
         <div className="px-1">
-          <Heading level={2} size="xs" tone="muted" className="m-0">
+          <Heading level={2} size="xs" tone="muted">
             Reset
           </Heading>
         </div>

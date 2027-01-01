@@ -82,7 +82,9 @@ describe('LandingView Component', () => {
     expect(within(screen.getByTestId('section-tech-stack')).getByTestId('tech-stack-section')).toBeTruthy();
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
     expect(within(screen.getByTestId('section-faq')).getByTestId('faq-section')).toBeTruthy();
-    const sectionOrder = Array.from(document.querySelectorAll('.landing-section')).map((el) => el.id);
+    const sectionOrder = Array.from(
+      document.querySelectorAll('[data-testid="landing-view"] > section'),
+    ).map((el) => el.id);
     expect(sectionOrder).toEqual([
       'comparison',
       'use-cases',
@@ -439,7 +441,7 @@ describe('QuickstartSteps Component', () => {
       if (platform.id === 'gcp') {
         expect(panel.textContent).not.toContain(platform.command);
         expect(within(panel).queryByTestId('copy-btn-1')).toBeNull();
-        expect(panel.querySelector('.terminal-code-block')).toBeNull();
+        expect(panel.querySelector('[data-slot="code-block"]')).toBeNull();
       } else {
         expect(panel.textContent).toContain(platform.command);
         expect(within(panel).getByTestId('copy-btn-1')).toBeTruthy();
@@ -595,14 +597,14 @@ describe('LandingView Hero Quick-Install Pill', () => {
 
     // Switch to macOS
     fireEvent.click(screen.getByTestId('hero-install-pill-platform-macos'));
-    expect(pill.querySelector('.install-pill-prompt')?.textContent).toBe('$');
-    expect(pill.querySelector('.install-pill-code')?.textContent).toBe(MACOS_INSTALL_COMMAND);
+    expect(pill.querySelector('[data-prompt="true"]')?.textContent).toBe('$');
+    expect(pill.querySelector('[data-slot="inline-code"]')?.textContent).toBe(MACOS_INSTALL_COMMAND);
     expect(screen.getByTestId('quickstart-tab-macos').getAttribute('aria-selected')).toBe('true');
 
     // Switch to Windows (PowerShell prompt)
     fireEvent.click(screen.getByTestId('hero-install-pill-platform-windows'));
-    expect(pill.querySelector('.install-pill-prompt')?.textContent).toBe('PS>');
-    expect(pill.querySelector('.install-pill-code')?.textContent).toBe(WINDOWS_INSTALL_COMMAND);
+    expect(pill.querySelector('[data-prompt="true"]')?.textContent).toBe('PS>');
+    expect(pill.querySelector('[data-slot="inline-code"]')?.textContent).toBe(WINDOWS_INSTALL_COMMAND);
     expect(screen.getByTestId('quickstart-tab-windows').getAttribute('aria-selected')).toBe('true');
 
     await act(async () => {
@@ -613,13 +615,13 @@ describe('LandingView Hero Quick-Install Pill', () => {
 
     // Switch to Linux and verify copied state resets
     fireEvent.click(screen.getByTestId('hero-install-pill-platform-linux'));
-    expect(pill.querySelector('.install-pill-code')?.textContent).toBe(LINUX_INSTALL_COMMAND);
+    expect(pill.querySelector('[data-slot="inline-code"]')?.textContent).toBe(LINUX_INSTALL_COMMAND);
     expect(screen.getByTestId('hero-install-copy-btn').textContent).toContain('Copy');
 
     // Selecting GCP in QuickstartSteps keeps InstallPill on last CLI platform (linux)
     fireEvent.click(screen.getByTestId('quickstart-tab-gcp'));
     expect(screen.getByTestId('quickstart-panel-gcp')).toBeTruthy();
-    expect(pill.querySelector('.install-pill-code')?.textContent).toBe(LINUX_INSTALL_COMMAND);
+    expect(pill.querySelector('[data-slot="inline-code"]')?.textContent).toBe(LINUX_INSTALL_COMMAND);
   });
 
   it('handles hero install clipboard failure gracefully', async () => {
@@ -754,8 +756,8 @@ describe('UseCaseGallery Component', () => {
     fireEvent.click(screen.getByTestId('usecase-tab-web-checkout'));
 
     const panel = screen.getByTestId('usecase-active-panel');
-    const okBadges = Array.from(panel.querySelectorAll('.usecase-step-check.check-ok'));
-    const warnBadges = Array.from(panel.querySelectorAll('.usecase-step-check.check-warn'));
+    const okBadges = Array.from(panel.querySelectorAll('[data-testid^="usecase-step-"] [data-step-tone="ok"]'));
+    const warnBadges = Array.from(panel.querySelectorAll('[data-testid^="usecase-step-"] [data-step-tone="warn"]'));
 
     expect(okBadges.length).toBeGreaterThan(0);
     expect(warnBadges.length).toBeGreaterThan(0);
