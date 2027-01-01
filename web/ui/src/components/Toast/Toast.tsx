@@ -1,6 +1,7 @@
 import { Toast as BaseToast } from '@base-ui/react/toast';
 import { cn } from '../../lib/cn';
 import { usePortalContainer } from '../../lib/PortalContainer';
+import { Icon } from '../Icon/Icon';
 
 export type ToastTone = 'neutral' | 'info' | 'ok' | 'warn' | 'danger';
 
@@ -48,20 +49,6 @@ function resolveTone(tone: ToastTone | undefined, type: string | undefined): Toa
   if (tone !== undefined) return tone;
   if (type !== undefined && VALID_TONES.has(type)) return type as ToastTone;
   return 'neutral';
-}
-
-function CloseIcon() {
-  return (
-    <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none">
-      <path
-        d="m18 6-12 12M6 6l12 12"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
 }
 
 function mergeClassName<S>(
@@ -149,7 +136,7 @@ function ToastClose({
       className={mergeClassName(baseClasses, className)}
       {...props}
     >
-      {isIconOnly ? <CloseIcon /> : children}
+      {isIconOnly ? <Icon name="x" /> : children}
     </BaseToast.Close>
   );
 }

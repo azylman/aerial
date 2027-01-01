@@ -34,15 +34,20 @@ describe('Select', () => {
     expect(trigger.getAttribute('data-size')).toBe('sm');
     expect(trigger.className).toContain('trigger-closed');
     expect(trigger.querySelector('.custom-value')).not.toBeNull();
+    expect(trigger.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('chevron-down');
 
     fireEvent.click(trigger);
     expect(trigger.className).toContain('trigger-open');
     expect(document.querySelector('.custom-positioner')).not.toBeNull();
     expect(document.querySelector('.custom-popup')).not.toBeNull();
 
+    const darkItem = screen.getByRole('option', { name: 'Dark' });
+    const darkCheck = darkItem.querySelector('svg[data-slot="icon"]');
+    expect(darkCheck?.getAttribute('data-name')).toBe('check');
+
     const lightItem = screen.getByRole('option', { name: 'Light' });
     expect(lightItem.getAttribute('data-size')).toBe('md');
-    expect(screen.getByRole('option', { name: 'Dark' }).getAttribute('data-size')).toBe('sm');
+    expect(darkItem.getAttribute('data-size')).toBe('sm');
 
     fireEvent.pointerDown(lightItem);
     fireEvent.pointerUp(lightItem);

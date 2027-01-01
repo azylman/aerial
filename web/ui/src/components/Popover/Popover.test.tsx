@@ -42,7 +42,9 @@ describe('Popover', () => {
     expect(cancel.classList.contains('custom-close')).toBe(true);
     expect(cancel.className).not.toContain('h-9 shrink-0');
     expect(screen.getByRole('button', { name: 'Dismiss now' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Close popover' }));
+    const closeBtn = screen.getByRole('button', { name: 'Close popover' });
+    expect(closeBtn.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('x');
+    fireEvent.click(closeBtn);
     expect(screen.queryByText('Display')).toBeNull();
   });
 

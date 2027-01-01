@@ -12,7 +12,7 @@ export interface SkeletonProps extends ComponentPropsWithRef<'div'> {
 const PLACEHOLDER_CLASSES = 'animate-pulse bg-border motion-reduce:animate-none';
 
 const VARIANT_CLASSES: Record<SkeletonVariant, string> = {
-  line: 'h-3.5 w-full rounded',
+  line: 'h-3.5 w-full rounded-md',
   block: 'h-20 w-full rounded-md',
 };
 
