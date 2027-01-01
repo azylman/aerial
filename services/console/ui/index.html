@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>AERIAL // CONSOLE</title>
-    <meta name="theme-color" content="#181825">
     <meta name="color-scheme" content="dark light">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Aerial HUD">
@@ -13,7 +12,6 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/console/favicon-32x32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="/console/favicon-16x16.png">
     <link rel="apple-touch-icon" sizes="180x180" href="/console/apple-touch-icon.png">
-    <style>:root { color-scheme: dark; background: #181825; } :root[data-theme="light"] { color-scheme: light; background: #eff1f5; }</style>
     <script>
         // Pre-paint: same priority as @aerial/ui useAerialTheme. The shared `theme` cookie (first
         // dark|light entry) wins, then shared storage key, then legacy Console mirror, then the OS.
@@ -40,8 +38,6 @@
             if (theme === 'light') {
                 document.documentElement.dataset.theme = 'light';
                 document.documentElement.style.colorScheme = 'light';
-                var meta = document.querySelector('meta[name="theme-color"]');
-                if (meta) meta.content = '#eff1f5';
             }
         })();
     </script>

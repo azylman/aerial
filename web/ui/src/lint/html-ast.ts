@@ -1,6 +1,5 @@
 import type { LintViolation } from './css-ast';
 
-const ALLOWED_THEME_COLORS = new Set(['#181825', '#eff1f5']);
 const ALLOWED_FAVICON_HEXES = new Set([
   '#181825',
   '#1e1e2e',
@@ -35,10 +34,6 @@ const EXTERNAL_FONT_HOSTS = [
   'use.typekit.net',
   'fonts.bunny.net',
 ];
-const CANONICAL_FOUC_STYLES = new Set([
-  ':root { color-scheme: dark; background: #181825; } :root[data-theme="light"] { color-scheme: light; background: #eff1f5; }',
-  ':root { color-scheme: dark; background: #181825; }',
-]);
 const HEX_RE = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![a-zA-Z0-9_-])/g;
 
 interface HtmlAttr {
@@ -121,19 +116,6 @@ function parseAttributes(rawAttrs: string, startLine: number): HtmlAttr[] {
 
 function getAttr(tag: HtmlTag, name: string): HtmlAttr | undefined {
   return tag.attrs.find((attr) => attr.name === name);
-}
-
-function normalizeFoucCss(raw: string): string {
-  return raw
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/\s*\{\s*/g, ' { ')
-    .replace(/\s*\}\s*/g, ' } ')
-    .replace(/\s*;\s*/g, '; ')
-    .replace(/([a-z-])\s*:\s*/gi, '$1: ')
-    .trim()
-    .replace(/'/g, '"')
-    .toLowerCase();
 }
 
 function decodeSvgDataUri(href: string): string {
@@ -224,23 +206,16 @@ export function lintHtml(file: string, content: string): LintViolation[] {
       const closeRe = /<\/style\s*>/gi;
       closeRe.lastIndex = i;
       const closeMatch = closeRe.exec(content);
-      const innerEnd = closeMatch ? closeMatch.index : content.length;
-      const inner = content.slice(i, innerEnd);
       const stop = closeMatch ? closeMatch.index + closeMatch[0].length : content.length;
       line += countNewlines(content.slice(i, stop));
       i = stop;
 
-      const isSingleLine = !inner.includes('\n');
-      const normalized = normalizeFoucCss(inner);
-      if (!isSingleLine || !CANONICAL_FOUC_STYLES.has(normalized)) {
-        out.push({
-          file,
-          line: tagStartLine,
-          rule: 'html-style-tag',
-          message:
-            '<style> block is forbidden except the canonical 1-line FOUC :root background rule (#181825 / #eff1f5)',
-        });
-      }
+      out.push({
+        file,
+        line: tagStartLine,
+        rule: 'html-style-tag',
+        message: 'inline <style> block is forbidden in HTML entrypoints (use external design-system stylesheets)',
+      });
       continue;
     }
 
@@ -285,18 +260,15 @@ export function lintHtml(file: string, content: string): LintViolation[] {
             line: tagStartLine,
             rule: 'html-theme-color',
             message:
-              'theme-color <meta> is missing content attribute (must be #181825 for dark or #eff1f5 for light)',
+              'theme-color <meta> is forbidden in HTML entrypoints (remove hardcoded theme-color meta tags)',
           });
         } else {
-          const norm = contentAttr.value.trim().toLowerCase();
-          if (!ALLOWED_THEME_COLORS.has(norm)) {
-            out.push({
-              file,
-              line: contentAttr.valueLine,
-              rule: 'html-theme-color',
-              message: `invalid theme-color "${contentAttr.value}" is forbidden (must be #181825 for dark or #eff1f5 for light)`,
-            });
-          }
+          out.push({
+            file,
+            line: contentAttr.valueLine,
+            rule: 'html-theme-color',
+            message: `hardcoded theme-color "${contentAttr.value}" is forbidden in HTML entrypoints (remove <meta name="theme-color"> tags)`,
+          });
         }
       }
     } else if (tagName === 'body') {
