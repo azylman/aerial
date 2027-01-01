@@ -460,9 +460,9 @@ type RetryReadinessRequest struct {
 	ExpectedOwner string `json:"expected_owner,omitempty"`
 }
 
-// RetryReadinessResponse is the readiness decision synapse's
-// /internal/pr/retry-readiness returns: 202 with the re-requested
-// Kustomizations when a matching merged rollout gate exists, 409 otherwise.
+// RetryReadinessResponse is the PRObject.RetryReadiness result: 202 with
+// the re-requested Kustomizations when a matching merged rollout gate
+// exists, 409 otherwise.
 type RetryReadinessResponse struct {
 	Status    int                             `json:"status"`
 	Requests  map[string]KustomizationRequest `json:"kustomization_requests,omitempty"`

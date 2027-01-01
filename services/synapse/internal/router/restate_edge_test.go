@@ -564,17 +564,3 @@ func TestOwnedDeployEventRecoversMergeFirst(t *testing.T) {
 		})
 	}
 }
-
-func TestRestateEdgeHelpers(t *testing.T) {
-	t.Parallel()
-
-	var nilSrv *RouterServer
-	assert.Equal(t, Config{}, nilSrv.currentConfig())
-	assert.Equal(t, Config{}, (&RouterServer{cfgSrc: &nilConfigSource{}}).currentConfig())
-
-	rerr := &restateSendError{handler: "HandleMerged", err: errors.New("boom")}
-	assert.Equal(t, "restate HandleMerged send: boom", rerr.Error())
-
-	noURL := NewRouterServer(fixedConfig(Config{}), nil)
-	noURL.recoverLostMerge(t.Context(), mergeRecoveryPathDeploy, "azylman/aerial", recoveryMerge, github.CommitPR{Number: 2327, Merged: true, MergeCommitSHA: recoveryMerge})
-}

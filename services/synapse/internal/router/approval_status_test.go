@@ -781,6 +781,14 @@ func TestResolveLegacyPendingCommitStatus_Errors(t *testing.T) {
 	}
 }
 
+func newClosedApprovalRouter(t *testing.T) *RouterServer {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	url := srv.URL
+	srv.Close()
+	return NewRouterServer(fixedConfig(Config{GitHubOwner: "acme", GitHubAPIURL: url}), nil)
+}
+
 func TestPostGitHubCommitStatus_Errors(t *testing.T) {
 	t.Parallel()
 
@@ -817,12 +825,56 @@ func TestPostGitHubCommitStatus_Errors(t *testing.T) {
 
 	t.Run("transport failure returns error", func(t *testing.T) {
 		t.Parallel()
-		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-		url := srv.URL
-		srv.Close()
+		ok, err := newClosedApprovalRouter(t).postGitHubCommitStatus(t.Context(), "acme/aerial", "abc123", commitStatusSuccess, prwire.MaintainerApprovalCheckName, "ok")
+		assert.False(t, ok)
+		require.Error(t, err)
+	})
+}
 
-		s := NewRouterServer(fixedConfig(Config{GitHubOwner: "acme", GitHubAPIURL: url}), nil)
-		ok, err := s.postGitHubCommitStatus(t.Context(), "acme/aerial", "abc123", commitStatusSuccess, prwire.MaintainerApprovalCheckName, "ok")
+func TestPostGitHubApprovalCheck_Errors(t *testing.T) {
+	t.Parallel()
+
+	const checkName = "test-approval-check"
+	tests := []struct {
+		name    string
+		repo    string
+		sha     string
+		status  int
+		wantErr bool
+	}{
+		{name: "missing sha returns error", repo: "acme/aerial", sha: "", wantErr: true},
+		{name: "legacy cleanup 500 propagates error", repo: "acme/aerial", sha: "abc123", status: http.StatusCreated, wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var gotName string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					var body postedCheckRun
+					assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+					gotName = body.Name
+					w.WriteHeader(tc.status)
+					return
+				}
+				w.WriteHeader(http.StatusInternalServerError)
+			}))
+			t.Cleanup(srv.Close)
+
+			s := NewRouterServer(fixedConfig(Config{GitHubOwner: "acme", GitHubAPIURL: srv.URL}), nil)
+			ok, err := s.postGitHubApprovalCheck(t.Context(), tc.repo, tc.sha, commitStatusSuccess, checkName, "ok")
+			assert.False(t, ok)
+			require.Equal(t, tc.wantErr, err != nil)
+			if tc.sha != "" {
+				assert.Equal(t, checkName, gotName)
+			}
+		})
+	}
+
+	t.Run("transport failure returns error", func(t *testing.T) {
+		t.Parallel()
+		ok, err := newClosedApprovalRouter(t).postGitHubApprovalCheck(t.Context(), "acme/aerial", "abc123", commitStatusSuccess, checkName, "ok")
 		assert.False(t, ok)
 		require.Error(t, err)
 	})
