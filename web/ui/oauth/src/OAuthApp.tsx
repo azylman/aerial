@@ -311,11 +311,11 @@ export function OAuthApp({ state }: OAuthAppProps) {
 
   return (
     <div className="relative flex min-h-dvh w-full items-center justify-center bg-canvas safe-px-4 safe-py-6 font-sans text-ink antialiased ae-ambient-backdrop">
-      <div className="fixed z-10 safe-top-4 safe-right-4">
+      <div className="fixed safe-top-4 safe-right-4 z-[var(--ae-z-sticky)]">
         <ThemeToggle aria-label="Toggle color theme" />
       </div>
 
-      <main className="w-full max-w-[420px]">
+      <main className="w-full max-w-md">
         <Card>
           <section className="flex flex-col items-center gap-3 text-center">
             {state.variant === 'start' ? (
@@ -323,7 +323,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
                 <IconBadge tone="neutral" size="md">
                   <BrandMark variant="monochrome" size="sm" />
                 </IconBadge>
-                <span className="inline-flex text-ink-muted opacity-75">
+                <span className="inline-flex text-ink-muted">
                   <Icon name="arrow-left-right" size={16} />
                 </span>
                 <IconBadge tone="neutral" size="md">
