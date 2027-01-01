@@ -333,7 +333,9 @@ export function FactoryStepper() {
         <div className="grid grid-cols-1 gap-6 border-t border-border pt-6 md:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3" data-testid="stage-what-happens">
             <Heading level={4} size="sm" tone="muted">
-              What Happens
+              <Text as="span" size="sm" tone="muted" weight="bold" uppercase>
+                What Happens
+              </Text>
             </Heading>
             <ul className="flex list-none flex-col gap-2 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {currentStage.whatHappens.map((item) => (
@@ -350,7 +352,9 @@ export function FactoryStepper() {
             data-testid="stage-guardrails"
           >
             <Heading level={4} size="sm" tone="muted">
-              Guardrails
+              <Text as="span" size="sm" tone="muted" weight="bold" uppercase>
+                Guardrails
+              </Text>
             </Heading>
             <ul className="flex list-none flex-col gap-2 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {currentStage.guardrails.map((item) => (

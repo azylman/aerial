@@ -1924,16 +1924,23 @@ describe('lintTsxSource', () => {
       }).filter((v) => v.rule === 'tsx-raw-heading'),
     ).toEqual([]);
 
-    // 6. tsx-ui-symbol-shadow
+    // 6. tsx-ui-symbol-shadow (only when the conflicting @azylman/aerial-ui export or namespace is imported)
     const shadowSrc = `
       import { forwardRef, memo } from 'react';
+      import {
+        Button as UiButton,
+        Dialog as UiDialog,
+        Drawer as UiDrawer,
+        StatusDot as UiStatusDot,
+        Tabs as UiTabs,
+      } from '@aerial/ui';
       type Badge = string;
       interface Card { id: string }
-      function Tabs() { return <div />; }
-      const Drawer = () => <div />;
-      const StatusDot = memo(() => <div />);
-      const Button = forwardRef(() => <div />);
-      const Dialog = { Root: () => <div /> };
+      function Tabs() { return <UiTabs.Root />; }
+      const Drawer = () => <UiDrawer.Root />;
+      const StatusDot = memo(() => <UiStatusDot tone="ok" />);
+      const Button = forwardRef(() => <UiButton />);
+      const Dialog = { Root: () => <UiDialog.Root /> };
       const LocalHelper = () => <div />;
       export { Tabs, Drawer, StatusDot, Button, Dialog, LocalHelper };
       export type { Badge, Card };
@@ -1948,8 +1955,29 @@ describe('lintTsxSource', () => {
       'Button',
       'Dialog',
     ]);
+    // Unrelated local components without importing the conflicting @aerial/ui export must NOT be flagged
     expect(
-      lintTsxSource(session, 'app/src/test/icon.tsx', 'export function Icon() { return <svg />; }').filter(
+      lintTsxSource(session, 'app/src/Unrelated.tsx', 'function Tabs() { return <div />; }\nexport { Tabs };').filter(
+        (v) => v.rule === 'tsx-ui-symbol-shadow',
+      ),
+    ).toEqual([]);
+    expect(
+      lintTsxSource(
+        session,
+        'app/src/OtherImport.tsx',
+        "import { Button } from '@aerial/ui';\nfunction Tabs() { return <Button />; }\nexport { Tabs };",
+      ).filter((v) => v.rule === 'tsx-ui-symbol-shadow'),
+    ).toEqual([]);
+    // Namespace import from @aerial/ui flags shadowing component declarations
+    expect(
+      lintTsxSource(
+        session,
+        'app/src/NsShadow.tsx',
+        "import * as UI from '@aerial/ui';\nfunction Tabs() { return <UI.Tabs.Root />; }\nexport { Tabs };",
+      ).filter((v) => v.rule === 'tsx-ui-symbol-shadow'),
+    ).toHaveLength(1);
+    expect(
+      lintTsxSource(session, 'app/src/test/icon.tsx', "import { Icon as UiIcon } from '@aerial/ui';\nexport function Icon() { return <UiIcon name='check' />; }").filter(
         (v) => v.rule === 'tsx-ui-symbol-shadow',
       ),
     ).toEqual([]);

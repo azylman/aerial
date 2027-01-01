@@ -183,7 +183,9 @@ export function ChangelogView({
                       <>
                         {section.heading ? (
                           <Heading level={3} size="sm" tone={breaking ? 'accent' : 'muted'}>
-                            {section.heading}
+                            <Text as="span" size="sm" weight="bold" tone={breaking ? 'warn' : 'muted'} uppercase>
+                              {section.heading}
+                            </Text>
                           </Heading>
                         ) : null}
                         <ul className="flex list-disc flex-col gap-2 pl-5">

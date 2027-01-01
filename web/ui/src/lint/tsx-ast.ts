@@ -1687,6 +1687,7 @@ export function lintTsxSource(
     const moduleScope = createScope(undefined);
     const nodeScopes = new WeakMap<AstNode, LexicalScope>();
     const uiComponents = new Map<string, UiComponentBinding>();
+    const importedUiExports = new Set<string>();
     const uiNamespaces = new Set<string>();
     const checkedStyleNodes = new WeakSet<AstNode>();
     const checkedUiStyleNodes = new WeakSet<AstNode>();
@@ -1760,6 +1761,7 @@ export function lintTsxSource(
                   ? el.propertyName.text
                   : localName;
               uiComponents.set(localName, { exportedName });
+              importedUiExports.add(exportedName);
             }
           }
         } else if (bindings?.kind === k.NamespaceImport && bindings.name?.kind === k.Identifier && bindings.name.text) {
@@ -2847,11 +2849,14 @@ export function lintTsxSource(
       }
 
       if (!isUiLibraryInternal && !TEST_FIXTURE_FILE_RE.test(normFile)) {
+        const shadowsImportedUiExport = (name: string): boolean =>
+          AERIAL_UI_EXPORTED_COMPONENTS.has(name) &&
+          (importedUiExports.has(name) || uiNamespaces.size > 0);
         if (
           node.kind === k.FunctionDeclaration &&
           node.name?.kind === k.Identifier &&
           node.name.text &&
-          AERIAL_UI_EXPORTED_COMPONENTS.has(node.name.text)
+          shadowsImportedUiExport(node.name.text)
         ) {
           out.push({
             file,
@@ -2863,7 +2868,7 @@ export function lintTsxSource(
           node.kind === k.VariableDeclaration &&
           node.name?.kind === k.Identifier &&
           node.name.text &&
-          AERIAL_UI_EXPORTED_COMPONENTS.has(node.name.text) &&
+          shadowsImportedUiExport(node.name.text) &&
           isComponentInitializer(node.initializer, nodeScopes.get(node) === moduleScope)
         ) {
           out.push({

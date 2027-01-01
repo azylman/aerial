@@ -455,8 +455,8 @@ describe('runLint', () => {
     writeFileSync(
       join(repo, 'app/src/App.tsx'),
       [
-        "import { Icon } from '@azylman/aerial-ui';",
-        'function Card() { return <div />; }',
+        "import { Card as UiCard, Icon } from '@azylman/aerial-ui';",
+        'function Card() { return <UiCard />; }',
         'export const App = () => <div className="z-10"><h1>Hi</h1><Icon name="check" strokeWidth={2} /><Card /></div>;',
       ].join('\n'),
     );
