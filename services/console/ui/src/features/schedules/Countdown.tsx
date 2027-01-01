@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, cn } from '@aerial/ui';
+import { Badge, type BadgeTone, cn, Text } from '@aerial/ui';
 import { memo } from 'react';
 import { GlyphText } from '../../components/Glyph';
 import { formatCountdown } from '../../lib/formatters';
@@ -32,24 +32,22 @@ export const NextTriggerValue = memo(function NextTriggerValue({ target }: { rea
   const now = useServerNow();
   if (target === null) {
     return (
-      <span
-        className="font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums"
-        id="schedules-next-trigger"
-      >
+      <Text as="span" size="lg" weight="bold" tabular id="schedules-next-trigger">
         NO UPCOMING
-      </span>
+      </Text>
     );
   }
   const cd = formatCountdown(target, now);
   return (
-    <span
-      className={cn(
-        cd.cssClass,
-        'font-sans text-2xl font-extrabold tracking-wide text-ink tabular-nums',
-      )}
+    <Text
+      as="span"
+      size="lg"
+      weight="bold"
+      tabular
+      className={cn(cd.cssClass, 'inline-flex items-center gap-1.5')}
       id="schedules-next-trigger"
     >
       <GlyphText icon={cd.icon} text={cd.text} />
-    </span>
+    </Text>
   );
 });
