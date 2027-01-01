@@ -5,7 +5,6 @@ import {
   Button,
   Icon,
   IconBadge,
-  StatusDot,
   Text,
   ThemeToggle,
 } from '@aerial/ui';
@@ -46,10 +45,10 @@ export function TopChrome() {
     <AppHeader
       sticky={false}
       maxWidth="full"
-      className="top-chrome mx-auto mb-4 w-full max-w-[680px] sm:mb-6"
+      className="mx-auto mb-4 w-full max-w-2xl sm:mb-6"
     >
       <div className="grid w-full grid-cols-[1fr_auto] items-center gap-x-2 gap-y-2.5 py-1 sm:gap-3 sm:py-1.5">
-        <div className="chrome-brand flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           {showAvatarImg ? (
             <img
               src={avatarUrl ?? undefined}
@@ -74,23 +73,23 @@ export function TopChrome() {
           )}
         </div>
 
-        <div className="chrome-right flex shrink-0 items-center justify-end gap-2">
+        <div className="flex shrink-0 items-center justify-end gap-2">
           {isConnected ? (
             <Badge
               tone="ok"
+              dot
               className="status-pill"
               data-state="connected"
               aria-live="polite"
             >
-              <StatusDot tone="ok" />
-              <span>Connected</span>
+              Connected
             </Badge>
           ) : null}
           <ThemeToggle />
         </div>
 
         {activeView === 'step' ? (
-          <div className="chrome-progress col-span-full flex w-full min-w-0 flex-col items-center justify-center gap-1.5">
+          <div className="col-span-full flex w-full min-w-0 flex-col items-center justify-center gap-1.5">
             <nav aria-label="Setup progress" className="min-w-0">
               <ol className="m-0 flex list-none flex-wrap items-center justify-center gap-1.5 p-0">
                 {TOP_NAV_STEPS.map((step, index) => {

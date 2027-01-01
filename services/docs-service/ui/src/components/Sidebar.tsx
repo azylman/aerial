@@ -64,7 +64,7 @@ function SidebarNavList({ nodes, activeFilePath, depth, onLinkClick }: NavListPr
             >
               <span className="min-w-0 truncate">{node.title}</span>
               {node.external ? (
-                <span className="inline-flex shrink-0 opacity-70">
+                <span className="inline-flex shrink-0">
                   <Icon name="external-link" size={12} />
                 </span>
               ) : null}

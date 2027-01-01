@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, cn } from '@aerial/ui';
+import { Badge, type BadgeTone } from '@aerial/ui';
 import { memo } from 'react';
 import { getAgentPaletteIndex } from '../lib/formatters';
 
@@ -21,12 +21,7 @@ export const AgentBadge = memo(function AgentBadge({ agent, className }: AgentBa
   return (
     <Badge
       tone={tone}
-      className={cn(
-        'agent-badge',
-        `agent-${norm}`,
-        palette >= 0 && `agent-palette-${palette}`,
-        className,
-      )}
+      {...(className !== undefined ? { className } : {})}
       data-agent={norm}
       {...(palette >= 0 ? { 'data-agent-palette': String(palette) } : {})}
     >
