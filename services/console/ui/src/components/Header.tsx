@@ -66,19 +66,11 @@ export const PermetGauge = memo(function PermetGauge({ compact = false, classNam
       tone={TONE_BADGE_TONE[score.tone]}
       dot={score.tone === 'warning' ? 'pulse' : true}
       title={score.label}
-      className={cn(
-        'permet-gauge status-pill',
-        compact && 'justify-center gap-0',
-        className,
-      )}
+      className={cn(compact && 'justify-center gap-0', className)}
     >
       <span
         id="permet-score-val"
-        className={cn(
-          'permet-val tabular-nums',
-          score.tone,
-          compact ? 'sr-only' : 'truncate',
-        )}
+        className={compact ? 'sr-only' : 'truncate'}
       >
         {score.label}
       </span>
@@ -112,11 +104,9 @@ export const AgentSelector = memo(function AgentSelector() {
         const value = next[0];
         if (value !== undefined) setSelectedAgent(value);
       }}
-      className="agent-selector-bar"
       aria-label="Agent Selector"
     >
       {agents.map((agent) => {
-        const isSelected = selectedAgent === agent;
         const label = agent === 'all' ? 'All' : agent.charAt(0).toUpperCase() + agent.slice(1);
         const palette = getAgentPaletteIndex(agent);
         return (
@@ -125,7 +115,6 @@ export const AgentSelector = memo(function AgentSelector() {
             value={agent}
             variant="segmented"
             size="sm"
-            className={cn('agent-pill', isSelected && 'active')}
             data-agent={agent}
             {...(palette >= 0 ? { 'data-agent-palette': String(palette) } : {})}
           >
@@ -141,7 +130,7 @@ const WorkspaceTitle = memo(function WorkspaceTitle() {
   const activeTab = useConsoleStore((s) => s.ui.activeTab);
   const title = TABS.find((t) => t.id === activeTab)?.label ?? 'Overview';
   return (
-    <Heading level={1} size="md" truncate className="m-0 min-w-0">
+    <Heading level={1} size="md" truncate className="min-w-0">
       {title}
     </Heading>
   );
@@ -161,16 +150,15 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
       collapsed={collapsed}
       sticky
       aria-label="Command Rail"
-      className="command-rail"
     >
       <div
         className={cn(
           'flex shrink-0 border-0 border-b border-solid border-b-border',
-          collapsed ? 'flex-col items-center gap-2 px-2 py-3' : 'h-[54px] items-center justify-between gap-2 px-3.5',
+          collapsed ? 'flex-col items-center gap-2 px-2 py-3' : 'h-14 items-center justify-between gap-2 px-3.5',
         )}
       >
         <div
-          className={cn('brand-block flex min-w-0 items-center', collapsed ? 'justify-center' : 'gap-2.5')}
+          className={cn('flex min-w-0 items-center', collapsed ? 'justify-center' : 'gap-2.5')}
           {...(collapsed ? { title: 'Aerial Console' } : {})}
         >
           <BrandMark />
@@ -179,10 +167,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
             size="sm"
             weight="bold"
             truncate
-            className={cn(
-              'm-0 min-w-0 whitespace-nowrap',
-              collapsed && 'sr-only',
-            )}
+            className={cn('min-w-0 whitespace-nowrap', collapsed && 'sr-only')}
           >
             Aerial Console
           </Text>
@@ -198,14 +183,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
           title={collapsed ? 'Expand navigation rail' : 'Collapse navigation rail'}
           onClick={onToggle}
         >
-          <span
-            className={cn(
-              'inline-flex transition-transform ease-out motion-reduce:transition-none',
-              !collapsed && 'rotate-180',
-            )}
-          >
-            <Icon name="chevron-right" size={14} />
-          </span>
+          <Icon name={collapsed ? 'chevron-right' : 'chevron-left'} size={14} />
         </Button>
       </div>
 
@@ -215,7 +193,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
 
       <div
         className={cn(
-          'rail-footer flex shrink-0 flex-col gap-2 border-0 border-t border-solid border-t-border',
+          'flex shrink-0 flex-col gap-2 border-0 border-t border-solid border-t-border',
           collapsed ? 'items-center px-2 py-3' : 'p-3',
         )}
       >
@@ -223,7 +201,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
           compact={collapsed}
           {...(collapsed ? {} : { className: 'w-full justify-start' })}
         />
-        <ThemeToggle className={collapsed ? 'justify-center' : 'w-full justify-center'} />
+        <ThemeToggle />
       </div>
     </Sidebar>
   );
@@ -236,19 +214,15 @@ export interface WorkspaceHeaderProps {
 export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }: WorkspaceHeaderProps) {
   if (mobile) {
     return (
-      <AppHeader
-        sticky
-        maxWidth="full"
-        className="hud-header workspace-utility-bar"
-      >
-        <div className="hud-header-inner flex w-full flex-wrap items-center justify-between gap-2 py-2">
-          <div className="brand-block flex min-w-0 items-center gap-2.5">
+      <AppHeader sticky maxWidth="full">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 py-2">
+          <div className="flex min-w-0 items-center gap-2.5">
             <BrandMark />
-            <Heading level={1} size="sm" className="m-0 whitespace-nowrap">
+            <Heading level={1} size="sm" className="whitespace-nowrap">
               Aerial Console
             </Heading>
           </div>
-          <div className="cmd-right flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <AgentSelector />
             <PermetGauge />
             <ThemeToggle />
@@ -258,11 +232,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }:
     );
   }
   return (
-    <AppHeader
-      sticky
-      maxWidth="full"
-      className="hud-header workspace-utility-bar"
-    >
+    <AppHeader sticky maxWidth="full">
       <div className="flex w-full items-center justify-between gap-4">
         <WorkspaceTitle />
         <AgentSelector />
@@ -295,7 +265,7 @@ export const Header = memo(function Header({ children }: HeaderProps) {
   return (
     <div
       className={cn(
-        'hud-container relative z-10 m-0 flex min-h-dvh w-full max-w-none gap-0',
+        'relative flex min-h-dvh w-full',
         isDesktop ? 'flex-row' : 'flex-col',
       )}
     >

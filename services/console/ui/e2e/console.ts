@@ -78,8 +78,8 @@ const BADGES_NO_STATUS = { ...BADGES_ALL, Tasks: '0' };
 const BRAND = ['Aerial Console'];
 
 const SHELL_COUNTS: readonly CountExpectation[] = [
-  { selector: '.view-tab-btn:visible', count: 6 },
-  { selector: '.tab-badge:visible', count: 4 },
+  { selector: '[role="tab"]:visible', count: 6 },
+  { selector: '[role="tab"]:visible [data-tone]', count: 4 },
 ];
 
 /** status.json services: 14 healthy, aerial-vision and aerial-prospera degraded, aerial-kernel-mcp down. */
@@ -121,7 +121,7 @@ const TELEMETRY_TEXTS = [
 ];
 
 /** Every deploy timer started minutes before FIXTURE_NOW (status.json), so none reads 00:00s. */
-const DEPLOY_TIMERS_TICKED: CountExpectation = { selector: '#telemetry-view .deploy-timer-badge .timer-text:has-text("00:00s")', count: 0 };
+const DEPLOY_TIMERS_TICKED: CountExpectation = { selector: '#telemetry-view .timer-text:has-text("00:00s")', count: 0 };
 
 const TELEMETRY_COUNTS: readonly CountExpectation[] = [
   DEPLOY_TIMERS_TICKED,
@@ -137,7 +137,7 @@ const TELEMETRY_COUNTS: readonly CountExpectation[] = [
   { selector: '#telemetry-view .step-panel.step-completed', count: 1 },
   { selector: '#telemetry-view .step-panel.step-active', count: 1 },
   { selector: '#telemetry-view .step-panel.step-pending', count: 2 },
-  { selector: '#telemetry-view .deploy-timer-badge', count: 4 },
+  { selector: '#telemetry-view .timer-text', count: 4 },
   { selector: '#telemetry-view #deploy-count-badge.bg-danger', count: 1 },
   { selector: '#telemetry-view .task-card', count: 5 },
   { selector: '#telemetry-view .overview-build-row', count: 3 },
@@ -158,7 +158,7 @@ const TASK_COUNTS: readonly CountExpectation[] = [
   { selector: '#tasks-view .task-author:text-is("pilot")', count: 3 },
   { selector: '#tasks-view .task-author:text-is("scheduler")', count: 2 },
   { selector: '#tasks-view .task-retry-badge', count: 1 },
-  { selector: '#tasks-view .deploy-timer-badge', count: 3 },
+  { selector: '#tasks-view .timer-text', count: 3 },
   { selector: '#tasks-view .task-trigger-badge[data-trigger="cron"]', count: 1 },
   { selector: '#tasks-view .task-trigger-badge[data-trigger="discord"]', count: 2 },
 ];
@@ -391,23 +391,23 @@ const BUILD_DRAWER_TEXTS = [
   'Coverage stays at 95%',
 ];
 const BUILD_DRAWER_COUNTS: readonly CountExpectation[] = [
-  { selector: '.diagnostic-drawer.active', count: 1 },
-  { selector: '.diagnostic-drawer.active .build-dag-graph', count: 1 },
-  { selector: '.diagnostic-drawer.active .build-dag-node', count: 3 },
-  { selector: '.diagnostic-drawer.active .chunk-detail-panel', count: 1 },
-  { selector: '.diagnostic-drawer.active .chunk-card', count: 1 },
-  { selector: '.diagnostic-drawer.active .chunk-status-badge.chunk-status-merged', count: 1 },
-  { selector: '.diagnostic-drawer.active .build-dag-node.node-status-merged', count: 2 },
-  { selector: '.diagnostic-drawer.active .build-dag-node.node-status-in_progress', count: 1 },
-  { selector: '.diagnostic-drawer.active .chunk-pr-link', count: 1 },
-  { selector: '.diagnostic-drawer.active .chunk-pr-link[href="https://github.com/azylman/aerial/pull/1500"]', count: 1 },
-  { selector: '.diagnostic-drawer.active .chunk-instructions-details', count: 1 },
-  { selector: '.diagnostic-drawer.active .chunk-instructions-details[data-open]', count: 1 },
-  { selector: '.diagnostic-drawer.active .chunk-instructions-details[data-open] h2.md-heading', count: 1 },
-  { selector: '.diagnostic-drawer.active .chunk-instructions-details[data-open] ul.md-list > li', count: 2 },
-  { selector: '.diagnostic-drawer.active .chunk-instructions-details[data-open] .md-code-block pre', count: 1 },
-  { selector: '.diagnostic-drawer.active .chunk-tag.file-tag', count: 2 },
-  { selector: '.diagnostic-drawer.active .chunk-tag.symbol-tag', count: 1 },
+  { selector: '[role="dialog"][data-open]', count: 1 },
+  { selector: '[role="dialog"][data-open] .build-dag-graph', count: 1 },
+  { selector: '[role="dialog"][data-open] .build-dag-node', count: 3 },
+  { selector: '[role="dialog"][data-open] .chunk-detail-panel', count: 1 },
+  { selector: '[role="dialog"][data-open] .chunk-card', count: 1 },
+  { selector: '[role="dialog"][data-open] .chunk-status-badge.chunk-status-merged', count: 1 },
+  { selector: '[role="dialog"][data-open] .build-dag-node.node-status-merged', count: 2 },
+  { selector: '[role="dialog"][data-open] .build-dag-node.node-status-in_progress', count: 1 },
+  { selector: '[role="dialog"][data-open] .chunk-pr-link', count: 1 },
+  { selector: '[role="dialog"][data-open] .chunk-pr-link[href="https://github.com/azylman/aerial/pull/1500"]', count: 1 },
+  { selector: '[role="dialog"][data-open] .chunk-instructions-details', count: 1 },
+  { selector: '[role="dialog"][data-open] .chunk-instructions-details[data-open]', count: 1 },
+  { selector: '[role="dialog"][data-open] .chunk-instructions-details[data-open] h2[data-slot="heading"]', count: 1 },
+  { selector: '[role="dialog"][data-open] .chunk-instructions-details[data-open] ul > li', count: 2 },
+  { selector: '[role="dialog"][data-open] .chunk-instructions-details[data-open] [data-slot="code-block"] pre', count: 1 },
+  { selector: '[role="dialog"][data-open] .chunk-tag.file-tag', count: 2 },
+  { selector: '[role="dialog"][data-open] .chunk-tag.symbol-tag', count: 1 },
 ];
 
 // ---- Docket (docket-*.json: 30 tasks, ids 201-230; 21 open, 6 completed, 3 won't do) ----
@@ -421,8 +421,8 @@ const docketExpect = (texts: readonly string[], counts: readonly CountExpectatio
   badges: BADGES_NO_STATUS,
   texts: ['Docket', ...texts],
   counts: [
-    { selector: '.view-tab-btn:visible', count: 6 },
-    { selector: '#tab-docket-btn .tab-badge', count: 0 },
+    { selector: '[role="tab"]:visible', count: 6 },
+    { selector: '#tab-docket-btn [data-tone]', count: 0 },
     { selector: '.docket-pills [aria-pressed="true"]', count: 1 },
     ...counts,
   ],
@@ -469,7 +469,7 @@ export const CONSOLE_ROWS: readonly ConsoleRow[] = [
       badges: BADGES_NO_STATUS,
       texts: [...BRAND, PERMET_STATIC],
       counts: [
-        { selector: '.view-tab-btn:visible', count: 6 },
+        { selector: '[role="tab"]:visible', count: 6 },
       ],
     },
   },
@@ -511,8 +511,8 @@ export const CONSOLE_ROWS: readonly ConsoleRow[] = [
       badges: BADGES_ALL,
       texts: DRAWER_TEXTS,
       counts: [
-        { selector: '.diagnostic-drawer.active', count: 1 },
-        { selector: '.diagnostic-drawer.active .diag-item', count: 4 },
+        { selector: '[role="dialog"][data-open]', count: 1 },
+        { selector: '[role="dialog"][data-open] .diag-item', count: 4 },
       ],
     },
   },
@@ -654,7 +654,7 @@ export const CONSOLE_ROWS: readonly ConsoleRow[] = [
     start: '#builds',
     steps: [...OPEN_BUILD_ONE, { kind: 'press', key: 'Escape' }],
     expect: buildsExpect(BUILDS_DEFAULT_TEXTS, 'ALL', ALL_BUILD_CARDS, [
-      { selector: '.diagnostic-drawer.active', count: 0 },
+      { selector: '[role="dialog"][data-open]', count: 0 },
     ]),
   },
   {
@@ -707,14 +707,14 @@ export const CONSOLE_ROWS: readonly ConsoleRow[] = [
   {
     name: 'docket: a task drawer shows its graph and a node retargets it',
     start: '#docket',
-    steps: [...OPEN_TASK_207, { kind: 'click', selector: '.diagnostic-drawer.active .docket-graph-parent .docket-node' }],
+    steps: [...OPEN_TASK_207, { kind: 'click', selector: '[role="dialog"][data-open] .docket-graph-parent .docket-node' }],
     expect: docketExpect(['Task · #201 Kiosk widget refresh step 1', 'Deliver kiosk widget refresh step 1.', 'SUBTASKS', 'RELATED', 'COMMENTS (2)', 'operator', '30m AGO'], [
-      { selector: '.diagnostic-drawer.active', count: 1 },
-      { selector: '.diagnostic-drawer.active .docket-graph-parent', count: 0 },
-      { selector: '.diagnostic-drawer.active .docket-graph-subtasks .docket-node', count: 4 },
-      { selector: '.diagnostic-drawer.active .docket-graph-related .docket-node', count: 1 },
-      { selector: '.diagnostic-drawer.active .docket-comment', count: 2 },
-      { selector: '.diagnostic-drawer.active h2.md-heading', count: 1 },
+      { selector: '[role="dialog"][data-open]', count: 1 },
+      { selector: '[role="dialog"][data-open] .docket-graph-parent', count: 0 },
+      { selector: '[role="dialog"][data-open] .docket-graph-subtasks .docket-node', count: 4 },
+      { selector: '[role="dialog"][data-open] .docket-graph-related .docket-node', count: 1 },
+      { selector: '[role="dialog"][data-open] .docket-comment', count: 2 },
+      { selector: '[role="dialog"][data-open] h2[data-slot="heading"]', count: 1 },
     ]),
   },
 ];

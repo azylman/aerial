@@ -1,4 +1,4 @@
-import { Accordion, Card, cn } from '@aerial/ui';
+import { Accordion, Card, Text } from '@aerial/ui';
 import type { ReactNode } from 'react';
 
 export interface DisclosureProps {
@@ -36,9 +36,9 @@ export function Disclosure({
             <Accordion.Trigger>{summary}</Accordion.Trigger>
           </Accordion.Header>
           <Accordion.Panel keepMounted>
-            <div className={cn('text-sm leading-normal text-ink-muted', panelClassName)}>
+            <Text as="div" size="sm" tone="muted" className={panelClassName}>
               {children}
-            </div>
+            </Text>
           </Accordion.Panel>
         </Accordion.Item>
       </Accordion.Root>

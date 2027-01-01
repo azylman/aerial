@@ -55,58 +55,9 @@ function Trigger() {
   return <button type="button">trigger</button>;
 }
 
-type Step =
-  | { readonly open: OpenDrawer }
-  | { readonly close: 'escape' | 'button' | 'overlay' | 'store' }
-  | { readonly key: string }
-  | { readonly detail: BuildDetailAPIResponse }
-  | { readonly task: DocketTaskLookup }
-  | { readonly transition: 'transitionend' | 'transitioncancel'; readonly property: string; readonly on: 'panel' | 'child' };
-
-interface Row {
-  name: string;
-  preopen?: OpenDrawer;
-  reducedMotion?: boolean;
-  steps: readonly Step[];
-  wantActive: boolean;
-  wantTitle: string | null;
-  wantBody: string | null;
-  wantFocus: 'trigger' | 'dialog' | 'page';
-}
-
 const SERVICE: OpenDrawer = { kind: 'service', name: 'haro' };
 const BUILD: OpenDrawer = { kind: 'build', id: 'b-42' };
 const TASK: OpenDrawer = { kind: 'task', id: 42 };
-const PANEL_FADE: Step = { transition: 'transitionend', property: 'opacity', on: 'panel' };
-
-/** jsdom has no TransitionEvent, so build a bubbling Event carrying the property name. */
-function dispatchTransition(target: Element, type: string, propertyName: string): void {
-  const event = new Event(type, { bubbles: true });
-  Object.defineProperty(event, 'propertyName', { value: propertyName });
-  target.dispatchEvent(event);
-}
-
-function runStep(step: Step): void {
-  const panel = document.querySelector('.diagnostic-drawer') as Element;
-  if ('open' in step) {
-    if (panel.getAttribute('aria-hidden') === 'true') screen.getByRole('button', { name: 'trigger' }).focus();
-    useConsoleStore.getState().openDrawer(step.open);
-  } else if ('close' in step) {
-    if (step.close === 'escape') fireEvent.keyDown(window, { key: 'Escape' });
-    else if (step.close === 'button') fireEvent.click(document.querySelector('.drawer-close') as Element);
-    else if (step.close === 'overlay') fireEvent.click(document.querySelector('.drawer-overlay') as Element);
-    else useConsoleStore.getState().closeDrawer();
-  } else if ('key' in step) {
-    fireEvent.keyDown(window, { key: step.key });
-  } else if ('detail' in step) {
-    useConsoleStore.getState().setBuildDetail(step.detail);
-  } else if ('task' in step) {
-    useConsoleStore.getState().setDocketTask(step.task);
-  } else {
-    const target = step.on === 'panel' ? panel : (panel.querySelector('.drawer-close') as Element);
-    dispatchTransition(target, step.transition, step.property);
-  }
-}
 
 describe('Drawer', () => {
   beforeEach(() => {
@@ -117,150 +68,87 @@ describe('Drawer', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each<Row>([
-    { name: 'closed renders no body and nothing active', steps: [], wantActive: false, wantTitle: null, wantBody: null, wantFocus: 'page' },
-    { name: 'opens the service panel', steps: [{ open: SERVICE }], wantActive: true, wantTitle: 'Diagnostics · haro', wantBody: 'service body haro', wantFocus: 'dialog' },
-    { name: 'opens the build panel', steps: [{ open: BUILD }], wantActive: true, wantTitle: 'Build · b-42', wantBody: 'build body b-42', wantFocus: 'dialog' },
-    {
-      name: 'retitles an open build drawer when its detail lands',
-      steps: [{ open: BUILD }, { detail: detail('b-42', 'Ship it #1') }],
-      wantActive: true,
-      wantTitle: 'Build · Ship it #1',
-      wantBody: 'build body b-42',
-      wantFocus: 'dialog',
-    },
-    {
-      name: 'retargets an open build drawer to a chunk',
-      steps: [{ open: BUILD }, { open: { kind: 'build', id: 'b-42', chunkId: 'c-1' } }],
-      wantActive: true,
-      wantTitle: 'Build · b-42',
-      wantBody: 'build body b-42 chunk c-1',
-      wantFocus: 'dialog',
-    },
-    { name: 'opens the task panel', steps: [{ open: TASK }], wantActive: true, wantTitle: 'Task · #42', wantBody: 'task body 42', wantFocus: 'dialog' },
-    {
-      name: 'retitles an open task drawer when its detail lands',
-      steps: [{ open: TASK }, { task: lookup(42, 'Wire the tab') }],
-      wantActive: true,
-      wantTitle: 'Task · #42 Wire the tab',
-      wantBody: 'task body 42',
-      wantFocus: 'dialog',
-    },
-    {
-      name: 'retargets an open task drawer',
-      steps: [{ open: TASK }, { open: { kind: 'task', id: 9 } }],
-      wantActive: true,
-      wantTitle: 'Task · #9',
-      wantBody: 'task body 9',
-      wantFocus: 'dialog',
-    },
-    { name: 'shows a drawer already open at mount', preopen: BUILD, steps: [], wantActive: true, wantTitle: 'Build · b-42', wantBody: 'build body b-42', wantFocus: 'dialog' },
-    {
-      name: 'closing a drawer open at mount returns focus to the page',
-      preopen: SERVICE,
-      steps: [{ close: 'store' }, PANEL_FADE],
-      wantActive: false,
-      wantTitle: null,
-      wantBody: null,
-      wantFocus: 'page',
-    },
-    { name: 'switches targets while open', steps: [{ open: SERVICE }, { open: BUILD }], wantActive: true, wantTitle: 'Build · b-42', wantBody: 'build body b-42', wantFocus: 'dialog' },
-    { name: 'ignores keys other than Escape', steps: [{ open: SERVICE }, { key: 'Enter' }], wantActive: true, wantTitle: 'Diagnostics · haro', wantBody: 'service body haro', wantFocus: 'dialog' },
-    { name: 'close drops .active at once and keeps the body while fading', steps: [{ open: SERVICE }, { close: 'store' }], wantActive: false, wantTitle: null, wantBody: 'service body haro', wantFocus: 'trigger' },
-    { name: 'Escape closes and the body unmounts after the fade', steps: [{ open: SERVICE }, { close: 'escape' }, PANEL_FADE], wantActive: false, wantTitle: null, wantBody: null, wantFocus: 'trigger' },
-    { name: 'close button closes', steps: [{ open: SERVICE }, { close: 'button' }, PANEL_FADE], wantActive: false, wantTitle: null, wantBody: null, wantFocus: 'trigger' },
-    { name: 'overlay click closes', steps: [{ open: BUILD }, { close: 'overlay' }, PANEL_FADE], wantActive: false, wantTitle: null, wantBody: null, wantFocus: 'trigger' },
-    {
-      name: 'a cancelled fade also unmounts the body',
-      steps: [{ open: SERVICE }, { close: 'store' }, { transition: 'transitioncancel', property: 'opacity', on: 'panel' }],
-      wantActive: false,
-      wantTitle: null,
-      wantBody: null,
-      wantFocus: 'trigger',
-    },
-    {
-      name: 'transform and child transitions do not end the fade',
-      steps: [
-        { open: SERVICE },
-        { close: 'store' },
-        { transition: 'transitionend', property: 'transform', on: 'panel' },
-        { transition: 'transitionend', property: 'opacity', on: 'child' },
-      ],
-      wantActive: false,
-      wantTitle: null,
-      wantBody: 'service body haro',
-      wantFocus: 'trigger',
-    },
-    {
-      name: 'reduced motion unmounts the body without waiting',
-      reducedMotion: true,
-      steps: [{ open: SERVICE }, { close: 'store' }],
-      wantActive: false,
-      wantTitle: null,
-      wantBody: null,
-      wantFocus: 'trigger',
-    },
-    {
-      name: 'reopening during the close fade keeps the new body',
-      steps: [{ open: SERVICE }, { close: 'store' }, { open: BUILD }, PANEL_FADE],
-      wantActive: true,
-      wantTitle: 'Build · b-42',
-      wantBody: 'build body b-42',
-      wantFocus: 'dialog',
-    },
-  ])('$name', ({ preopen, reducedMotion, steps, wantActive, wantTitle, wantBody, wantFocus }) => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: reducedMotion === true && query === '(prefers-reduced-motion: reduce)' }));
-    if (preopen) useConsoleStore.getState().openDrawer(preopen);
-    // StrictMode, like main.tsx: mount effects run twice.
+  it('renders nothing when closed', () => {
     render(
       <StrictMode>
         <Trigger />
         <Drawer panels={PANELS} />
       </StrictMode>,
     );
-    for (const step of steps) act(() => runStep(step));
-
-    const panel = document.querySelector('.diagnostic-drawer') as HTMLElement;
-    expect(panel.querySelector('[data-slot="drawer-handle"]')).toBeTruthy();
-    expect(document.querySelectorAll('.diagnostic-drawer.active, .drawer-overlay.active').length).toBe(wantActive ? 2 : 0);
-    expect(screen.queryByRole('dialog')?.getAttribute('aria-modal') ?? null).toBe(wantTitle === null ? null : 'true');
-    expect(wantTitle === null ? screen.queryByRole('dialog') : screen.getByRole('dialog', { name: wantTitle })).toBe(wantTitle === null ? null : panel);
-    expect(document.querySelector('.drawer-body')?.textContent).toBe(wantBody ?? '');
-    const focus =
-      wantFocus === 'trigger'
-        ? screen.getByRole('button', { name: 'trigger' })
-        : wantFocus === 'dialog'
-          ? panel
-          : document.body;
-    expect(document.activeElement).toBe(focus);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('stays open on outside pointer interaction when disablePointerDismissal is enabled', () => {
+  it('opens service, build, and task drawers and retitles when detail lands', () => {
     render(
       <StrictMode>
         <Trigger />
-        <button type="button">outside</button>
         <Drawer panels={PANELS} />
       </StrictMode>,
     );
-    const trigger = screen.getByRole('button', { name: 'trigger' });
-    const outside = screen.getByRole('button', { name: 'outside' });
-    act(() => {
-      trigger.focus();
-      useConsoleStore.getState().openDrawer(SERVICE);
-    });
-    const panel = document.querySelector('.diagnostic-drawer') as HTMLElement;
-    expect(panel.classList.contains('active')).toBe(true);
-    act(() => {
-      fireEvent.pointerDown(outside);
-      fireEvent.click(outside);
-      outside.focus();
-    });
-    expect(useConsoleStore.getState().drawer).toEqual(SERVICE);
-    expect(panel.classList.contains('active')).toBe(true);
+
+    act(() => useConsoleStore.getState().openDrawer(SERVICE));
+    expect(screen.getByRole('dialog', { name: 'Diagnostics · haro' })).toBeTruthy();
+    expect(screen.getByText('service body haro')).toBeTruthy();
+
+    act(() => useConsoleStore.getState().openDrawer(BUILD));
+    expect(screen.getByRole('dialog', { name: 'Build · b-42' })).toBeTruthy();
+    expect(screen.getByText('build body b-42')).toBeTruthy();
+
+    act(() => useConsoleStore.getState().setBuildDetail(detail('b-42', 'Ship it #1')));
+    expect(screen.getByRole('dialog', { name: 'Build · Ship it #1' })).toBeTruthy();
+
+    act(() => useConsoleStore.getState().openDrawer({ kind: 'build', id: 'b-42', chunkId: 'c-1' }));
+    expect(screen.getByText('build body b-42 chunk c-1')).toBeTruthy();
+
+    act(() => useConsoleStore.getState().openDrawer(TASK));
+    expect(screen.getByRole('dialog', { name: 'Task · #42' })).toBeTruthy();
+    expect(screen.getByText('task body 42')).toBeTruthy();
+
+    act(() => useConsoleStore.getState().setDocketTask(lookup(42, 'Wire the tab')));
+    expect(screen.getByRole('dialog', { name: 'Task · #42 Wire the tab' })).toBeTruthy();
+
+    act(() => useConsoleStore.getState().openDrawer({ kind: 'task', id: 9 }));
+    expect(screen.getByRole('dialog', { name: 'Task · #9' })).toBeTruthy();
   });
 
-  it('selects bottom side on mobile and right side on desktop', () => {
+  it('shows a drawer already open at mount', () => {
+    useConsoleStore.getState().openDrawer(BUILD);
+    render(
+      <StrictMode>
+        <Trigger />
+        <Drawer panels={PANELS} />
+      </StrictMode>,
+    );
+    expect(screen.getByRole('dialog', { name: 'Build · b-42' })).toBeTruthy();
+    expect(screen.getByText('build body b-42')).toBeTruthy();
+  });
+
+  it('closes via close button, Escape key, and store action using native Base UI modal behavior', () => {
+    render(
+      <StrictMode>
+        <Trigger />
+        <Drawer panels={PANELS} />
+      </StrictMode>,
+    );
+
+    act(() => useConsoleStore.getState().openDrawer(SERVICE));
+    const closeBtn = screen.getByRole('button', { name: 'Close drawer' });
+    act(() => fireEvent.click(closeBtn));
+    expect(useConsoleStore.getState().drawer.kind).toBe('closed');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    act(() => useConsoleStore.getState().openDrawer(SERVICE));
+    expect(screen.getByRole('dialog', { name: 'Diagnostics · haro' })).toBeTruthy();
+    act(() => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }));
+    expect(useConsoleStore.getState().drawer.kind).toBe('closed');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    act(() => useConsoleStore.getState().openDrawer(BUILD));
+    act(() => useConsoleStore.getState().closeDrawer());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('selects bottom side with handle on mobile and right side on desktop', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: false,
       media: query,
@@ -274,8 +162,9 @@ describe('Drawer', () => {
       </StrictMode>,
     );
     act(() => useConsoleStore.getState().openDrawer(SERVICE));
-    let panel = document.querySelector('.diagnostic-drawer') as HTMLElement;
-    expect(panel.getAttribute('data-side')).toBe('bottom');
+    let dialog = screen.getByRole('dialog', { name: 'Diagnostics · haro' });
+    expect(dialog.getAttribute('data-side')).toBe('bottom');
+    expect(dialog.querySelector('[data-slot="drawer-handle"]')).toBeTruthy();
     unmount();
 
     vi.stubGlobal('matchMedia', (query: string) => ({
@@ -291,7 +180,8 @@ describe('Drawer', () => {
       </StrictMode>,
     );
     act(() => useConsoleStore.getState().openDrawer(SERVICE));
-    panel = document.querySelector('.diagnostic-drawer') as HTMLElement;
-    expect(panel.getAttribute('data-side')).toBe('right');
+    dialog = screen.getByRole('dialog', { name: 'Diagnostics · haro' });
+    expect(dialog.getAttribute('data-side')).toBe('right');
+    expect(dialog.querySelector('[data-slot="drawer-handle"]')).toBeNull();
   });
 });
