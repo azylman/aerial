@@ -1,6 +1,6 @@
 {
   "strictPrimitives": true,
-  "tokenDirs": ["web/theme", "web/ui/src/styles"],
+  "tokenDirs": ["web/theme", "web/ui/src/styles/theme.css"],
   "ignore": [],
   "allowedCssSelectors": [
     ".glance-shim",

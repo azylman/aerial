@@ -22,7 +22,7 @@ export const CONTROL_SEGMENT_PRESSED_CLASSES =
   'data-[pressed]:border-[var(--ae-control-segment-border)] data-[pressed]:bg-[var(--ae-control-segment-bg)] data-[pressed]:text-ink data-[pressed]:shadow-sm';
 
 export const CONTROL_TRACK_SURFACE_CLASSES =
-  'gap-0.5 border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-[3px] backdrop-blur-sm';
+  'gap-0.5 border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-1 backdrop-blur-sm';
 
 export const CONTROL_TOUCH_MANIPULATION_CLASSES =
   'touch-manipulation [-webkit-tap-highlight-color:transparent]';

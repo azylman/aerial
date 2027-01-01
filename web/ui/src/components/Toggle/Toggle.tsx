@@ -42,7 +42,7 @@ const GROUP_BASE_CLASSES =
 const GROUP_VARIANT_CLASSES: Record<ToggleVariant, string> = {
   segmented: cn(CONTROL_TRACK_SURFACE_CLASSES, 'rounded-full'),
   media:
-    'gap-0.5 rounded-full border border-[var(--ae-media-border-subtle)] bg-[var(--ae-media-scrim-soft)] p-[3px] backdrop-blur-sm',
+    'gap-0.5 rounded-full border border-[var(--ae-media-border-subtle)] bg-[var(--ae-media-scrim-soft)] p-1 backdrop-blur-sm',
 };
 
 const TOGGLE_BASE_CLASSES = cn(

@@ -23,6 +23,7 @@ const SRC_DIR = join(UI_DIR, 'src');
 const THEME_CSS_PATH = join(SRC_DIR, 'styles', 'theme.css');
 const PROSE_CSS_PATH = join(SRC_DIR, 'styles', 'prose.css');
 const TOKENS_CSS_PATH = join(THEME_DIR, 'aerial-tokens.css');
+const ICON_TSX_PATH = join(SRC_DIR, 'components', 'Icon', 'Icon.tsx');
 const FONTS_SRC_DIR = join(SRC_DIR, 'assets', 'fonts');
 const FONT_LICENSE_PATH = join(FONTS_SRC_DIR, 'OFL.txt');
 const DIST_PKG_DIR = join(UI_DIR, 'dist-pkg');
@@ -364,14 +365,63 @@ async function emitCssEntrypoints() {
   }
 }
 
+function extractCssVarDefinitions(css) {
+  const cleaned = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const vars = new Set();
+  for (const match of cleaned.matchAll(/(?:^|[^a-zA-Z0-9_-])(--[a-zA-Z0-9_-]+)\s*:/g)) {
+    if (match[1]) vars.add(match[1]);
+  }
+  return [...vars].sort();
+}
+
+function extractBuiltInIconNames(iconSource) {
+  const blockMatch = /const\s+PATHS\s*=\s*\{([\s\S]*?)\}\s*as\s+const/.exec(iconSource);
+  assert.ok(blockMatch?.[1], `Could not locate PATHS object in ${ICON_TSX_PATH}`);
+  const body = blockMatch[1].replace(/\/\/.*$/gm, '');
+  const names = new Set();
+  for (const match of body.matchAll(/^\s*(?:'([^']+)'|"([^"]+)"|([a-zA-Z0-9_-]+))\s*:/gm)) {
+    const key = match[1] ?? match[2] ?? match[3];
+    if (key) names.add(key);
+  }
+  return [...names].sort();
+}
+
+function collectLintMetadata() {
+  assert.ok(existsSync(TOKENS_CSS_PATH), `Missing ${TOKENS_CSS_PATH}`);
+  assert.ok(existsSync(THEME_CSS_PATH), `Missing ${THEME_CSS_PATH}`);
+  assert.ok(existsSync(ICON_TSX_PATH), `Missing ${ICON_TSX_PATH}`);
+  const exportedCssVars = [
+    ...new Set([
+      ...extractCssVarDefinitions(readFileSync(TOKENS_CSS_PATH, 'utf8')),
+      ...extractCssVarDefinitions(readFileSync(THEME_CSS_PATH, 'utf8')),
+    ]),
+  ].sort();
+  assert.ok(exportedCssVars.includes('--ae-canvas'), 'Missing --ae-canvas in exported CSS vars');
+  assert.ok(exportedCssVars.includes('--font-sans'), 'Missing --font-sans in exported CSS vars');
+  assert.ok(exportedCssVars.includes('--ease-out'), 'Missing --ease-out in exported CSS vars');
+  assert.ok(
+    exportedCssVars.includes('--default-transition-duration'),
+    'Missing --default-transition-duration in exported CSS vars',
+  );
+  const builtInIconNames = extractBuiltInIconNames(readFileSync(ICON_TSX_PATH, 'utf8'));
+  assert.ok(builtInIconNames.length >= 50, `Expected >= 50 built-in icon names, got ${builtInIconNames.length}`);
+  assert.ok(builtInIconNames.includes('volume-x'), 'Missing volume-x in built-in icon names');
+  return { exportedCssVars, builtInIconNames };
+}
+
 async function buildLintCli(outDir = CLI_DIST_DIR) {
   assert.ok(existsSync(LINT_CLI_ENTRY), `Missing ${LINT_CLI_ENTRY}`);
   assert.ok(existsSync(LINT_GO_GUARD_SRC), `Missing ${LINT_GO_GUARD_SRC}`);
+  const { exportedCssVars, builtInIconNames } = collectLintMetadata();
   mkdirSync(outDir, { recursive: true });
   await viteBuild({
     configFile: false,
     root: UI_DIR,
     logLevel: 'warn',
+    define: {
+      __AERIAL_UI_EXPORTED_CSS_VARS__: JSON.stringify(exportedCssVars),
+      __AERIAL_UI_ICON_NAMES__: JSON.stringify(builtInIconNames),
+    },
     build: {
       outDir,
       emptyOutDir: true,

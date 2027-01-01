@@ -1,3 +1,5 @@
+import { extractCssVarDefinitions, getExportedCssVars } from './embedded-metadata';
+
 export interface LintViolation {
   readonly file: string;
   readonly line: number;
@@ -55,6 +57,8 @@ export interface SourceCssLintOptions {
   readonly strictPrimitives?: boolean;
   readonly allowedCssSelectors?: ReadonlySet<string> | readonly string[];
   readonly requireTailwindImport?: boolean;
+  readonly isLibraryCss?: boolean;
+  readonly exportedCssVars?: ReadonlySet<string>;
 }
 
 const LAYER_BLOCK_RE = /^@layer\s+([a-zA-Z0-9_-]+)\s*$/i;
@@ -967,11 +971,38 @@ function stripTailwindModifiers(tok: string): string {
   return utility.replace(/^!+|!+$/g, '').replace(/^-/, '');
 }
 
+const CSS_VAR_REF_RE = /var\s*\(\s*(--[a-zA-Z0-9_-]+)(?=[^a-zA-Z0-9_-]|$)/g;
+
+function checkUndefinedCssVars(
+  file: string,
+  text: string,
+  baseLine: number,
+  locallyDefinedVars: ReadonlySet<string>,
+  exportedCssVars: ReadonlySet<string>,
+  out: LintViolation[],
+): void {
+  CSS_VAR_REF_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = CSS_VAR_REF_RE.exec(text)) !== null) {
+    const token = match[1]!;
+    if (token.startsWith('--tw-')) continue;
+    if (locallyDefinedVars.has(token) || exportedCssVars.has(token)) continue;
+    out.push({
+      file,
+      line: baseLine + countNewlines(text.slice(0, match.index)),
+      rule: 'css-undefined-var',
+      message: `CSS custom property "${token}" is neither defined locally in ${file} nor exported by @azylman/aerial-ui`,
+    });
+  }
+}
+
 function checkApply(
   file: string,
   text: string,
   baseLine: number,
   inHtmlOrBodySubject: boolean,
+  locallyDefinedVars: ReadonlySet<string>,
+  exportedCssVars: ReadonlySet<string>,
   out: LintViolation[],
 ): void {
   const applyMatch = /^\s*@apply\s+/i.exec(text);
@@ -983,6 +1014,7 @@ function checkApply(
   checkLegacyAliases(file, body, bodyLine, out);
   checkPrivateAeVars(file, body, bodyLine, out, true);
   checkRawPaletteVars(file, body, bodyLine, out);
+  checkUndefinedCssVars(file, body, bodyLine, locallyDefinedVars, exportedCssVars, out);
   checkColorLiterals(file, colorBody, bodyLine, 'css-color-literal', '@apply', false, false, out);
   checkImportant(file, body, bodyLine, 'css-important', out);
 
@@ -1024,11 +1056,14 @@ export function lintSourceCss(
   content: string,
   options: SourceCssLintOptions = {},
 ): LintViolation[] {
-  const strictPrimitives = options.strictPrimitives === true;
+  const isLibraryCss = options.isLibraryCss === true;
+  const strictPrimitives = options.strictPrimitives === true && !isLibraryCss;
   const requireTailwindImport = options.requireTailwindImport !== false;
   const allowedCssSelectors = new Set(
     Array.from(options.allowedCssSelectors ?? [], (s) => s.trim()).filter(Boolean),
   );
+  const exportedCssVars = options.exportedCssVars ?? getExportedCssVars();
+  const locallyDefinedVars = new Set(extractCssVarDefinitions(scanCommentsAndStrings(content).clean));
   const out: LintViolation[] = [];
   let rootFontSizeCount = 0;
   if (requireTailwindImport && !TAILWIND_IMPORT_RE.test(content)) {
@@ -1189,7 +1224,15 @@ export function lintSourceCss(
             }
           }
         }
-        checkApply(file, stmt, line, Boolean(top?.isHtmlOrBodySubject), out);
+        checkApply(
+          file,
+          stmt,
+          line,
+          Boolean(top?.isHtmlOrBodySubject),
+          locallyDefinedVars,
+          exportedCssVars,
+          out,
+        );
         return;
       }
 
@@ -1217,6 +1260,7 @@ export function lintSourceCss(
       checkLegacyAliases(file, stmt, line, out);
       checkPrivateAeVars(file, stmt, line, out);
       checkRawPaletteVars(file, stmt, line, out);
+      checkUndefinedCssVars(file, stmt, line, locallyDefinedVars, exportedCssVars, out);
       checkLegacyClasses(file, stmt, line, out);
       checkImportant(file, stmt, line, 'css-important', out);
 
@@ -1228,9 +1272,11 @@ export function lintSourceCss(
         checkColorLiterals(file, val, valLine, 'css-color-literal', prop, false, false, out);
         checkDisallowedRadius(file, prop, val, valLine, out);
         checkDisallowedEasing(file, prop, val, valLine, out);
-        checkDisallowedDuration(file, prop, val, valLine, Boolean(top?.isReducedMotion), out);
+        if (!(isLibraryCss && prop === 'transition-duration' && CSS_DEFAULT_DURATION_VAR_RE.test(val.trim()))) {
+          checkDisallowedDuration(file, prop, val, valLine, Boolean(top?.isReducedMotion), out);
+        }
 
-        if (prop === 'font-size' && !top?.isGlanceShimScope) {
+        if (prop === 'font-size' && !top?.isGlanceShimScope && !isLibraryCss) {
           const cleanedVal = val.replace(/!\s*important\s*$/i, '');
           if (top?.isRootHtmlOnly) {
             if (rootFontSizeCount === 0) {

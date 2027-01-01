@@ -882,6 +882,10 @@ await verifyThemeBridgeTailwindScan();
 const lintCliPath = join(DIST_DIR, 'cli', 'lint.mjs');
 const lintCliSrc = readNonEmptyFile(lintCliPath, 'dist/cli/lint.mjs');
 assert.ok(lintCliSrc.startsWith('#!/usr/bin/env node'), 'dist/cli/lint.mjs must have node shebang');
+assert.ok(
+  lintCliSrc.includes('--ae-canvas') && lintCliSrc.includes('--font-sans') && lintCliSrc.includes('volume-x'),
+  'dist/cli/lint.mjs must embed exported CSS custom properties and built-in Icon names',
+);
 readNonEmptyFile(join(DIST_DIR, 'cli', 'go_ast_guard.go'), 'dist/cli/go_ast_guard.go');
 const cliHelp = execFileSync(process.execPath, [lintCliPath, '--help'], { encoding: 'utf8' });
 assert.ok(cliHelp.includes('Usage: aerial-ui-lint'), 'aerial-ui-lint --help must print usage');

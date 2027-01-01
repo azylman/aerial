@@ -474,4 +474,46 @@ describe('runLint', () => {
       'web/ui/src/components/Chip/Chip.tsx:tsx-raw-icon-svg',
     ]);
   });
+
+  it('scans .storybook/preview.ts(x) while still excluding main.ts(x) and stories', async () => {
+    const root = makeRepo();
+    mkdirSync(join(root, 'app/.storybook'), { recursive: true });
+    writeFileSync(join(root, 'app/.storybook/main.ts'), 'export const c = "#ff0000";\n');
+    writeFileSync(join(root, 'app/.storybook/main.tsx'), 'export const c = "#ff0000";\n');
+    writeFileSync(join(root, 'app/.storybook/Button.stories.tsx'), 'export const s = "#ff0000";\n');
+    writeFileSync(join(root, 'app/.storybook/preview.ts'), 'export const p = "#112233";\n');
+    writeFileSync(join(root, 'app/.storybook/preview.tsx'), 'export const P = () => <div className="bg-[#445566]" />;\n');
+    const res = await runLint(['--root', root, '--skip-go'], { stderr: () => {} });
+    expect(res.exitCode).toBe(1);
+    expect(res.violations.map((v) => v.file).sort()).toEqual([
+      'app/.storybook/preview.ts',
+      'app/.storybook/preview.tsx',
+    ]);
+  });
+
+  it('lints web/ui/src/styles/prose.css with library mode and scans local SVG icon assets', async () => {
+    const repo = makeRepo();
+    mkdirSync(join(repo, 'web/ui/src/styles'), { recursive: true });
+    mkdirSync(join(repo, 'app/src/assets'), { recursive: true });
+    writeFileSync(join(repo, 'web/ui/package.json'), JSON.stringify({ name: '@aerial/ui' }));
+    writeFileSync(
+      join(repo, '.aerial-ui-lint.json'),
+      JSON.stringify({ strictPrimitives: true, tokenDirs: ['web/theme', 'web/ui/src/styles/theme.css'] }),
+    );
+    writeFileSync(join(repo, 'web/ui/src/styles/theme.css'), ':root { --ae-bad-custom: #ff0000; }\n');
+    writeFileSync(
+      join(repo, 'web/ui/src/styles/prose.css'),
+      '@layer components {\n  .docs-prose h1 { font-size: 1.5rem; color: var(--ae-ink); }\n  .docs-prose .bad { color: #ff0000; }\n}\n',
+    );
+    writeFileSync(
+      join(repo, 'app/src/assets/volume-off.svg'),
+      '<svg viewBox="0 0 24 24"><path d="M0 0" /></svg>\n',
+    );
+    const res = await runLint(['--root', repo, '--skip-go'], { stderr: () => {} });
+    expect(res.exitCode).toBe(1);
+    expect(res.violations.map((v) => `${v.file}:${v.rule}`).sort()).toEqual([
+      'app/src/assets/volume-off.svg:tsx-duplicate-icon-svg',
+      'web/ui/src/styles/prose.css:css-color-literal',
+    ]);
+  });
 });

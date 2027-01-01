@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { lintHtml } from './html-ast';
 
-const CANONICAL_INIT_SCRIPT = `<script>(function(){var t=null;try{if(localStorage.getItem('aerial-theme-mode')==='auto'){t=window.matchMedia&&!window.matchMedia('(prefers-color-scheme: dark)').matches?'light':'dark';}}catch(_){}if(!t){try{var m=/(?:^|;\\s*)theme=(dark|light)(?=;|\\s|$)/.exec(document.cookie);if(m)t=m[1];}catch(_){}}if(!t){try{var s=localStorage.getItem('aerial-theme');if(s==='dark'||s==='light')t=s;}catch(_){}}if(!t){try{if(window.matchMedia&&!window.matchMedia('(prefers-color-scheme: dark)').matches)t='light';}catch(_){}}document.documentElement.dataset.theme=t==='light'?'light':'dark';})();</script>`;
+const CANONICAL_INIT_SCRIPT = `<script>(function(){var t=null;try{if(localStorage.getItem('aerial-theme-mode')==='auto'){t=window.matchMedia&&!window.matchMedia('(prefers-color-scheme: dark)').matches?'light':'dark';}}catch(_){}if(!t){try{var m=/(?:^|;\\s*)theme=(dark|light)(?=;|\\s|$)/.exec(document.cookie);if(m)t=m[1];}catch(_){}}if(!t){try{var s=localStorage.getItem('aerial-theme');if(s==='dark'||s==='light')t=s;}catch(_){}}if(!t){try{if(window.matchMedia&&!window.matchMedia('(prefers-color-scheme: dark)').matches)t='light';}catch(_){}}var r=t==='light'?'light':'dark';document.documentElement.dataset.theme=r;document.documentElement.style.colorScheme=r;})();</script>`;
 
 describe('lintHtml', () => {
   it('passes clean HTML without theme-color meta or inline style blocks, ignoring scripts and comments', () => {
@@ -92,5 +92,69 @@ describe('lintHtml', () => {
     expect(lintHtml('app/index.html', '<div a="1"')).toEqual([]);
     expect(lintHtml('app/index.html', '<link rel="stylesheet" href="./app.css"><link>')).toEqual([]);
     expect(lintHtml('app/index.html', '<body></body><body class="foo bar"></body>')).toEqual([]);
+  });
+
+  it('enforces html-viewport rules for user-scalable, maximum-scale, and viewport-fit=cover', () => {
+    const valid = [
+      '<!doctype html><html><head>',
+      '<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">',
+      '<meta name="color-scheme" content="dark light">',
+      '</head><body></body></html>',
+    ].join('\n');
+    expect(lintHtml('app/index.html', valid)).toEqual([]);
+
+    const badZoom = [
+      '<!doctype html><html><head>',
+      '<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">',
+      '<meta name="color-scheme" content="dark light">',
+      '</head><body></body></html>',
+    ].join('\n');
+    expect(lintHtml('app/index.html', badZoom).map((v) => v.rule)).toEqual([
+      'html-viewport',
+      'html-viewport',
+      'html-viewport',
+    ]);
+
+    const maxScaleOne = '<!doctype html><html><head><meta name="viewport" content="width=device-width, maximum-scale=1, viewport-fit=cover"><meta name="color-scheme" content="dark light"></head><body></body></html>';
+    expect(lintHtml('app/index.html', maxScaleOne).map((v) => v.rule)).toEqual(['html-viewport']);
+
+    const userScalableZero = '<meta name="viewport" content="width=device-width, user-scalable=0">';
+    expect(lintHtml('frag.html', userScalableZero).map((v) => v.rule)).toEqual(['html-viewport']);
+
+    const okZoom = '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=2, viewport-fit=cover, bare-flag"><meta name="color-scheme" content="dark light"></head><body></body></html>';
+    expect(lintHtml('app/index.html', okZoom)).toEqual([]);
+
+    const missingFit = '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="dark light"></head><body></body></html>';
+    expect(lintHtml('app/index.html', missingFit).map((v) => v.rule)).toEqual(['html-viewport']);
+
+    const bareViewport = '<!doctype html><html><head><meta name="viewport"><meta name="color-scheme" content="dark light"></head><body></body></html>';
+    expect(lintHtml('app/index.html', bareViewport).map((v) => v.rule)).toEqual(['html-viewport']);
+  });
+
+  it('extends html-missing-theme-init to non-module docs referencing theme and enforces html-theme-color-scheme-sync', () => {
+    const nonModuleScriptRef = '<!doctype html><html><head><meta name="color-scheme" content="dark light"><script>document.documentElement.dataset.theme="dark";</script></head><body></body></html>';
+    expect(lintHtml('app/index.html', nonModuleScriptRef).map((v) => v.rule)).toEqual([
+      'html-missing-theme-init',
+    ]);
+
+    const nonModuleAttrRef = '<!doctype html><html><head><meta name="color-scheme" content="dark light"><script src="/aerial-theme.js"></script></head><body></body></html>';
+    expect(lintHtml('app/index.html', nonModuleAttrRef).map((v) => v.rule)).toEqual([
+      'html-missing-theme-init',
+    ]);
+
+    const nonModuleDivRef = '<!doctype html><html><head><meta name="color-scheme" content="dark light"></head><body><div data-theme="dark"></div></body></html>';
+    expect(lintHtml('app/index.html', nonModuleDivRef).map((v) => v.rule)).toEqual([
+      'html-missing-theme-init',
+    ]);
+
+    const initWithoutColorScheme = `<script>(function(){var t=null;if(localStorage.getItem('aerial-theme-mode')==='auto'){t='dark';}if(!t){document.cookie;}if(!t){localStorage.getItem('aerial-theme');}if(!t){window.matchMedia('(prefers-color-scheme: dark)');}document.documentElement.dataset.theme=t;})();</script>`;
+    const missingSync = `<!doctype html><html><head><meta name="color-scheme" content="dark light">${initWithoutColorScheme}</head><body><script type="module" src="/src/main.tsx"></script></body></html>`;
+    expect(lintHtml('app/index.html', missingSync).map((v) => v.rule)).toEqual([
+      'html-theme-color-scheme-sync',
+    ]);
+
+    const initWithSetProperty = `<script>(function(){var t=null;if(localStorage.getItem('aerial-theme-mode')==='auto'){t='dark';}if(!t){document.cookie;}if(!t){localStorage.getItem('aerial-theme');}if(!t){window.matchMedia('(prefers-color-scheme: dark)');}document.documentElement.dataset.theme=t;document.documentElement.style.setProperty('color-scheme', t);})();</script>`;
+    const withSetProperty = `<!doctype html><html><head><meta name="color-scheme" content="dark light">${initWithSetProperty}</head><body></body></html>`;
+    expect(lintHtml('app/index.html', withSetProperty)).toEqual([]);
   });
 });

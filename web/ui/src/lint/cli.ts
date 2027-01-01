@@ -3,8 +3,9 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lintCompiledCss, lintSourceCss, type LintViolation } from './css-ast';
+import { getBuiltInIconNames } from './embedded-metadata';
 import { lintHtml } from './html-ast';
-import { createTsParserSession, lintTsxSource } from './tsx-ast';
+import { checkLocalSvgIcon, createTsParserSession, lintTsxSource } from './tsx-ast';
 
 export const DEFAULT_SKIP_DIRS = new Set([
   '.git',
@@ -166,13 +167,16 @@ interface DiscoveredRepo {
   readonly htmlFiles: string[];
   readonly cssFiles: string[];
   readonly tsxFiles: string[];
+  readonly svgFiles: string[];
 }
 
 function isExcludedTsFile(absDir: string, rel: string, name: string): boolean {
   if (name.endsWith('.d.ts')) return true;
   if (/\.test\.[tj]sx?$/.test(name) || /\.stories\.[tj]sx?$/.test(name)) return true;
   if (/^vite(\..+)?\.config\.[tj]s$/.test(name)) return true;
-  if (rel.includes('/.storybook/') || rel.startsWith('.storybook/')) return true;
+  if (rel.includes('/.storybook/') || rel.startsWith('.storybook/')) {
+    return !/^preview\.[tj]sx?$/.test(name);
+  }
   if (existsSync(join(absDir, 'go_ast_guard.go'))) return true;
   return false;
 }
@@ -182,6 +186,7 @@ export function discoverRepo(root: string, config: LintConfig): DiscoveredRepo {
   const htmlFiles: string[] = [];
   const cssFiles: string[] = [];
   const tsxFiles: string[] = [];
+  const svgFiles: string[] = [];
 
   const walk = (absDir: string) => {
     for (const entry of readdirSync(absDir, { withFileTypes: true })) {
@@ -216,6 +221,8 @@ export function discoverRepo(root: string, config: LintConfig): DiscoveredRepo {
         !isExcludedTsFile(absDir, rel, entry.name)
       ) {
         tsxFiles.push(rel);
+      } else if (entry.name.endsWith('.svg')) {
+        svgFiles.push(rel);
       }
     }
   };
@@ -226,6 +233,7 @@ export function discoverRepo(root: string, config: LintConfig): DiscoveredRepo {
     htmlFiles: htmlFiles.sort(),
     cssFiles: cssFiles.sort(),
     tsxFiles: tsxFiles.sort(),
+    svgFiles: svgFiles.sort(),
   };
 }
 
@@ -306,6 +314,8 @@ export async function runLint(
   const discovered = discoverRepo(absRoot, config);
   const strictPrimitives = args.strictPrimitives || config.strictPrimitives;
   const allowedCssSelectors = new Set(config.allowedCssSelectors);
+  const isAerialUiRepo = isAerialUiPackageRepo(absRoot);
+  const builtInIconNames = getBuiltInIconNames();
   const includePrefixes = resolveIncludePrefixes(absRoot, args.includePaths);
   const isIncluded = (rel: string): boolean =>
     includePrefixes.length === 0 || isUnderAnyPrefix(rel, includePrefixes);
@@ -384,11 +394,13 @@ export async function runLint(
     if (isUnderAnyPrefix(cssRel, config.tokenDirs)) continue;
     if (/(?:^|\/)\.storybook\//.test(cssRel)) continue;
     const text = readFileSync(join(absRoot, cssRel), 'utf8');
+    const isLibraryCss = isAerialUiRepo && cssRel === 'web/ui/src/styles/prose.css';
     violations.push(
       ...lintSourceCss(cssRel, text, {
         strictPrimitives,
         allowedCssSelectors,
         requireTailwindImport: false,
+        isLibraryCss,
       }),
     );
   }
@@ -399,11 +411,16 @@ export async function runLint(
     violations.push(...lintHtml(htmlRel, text));
   }
 
+  // 2b. Local SVG icon checks.
+  for (const svgRel of discovered.svgFiles.filter(isIncluded)) {
+    const text = readFileSync(join(absRoot, svgRel), 'utf8');
+    violations.push(...checkLocalSvgIcon(svgRel, text, builtInIconNames));
+  }
+
   // 3. TSX/TS AST checks.
   const tsxFiles = discovered.tsxFiles.filter(isIncluded);
   if (tsxFiles.length > 0) {
     const canonicalSet = new Set(config.canonicalThemeHexFiles);
-    const isAerialUiRepo = isAerialUiPackageRepo(absRoot);
     const session = await createTsParserSession(absRoot);
     try {
       for (const tsxRel of tsxFiles) {
@@ -415,6 +432,7 @@ export async function runLint(
             isUiLibraryFile,
             isAerialUiPackageRepo: isAerialUiRepo,
             strictPrimitives,
+            builtInIconNames,
           }),
         );
       }

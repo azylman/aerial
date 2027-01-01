@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  checkLocalSvgIcon,
   classifyDisallowedUiOverride,
   createClassicTsSession,
   createTsParserSession,
@@ -32,6 +33,8 @@ import {
   isRawBwColor,
   isRawGlassUtility,
   lintTsxSource,
+  matchDuplicateBuiltInIconName,
+  normalizeIconName,
   type TsParserSession,
 } from './tsx-ast';
 
@@ -1607,6 +1610,10 @@ describe('lintTsxSource', () => {
       'tsx-disallowed-radius',
       'tsx-raw-icon-svg',
       'tsx-raw-icon-svg',
+      'tsx-arbitrary-spacing',
+      'tsx-arbitrary-spacing',
+      'tsx-arbitrary-spacing',
+      'tsx-arbitrary-z-index',
       'tsx-disallowed-duration',
       'tsx-missing-motion-reduce',
       'tsx-missing-motion-reduce',
@@ -2051,6 +2058,233 @@ describe('lintTsxSource', () => {
       lintTsxSource(session, 'web/ui/src/components/Panel/Panel.tsx', backdropSrc, {
         isUiLibraryFile: true,
       }).filter((v) => v.rule === 'tsx-opaque-backdrop-blur'),
+    ).toEqual([]);
+  });
+
+  it('enforces tsx-arbitrary-spacing and tsx-arbitrary-z-index inside web/ui/src/', () => {
+    const src = `
+      export const Box = () => (
+        <div className="p-[3px] gap-[5px] z-[99] z-[var(--ae-z-sticky)] p-1" />
+      );
+    `;
+    const hits = lintTsxSource(session, 'web/ui/src/components/Box/Box.tsx', src, {
+      isUiLibraryFile: true,
+    });
+    expect(hits.filter((v) => v.rule === 'tsx-arbitrary-spacing')).toHaveLength(2);
+    expect(hits.filter((v) => v.rule === 'tsx-arbitrary-z-index')).toHaveLength(1);
+  });
+
+  it('enforces tsx-theme-color-scheme-sync outside canonicalThemeHexFiles', () => {
+    const missingSync = `
+      export function setTheme(next: string) {
+        const dataset = document.documentElement.dataset;
+        dataset.theme = next;
+        document.documentElement.dataset.theme = next;
+        document.documentElement.dataset['theme'] = next;
+        document.documentElement.setAttribute('data-theme', next);
+      }
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/theme.ts', missingSync).filter(
+        (v) => v.rule === 'tsx-theme-color-scheme-sync',
+      ),
+    ).toHaveLength(4);
+
+    const syncedProp = `
+      export function setTheme(next: string) {
+        document.documentElement.dataset.theme = next;
+        document.documentElement.style.colorScheme = next;
+      }
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/theme.ts', syncedProp).filter(
+        (v) => v.rule === 'tsx-theme-color-scheme-sync',
+      ),
+    ).toEqual([]);
+
+    const syncedBracket = `
+      export function setTheme(next: string) {
+        document.documentElement.setAttribute('data-theme', next);
+        document.documentElement.style['colorScheme'] = next;
+      }
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/theme.ts', syncedBracket).filter(
+        (v) => v.rule === 'tsx-theme-color-scheme-sync',
+      ),
+    ).toEqual([]);
+
+    const syncedSetProp = `
+      export function setTheme(next: string) {
+        document.documentElement.dataset.theme = next;
+        document.documentElement.style.setProperty('color-scheme', next);
+      }
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/theme.ts', syncedSetProp).filter(
+        (v) => v.rule === 'tsx-theme-color-scheme-sync',
+      ),
+    ).toEqual([]);
+
+    expect(
+      lintTsxSource(session, 'web/ui/src/lib/useAerialTheme.ts', missingSync).filter(
+        (v) => v.rule === 'tsx-theme-color-scheme-sync',
+      ),
+    ).toEqual([]);
+  });
+
+  it('enforces tsx-button-child-spinner outside web/ui/src/', () => {
+    const src = `
+      import { Button, Spinner } from '@azylman/aerial-ui';
+      export const Actions = () => (
+        <div>
+          <Button><Spinner size="sm" /> Saving</Button>
+          <Button><span><Spinner /></span> Saving</Button>
+          <Button loading>Saving</Button>
+          <Spinner />
+        </div>
+      );
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/Actions.tsx', src).filter(
+        (v) => v.rule === 'tsx-button-child-spinner',
+      ),
+    ).toHaveLength(2);
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Button/Button.tsx', src, {
+        isUiLibraryFile: true,
+      }).filter((v) => v.rule === 'tsx-button-child-spinner'),
+    ).toEqual([]);
+  });
+
+  it('enforces tsx-unfocusable-tooltip-trigger on Tooltip.Trigger and Popover.Trigger', () => {
+    const src = `
+      import { Button, Popover, StatusDot, Tooltip } from '@azylman/aerial-ui';
+      import * as UI from '@azylman/aerial-ui';
+      export const Hints = () => (
+        <div>
+          <Tooltip.Trigger render={<StatusDot tone="ok" />} />
+          <Popover.Trigger render={<span aria-hidden="true">?</span>} />
+          <UI.Tooltip.Trigger render={<div aria-hidden>info</div>} />
+          <Tooltip.Trigger render={<div aria-hidden={true}>info</div>} />
+          <Tooltip.Trigger render={<span aria-hidden="false">ok</span>} />
+          <Tooltip.Trigger render={<span aria-hidden={false}>ok</span>} />
+          <Tooltip.Trigger render={<Button variant="ghost">ok</Button>} />
+          <Popover.Trigger render={<button type="button" aria-hidden="true">ok</button>} />
+          <Popover.Trigger render={<span className="inline">visible</span>} />
+          <Tooltip.Trigger render={<span aria-hidden={undefined}>ok</span>} />
+          <UI.Popover.Trigger render={<span aria-hidden="true">?</span>} />
+          <Tooltip.Trigger render={(() => <span />)()}>fn</Tooltip.Trigger>
+          <Tooltip.Trigger><span>plain</span></Tooltip.Trigger>
+        </div>
+      );
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/Hints.tsx', src).filter(
+        (v) => v.rule === 'tsx-unfocusable-tooltip-trigger',
+      ),
+    ).toHaveLength(6);
+  });
+
+  it('extends tsx-raw-surface-primitive to catch border/bg/radius <article> and <section> without padding/shadow', () => {
+    const src = `
+      export const Layout = () => (
+        <div>
+          <article className="border border-border bg-surface rounded-lg">body</article>
+          <section className="border border-border bg-surface-elevated rounded-md">body</section>
+          <div className="border border-border bg-surface rounded-lg">plain div without padding</div>
+          <section className="flex flex-col gap-2">plain section</section>
+        </div>
+      );
+    `;
+    const hits = lintTsxSource(session, 'app/src/Layout.tsx', src, {
+      strictPrimitives: true,
+    }).filter((v) => v.rule === 'tsx-raw-surface-primitive');
+    expect(hits).toHaveLength(2);
+    expect(hits[0]?.message).toContain('<article>');
+    expect(hits[1]?.message).toContain('<section>');
+  });
+
+  it('enforces tsx-duplicate-icon-svg on imports, MaskIcon, and local SVG assets', () => {
+    expect(normalizeIconName('./assets/volume-off.svg')).toBe('volume-x');
+    expect(normalizeIconName('./assets/volumeOffIcon.svg?url')).toBe('volume-x');
+    expect(normalizeIconName('search_icon.svg')).toBe('search');
+
+    const builtIns = new Set(['search', 'volume-x', 'x', 'check-circle']);
+    expect(matchDuplicateBuiltInIconName('./assets/x.svg', builtIns)).toBeNull();
+    expect(matchDuplicateBuiltInIconName('./assets/x-icon.svg', builtIns)).toBe('x');
+    expect(matchDuplicateBuiltInIconName('./assets/volume-off.svg', builtIns)).toBe('volume-x');
+
+    const src = `
+      import { MaskIcon } from '@azylman/aerial-ui';
+      import volOff from './assets/volume-off.svg';
+      import xBrand from './assets/x.svg';
+      import otherLogo from './assets/other-logo.svg';
+      export const Icons = ({ dyn }: { dyn: string }) => (
+        <div>
+          <MaskIcon src={volOff} />
+          <MaskIcon src="/icons/search.svg" />
+          <MaskIcon src="/icons/custom-brand.svg" />
+          <MaskIcon src={xBrand} />
+          <MaskIcon src={otherLogo} />
+          <MaskIcon src={dyn} />
+          <MaskIcon />
+        </div>
+      );
+    `;
+    const hits = lintTsxSource(session, 'app/src/Icons.tsx', src, {
+      builtInIconNames: builtIns,
+    }).filter((v) => v.rule === 'tsx-duplicate-icon-svg');
+    expect(hits).toHaveLength(3);
+
+    expect(
+      checkLocalSvgIcon(
+        'app/src/assets/volume-off.svg',
+        '<svg viewBox="0 0 24 24"><path d="M0 0" /></svg>',
+        builtIns,
+      ).map((v) => v.rule),
+    ).toEqual(['tsx-duplicate-icon-svg']);
+    expect(
+      checkLocalSvgIcon(
+        'app/src/assets/custom-glyph.svg',
+        '<svg viewBox="0 0 24 24">\n  <path stroke-width="2" d="M0 0" />\n</svg>',
+        builtIns,
+      ).map((v) => `${v.line}:${v.rule}`),
+    ).toEqual(['2:tsx-duplicate-icon-svg']);
+    expect(
+      checkLocalSvgIcon(
+        'app/src/assets/icons/no-viewbox.svg',
+        '<svg><path stroke-width="2" d="M0 0" /></svg>',
+        builtIns,
+      ).map((v) => v.rule),
+    ).toEqual(['tsx-duplicate-icon-svg']);
+    expect(
+      checkLocalSvgIcon(
+        'app/src/assets/large-art.svg',
+        '<svg viewBox="0 0 128 128"><path stroke-width="2" d="M0 0" /></svg>',
+        builtIns,
+      ),
+    ).toEqual([]);
+    expect(
+      checkLocalSvgIcon(
+        'app/src/assets/favicon.svg',
+        '<svg viewBox="0 0 24 24"><path stroke-width="2" d="M0 0" /></svg>',
+        builtIns,
+      ),
+    ).toEqual([]);
+    expect(
+      checkLocalSvgIcon(
+        'web/theme/aerial-tile.svg',
+        '<svg viewBox="0 0 128 128"><rect stroke-width="2" /></svg>',
+        builtIns,
+      ),
+    ).toEqual([]);
+    expect(
+      checkLocalSvgIcon(
+        'app/src/assets/icons/x.svg',
+        '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M0 0" /></svg>',
+        builtIns,
+      ),
     ).toEqual([]);
   });
 });
