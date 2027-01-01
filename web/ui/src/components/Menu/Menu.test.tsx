@@ -70,7 +70,8 @@ describe('Menu', () => {
 
     const notifications = screen.getByRole('menuitemcheckbox', { name: 'Notifications' });
     expect(notifications.getAttribute('aria-checked')).toBe('true');
-    expect(notifications.querySelector('.check-ind svg')).not.toBeNull();
+    const checkSvg = notifications.querySelector('.check-ind svg');
+    expect(checkSvg?.getAttribute('data-name')).toBe('check');
     expect(screen.getByTestId('custom-check-ind')).toBeTruthy();
 
     fireEvent.click(notifications);
