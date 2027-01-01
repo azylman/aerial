@@ -215,7 +215,8 @@ export const ServiceCard = memo(function ServiceCard({
   }
 
   const hasWidget = card.widget_type !== undefined;
-  const hasBody = card.description !== undefined || hasWidget;
+  const showDescription = card.description !== undefined && card.widget_type !== 'glance_custom_api';
+  const hasBody = showDescription || hasWidget;
 
   const headerContent = (
     <>
@@ -250,7 +251,7 @@ export const ServiceCard = memo(function ServiceCard({
         <>
           <Separator />
           <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-            {card.description !== undefined ? (
+            {showDescription ? (
               <Text size="xs" tone="muted">{card.description}</Text>
             ) : null}
             {hasWidget ? (

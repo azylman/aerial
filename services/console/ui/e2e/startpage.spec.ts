@@ -128,7 +128,7 @@ test.describe('Startpage card hit testing', () => {
       await page.clock.setFixedTime(FIXTURE_NOW);
       await page.goto('/', { waitUntil: 'networkidle' });
 
-      // Widget layout: card body description and card padding hit the stretched service link.
+      // Widget layout: glance_custom_api hides description while card padding hits the stretched service link.
       const widgetCard = page.locator('[data-card-id="stretch-widget"]');
       const widgetLink = widgetCard.locator('a[href="/stretch-widget/"]');
       const widgetDot = widgetCard.getByRole('status', { name: 'Stretch Widget: up (8ms)' });
@@ -141,9 +141,7 @@ test.describe('Startpage card hit testing', () => {
       await expect(nestedLink).toBeVisible();
       await expect(titledSpan).toBeVisible();
       await expect(preBlock).toBeVisible();
-
-      const descPoint = await centerOf(description);
-      expect(await elementAtPointMatches(descPoint.x, descPoint.y, widgetLink), 'widget description hits link').toBe(true);
+      await expect(description).toHaveCount(0);
 
       const widgetBox = await widgetCard.boundingBox();
       if (widgetBox === null) throw new Error('expected widget card bounding box');
