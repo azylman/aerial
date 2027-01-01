@@ -1,4 +1,4 @@
-import { Button, Card, cn, Icon, Toolbar } from '@aerial/ui';
+import { Button, Card, cn, Icon, Text, Toolbar } from '@aerial/ui';
 import {
   type KeyboardEvent,
   memo,
@@ -35,9 +35,6 @@ const KIND_ACCENT_FILL_CLASS: Readonly<Record<string, string>> = {
   agent: 'fill-accent',
   other: 'fill-ink-muted',
 };
-
-const ZOOM_BTN_CLASS =
-  'entity-graph-zoom-btn data-[disabled]:cursor-not-allowed';
 
 function clampZoom(z: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
@@ -377,32 +374,28 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
       onPointerCancel={handlePointerUp}
     >
       <Toolbar.Root
-        className="entity-graph-zoom-toolbar absolute top-3 right-3 z-10 inline-flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1"
+        className="absolute top-3 right-3 z-[var(--ae-z-sticky)] inline-flex max-w-full flex-wrap items-center gap-1"
         aria-label="Graph zoom controls"
       >
         <Toolbar.Button
-          className={ZOOM_BTN_CLASS}
           render={<Button iconOnly variant="ghost" size="sm" aria-label="Zoom in" />}
           onClick={handleZoomIn}
         >
           <Icon name="plus" size={16} />
         </Toolbar.Button>
         <Toolbar.Button
-          className={ZOOM_BTN_CLASS}
           render={<Button iconOnly variant="ghost" size="sm" aria-label="Zoom out" />}
           onClick={handleZoomOut}
         >
           <Icon name="minus" size={16} />
         </Toolbar.Button>
         <Toolbar.Button
-          className={ZOOM_BTN_CLASS}
           render={<Button iconOnly variant="ghost" size="sm" aria-label="Reset fit" />}
           onClick={handleResetFit}
         >
           <Icon name="maximize" size={16} />
         </Toolbar.Button>
         <Toolbar.Button
-          className={ZOOM_BTN_CLASS}
           render={<Button iconOnly variant="ghost" size="sm" aria-label="Focus selected entity" />}
           disabled={selectedId === null}
           focusableWhenDisabled={false}
@@ -410,13 +403,24 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
         >
           <Icon name="target" size={16} />
         </Toolbar.Button>
-        <span className="entity-graph-zoom-readout min-w-[3.1rem] px-1.5 text-right text-xs font-bold text-ink-muted tabular-nums" aria-live="polite">
-          {zoomPercent}%
-        </span>
+        <div className="min-w-12 px-1.5 text-right">
+          <Text
+            as="span"
+            size="xs"
+            tone="muted"
+            weight="bold"
+            align="right"
+            tabular
+            className="entity-graph-zoom-readout"
+            aria-live="polite"
+          >
+            {zoomPercent}%
+          </Text>
+        </div>
       </Toolbar.Root>
 
       <svg
-        className="entity-graph-svg block h-full min-h-[540px] w-full max-[900px]:min-h-[400px]"
+        className="entity-graph-svg block h-full min-h-100 w-full lg:min-h-135"
         role="img"
         aria-label={`Entity relationship graph with ${layout.nodes.length} entities and ${layout.edges.length} relationships`}
       >

@@ -28,27 +28,27 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
       interactive
       selected={count >= 2}
       className={cn(
-        'fact-card relative min-w-0 justify-between gap-4 overflow-hidden',
+        'fact-card justify-between gap-4',
         count >= 2 && 'high-importance',
       )}
     >
-      <div className="fact-card-header flex items-center justify-between">
-        <div className="fact-header-left flex items-center gap-2">
-          <Badge tone="info" className="fact-category-tag cat-system_config">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Badge tone="info" className="fact-category-tag">
             NODE #{String(fact.id || 0)}
           </Badge>
           <AgentBadge agent={fact.agent} />
         </div>
-        <Text as="div" size="xs" tone="muted" weight="bold" tabular className="fact-importance-gauge flex items-center gap-1.5">
-          <span>
-            <Glyph name="bolt" /> {count}x
-          </span>
+        <Text as="div" size="xs" tone="muted" weight="bold" tabular className="flex items-center gap-1">
+          <Glyph name="bolt" /> {count}x
         </Text>
       </div>
-      <div className="fact-body max-h-[180px] overflow-y-auto break-words whitespace-pre-wrap text-sm leading-normal text-ink [overflow-wrap:break-word]">
-        <Highlight text={fact.fact_text} query={query} />
+      <div className="max-h-44 overflow-y-auto">
+        <Text as="div" size="sm" className="whitespace-pre-wrap wrap-break-word">
+          <Highlight text={fact.fact_text} query={query} />
+        </Text>
       </div>
-      <div className="fact-footer flex items-center justify-between border-t border-border pt-3">
+      <div className="flex items-center justify-between border-t border-border pt-3">
         <Text as="span" size="xs" tone="muted" tabular>
           <Glyph name="timer" /> {formatTimeAgo(factAgeTimestamp(fact), now)}
         </Text>
@@ -61,7 +61,6 @@ export const FactCard = memo(function FactCard({ fact, count, query, now }: Fact
           resetDelay={1800}
           disabled={!fact.fact_text}
           aria-label="Copy fact text"
-          className="fact-copy-btn"
         />
       </div>
     </Card>
