@@ -82,7 +82,7 @@ func SanitizeGlanceHTML(raw string) (string, error) {
 
 	var buf bytes.Buffer
 	for _, n := range nodes {
-		sanitized := sanitizeNode(n)
+		sanitized := sanitizeNode(n, false)
 		for _, out := range sanitized {
 			if err := html.Render(&buf, out); err != nil {
 				return "", oops.In(errDomain).Wrapf(err, "startpage: failed to render sanitized HTML")
@@ -192,16 +192,20 @@ func buildCollapsedList(tag string, attrs []html.Attribute, children []*html.Nod
 	return []*html.Node{primary, details}
 }
 
-func sanitizeNode(n *html.Node) []*html.Node {
+func sanitizeNode(n *html.Node, inPre bool) []*html.Node {
 	switch n.Type {
 	case html.TextNode:
+		if !inPre && strings.TrimSpace(n.Data) == "" && strings.ContainsAny(n.Data, "\r\n") {
+			return nil
+		}
 		return []*html.Node{{Type: html.TextNode, Data: n.Data}}
 	case html.ElementNode:
 		tag := strings.ToLower(n.Data)
 		if droppedSubtreeTags[tag] || hasAttr(n.Attr, "data-popover-html") {
 			return nil
 		}
-		children := sanitizeChildren(n)
+		childInPre := inPre || tag == "pre" || tag == "code"
+		children := sanitizeChildren(n, childInPre)
 		if !allowedGlanceTags[tag] {
 			return children
 		}
@@ -224,10 +228,10 @@ func sanitizeNode(n *html.Node) []*html.Node {
 	}
 }
 
-func sanitizeChildren(parent *html.Node) []*html.Node {
+func sanitizeChildren(parent *html.Node, inPre bool) []*html.Node {
 	var out []*html.Node
 	for c := parent.FirstChild; c != nil; c = c.NextSibling {
-		out = append(out, sanitizeNode(c)...)
+		out = append(out, sanitizeNode(c, inPre)...)
 	}
 	return out
 }
