@@ -3,6 +3,7 @@ import { Checkbox as BaseCheckbox } from '@base-ui/react/checkbox';
 import { CheckboxGroup as BaseCheckboxGroup } from '@base-ui/react/checkbox-group';
 import { cn, mergeClassName } from '../../lib/cn';
 import { CONTROL_TOUCH_TARGET_CENTERED_CLASSES } from '../../lib/styles/buttonStyles';
+import { Icon } from '../Icon/Icon';
 
 export type CheckboxSize = 'sm' | 'md';
 
@@ -38,32 +39,10 @@ const ROOT_SIZE_CLASSES: Record<CheckboxSize, string> = {
 const INDICATOR_CLASSES =
   'inline-flex items-center justify-center text-current transition-[opacity,transform] duration-150 ease-out data-[starting-style]:scale-75 data-[starting-style]:opacity-0 data-[ending-style]:scale-75 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
-const ICON_SIZE_CLASSES: Record<CheckboxSize, string> = {
-  sm: 'size-3',
-  md: 'size-3.5',
+const ICON_SIZES: Record<CheckboxSize, number> = {
+  sm: 12,
+  md: 14,
 };
-
-function CheckIcon({ size }: { size: CheckboxSize }) {
-  return (
-    <svg aria-hidden="true" className={ICON_SIZE_CLASSES[size]} viewBox="0 0 24 24" fill="none">
-      <path
-        d="m5 12 4.5 4.5L19 7"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function IndeterminateIcon({ size }: { size: CheckboxSize }) {
-  return (
-    <svg aria-hidden="true" className={ICON_SIZE_CLASSES[size]} viewBox="0 0 24 24" fill="none">
-      <path d="M6 12h12" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-    </svg>
-  );
-}
 
 export function CheckboxGroup({
   size = 'md',
@@ -115,9 +94,9 @@ function CheckboxIndicator({ className, children, render, ...props }: CheckboxIn
           ? (indicatorProps, state) => (
               <span {...indicatorProps}>
                 {state.indeterminate ? (
-                  <IndeterminateIcon size={resolvedSize} />
+                  <Icon name="minus" size={ICON_SIZES[resolvedSize]} />
                 ) : (
-                  <CheckIcon size={resolvedSize} />
+                  <Icon name="check" size={ICON_SIZES[resolvedSize]} />
                 )}
               </span>
             )

@@ -17,6 +17,7 @@ import {
   MODAL_POPUP_BASE_CLASSES,
   MODAL_TITLE_CLASSES,
 } from '../../lib/styles/modalStyles';
+import { Icon } from '../Icon/Icon';
 
 export type AlertDialogRootProps = BaseAlertDialog.Root.Props;
 export type AlertDialogTriggerProps = BaseAlertDialog.Trigger.Props;
@@ -40,31 +41,17 @@ const POPUP_CLASSES = cn(
   MODAL_POPUP_BASE_CLASSES,
   MODAL_CENTERED_POPUP_CLASSES,
   MODAL_DIALOG_SURFACE_CLASSES,
-  'w-[min(460px,calc(100vw-2rem))] rounded-lg transition-[opacity,scale] duration-250 ease-spring data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none',
+  'w-[min(460px,calc(100vw-2rem))] rounded-lg transition-[opacity,scale] ease-spring data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none',
 );
 
 const HEADER_CLASSES = cn(
   MODAL_HEADER_BASE_CLASSES,
-  'sticky top-0 z-10 items-start border-[var(--ae-glass-dialog-border)] bg-transparent',
+  'sticky top-0 z-[var(--ae-z-sticky)] items-start border-[var(--ae-glass-dialog-border)] bg-transparent',
 );
 
 const CLOSE_ICON_CLASSES = cn(MODAL_CLOSE_ICON_BASE_CLASSES, 'rounded-full');
 
 const CLOSE_TEXT_CLASSES = cn(MODAL_CLOSE_TEXT_BASE_CLASSES, 'rounded-full');
-
-function CloseIcon() {
-  return (
-    <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none">
-      <path
-        d="m18 6-12 12M6 6l12 12"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 function AlertDialogRoot(props: AlertDialogRootProps) {
   return <BaseAlertDialog.Root {...props} />;
@@ -159,7 +146,7 @@ function AlertDialogClose({
       className={mergeClassName(baseClasses, className)}
       {...props}
     >
-      {isIconOnly ? <CloseIcon /> : children}
+      {isIconOnly ? <Icon name="x" size={16} /> : children}
     </BaseAlertDialog.Close>
   );
 }
