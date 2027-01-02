@@ -131,7 +131,7 @@ function TaskDetail({ id }: { readonly id: number }) {
   }
   return (
     <Card variant="recessed" className="docket-state items-center justify-center">
-      <Spinner size="sm" label={`LOADING TASK #${id}...`} srOnly={false} />
+      <Spinner size="sm" label={`Loading task #${id}…`} srOnly={false} />
     </Card>
   );
 }

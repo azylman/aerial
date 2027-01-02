@@ -65,7 +65,7 @@ const NODE_STYLE_MAP: Readonly<Record<string, { readonly port: StatusDotTone; re
 function TagSection({ label, tags, className }: { readonly label: string; readonly tags: readonly string[]; readonly className: string }) {
   return (
     <div className="chunk-section flex min-w-0 flex-col gap-1">
-      <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="chunk-section-label">
+      <Text as="span" size="xs" tone="muted" weight="bold" className="chunk-section-label">
         {label}
       </Text>
       <div className="chunk-tags-list flex min-w-0 flex-wrap gap-1">
@@ -331,14 +331,14 @@ export const ChunkCard = memo(function ChunkCard({
                 <Accordion.Header render={<Heading level={5} size="xs" />}>
                   <Accordion.Trigger className="chunk-section-label chunk-instructions-toggle">
                     <span className="flex w-full min-w-0 items-center gap-1.5">
-                      <Text as="span" size="xs" tone="info" weight="bold" mono uppercase>
-                        INSTRUCTIONS
+                      <Text as="span" size="xs" tone="info" weight="bold">
+                        Instructions
                       </Text>
-                      <Text as="span" size="xs" tone="muted" mono className="ml-auto shrink-0 group-data-[panel-open]:hidden">
-                        EXPAND
+                      <Text as="span" size="xs" tone="muted" className="ml-auto shrink-0 group-data-[panel-open]:hidden">
+                        Expand
                       </Text>
-                      <Text as="span" size="xs" tone="muted" mono className="ml-auto hidden shrink-0 group-data-[panel-open]:inline">
-                        COLLAPSE
+                      <Text as="span" size="xs" tone="muted" className="ml-auto hidden shrink-0 group-data-[panel-open]:inline">
+                        Collapse
                       </Text>
                     </span>
                   </Accordion.Trigger>
@@ -354,12 +354,12 @@ export const ChunkCard = memo(function ChunkCard({
             </Accordion.Root>
           </div>
         ) : null}
-        {files.length > 0 ? <TagSection label="TARGET FILES" tags={files} className="chunk-tag file-tag" /> : null}
-        {symbols.length > 0 ? <TagSection label="TARGET SYMBOLS" tags={symbols} className="chunk-tag symbol-tag" /> : null}
+        {files.length > 0 ? <TagSection label="Target files" tags={files} className="chunk-tag file-tag" /> : null}
+        {symbols.length > 0 ? <TagSection label="Target symbols" tags={symbols} className="chunk-tag symbol-tag" /> : null}
         {criteria.length > 0 ? (
           <div className="chunk-section flex min-w-0 flex-col gap-1">
-            <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="chunk-section-label">
-              ACCEPTANCE CRITERIA
+            <Text as="span" size="xs" tone="muted" weight="bold" className="chunk-section-label">
+              Acceptance criteria
             </Text>
             <ul className="chunk-criteria-list markdown-body ml-5 min-w-0 list-disc font-sans text-xs leading-relaxed text-ink-muted break-words wrap-anywhere [&>:last-child]:mb-0">
               {criteria.map((c, i) => (
@@ -405,8 +405,8 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
         </div>
         <Heading level={3} size="lg" className="build-drawer-title mb-4 min-w-0 break-words">{build.title || build.id}</Heading>
         <section aria-label="Build objective" className="build-drawer-section mb-4 min-w-0">
-          <Text as="span" size="xs" tone="info" weight="bold" mono uppercase className="build-drawer-section-label mb-1.5 block">
-            OBJECTIVE
+          <Text as="span" size="xs" tone="info" weight="bold" className="build-drawer-section-label mb-1.5 block">
+            Objective
           </Text>
           <div className="build-objective-text markdown-body min-w-0 leading-relaxed break-words wrap-anywhere [&>:last-child]:mb-0">
             <Text as="div" size="sm">
@@ -416,8 +416,8 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
         </section>
         {build.shared_context ? (
           <section aria-label="Shared build context" className="build-drawer-section mb-4 min-w-0">
-            <Text as="span" size="xs" tone="info" weight="bold" mono uppercase className="build-drawer-section-label mb-1.5 block">
-              SHARED BUILD CONTEXT
+            <Text as="span" size="xs" tone="info" weight="bold" className="build-drawer-section-label mb-1.5 block">
+              Shared build context
             </Text>
             <Card variant="recessed" className="build-context-box min-w-0">
               <div
@@ -444,7 +444,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
         <div className="chunks-list flex min-w-0 flex-col gap-3">
           {chunks.length === 0 ? (
             <Card variant="recessed" className="drawer-no-chunks items-center justify-center">
-              <Text size="sm" tone="muted" mono align="center">NO CHUNKS REGISTERED</Text>
+              <Text size="sm" tone="muted" mono align="center">No chunks registered</Text>
             </Card>
           ) : (
             <>
@@ -483,7 +483,7 @@ export function BuildDetail({ id, chunkId }: { readonly id: string; readonly chu
   if (model !== null) return <BuildDetailContent build={model.build} chunks={model.chunks} chunkId={chunkId} />;
   if (error !== null) {
     return (
-      <Banner tone="danger" role="alert" title="FAILED TO LOAD BUILD DETAILS">
+      <Banner tone="danger" role="alert" title="Failed to load build details">
         <Text as="span" size="xs" mono className="min-w-0 wrap-anywhere">
           {error || 'Network error'}
         </Text>
@@ -492,7 +492,7 @@ export function BuildDetail({ id, chunkId }: { readonly id: string; readonly chu
   }
   return (
     <Card variant="recessed" className="drawer-loading-box items-center justify-center">
-      <Spinner size="sm" label={`LOADING BUILD TELEMETRY // ${id}...`} srOnly={false} />
+      <Spinner size="sm" label={`Loading build telemetry (${id})…`} srOnly={false} />
     </Card>
   );
 }
