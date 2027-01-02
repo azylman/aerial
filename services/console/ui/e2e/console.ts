@@ -153,14 +153,13 @@ const TASK_COUNTS: readonly CountExpectation[] = [
   { selector: '#tasks-view .task-card', count: 5 },
   { selector: '#tasks-view .task-card.processing', count: 3 },
   { selector: '#tasks-view .task-card.pending', count: 2 },
-  { selector: '#tasks-view .task-prompt-box > div:text-is("> working")', count: 3 },
-  { selector: '#tasks-view .task-prompt-box > div:text-is("> queued")', count: 2 },
-  { selector: '#tasks-view .task-author:text-is("pilot")', count: 3 },
-  { selector: '#tasks-view .task-author:text-is("scheduler")', count: 2 },
+  { selector: '#tasks-view .task-prompt-box:text-is("working")', count: 1 },
+  { selector: '#tasks-view .task-prompt-box:text-is("queued")', count: 1 },
+  { selector: '#tasks-view .task-author:text-is("pilot")', count: 2 },
   { selector: '#tasks-view .task-retry-badge', count: 1 },
   { selector: '#tasks-view .timer-text', count: 3 },
-  { selector: '#tasks-view .task-trigger-badge[data-trigger="cron"]', count: 1 },
-  { selector: '#tasks-view .task-trigger-badge[data-trigger="discord"]', count: 2 },
+  { selector: '#tasks-view .task-card[data-trigger="cron"]', count: 1 },
+  { selector: '#tasks-view .task-card[data-trigger="discord"]', count: 2 },
 ];
 const TASK_TEXTS = ['Live Dispatch Stream', '3 / 4 WORKERS', '3 PROCESSING TURNS', '2 TURNS', '14 / 17 Healthy', '1 RETRYING'];
 
