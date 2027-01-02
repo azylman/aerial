@@ -97,13 +97,17 @@ describe('StartpageApp', () => {
   });
 
   it('renders sticky bar header with default Aerial title, search bar, ThemeToggle, and zero Console chrome', () => {
-    render(<StartpageApp />);
+    const { container } = render(<StartpageApp />);
+    expect(container.firstElementChild?.className).toContain('min-h-dvh');
+    expect(container.firstElementChild?.className).not.toContain('min-h-screen');
+    expect(container.firstElementChild?.className).toContain('safe-pb');
     const header = screen.getByRole('banner');
     expect(header.getAttribute('data-slot')).toBe('app-header');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aerial');
     expect(document.title).toBe('Aerial');
     expect(document.querySelector('svg[data-variant="gradient"][data-size="sm"]')).not.toBeNull();
     expect(screen.getByRole('searchbox', { name: 'Search services and bookmarks' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Refresh' }).getAttribute('data-touch-target')).toBe('true');
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.queryByLabelText('Agent Selector')).toBeNull();
