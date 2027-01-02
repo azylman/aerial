@@ -1,4 +1,4 @@
-import { Badge, Card, StatusDot, type StatusDotTone, Text } from '@aerial/ui';
+import { Badge, Button, Card, StatusDot, type StatusDotTone, Text } from '@aerial/ui';
 import { memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { formatUptime } from '../../lib/formatters';
@@ -28,35 +28,33 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
   const statusTone = SERVICE_TONE[svc.status] ?? 'neutral';
   const uptime = formatUptime(svc.uptime_seconds);
   return (
-    <Card
-      interactive
-      render={
-        <button
-          type="button"
-          aria-label={`${svc.name}: ${svc.status}, uptime ${uptime}, open diagnostics`}
-          onClick={open}
-        />
-      }
-      className="service-card w-full flex-row items-center justify-between gap-2"
+    <Button
+      variant="ghost"
+      size="md"
+      aria-label={`${svc.name}: ${svc.status}, uptime ${uptime}, open diagnostics`}
+      onClick={open}
+      className="service-card w-full min-w-0 justify-between text-left"
     >
-      <Text as="span" size="sm" weight="bold" truncate className="title min-w-0 flex-1">
-        {svc.name}
-      </Text>
-      <div className="flex shrink-0 items-center gap-1.5">
-        <Text as="span" size="xs" tone="muted" mono tabular className="service-uptime whitespace-nowrap">
-          {uptime}
-        </Text>
+      <span className="flex min-w-0 flex-1 items-center gap-2">
         <StatusDot
           tone={statusTone}
           pulse={svc.status === 'unhealthy' || svc.status === 'down'}
         />
+        <Text as="span" size="sm" weight="semibold" truncate className="title min-w-0 flex-1">
+          {svc.name}
+        </Text>
+      </span>
+      <span className="flex shrink-0 items-center gap-2">
         {svc.status !== 'healthy' && (
           <Badge tone={statusTone} data-status={svc.status}>
             {svc.status.toUpperCase()}
           </Badge>
         )}
-      </div>
-    </Card>
+        <Text as="span" size="xs" tone="muted" mono tabular className="service-uptime whitespace-nowrap">
+          {uptime}
+        </Text>
+      </span>
+    </Button>
   );
 });
 
@@ -66,7 +64,13 @@ const FIRST_PASS_SERVICES = 20;
 /** The grid only tracks the list of names, so it re-renders when services appear or vanish. */
 export const ServicesGrid = memo(function ServicesGrid() {
   const loaded = useConsoleStore((s) => s.status.cluster.data !== null);
-  const names = useConsoleStore(useShallow((s) => selectServices(s).map((svc) => svc.name)));
+  const names = useConsoleStore(
+    useShallow((s) =>
+      [...selectServices(s)]
+        .sort((a, b) => (a.status !== 'healthy' ? 0 : 1) - (b.status !== 'healthy' ? 0 : 1))
+        .map((svc) => svc.name),
+    ),
+  );
   const shown = useFirstPassLimit(names.length, FIRST_PASS_SERVICES);
   if (loaded && names.length === 0) {
     return (
@@ -76,7 +80,7 @@ export const ServicesGrid = memo(function ServicesGrid() {
     );
   }
   return (
-    <div className="services-grid grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 2xl:grid-cols-3">
+    <div className="services-grid grid min-w-0 grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-2 xl:grid-cols-3">
       {names.slice(0, shown).map((name) => (
         <ServiceCard key={name} name={name} />
       ))}

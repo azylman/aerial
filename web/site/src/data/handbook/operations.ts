@@ -252,10 +252,10 @@ spec:
                   'Patch `/spec/template/spec/containers/0/resources/limits` under `Kustomization/aerial-core` (for example `cpu: "4"`, `memory: 8Gi` on 4-vCPU hosts or `cpu: "6"`, `memory: 16Gi` on dedicated nodes).',
                 ],
                 [
-                  'Bazel daemon and build flags (`/etc/bazel.bazelrc`)',
-                  '`-Xmx1g`, `--jobs=1`, `--local_resources=cpu=1`, `--local_resources=memory=1024`, `--worker_max_instances=1`, `--local_test_jobs=1`, disk cache `10G`',
+                  'Bazel build flags (`/etc/bazel.bazelrc`)',
+                  '`--jobs=1`, `--local_resources=cpu=1`, `--local_resources=memory=1024`, `--worker_max_instances=1`, `--local_test_jobs=1`, disk cache `3G` (`arm64` also sets `startup --output_user_root=/opt/bazel-install` and `-Xmx1g`)',
                   '`images/base/toolchain.Dockerfile`',
-                  'Create a `ConfigMap/bazel-agent-rc` (`bazel.bazelrc` key) with higher heap, jobs, and local resources (plus optional `--remote_cache`) and mount it read-only over `/etc/bazel.bazelrc`.',
+                  'Create a `ConfigMap/bazel-agent-rc` (`bazel.bazelrc` key) with higher jobs and local resources (plus optional `--remote_cache`) and mount it read-only over `/etc/bazel.bazelrc`.',
                 ],
                 [
                   'Parallel Bazel verify slots (`BAZEL_SLOTS_MAX`)',
@@ -296,8 +296,9 @@ metadata:
   namespace: default
 data:
   bazel.bazelrc: |
-    startup --output_user_root=/opt/bazel-install
-    startup --host_jvm_args=-Xmx4g
+    # On arm64 (Java Bazel fallback), also set:
+    # startup --output_user_root=/opt/bazel-install
+    # startup --host_jvm_args=-Xmx4g
     common --repository_cache=/data/cache/bazel-repo-cache
     common --repo_contents_cache=/data/cache/bazel-repo-contents
     common --experimental_repository_cache_hardlinks

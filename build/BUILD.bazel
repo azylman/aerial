@@ -1,5 +1,6 @@
 exports_files(
     [
+        "build-storybook.mjs",
         "go_deadcode_targets.bzl",
         "go_library.bzl",
         "go_lint.bzl",
@@ -7,6 +8,7 @@ exports_files(
         "go_test.bzl",
         "node_test.bzl",
         "oci.bzl",
+        "storybook.bzl",
     ],
     visibility = ["//visibility:public"],
 )

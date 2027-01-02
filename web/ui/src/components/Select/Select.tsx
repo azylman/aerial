@@ -5,6 +5,7 @@ import { usePortalContainer } from '../../lib/PortalContainer';
 import { CONTROL_TOUCH_TARGET_BASE_CLASSES } from '../../lib/styles/buttonStyles';
 import {
   INPUT_DISABLED_CLASSES,
+  INPUT_FOCUS_VISIBLE_CLASSES,
   INPUT_SIZE_CLASSES,
   INPUT_SURFACE_CLASSES,
 } from '../../lib/styles/inputStyles';
@@ -51,7 +52,8 @@ export interface SelectItemProps extends BaseSelect.Item.Props {
 const TRIGGER_BASE_CLASSES = cn(
   INPUT_SURFACE_CLASSES,
   INPUT_DISABLED_CLASSES,
-  'inline-flex w-full min-w-32 cursor-pointer items-center justify-between gap-2 rounded-md select-none transition-[background-color,border-color,color,opacity] ease-out hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:border-accent [[data-motion=reduced]_&]:transition-none',
+  INPUT_FOCUS_VISIBLE_CLASSES,
+  'inline-flex w-full min-w-32 cursor-pointer items-center justify-between gap-2 rounded-md select-none transition-[background-color,border-color,color,opacity] ease-out hover:bg-surface-elevated data-[open]:border-accent [[data-motion=reduced]_&]:transition-none',
 );
 
 const TOUCH_TARGET_CLASSES = cn(

@@ -1,10 +1,8 @@
-import { Badge, type BadgeTone, Banner, Card, cn, StatusDot, Text } from '@aerial/ui';
+import { Badge, Banner, cn, StatusDot, type StatusDotTone, Text } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { ActiveTaskStatus } from '../../api/types';
-import { AgentBadge } from '../../components/AgentBadge';
-import { TimerBadge } from '../../components/ElapsedTicker';
-import { Glyph, GlyphText } from '../../components/Glyph';
-import { getTriggerBadge } from '../../lib/formatters';
+import { ElapsedTicker } from '../../components/ElapsedTicker';
+import { GlyphText } from '../../components/Glyph';
 import { filterByAgent } from '../../store/selectors';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
 import { type QueueCounts, queueBadge, queueCounts, taskCardModel } from './model';
@@ -13,64 +11,66 @@ const EMPTY_TASKS: readonly ActiveTaskStatus[] = Object.freeze([]);
 
 const selectTasks = (s: ConsoleState): readonly ActiveTaskStatus[] => s.status.cluster.data?.active_tasks ?? EMPTY_TASKS;
 
-const TRIGGER_TONE: Readonly<Record<string, BadgeTone>> = {
-  discord: 'info',
-  cron: 'warn',
-  reminder: 'info',
-  http: 'ok',
-  vanadis: 'accent',
-};
-
 /**
  * One task row. Rows are memoized on the reconciled task object, so an unchanged poll renders
  * nothing; the running stopwatch lives in its own leaf and the 1s tick never reaches the row.
  */
-export const TaskCard = memo(function TaskCard({ task }: { readonly task: ActiveTaskStatus }) {
+export const TaskCard = memo(function TaskCard({
+  task,
+  showAgent,
+}: {
+  readonly task: ActiveTaskStatus;
+  readonly showAgent: boolean;
+}) {
   const m = taskCardModel(task);
-  const trigger = getTriggerBadge(task.trigger_type);
+  const dotTone: StatusDotTone = m.processing ? 'accent' : m.status === 'pending' ? 'warn' : 'neutral';
   return (
-    <Card
-      className={cn(m.cardClass, 'min-w-0')}
+    <div
+      className={cn(m.cardClass, 'flex min-w-0 flex-col gap-1.5 py-3 first:pt-0 last:pb-0')}
       data-status={m.status}
+      data-trigger={m.triggerType}
+      data-agent={m.agentNorm}
     >
-      <div className="task-card-header mb-3 flex min-w-0 flex-wrap items-center justify-between gap-3 max-md:flex-col max-md:items-start">
-        <div className="task-meta-left flex min-w-0 flex-wrap items-center gap-3">
-          <Badge
-            tone={TRIGGER_TONE[trigger.css] ?? 'neutral'}
-            className={cn('task-trigger-badge', trigger.css)}
-            data-trigger={trigger.css}
-          >
-            <Glyph name={trigger.icon} /> {trigger.text}
-          </Badge>
-          <AgentBadge agent={task.agent} />
-          <Text as="span" size="sm" weight="bold" className="task-author min-w-0 break-words">
-            {m.author}
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <StatusDot tone={dotTone} pulse={m.processing} />
+          <Text as="span" size="sm" weight="semibold" truncate className="task-author min-w-0">
+            {m.label}
           </Text>
+          {showAgent ? (
+            <Text as="span" size="xs" tone="muted" className="task-agent shrink-0">
+              {m.agentLabel}
+            </Text>
+          ) : null}
           {m.retry > 0 ? (
-            <Badge
-              tone="danger"
-              className="task-retry-badge"
-            >
-              <Glyph name="refresh" /> RETRY #{m.retry}
+            <Badge tone="danger" className="task-retry-badge">
+              Retry #{m.retry}
             </Badge>
           ) : null}
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {m.timerStart === null ? null : <TimerBadge startedAt={m.timerStart} />}
-          <Badge
-            tone={m.pillTone}
-            className={m.pillClass}
-          >
-            <GlyphText icon={m.pillIcon} text={m.pillText} />
-          </Badge>
+        <div className="flex shrink-0 items-center gap-2">
+          {m.timerStart !== null ? (
+            <ElapsedTicker startedAt={m.timerStart} />
+          ) : (
+            <Text as="span" size="xs" tone="muted" mono tabular className="task-status-label">
+              {m.statusLabel}
+            </Text>
+          )}
         </div>
       </div>
-      <Card variant="recessed" className="task-prompt-box my-3 min-w-0">
-        <Text as="div" size="sm" mono className="line-clamp-3 min-w-0 wrap-anywhere break-words">
-          &gt; {m.summary}
-        </Text>
-      </Card>
-    </Card>
+      {m.message !== null ? (
+        <div className="ml-4 border-l-2 border-border pl-2.5">
+          <Text
+            as="p"
+            size="sm"
+            tone="muted"
+            className="task-prompt-box line-clamp-2 min-w-0 break-words"
+          >
+            {m.message}
+          </Text>
+        </div>
+      ) : null}
+    </div>
   );
 });
 
@@ -94,8 +94,15 @@ export const TaskQueue = memo(function TaskQueue() {
   const selectedAgent = useConsoleStore((s) => s.selectedAgent);
   const allTasks = useConsoleStore(selectTasks);
   const tasks = useMemo(() => filterByAgent(allTasks, selectedAgent), [allTasks, selectedAgent]);
+  const showAgent = selectedAgent === 'all';
   if (tasks.length === 0) return <TaskIdleCard />;
-  return tasks.map((task) => <TaskCard key={task.id} task={task} />);
+  return (
+    <div className="flex min-w-0 flex-col divide-y divide-border">
+      {tasks.map((task) => (
+        <TaskCard key={task.id} task={task} showAgent={showAgent} />
+      ))}
+    </div>
+  );
 });
 
 /** Running/queued counts as primitives: the badge re-renders only when a count changes. */

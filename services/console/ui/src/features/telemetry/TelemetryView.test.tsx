@@ -569,7 +569,7 @@ describe('OverviewBuildsSection', () => {
         ],
       }),
     );
-    expect(container.querySelector('#overview-builds-badge')?.textContent).toBe('3 ACTIVE');
+    expect(container.querySelector('#overview-builds-badge')).toBeNull();
     const rows = container.querySelectorAll('.overview-build-row');
     expect(rows).toHaveLength(3);
     expect(within(rows[0] as HTMLElement).getByText('Console Bento View')).toBeTruthy();
@@ -980,6 +980,17 @@ describe('TelemetryView', () => {
       services: SERVICES.map((s) => (s.name === 'aerial-vision' ? { ...s, status: 'healthy' } : s)),
     }));
     expect(renders).toEqual({ turns: 1, builds: 1, schedules: 1, permet: 1 });
+  });
+
+  it('orders non-healthy services before healthy ones while preserving relative order', () => {
+    const { container } = render(<TelemetryView />);
+    seed(cluster());
+    expect([...container.querySelectorAll('.service-card .title')].map((el) => el.textContent)).toEqual([
+      'aerial-vision',
+      'aerial-kernel-mcp',
+      'aerial-eri',
+      'aerial-console',
+    ]);
   });
 
   it('renders idle empty state for active agent turns inside the secondary column without 1s live-region spam', () => {
