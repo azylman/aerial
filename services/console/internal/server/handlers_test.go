@@ -602,7 +602,8 @@ func TestNormalizeFactsAgentFilter(t *testing.T) {
 		{name: "all upper", raw: "ALL", want: ""},
 		{name: "all trimmed", raw: "  all  ", want: ""},
 		{name: "mixed case slug", raw: "Aerial", want: "aerial"},
-		{name: "trimmed slug with symbols", raw: "  Agent-Alpha! ", want: "agent-alpha"},
+		{name: "trimmed slug with case", raw: "  Agent-Alpha ", want: "agent-alpha"},
+		{name: "invalid symbols fall back to default", raw: "  Agent-Alpha! ", want: "aerial"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

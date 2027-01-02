@@ -19,6 +19,7 @@ go_library(
     deps = [
         "//pkg/eriwire",
         "//pkg/httpkit",
+        "//pkg/k8sauth",
         "//pkg/mcpkit/client",
         "//pkg/sanitizer",
         "//pkg/strutil",
@@ -63,6 +64,7 @@ go_test(
     embed = [":mcp"],
     deps = [
         "//pkg/eriwire",
+        "//pkg/k8sauth",
         "//pkg/mcpkit/server",
         "//services/eri/pkg/approvals",
         "//services/eri/pkg/config",

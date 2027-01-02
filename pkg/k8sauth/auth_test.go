@@ -852,3 +852,57 @@ func TestMiddleware_Non2xxTokenReviewRedactsBody(t *testing.T) {
 	require.NotContains(t, rec.Body.String(), leakMarker, "response body leaked upstream TokenReview detail")
 	require.Equal(t, `{"error":"internal error"}`, strings.TrimSpace(rec.Body.String()), "body")
 }
+
+func TestIsClusterInternalHost(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		host string
+		want bool
+	}{
+		{name: "empty", host: "", want: false},
+		{name: "whitespace", host: "   ", want: false},
+		{name: "localhost", host: "localhost", want: true},
+		{name: "localhost mixed case", host: " LocalHost ", want: true},
+		{name: "ipv4 loopback", host: "127.0.0.1", want: true},
+		{name: "ipv6 loopback", host: "::1", want: true},
+		{name: "aerial suffix", host: "coven.aerial", want: true},
+		{name: "lan suffix", host: "haro.lan", want: true},
+		{name: "cluster local suffix", host: "restate.cluster.local", want: true},
+		{name: "svc suffix", host: "kubernetes-mcp.svc", want: true},
+		{name: "svc cluster local fqdn", host: "vanadis.default.svc.cluster.local", want: true},
+		{name: "external domain", host: "example.com", want: false},
+		{name: "lookalike domain", host: "evil-aerial.com", want: false},
+		{name: "public ip", host: "8.8.8.8", want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, IsClusterInternalHost(tc.host))
+		})
+	}
+}
+
+func TestMatchHostPattern(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		host    string
+		pattern string
+		want    bool
+	}{
+		{name: "empty host", host: "", pattern: "*.aerial", want: false},
+		{name: "empty pattern", host: "ha.aerial", pattern: "", want: false},
+		{name: "exact match", host: "Ha.Aerial", pattern: "ha.aerial", want: true},
+		{name: "exact mismatch", host: "other.aerial", pattern: "ha.aerial", want: false},
+		{name: "wildcard subdomain", host: "api.secure.corp", pattern: "*.secure.corp", want: true},
+		{name: "wildcard apex", host: "secure.corp", pattern: "*.secure.corp", want: true},
+		{name: "wildcard suffix lookalike", host: "notsecure.corp", pattern: "*.secure.corp", want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, MatchHostPattern(tc.host, tc.pattern))
+		})
+	}
+}

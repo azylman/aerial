@@ -3,7 +3,6 @@ package server
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -404,7 +403,7 @@ func consolidateEntityEdgesWithLLM(
 			return totalApplied, true, nil
 		}
 
-		parsed, parseErr := parseEdgeConsolidationLLMResponse(rawResp)
+		parsed, parseErr := parseDreamJSON[edgeConsolidationLLMResponse](rawResp, "edge consolidation")
 		if parseErr != nil {
 			log.Printf("[coven-edges] warning: invalid edge consolidation LLM response: %v", parseErr)
 			return totalApplied, true, nil
@@ -464,19 +463,6 @@ func buildEdgeConsolidationLLMPrompt(
 	}
 
 	return sb.String(), strings.Join(sigParts, ";")
-}
-
-func parseEdgeConsolidationLLMResponse(raw string) (*edgeConsolidationLLMResponse, error) {
-	clean := cleanOuterCodeFences(raw)
-	firstBrace := strings.Index(clean, "{")
-	if firstBrace == -1 {
-		return nil, oops.In(errDomain).New("no json object found in edge consolidation response")
-	}
-	var resp edgeConsolidationLLMResponse
-	if err := json.NewDecoder(strings.NewReader(clean[firstBrace:])).Decode(&resp); err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "failed to decode edge consolidation response")
-	}
-	return &resp, nil
 }
 
 type edgeLLMPlanState struct {

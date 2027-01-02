@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/coven/internal/config"
 )
 
@@ -31,11 +32,13 @@ func TestParseRetryAfterHeader(t *testing.T) {
 		{name: "negative delta clamps to 1s", raw: "-5", want: time.Second},
 		{name: "future http date", raw: now.Add(90 * time.Second).Format(http.TimeFormat), want: 90 * time.Second},
 		{name: "past http date clamps to 1s", raw: now.Add(-10 * time.Second).Format(http.TimeFormat), want: time.Second},
+		{name: "excessive delta clamps to max backoff", raw: "999999", want: maxHindsightRetryBackoff},
+		{name: "far future http date clamps to max backoff", raw: now.Add(24 * time.Hour).Format(http.TimeFormat), want: maxHindsightRetryBackoff},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, parseRetryAfterHeader(tc.raw, now))
+			assert.Equal(t, tc.want, httpkit.ParseRetryAfter(tc.raw, now, time.Second, maxHindsightRetryBackoff, defaultHindsightRateLimitDelay))
 		})
 	}
 }

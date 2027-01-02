@@ -272,19 +272,40 @@ func (m *Manager) claudeTranscriptPaths(sessionID string) []string {
 	return paths
 }
 
-// ClaudeSessionExistsOnDisk returns true when any candidate Claude .jsonl file
-// for sessionID exists on disk and has a non-zero size.
-func (m *Manager) ClaudeSessionExistsOnDisk(sessionID string) bool {
-	if m == nil {
-		return false
-	}
-	paths := m.claudeTranscriptPaths(sessionID)
+func nonEmptyFileExists(paths []string) bool {
 	for _, p := range paths {
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Size() > 0 {
 			return true
 		}
 	}
 	return false
+}
+
+func findLastMatchingLineIdx(lines []string, matchFn func(string) bool) int {
+	lastIdx := -1
+	for i, rawLine := range lines {
+		if line := strings.TrimSpace(rawLine); line != "" && matchFn(line) {
+			lastIdx = i
+		}
+	}
+	return lastIdx
+}
+
+func extractResponseFromFile(ctx context.Context, tPath string, since time.Time, scanFn func(context.Context, []string, time.Time) string) string {
+	data, err := os.ReadFile(tPath)
+	if err != nil || len(data) == 0 {
+		return ""
+	}
+	return scanFn(ctx, strings.Split(string(data), "\n"), since)
+}
+
+// ClaudeSessionExistsOnDisk returns true when any candidate Claude .jsonl file
+// for sessionID exists on disk and has a non-zero size.
+func (m *Manager) ClaudeSessionExistsOnDisk(sessionID string) bool {
+	if m == nil {
+		return false
+	}
+	return nonEmptyFileExists(m.claudeTranscriptPaths(sessionID))
 }
 
 func appendDataDirRuntimePaths(dataDir, convID string, seen map[string]bool, res []string) []string {
@@ -420,14 +441,7 @@ func isNonAmbientClaudeUserLine(rawLine string) bool {
 }
 
 func findLastClaudeUserInputIdx(lines []string) int {
-	lastUserInputIdx := -1
-	for i, rawLine := range lines {
-		line := strings.TrimSpace(rawLine)
-		if line != "" && isNonAmbientClaudeUserLine(line) {
-			lastUserInputIdx = i
-		}
-	}
-	return lastUserInputIdx
+	return findLastMatchingLineIdx(lines, isNonAmbientClaudeUserLine)
 }
 
 // extractErrorFromStepLine parses a single transcript step line and extracts any turn error message.
@@ -797,21 +811,11 @@ func scanClaudeLinesForResponse(ctx context.Context, lines []string, since time.
 }
 
 func extractResponseFromTranscriptFile(ctx context.Context, tPath string, since time.Time) string {
-	data, err := os.ReadFile(tPath)
-	if err != nil || len(data) == 0 {
-		return ""
-	}
-	lines := strings.Split(string(data), "\n")
-	return scanLinesForResponse(ctx, lines, since)
+	return extractResponseFromFile(ctx, tPath, since, scanLinesForResponse)
 }
 
 func extractResponseFromClaudeTranscriptFile(ctx context.Context, tPath string, since time.Time) string {
-	data, err := os.ReadFile(tPath)
-	if err != nil || len(data) == 0 {
-		return ""
-	}
-	lines := strings.Split(string(data), "\n")
-	return scanClaudeLinesForResponse(ctx, lines, since)
+	return extractResponseFromFile(ctx, tPath, since, scanClaudeLinesForResponse)
 }
 
 // ExtractResponseSinceContext parses transcript files for convID with context cancellation support.

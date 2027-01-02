@@ -90,10 +90,13 @@ func egressScanTexts(raw json.RawMessage) []string {
 	if err := json.Unmarshal(trimmed, &decoded); err != nil {
 		return texts
 	}
-	return collectJSONStrings(decoded, texts, 0)
+	return CollectJSONStrings(decoded, texts, 0)
 }
 
-func collectJSONStrings(v any, out []string, depth int) []string {
+// CollectJSONStrings recursively extracts all string leaves and object keys from
+// decoded JSON value v, descending into string leaves that parse as JSON up to
+// maxEgressJSONDepth levels.
+func CollectJSONStrings(v any, out []string, depth int) []string {
 	switch val := v.(type) {
 	case string:
 		out = append(out, val)
@@ -106,16 +109,16 @@ func collectJSONStrings(v any, out []string, depth int) []string {
 		}
 		var nested any
 		if json.Unmarshal([]byte(inner), &nested) == nil {
-			out = collectJSONStrings(nested, out, depth+1)
+			out = CollectJSONStrings(nested, out, depth+1)
 		}
 	case map[string]any:
 		for k, child := range val {
 			out = append(out, k)
-			out = collectJSONStrings(child, out, depth)
+			out = CollectJSONStrings(child, out, depth)
 		}
 	case []any:
 		for _, child := range val {
-			out = collectJSONStrings(child, out, depth)
+			out = CollectJSONStrings(child, out, depth)
 		}
 	}
 	return out

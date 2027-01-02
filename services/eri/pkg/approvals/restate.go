@@ -1,19 +1,18 @@
 package approvals
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	restate "github.com/restatedev/sdk-go"
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
@@ -713,19 +712,5 @@ func sanitizeResults(in []ActionResult) []ActionResult {
 // leaves everything else retryable, including undefined_column (42703) and
 // undefined_table (42P01) which can surface transiently during schema rollouts.
 func classifyStoreError(err error) error {
-	if err == nil {
-		return nil
-	}
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && len(pgErr.Code) >= 2 {
-		code := strings.ToUpper(pgErr.Code)
-		if code == "42703" || code == "42P01" {
-			return err
-		}
-		switch code[:2] {
-		case "22", "23", "42", "0A", "2B", "2D", "25":
-			return restate.ToTerminalError(err, restate.WithErrorCode(http.StatusInternalServerError))
-		}
-	}
-	return err
+	return restatekit.ClassifyStoreError(err, restatekit.WithTerminalCode(http.StatusInternalServerError))
 }

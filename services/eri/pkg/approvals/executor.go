@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
@@ -189,41 +188,13 @@ func (e *ApprovalExecutor) shouldInjectBearer(u *url.URL) bool {
 	}
 	if len(e.allowedAuthHosts) > 0 {
 		for _, pat := range e.allowedAuthHosts {
-			if matchHostPattern(host, pat) {
+			if k8sauth.MatchHostPattern(host, pat) {
 				return true
 			}
 		}
 		return false
 	}
-	return isClusterInternalHost(host)
-}
-
-func isClusterInternalHost(host string) bool {
-	h := strings.ToLower(strings.TrimSpace(host))
-	if h == "localhost" {
-		return true
-	}
-	if ip := net.ParseIP(h); ip != nil {
-		return ip.IsLoopback()
-	}
-	for _, suffix := range []string{".aerial", ".lan", ".cluster.local", ".svc"} {
-		if strings.HasSuffix(h, suffix) {
-			return true
-		}
-	}
-	return false
-}
-
-func matchHostPattern(host, pattern string) bool {
-	pat := strings.ToLower(strings.TrimSpace(pattern))
-	if pat == "" {
-		return false
-	}
-	if strings.HasPrefix(pat, "*.") {
-		domain := pat[2:]
-		return host == domain || strings.HasSuffix(host, pat[1:])
-	}
-	return host == pat
+	return k8sauth.IsClusterInternalHost(host)
 }
 
 type approvalRoundTripper struct {

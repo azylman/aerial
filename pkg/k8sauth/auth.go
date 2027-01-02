@@ -30,6 +30,43 @@ const errDomain = "pkg.k8sauth"
 // DefaultCAPath is the standard mounted path for the Kubernetes ServiceAccount CA bundle.
 const DefaultCAPath = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
 
+// IsClusterInternalHost reports whether host refers to a cluster-internal or
+// loopback address (localhost, loopback IP, or *.aerial, *.lan, *.cluster.local, *.svc).
+func IsClusterInternalHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "" {
+		return false
+	}
+	if h == "localhost" {
+		return true
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.IsLoopback()
+	}
+	for _, suffix := range []string{".aerial", ".lan", ".cluster.local", ".svc"} {
+		if strings.HasSuffix(h, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// MatchHostPattern reports whether host matches pattern (exact match or leading
+// wildcard "*." matching the apex domain and its subdomains). Both arguments are
+// compared case-insensitively after trimming whitespace.
+func MatchHostPattern(host, pattern string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	pat := strings.ToLower(strings.TrimSpace(pattern))
+	if h == "" || pat == "" {
+		return false
+	}
+	if strings.HasPrefix(pat, "*.") {
+		domain := pat[2:]
+		return h == domain || strings.HasSuffix(h, pat[1:])
+	}
+	return h == pat
+}
+
 // CallerIdentity encapsulates the verified identity of an authenticated caller.
 type CallerIdentity struct {
 	Username    string              `json:"username"`

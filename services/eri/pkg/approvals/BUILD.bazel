@@ -19,6 +19,7 @@ go_library(
         "//pkg/k8sauth",
         "//pkg/mcpkit/client",
         "//pkg/progresscard",
+        "//pkg/restatekit",
         "//pkg/sanitizer",
         "//pkg/strutil",
         "//services/eri/pkg/config",
@@ -27,7 +28,6 @@ go_library(
         "//services/eri/pkg/llmcall",
         "@com_github_bwmarrin_discordgo//:go_default_library",
         "@com_github_google_uuid//:go_default_library",
-        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
         "@com_github_modelcontextprotocol_go_sdk//jsonrpc:go_default_library",
         "@com_github_restatedev_sdk_go//:go_default_library",
         "@com_github_samber_oops//:go_default_library",
@@ -44,6 +44,7 @@ go_test(
     ],
     embed = [":approvals"],
     deps = [
+        "//pkg/k8sauth",
         "//pkg/pgtest",
         "//pkg/progresscard",
         "//services/eri/pkg/config",

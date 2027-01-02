@@ -14,6 +14,7 @@ import (
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/coven/internal/config"
 )
@@ -330,7 +331,7 @@ func (c *HTTPHindsightClient) Retain(ctx context.Context, bankID string, req Hin
 			DurationMs: durationMs,
 		}, nil
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable:
-		retryAfter := parseRetryAfterHeader(resp.Header.Get("Retry-After"), nowFn())
+		retryAfter := httpkit.ParseRetryAfter(resp.Header.Get("Retry-After"), nowFn(), time.Second, maxHindsightRetryBackoff, defaultHindsightRateLimitDelay)
 		return HindsightRetainResult{
 			Kind:       HindsightRetainRateLimited,
 			StatusCode: resp.StatusCode,
@@ -474,27 +475,4 @@ func (c *HTTPHindsightClient) Stats(ctx context.Context, bankID string) (Hindsig
 		return HindsightBankStats{}, err
 	}
 	return out, nil
-}
-
-// parseRetryAfterHeader parses an HTTP Retry-After header (delta seconds or HTTP-date),
-// falling back to defaultHindsightRateLimitDelay when empty or unparseable.
-func parseRetryAfterHeader(raw string, now time.Time) time.Duration {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return defaultHindsightRateLimitDelay
-	}
-	if secs, err := strconv.Atoi(raw); err == nil {
-		if secs <= 0 {
-			return time.Second
-		}
-		return time.Duration(secs) * time.Second
-	}
-	if t, err := http.ParseTime(raw); err == nil {
-		d := t.Sub(now)
-		if d <= 0 {
-			return time.Second
-		}
-		return d
-	}
-	return defaultHindsightRateLimitDelay
 }

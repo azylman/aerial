@@ -34,7 +34,7 @@ func OAuthHandler(broker *Broker) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == oauthStatusPath {
 			if r.Method != http.MethodGet {
-				writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+				httpkit.WriteError(w, http.StatusMethodNotAllowed, "method not allowed")
 				return
 			}
 			handleOAuthStatus(w, r, broker)
@@ -43,7 +43,7 @@ func OAuthHandler(broker *Broker) http.Handler {
 
 		provider, account, action, ok := parseOAuthPath(r.URL.Path)
 		if !ok {
-			writeJSONError(w, http.StatusNotFound, "not found")
+			httpkit.WriteError(w, http.StatusNotFound, "not found")
 			return
 		}
 
@@ -55,16 +55,16 @@ func OAuthHandler(broker *Broker) http.Handler {
 			case http.MethodPost:
 				handleOAuthStartPost(w, r, broker, provider, account)
 			default:
-				writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+				httpkit.WriteError(w, http.StatusMethodNotAllowed, "method not allowed")
 			}
 		case "callback":
 			if r.Method != http.MethodGet {
-				writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+				httpkit.WriteError(w, http.StatusMethodNotAllowed, "method not allowed")
 				return
 			}
 			handleOAuthCallback(w, r, broker, provider)
 		default:
-			writeJSONError(w, http.StatusNotFound, "not found")
+			httpkit.WriteError(w, http.StatusNotFound, "not found")
 		}
 	})
 }
@@ -97,7 +97,7 @@ func parseOAuthPath(p string) (provider, account, action string, ok bool) {
 func handleOAuthStatus(w http.ResponseWriter, r *http.Request, broker *Broker) {
 	statuses, err := broker.Status(r.Context())
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "failed to load oauth status")
+		httpkit.WriteError(w, http.StatusInternalServerError, "failed to load oauth status")
 		return
 	}
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"providers": statuses})
@@ -334,7 +334,7 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, status int, provide
 		})
 		return
 	}
-	writeJSONError(w, status, msg)
+	httpkit.WriteError(w, status, msg)
 }
 
 func isSameOrigin(r *http.Request, callbackBaseURL string) bool {

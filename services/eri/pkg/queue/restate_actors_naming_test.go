@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
 
@@ -29,9 +30,9 @@ func TestServiceNaming(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.wantThreadSvc, ThreadSessionServiceName(tc.agent))
-			assert.Equal(t, tc.wantDispSvc, DispatchSessionServiceName(tc.agent))
-			assert.Equal(t, tc.wantVoiceSvc, VoiceSessionServiceName(tc.agent))
+			assert.Equal(t, tc.wantThreadSvc, eriwire.ThreadSessionServiceName(tc.agent))
+			assert.Equal(t, tc.wantDispSvc, eriwire.DispatchSessionServiceName(tc.agent))
+			assert.Equal(t, tc.wantVoiceSvc, eriwire.VoiceSessionServiceName(tc.agent))
 			assert.Equal(t, tc.wantVoiceSvc, NewVoiceSessionObject(nil, tc.agent).ServiceName())
 		})
 	}

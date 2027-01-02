@@ -11,6 +11,7 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pgutil"
+	"github.com/azylman/aerial/pkg/strutil"
 )
 
 const (
@@ -195,15 +196,6 @@ func (s *SQLStore) execMessageUpdate(ctx context.Context, id, query string, args
 	return s.execWithTimeout(ctx, query, args...)
 }
 
-func firstNonEmpty(vals []string) string {
-	for _, v := range vals {
-		if trimmed := strings.TrimSpace(v); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
-}
-
 func (s *SQLStore) UpdateMessageStatus(ctx context.Context, id, status, errorMsg string, telemetry ...TurnTelemetry) error {
 	agent := s.effectiveAgent()
 	now := time.Now().UTC()
@@ -250,7 +242,7 @@ func (s *SQLStore) ClaimPendingMessage(ctx context.Context, id string, turnID ..
 	}
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
-	tid := firstNonEmpty(turnID)
+	tid := strutil.FirstNonEmpty(turnID...)
 	errs := oops.In(errDomain).With("message_id", id)
 	var claimedID string
 	err = s.db.QueryRowContext(queryCtx, `UPDATE messages SET status = 'PROCESSING', turn_id = CASE WHEN $3 <> '' THEN $3 ELSE turn_id END, updated_at = CURRENT_TIMESTAMP WHERE agent = $1 AND id = $2 AND status = 'PENDING' RETURNING id;`, s.effectiveAgent(), id, tid).Scan(&claimedID)

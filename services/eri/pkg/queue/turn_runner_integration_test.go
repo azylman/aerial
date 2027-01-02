@@ -459,9 +459,9 @@ func (e *itEnv) pass(point string) bool {
 
 func (e *itEnv) service() string {
 	if e.dispatch {
-		return DispatchSessionServiceName("")
+		return eriwire.DispatchSessionServiceName("")
 	}
-	return ThreadSessionServiceName("")
+	return eriwire.ThreadSessionServiceName("")
 }
 
 func (e *itEnv) key() string {

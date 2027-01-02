@@ -488,10 +488,7 @@ func (s *Server) authorizeTargetAgent(w http.ResponseWriter, r *http.Request, ve
 
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		log.Printf("[coven] json encode error: %v", err)
-	}
+	httpkit.WriteJSON(w, http.StatusOK, v)
 }
 
 func (s *Server) handleAlignmentActive(w http.ResponseWriter, r *http.Request) {

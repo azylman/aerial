@@ -80,7 +80,7 @@ func ConsolidateEntitiesWithOptions(ctx context.Context, s store.Store, llmFunc 
 		return 0, oops.In(errDomain).Wrapf(err, "entity consolidation llm call failed")
 	}
 
-	parsed, err := parseEntityConsolidationResponse(rawResp)
+	parsed, err := parseDreamJSON[entityConsolidationResponse](rawResp, "entity consolidation")
 	if err != nil {
 		log.Printf("[coven-entities] warning: invalid consolidation response: %v", err)
 		return 0, nil
@@ -167,15 +167,15 @@ func buildEntityConsolidationPrompt(items []store.EntityConsolidationItem) (stri
 	return sb.String(), strings.Join(sigParts, ",")
 }
 
-func parseEntityConsolidationResponse(raw string) (*entityConsolidationResponse, error) {
+func parseDreamJSON[T any](raw, label string) (*T, error) {
 	clean := cleanOuterCodeFences(raw)
 	firstBrace := strings.Index(clean, "{")
 	if firstBrace == -1 {
-		return nil, oops.In(errDomain).New("no json object found in entity consolidation response")
+		return nil, oops.In(errDomain).Errorf("no json object found in %s response", label)
 	}
-	var resp entityConsolidationResponse
+	var resp T
 	if err := json.NewDecoder(strings.NewReader(clean[firstBrace:])).Decode(&resp); err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "failed to decode entity consolidation response")
+		return nil, oops.In(errDomain).Wrapf(err, "failed to decode %s response", label)
 	}
 	return &resp, nil
 }

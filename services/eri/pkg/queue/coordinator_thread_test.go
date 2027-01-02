@@ -24,7 +24,7 @@ const (
 )
 
 var (
-	tcThreadSvc = ThreadSessionServiceName("aerial")
+	tcThreadSvc = eriwire.ThreadSessionServiceName("aerial")
 	tcRunnerSvc = TurnRunnerServiceName("aerial")
 	tcTurn      = turnIDFor(tcKey, tcInv)
 	// tcDerivedMsgID is uuid.NewSHA1(URL, "aerial:thread:msg:th-1:inv-1").

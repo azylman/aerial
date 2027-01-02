@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/pkg/k8sauth"
 )
 
 func TestIsClusterInternalHost(t *testing.T) {
@@ -37,8 +39,8 @@ func TestIsClusterInternalHost(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := isClusterInternalHost(tc.host)
-			assert.Equal(t, tc.want, got, "isClusterInternalHost(%q)", tc.host)
+			got := k8sauth.IsClusterInternalHost(tc.host)
+			assert.Equal(t, tc.want, got, "IsClusterInternalHost(%q)", tc.host)
 		})
 	}
 }

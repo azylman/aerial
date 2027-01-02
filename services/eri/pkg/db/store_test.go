@@ -23,9 +23,21 @@ func TestResolveAgentName(t *testing.T) {
 			want:      "custom-agent",
 		},
 		{
+			name:      "uppercase candidate normalized to lowercase",
+			candidate: "  Custom_Agent  ",
+			envVal:    "ignored-agent",
+			want:      "custom_agent",
+		},
+		{
+			name:      "invalid candidate falls back to default",
+			candidate: "bad agent!",
+			envVal:    "ignored-agent",
+			want:      DefaultAgent,
+		},
+		{
 			name:      "whitespace candidate falls back to env",
 			candidate: "   ",
-			envVal:    "env-agent",
+			envVal:    "Env-Agent",
 			want:      "env-agent",
 		},
 		{

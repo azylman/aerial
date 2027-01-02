@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -66,7 +65,7 @@ func RunAlignmentReflection(ctx context.Context, s store.Store, llmFunc LLMClien
 		return 0, oops.In(errDomain).Wrapf(err, "alignment reflection llm call failed")
 	}
 
-	parsed, err := parseAlignmentReflectionResponse(rawResp)
+	parsed, err := parseDreamJSON[alignmentReflectionResponse](rawResp, "alignment reflection")
 	if err != nil {
 		log.Printf("[coven-alignment] warning: invalid reflection response: %v", err)
 		return 0, nil
@@ -127,17 +126,4 @@ func buildAlignmentReflectionPrompt(agent string, turns []store.Message, openRep
 			m.ThreadID, truncateDreamText(m.Content, 300), truncateDreamText(m.ResponseText, 300))
 	}
 	return sb.String(), strings.Join(sigParts, ",")
-}
-
-func parseAlignmentReflectionResponse(raw string) (*alignmentReflectionResponse, error) {
-	clean := cleanOuterCodeFences(raw)
-	firstBrace := strings.Index(clean, "{")
-	if firstBrace == -1 {
-		return nil, oops.In(errDomain).New("no json object found in alignment reflection response")
-	}
-	var resp alignmentReflectionResponse
-	if err := json.NewDecoder(strings.NewReader(clean[firstBrace:])).Decode(&resp); err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "failed to decode alignment reflection response")
-	}
-	return &resp, nil
 }

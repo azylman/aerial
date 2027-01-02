@@ -18,6 +18,7 @@ import (
 	"github.com/samber/oops"
 
 	agentpkg "github.com/azylman/aerial/pkg/agent"
+	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
 
@@ -480,36 +481,24 @@ func (c *Client) DefaultChannelID(ctx context.Context) (string, error) {
 	}
 	for _, s := range env.Crons {
 		if strings.TrimSpace(s.TitlePrefix) == clusterHeartbeatTitlePrefix {
-			if ch := strings.TrimSpace(s.ChannelID); isSnowflake(ch) {
+			if ch := strings.TrimSpace(s.ChannelID); discordutil.IsSnowflake(ch) {
 				return ch, nil
 			}
 		}
 	}
 	for _, s := range env.Crons {
 		if s.Silent {
-			if ch := strings.TrimSpace(s.ChannelID); isSnowflake(ch) {
+			if ch := strings.TrimSpace(s.ChannelID); discordutil.IsSnowflake(ch) {
 				return ch, nil
 			}
 		}
 	}
 	for _, s := range env.Crons {
-		if ch := strings.TrimSpace(s.ChannelID); isSnowflake(ch) {
+		if ch := strings.TrimSpace(s.ChannelID); discordutil.IsSnowflake(ch) {
 			return ch, nil
 		}
 	}
 	return "", nil
-}
-
-func isSnowflake(s string) bool {
-	if len(s) < 17 || len(s) > 20 {
-		return false
-	}
-	for i := range len(s) {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 type scheduleSpec struct {

@@ -82,13 +82,7 @@ func (m *Manager) MuseSessionExistsOnDisk(sessionID string) bool {
 	if m == nil {
 		return false
 	}
-	paths := m.museTranscriptPaths(sessionID)
-	for _, p := range paths {
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Size() > 0 {
-			return true
-		}
-	}
-	return false
+	return nonEmptyFileExists(m.museTranscriptPaths(sessionID))
 }
 
 const (
@@ -138,14 +132,7 @@ func countTurnsInMuseTranscript(filePath string) int {
 }
 
 func findLastMuseUserInputIdx(lines []string) int {
-	lastUserInputIdx := -1
-	for i, rawLine := range lines {
-		line := strings.TrimSpace(rawLine)
-		if line != "" && isNonAmbientMuseUserLine(line) {
-			lastUserInputIdx = i
-		}
-	}
-	return lastUserInputIdx
+	return findLastMatchingLineIdx(lines, isNonAmbientMuseUserLine)
 }
 
 func extractMuseErrorFromLine(line string, cutoff time.Time) (string, bool) {
@@ -221,10 +208,5 @@ func scanMuseLinesForResponse(ctx context.Context, lines []string, since time.Ti
 }
 
 func extractResponseFromMuseTranscriptFile(ctx context.Context, tPath string, since time.Time) string {
-	data, err := os.ReadFile(tPath)
-	if err != nil || len(data) == 0 {
-		return ""
-	}
-	lines := strings.Split(string(data), "\n")
-	return scanMuseLinesForResponse(ctx, lines, since)
+	return extractResponseFromFile(ctx, tPath, since, scanMuseLinesForResponse)
 }

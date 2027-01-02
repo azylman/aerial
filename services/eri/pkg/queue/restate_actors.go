@@ -17,21 +17,6 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
 
-// ThreadSessionServiceName returns the Restate service name for ThreadSession.
-func ThreadSessionServiceName(name string) string {
-	return eriwire.ThreadSessionServiceName(name)
-}
-
-// DispatchSessionServiceName returns the Restate service name for DispatchSession.
-func DispatchSessionServiceName(name string) string {
-	return eriwire.DispatchSessionServiceName(name)
-}
-
-// VoiceSessionServiceName returns the Restate service name for VoiceSession.
-func VoiceSessionServiceName(name string) string {
-	return eriwire.VoiceSessionServiceName(name)
-}
-
 // ThreadEnqueueRequest defines the payload for enqueuing a thread message or prompt.
 type ThreadEnqueueRequest struct {
 	Message       *db.Message `json:"message,omitempty"`
@@ -156,9 +141,9 @@ func NewVoiceSessionObject(pool *WorkerPool, agentName string) *VoiceSessionObje
 // ServiceName returns the dynamic Restate service name for this Virtual Object.
 func (v *VoiceSessionObject) ServiceName() string {
 	if v == nil {
-		return VoiceSessionServiceName("")
+		return eriwire.VoiceSessionServiceName("")
 	}
-	return VoiceSessionServiceName(v.agentName)
+	return eriwire.VoiceSessionServiceName(v.agentName)
 }
 
 // Ask serializes per-device voice turns across pods, streaming events over Core NATS.

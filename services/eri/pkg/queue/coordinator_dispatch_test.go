@@ -14,7 +14,7 @@ import (
 const dcKey = "vanadis-chunk-1"
 
 var (
-	dcSvc  = DispatchSessionServiceName("aerial")
+	dcSvc  = eriwire.DispatchSessionServiceName("aerial")
 	dcTurn = turnIDFor(dcKey, tcInv)
 )
 
