@@ -189,10 +189,10 @@ export function Day2HubView() {
   ];
 
   return (
-    <section>
+    <section aria-labelledby="day2-hub-heading">
       <Card className={CARD_SHELL_CLASS}>
         <div className="flex flex-col gap-1.5">
-          <Heading level={1} className="mb-3">
+          <Heading level={1} id="day2-hub-heading" className="mb-3">
             Settings &amp; Connections
           </Heading>
           <Text size="base" tone="muted">
@@ -206,7 +206,7 @@ export function Day2HubView() {
               key={card.id}
               interactive
               variant="recessed"
-              className="group w-full flex-row items-center gap-3.5"
+              className="group w-full touch-manipulation flex-row items-center gap-3.5"
               data-configured={card.configured ? 'true' : 'false'}
               render={
                 <button
@@ -215,11 +215,11 @@ export function Day2HubView() {
                 />
               }
             >
-              <IconBadge tone={card.tone} size="md">
+              <IconBadge tone={card.tone} size="md" aria-hidden="true">
                 {card.icon}
               </IconBadge>
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <Text as="span" size="base" weight="semibold">
+                <Text as="span" size="base" weight="semibold" className="break-words">
                   {card.title}
                 </Text>
                 <Text as="span" tone="muted" truncate>
@@ -229,9 +229,13 @@ export function Day2HubView() {
               <span className="inline-flex shrink-0 items-center gap-2.5">
                 <StatusDot
                   tone={card.configured ? 'ok' : 'neutral'}
+                  aria-label={card.configured ? 'Configured' : 'Not configured'}
                   data-configured={card.configured ? 'true' : 'false'}
                 />
-                <span className="inline-flex items-center text-ink-muted transition-transform ease-out group-hover:translate-x-0.5 group-hover:text-accent motion-reduce:transition-none">
+                <span
+                  aria-hidden="true"
+                  className="inline-flex items-center text-ink-muted transition-transform ease-out group-hover:translate-x-0.5 group-hover:text-accent motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 [[data-motion=reduced]_&]:transition-none [[data-motion=reduced]_&]:group-hover:translate-x-0"
+                >
                   {CHEVRON_ICON}
                 </span>
               </span>

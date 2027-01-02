@@ -30,6 +30,9 @@ export const INPUT_SIZE_CLASSES = {
   md: 'h-9 px-3 text-sm',
 } as const;
 
+export const INPUT_TOUCH_SIZE_CLASSES =
+  'h-12 px-4 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]';
+
 export const INPUT_INNER_CLASSES =
   'h-full min-w-0 bg-transparent text-ink placeholder:text-ink-muted outline-none disabled:pointer-events-none disabled:opacity-50';
 

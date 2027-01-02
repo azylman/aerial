@@ -695,10 +695,10 @@ export default function AddonConfigStep() {
             </Text>
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 pt-1.5">
-            <Button variant="secondary" onClick={() => setStep(6)}>
+            <Button variant="secondary" touchTarget onClick={() => setStep(6)}>
               Choose Add-ons
             </Button>
-            <Button variant="primary" onClick={() => setStep(8)}>
+            <Button variant="primary" touchTarget onClick={() => setStep(8)}>
               Continue to Finish
               <Icon name="arrow-right" size={14} />
             </Button>
@@ -1016,7 +1016,7 @@ export default function AddonConfigStep() {
       <Card className={CARD_SHELL_CLASS}>
         <div className="my-2 mb-5 text-center">
           <nav
-            className="mb-1 flex max-w-full flex-wrap items-center justify-center gap-1.5"
+            className="mb-1 flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-3 sm:gap-1.5"
             aria-label="Selected apps progress"
           >
             {selectedAddons.map((addon, idx) => {
@@ -1029,6 +1029,7 @@ export default function AddonConfigStep() {
                   key={addon}
                   variant="segmented"
                   size="sm"
+                  touchTarget
                   pressed={isActive}
                   aria-current={isActive ? 'step' : undefined}
                   aria-label={`${shortTitle}${isDone ? ' (configured)' : ''}`}
@@ -1076,9 +1077,11 @@ export default function AddonConfigStep() {
         {status?.oauth_status_error &&
         currentAddon === 'x' &&
         (submitState.kind === 'success' || Boolean(configuredKeys['X_OAUTH_CLIENT_SECRET'])) ? (
-          <Card variant="recessed">
-            <Text as="span" tone="muted">OAuth status check note: {status.oauth_status_error}</Text>
-          </Card>
+          <Banner tone="info" role="status" aria-live="polite">
+            <Text as="span" tone="muted" className="break-words">
+              OAuth status check note: {status.oauth_status_error}
+            </Text>
+          </Banner>
         ) : null}
 
         <form className="flex flex-col gap-3.5" onSubmit={(e) => void handleSubmit(e)}>
@@ -1196,6 +1199,7 @@ export default function AddonConfigStep() {
                         label="Copy Redirect URI"
                         copiedLabel="Copied!"
                         failedLabel="Copy failed"
+                        touchTarget
                       />
                     </Card>
                   </li>
@@ -1243,7 +1247,7 @@ export default function AddonConfigStep() {
                 <div className={SWITCH_ROW_WRAPPER_CLASS}>
                   <Field.Root>
                     <Field.Label className={SWITCH_ROW_CLASS}>
-                      <Text as="span">Enable Gmail</Text>
+                      <Text as="span" className="min-w-0">Enable Gmail</Text>
                       <Switch
                         checked={enableGmail}
                         onCheckedChange={(checked) => {
@@ -1257,7 +1261,7 @@ export default function AddonConfigStep() {
                 <div className={`${SWITCH_ROW_WRAPPER_CLASS} border-t border-border`}>
                   <Field.Root>
                     <Field.Label className={SWITCH_ROW_CLASS}>
-                      <Text as="span">Enable Calendar</Text>
+                      <Text as="span" className="min-w-0">Enable Calendar</Text>
                       <Switch
                         checked={enableCalendar}
                         onCheckedChange={(checked) => {
@@ -1319,7 +1323,7 @@ export default function AddonConfigStep() {
                       aria-live="polite"
                       icon={<Spinner size="sm" />}
                     >
-                      <div className="flex flex-col gap-2.5">
+                      <div className="flex min-w-0 flex-col gap-2.5">
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <Text as="span" weight="semibold">
                             {googleAuthState.kind === 'waiting'
@@ -1351,6 +1355,7 @@ export default function AddonConfigStep() {
                         <Button
                           variant="primary"
                           size="sm"
+                          touchTarget
                           nativeButton={false}
                           role="link"
                           render={
@@ -1368,6 +1373,7 @@ export default function AddonConfigStep() {
                         <Button
                           variant="secondary"
                           size="sm"
+                          touchTarget
                           disabled={!resolvedGoogleEmail || submitState.kind === 'submitting'}
                           onClick={() => void handleStartGoogleAuth()}
                         >
@@ -1398,6 +1404,7 @@ export default function AddonConfigStep() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  touchTarget
                   onClick={addBskyAccount}
                 >
                   + Add Bluesky Account
@@ -1413,6 +1420,7 @@ export default function AddonConfigStep() {
                       <Button
                         variant="secondary"
                         size="sm"
+                        touchTarget
                         onClick={() => setBskyAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
                       >
                         Remove
@@ -1440,9 +1448,9 @@ export default function AddonConfigStep() {
                         placeholder="e.g. personal, bot"
                         required
                       />
-                      <Text as="span" tone="muted" className="mt-1">
+                      <Field.Description className="mt-1">
                         Short internal name {assistantName} uses to tell accounts apart (lowercase letters, numbers, -, _).
-                      </Text>
+                      </Field.Description>
                     </Field.Root>
                     <Field.Root className="gap-1.5">
                       <Field.Label
@@ -1517,7 +1525,7 @@ export default function AddonConfigStep() {
                     <div className={SWITCH_ROW_WRAPPER_CLASS}>
                       <Field.Root>
                         <Field.Label className={SWITCH_ROW_CLASS}>
-                          <Text as="span">
+                          <Text as="span" className="min-w-0">
                             Require approval before posting
                           </Text>
                           <Switch
@@ -1534,7 +1542,7 @@ export default function AddonConfigStep() {
                     <div className={`${SWITCH_ROW_WRAPPER_CLASS} border-t border-border`}>
                       <Field.Root>
                         <Field.Label className={SWITCH_ROW_CLASS}>
-                          <Text as="span">Watch mentions</Text>
+                          <Text as="span" className="min-w-0">Watch mentions</Text>
                           <Switch
                             checked={acct.watchEvents}
                             onCheckedChange={(checked) =>
@@ -1649,6 +1657,7 @@ export default function AddonConfigStep() {
                         label="Copy Callback URL"
                         copiedLabel="Copied!"
                         failedLabel="Copy failed"
+                        touchTarget
                       />
                     </Card>
                     <Text as="span" tone="muted" className="mt-1">
@@ -1682,6 +1691,7 @@ export default function AddonConfigStep() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    touchTarget
                     onClick={addXAccount}
                   >
                     + Add X Account
@@ -1697,6 +1707,7 @@ export default function AddonConfigStep() {
                         <Button
                           variant="secondary"
                           size="sm"
+                          touchTarget
                           onClick={() => setXAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
                         >
                           Remove
@@ -1724,15 +1735,15 @@ export default function AddonConfigStep() {
                           placeholder="e.g. personal, bot"
                           required
                         />
-                        <Text as="span" tone="muted" className="mt-1">
+                        <Field.Description className="mt-1">
                           Short internal name {assistantName} uses to tell accounts apart (lowercase letters, numbers, -, _).
-                        </Text>
+                        </Field.Description>
                       </Field.Root>
                       <div className="flex flex-col gap-1.5">
                         <Text as="span" weight="semibold">Permissions</Text>
                         <CheckboxGroup
                           size="sm"
-                          className="mt-1 grid grid-cols-2 gap-x-3 gap-y-2"
+                          className="mt-1 grid grid-cols-1 gap-x-3 gap-y-5 sm:grid-cols-2 sm:gap-y-2"
                           aria-label={`X permissions for account ${idx + 1}`}
                         >
                           {X_SCOPE_OPTIONS.map((opt) => {
@@ -1740,7 +1751,7 @@ export default function AddonConfigStep() {
                             const checked = opt.scopes.every((sc) => scopeSet.has(sc));
                             return (
                               <Field.Root key={opt.id}>
-                                <Field.Label className="inline-flex cursor-pointer flex-row items-center gap-2">
+                                <Field.Label className="relative inline-flex cursor-pointer flex-row items-center gap-2 after:absolute after:inset-x-0 after:-inset-y-3 after:content-[''] sm:after:hidden">
                                   <Checkbox.Root
                                     size="sm"
                                     checked={checked}
@@ -1759,7 +1770,7 @@ export default function AddonConfigStep() {
                                   >
                                     <Checkbox.Indicator />
                                   </Checkbox.Root>
-                                  <Text as="span">{opt.label}</Text>
+                                  <Text as="span" className="min-w-0 break-words">{opt.label}</Text>
                                 </Field.Label>
                               </Field.Root>
                             );
@@ -1797,7 +1808,7 @@ export default function AddonConfigStep() {
                       onChange={(e) => setHaToken(e.target.value)}
                       placeholder="http://homeassistant.local:8086/…"
                       autoComplete="off"
-                      required
+                      required={!configuredKeys['HA_TOKEN']}
                     />
                     <PasswordField.Toggle />
                   </PasswordField.Group>
@@ -1845,7 +1856,7 @@ export default function AddonConfigStep() {
                       onChange={(e) => setCfToken(e.target.value)}
                       placeholder="Paste token"
                       autoComplete="off"
-                      required
+                      required={!configuredKeys['CLOUDFLARE_MCP_TOKEN']}
                     />
                     <PasswordField.Toggle />
                   </PasswordField.Group>
@@ -1854,6 +1865,7 @@ export default function AddonConfigStep() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    touchTarget
                     nativeButton={false}
                     role="link"
                     render={
@@ -2128,7 +2140,7 @@ export default function AddonConfigStep() {
                       aria-live="polite"
                       icon={<Spinner size="sm" />}
                     >
-                      <div className="flex flex-col gap-2.5">
+                      <div className="flex min-w-0 flex-col gap-2.5">
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <Text as="span" weight="semibold">
                             Syncing the X connector…
@@ -2156,6 +2168,7 @@ export default function AddonConfigStep() {
                             <Button
                               variant="primary"
                               size="sm"
+                              touchTarget
                               nativeButton={false}
                               role="link"
                               render={
@@ -2184,11 +2197,11 @@ export default function AddonConfigStep() {
               ) : null}
               {submitState.response.pr?.url ? (
                 <Card variant="recessed" className="gap-1.5 break-words">
-                  <div>
+                  <div className="min-w-0">
                     <Text as="strong" weight="semibold">
                       Config Pull Request:
                     </Text>{' '}
-                    <Link href={submitState.response.pr.url} external>
+                    <Link href={submitState.response.pr.url} external className="break-all">
                       {submitState.response.pr.url}
                     </Link>
                   </div>
@@ -2199,9 +2212,11 @@ export default function AddonConfigStep() {
 
           {progressionBlocker !== null ? (
             <Text
+              id="addon-progression-blocker"
               tone="muted"
               align="right"
               role="status"
+              aria-live="polite"
               className="mt-1"
             >
               {progressionBlocker}
@@ -2210,32 +2225,34 @@ export default function AddonConfigStep() {
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
             <div>
-              <Button variant="ghost" onClick={handleBack}>
+              <Button variant="ghost" touchTarget onClick={handleBack}>
                 <Icon name="arrow-left" size={14} />
                 Back
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {currentAddon === 'custom' ? (
-                <Button variant="primary" onClick={moveNext}>
+                <Button variant="primary" touchTarget onClick={moveNext}>
                   {isLastInQueue ? 'Finish Setup' : 'Continue'}
                   <Icon name="arrow-right" size={14} />
                 </Button>
               ) : submitState.kind === 'success' ? (
                 <>
                   {submitState.response.twilio_webhooks_status === 'error' ? (
-                    <Button type="submit" variant="secondary">
+                    <Button type="submit" variant="secondary" touchTarget>
                       Retry Save
                     </Button>
                   ) : null}
                   {progressionBlocker !== null ? (
-                    <Button variant="ghost" onClick={moveNext}>
+                    <Button variant="ghost" touchTarget onClick={moveNext}>
                       {isLastInQueue ? 'Skip to Finish' : 'Skip App'}
                     </Button>
                   ) : null}
                   <Button
                     variant="primary"
+                    touchTarget
                     disabled={progressionBlocker !== null}
+                    aria-describedby={progressionBlocker !== null ? 'addon-progression-blocker' : undefined}
                     onClick={moveNext}
                   >
                     {isLastInQueue ? 'Finish Setup' : 'Next App'}
@@ -2244,13 +2261,15 @@ export default function AddonConfigStep() {
                 </>
               ) : (
                 <>
-                  <Button variant="ghost" onClick={moveNext}>
+                  <Button variant="ghost" touchTarget onClick={moveNext}>
                     {isLastInQueue ? 'Skip to Finish' : 'Skip App'}
                   </Button>
                   <Button
                     type="submit"
                     variant="primary"
+                    touchTarget
                     disabled={submitState.kind === 'submitting' || progressionBlocker !== null}
+                    aria-describedby={progressionBlocker !== null ? 'addon-progression-blocker' : undefined}
                   >
                     {submitState.kind === 'submitting' ? (
                       'Saving…'

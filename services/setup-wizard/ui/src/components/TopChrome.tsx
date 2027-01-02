@@ -62,7 +62,7 @@ export function TopChrome() {
             </IconBadge>
           )}
           {showOverviewReturn ? (
-            <Button variant="secondary" size="sm" onClick={openHub}>
+            <Button variant="secondary" size="sm" touchTarget onClick={openHub}>
               <Icon name="arrow-left" size={14} />
               Overview
             </Button>
@@ -90,8 +90,8 @@ export function TopChrome() {
 
         {activeView === 'step' ? (
           <div className="col-span-full flex w-full min-w-0 flex-col items-center justify-center gap-1.5">
-            <nav aria-label="Setup progress" className="min-w-0">
-              <ol className="m-0 flex list-none flex-wrap items-center justify-center gap-1.5 p-0">
+            <nav aria-label="Setup progress" className="max-w-full min-w-0">
+              <ol className="m-0 flex list-none flex-wrap items-center justify-center gap-x-2 gap-y-3 p-0 sm:gap-1.5">
                 {TOP_NAV_STEPS.map((step, index) => {
                   const done = step.matchSteps.every((id) => completedSteps[id]);
                   const active = step.matchSteps.includes(currentStep);
@@ -105,6 +105,7 @@ export function TopChrome() {
                         type="button"
                         variant={active ? 'primary' : done ? 'secondary' : 'ghost'}
                         size="sm"
+                        touchTarget
                         disabled={!reachable}
                         aria-current={active ? 'step' : undefined}
                         onClick={() => setStep(step.targetStep)}
@@ -122,7 +123,14 @@ export function TopChrome() {
               </ol>
             </nav>
             {activeNav ? (
-              <Text as="span" size="xs" weight="semibold" tone="muted" tabular className="whitespace-nowrap">
+              <Text
+                as="span"
+                size="xs"
+                weight="semibold"
+                tone="muted"
+                tabular
+                className="max-w-full truncate"
+              >
                 {activeNav.displayIndex} / {TOP_NAV_STEPS.length} · {activeNav.shortLabel}
               </Text>
             ) : null}

@@ -54,7 +54,7 @@ const TRACK_BASE_CLASSES = cn(
 const INDICATOR_BASE_CLASSES = cn(
   BAR_INDICATOR_SHEEN_CLASSES,
   BAR_INDICATOR_TRANSITION_CLASSES,
-  'relative h-full data-[indeterminate]:w-2/5 data-[indeterminate]:ae-progress-indeterminate motion-reduce:animate-none',
+  'relative h-full data-[indeterminate]:w-2/5 data-[indeterminate]:ae-progress-indeterminate motion-reduce:animate-none motion-reduce:transition-none [[data-motion=reduced]_&]:animate-none [[data-motion=reduced]_&]:transition-none',
 );
 
 function ProgressRoot({
