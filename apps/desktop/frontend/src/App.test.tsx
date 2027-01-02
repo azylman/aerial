@@ -541,7 +541,7 @@ describe('Aerial Desktop Settings View', () => {
     render(<App bridge={bridge} />);
 
     expect(await screen.findByRole('heading', { name: 'Aerial Settings' }, { timeout: 3000 })).toBeTruthy();
-    expect(await screen.findByText('App v0.3.0 · Runtime v0.2.0 · Core abc1234')).toBeTruthy();
+    expect(await screen.findByText('App v0.3.0, Runtime v0.2.0, Core abc1234')).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Resource presets' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Casual' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Light dev' })).toBeTruthy();
@@ -575,7 +575,7 @@ describe('Aerial Desktop Settings View', () => {
       expect(bridge.repullVMImage).toHaveBeenCalledTimes(1);
     });
     await waitFor(() => {
-      expect(screen.getByText('App v0.3.0 · Runtime v0.2.1 · Core abc1234')).toBeTruthy();
+      expect(screen.getByText('App v0.3.0, Runtime v0.2.1, Core abc1234')).toBeTruthy();
       expect(bridge.checkAllUpdates).toHaveBeenCalledTimes(2);
     });
 
@@ -870,7 +870,7 @@ describe('Settings VM Sizing and Build Concurrency', () => {
     const memSlider = screen.getByRole('slider', { name: 'Memory' });
     expect(cpuSlider.getAttribute('aria-valuetext')).toBe('4 cores');
     expect(memSlider.getAttribute('aria-valuetext')).toBe('6 GB');
-    expect(screen.getByText('Host: 4 cores · 8 GB')).toBeTruthy();
+    expect(screen.getByText('Host: 4 cores, 8 GB')).toBeTruthy();
 
     // All tiers (8 GB, 12 GB, 24 GB) exceed max_memory_gib (6 GB), so all three are disabled.
     expect((screen.getByRole('button', { name: 'Casual' }) as HTMLButtonElement).disabled).toBe(true);
@@ -924,7 +924,7 @@ describe('Settings VM Sizing and Build Concurrency', () => {
 
     render(<App bridge={bridge} view="settings" />);
 
-    expect(await screen.findByText('Host: 14 cores · 64 GB')).toBeTruthy();
+    expect(await screen.findByText('Host: 14 cores, 64 GB')).toBeTruthy();
     expect(screen.getByText('Click a tier to snap both, or drag either bar.')).toBeTruthy();
 
     const casualBtn = screen.getByRole('button', { name: 'Casual' }) as HTMLButtonElement;
@@ -1096,7 +1096,7 @@ describe('Unified Updates UI', () => {
     render(<App bridge={bridge} />);
 
     expect(
-      await screen.findByText('VM Runtime vm/v0.2.0 · Aerial Core (1 service + skills)'),
+      await screen.findByText('VM Runtime vm/v0.2.0, Aerial Core (1 service + skills)'),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Update' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Download App' })).toBeNull();
@@ -1128,7 +1128,7 @@ describe('Unified Updates UI', () => {
 
     expect(
       await screen.findByText(
-        'Desktop App desktop/v0.3.0 · VM Runtime vm/v0.2.0 · Aerial Core (3 services + skills)',
+        'Desktop App desktop/v0.3.0, VM Runtime vm/v0.2.0, Aerial Core (3 services + skills)',
       ),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Update' })).toBeTruthy();
@@ -1146,7 +1146,7 @@ describe('Unified Updates UI', () => {
 
     render(<App bridge={bridge} view="settings" />);
 
-    expect(await screen.findByText('App v0.3.0 · Runtime vm/v0.2.0 · Core abc1234')).toBeTruthy();
+    expect(await screen.findByText('App v0.3.0, Runtime vm/v0.2.0, Core abc1234')).toBeTruthy();
     expect(screen.getByText('Up to date')).toBeTruthy();
     expect(screen.getByText('Re-download VM Runtime')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
@@ -1155,7 +1155,7 @@ describe('Unified Updates UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => {
       expect(bridge.checkAllUpdates).toHaveBeenCalledTimes(2);
-      expect(screen.getByText('App v0.3.0 · Runtime vm/v0.2.1 · Core abc1234')).toBeTruthy();
+      expect(screen.getByText('App v0.3.0, Runtime vm/v0.2.1, Core abc1234')).toBeTruthy();
     });
   });
 
@@ -1189,7 +1189,7 @@ describe('Unified Updates UI', () => {
     const checklist = await screen.findByRole('list', { name: 'Available updates' });
     expect(checklist.textContent).toContain('Desktop App desktop/v0.3.0');
     expect(checklist.textContent).toContain('VM Runtime vm/v0.2.0');
-    expect(checklist.textContent).toContain('Aerial Core (2 services + skills · def9876)');
+    expect(checklist.textContent).toContain('Aerial Core (2 services + skills — def9876)');
 
     fireEvent.click(screen.getByRole('button', { name: 'Download App' }));
     await waitFor(() => {
@@ -1230,7 +1230,7 @@ describe('Unified Updates UI', () => {
 
     const checklist = await screen.findByRole('list', { name: 'Available updates' });
     expect(checklist.textContent).toContain(
-      'Aerial Core · Step 1 of 3 (migration checkpoint 1122334)',
+      'Aerial Core — Step 1 of 3 (migration checkpoint 1122334)',
     );
     expect(
       screen.getByText('Run Update again once this rollout finishes to continue to the next step.'),
@@ -1260,7 +1260,7 @@ describe('Unified Updates UI', () => {
     render(<App bridge={bridge} view="settings" />);
 
     const checklist = await screen.findByRole('list', { name: 'Available updates' });
-    expect(checklist.textContent).toContain('Aerial Core · Step 1 of 2 (migration checkpoint)');
+    expect(checklist.textContent).toContain('Aerial Core — Step 1 of 2 (migration checkpoint)');
   });
 
   it('renders Update & Relaunch when supports_self_update is true and does not call trailing getStatus', async () => {
@@ -1311,8 +1311,8 @@ describe('Unified Updates UI', () => {
     await waitFor(() => {
       expect(bridge.updateDesktopApp).toHaveBeenCalledTimes(1);
     });
-    expect(screen.getByRole('button', { name: 'Updating...' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Updating...' }) as HTMLButtonElement).disabled).toBe(
+    expect(screen.getByRole('button', { name: 'Updating…' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Updating…' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
 
@@ -1323,8 +1323,8 @@ describe('Unified Updates UI', () => {
     expect((bridge.getStatus as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
       getStatusCallsBefore,
     );
-    expect(screen.getByRole('button', { name: 'Updating...' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Updating...' }) as HTMLButtonElement).disabled).toBe(
+    expect(screen.getByRole('button', { name: 'Updating…' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Updating…' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
     expect(screen.queryByRole('alert')).toBeNull();
@@ -1387,7 +1387,7 @@ describe('Unified Updates UI', () => {
     expect(useDesktopStore.getState().busyAction).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText('Updates available')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Updating...' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Updating…' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Restart' }) as HTMLButtonElement).disabled).toBe(
       false,
     );

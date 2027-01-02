@@ -156,9 +156,10 @@ describe('chunk helpers', () => {
   });
 
   it.each([
-    { status: 'merged', want: { label: 'MERGED', className: 'chunk-status-badge chunk-status-merged' } },
-    { status: 'In_Progress', want: { label: 'IN_PROGRESS', className: 'chunk-status-badge chunk-status-in_progress' } },
-    { status: undefined, want: { label: 'PENDING', className: 'chunk-status-badge chunk-status-pending' } },
+    { status: 'merged', want: { label: 'MERGED', tone: 'ok', className: 'chunk-status-badge chunk-status-merged' } },
+    { status: 'In_Progress', want: { label: 'IN_PROGRESS', tone: 'info', className: 'chunk-status-badge chunk-status-in_progress' } },
+    { status: 'ci_failed', want: { label: 'CI_FAILED', tone: 'danger', className: 'chunk-status-badge chunk-status-ci_failed' } },
+    { status: undefined, want: { label: 'PENDING', tone: 'neutral', className: 'chunk-status-badge chunk-status-pending' } },
   ])('chunkStatusBadge($status)', ({ status, want }) => {
     expect(chunkStatusBadge(status)).toEqual(want);
   });

@@ -19,7 +19,7 @@ export const CATEGORY_BOUNDARIES: readonly CategoryBoundary[] = [
   {
     id: 'agents',
     name: 'Personal AI Agents',
-    examples: 'e.g. OpenClaw · Hermes Agent',
+    examples: 'e.g. OpenClaw, Hermes Agent',
     greatAt: 'Chat & local scripts',
     stopsAt: 'No deployment target (local files only)',
     keepIf: 'Lightweight desktop bot',
@@ -27,7 +27,7 @@ export const CATEGORY_BOUNDARIES: readonly CategoryBoundary[] = [
   {
     id: 'runners',
     name: 'Coding Agents',
-    examples: 'e.g. Devin · Claude Code',
+    examples: 'e.g. Devin, Claude Code',
     greatAt: 'Single-repo PR drafts',
     stopsAt: 'Live deploys & ongoing ops',
     keepIf: 'Ad-hoc PR generation',
@@ -35,7 +35,7 @@ export const CATEGORY_BOUNDARIES: readonly CategoryBoundary[] = [
   {
     id: 'homelab',
     name: 'Homelab & GitOps',
-    examples: 'e.g. Coolify · home-ops',
+    examples: 'e.g. Coolify, home-ops',
     greatAt: 'Running clusters & alerts',
     stopsAt: 'Bring your own code & triage',
     keepIf: 'Manual-only infra',
@@ -69,7 +69,7 @@ export function ComparisonMatrix() {
   return (
     <div className="flex flex-col gap-0" data-testid="comparison-matrix">
       <div className="mb-6">
-        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
+        <Text as="div" size="sm" tone="accent" weight="semibold" className="mb-2">
           Closing the Loop
         </Text>
         <Heading level={2} size="3xl" className="mb-3">
@@ -90,7 +90,7 @@ export function ComparisonMatrix() {
           >
             <div className="border-b border-border bg-surface-elevated px-5 pt-5 pb-4 text-center">
               <Heading level={3} size="md" className="m-0">{cat.name}</Heading>
-              <Text size="xs" tone="muted" mono className="mt-1.5 mb-0">{cat.examples}</Text>
+              <Text size="xs" tone="muted" className="mt-1.5 mb-0">{cat.examples}</Text>
             </div>
 
             <div className="flex flex-1 flex-col">
@@ -144,7 +144,7 @@ export function ComparisonMatrix() {
           <Badge
             tone="accent"
           >
-            AERIAL · CLOSED-LOOP
+            Aerial Closed-Loop
           </Badge>
           <Heading level={3} size="lg" className="m-0 min-w-0">
             One self-hosted agent for everyday tasks and your own apps, covering the full software-development lifecycle
@@ -183,7 +183,7 @@ export function ComparisonMatrix() {
             className="text-center"
             data-testid="comparison-aerial-footer"
           >
-            Self-hosted on Kubernetes · Crash-safe durable state · Read-only mounts &amp; secret scanning
+            Self-hosted on Kubernetes, with crash-safe durable state, read-only mounts, and secret scanning
           </Banner>
         </div>
       </Card>

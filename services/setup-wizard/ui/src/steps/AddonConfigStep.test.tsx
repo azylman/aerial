@@ -417,7 +417,7 @@ describe('AddonConfigStep', () => {
     render(<AddonConfigStep />);
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & Finish' }));
-    expect(screen.getByRole('button', { name: 'Saving...' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Reconnect Google' }) as HTMLButtonElement).disabled).toBe(true);
     resolveReq({
       addon: 'google',
