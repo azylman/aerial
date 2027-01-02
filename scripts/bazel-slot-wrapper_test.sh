@@ -12,7 +12,7 @@ assert_orphan_exit() {
     [ ! -e "$started" ] || { echo "FAIL ($label): bazel started despite dead stderr" >&2; exit 1; }
     [ ! -s "$out" ] || { echo "FAIL ($label): unexpected stdout: $(cat "$out")" >&2; exit 1; }
 }
-FAKE_BAZEL="$TMP/fake-bazelisk.sh"
+FAKE_BAZEL="$TMP/fake-blaze.sh"
 cat > "$FAKE_BAZEL" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
