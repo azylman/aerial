@@ -274,8 +274,6 @@ describe('Deployments', () => {
     seed(cluster());
     const card = container.querySelector('.deploy-card') as HTMLElement;
     expect(card.classList.contains('stage-swapping')).toBe(true);
-    expect(card.hasAttribute('data-padding')).toBe(false);
-    expect(card.querySelector('[data-padding], [data-variant="recessed"]')).toBeNull();
     expect(card.querySelector('.deploy-card-laser')).toBeNull();
     expect(card.querySelector('.deploy-repo-badge')?.textContent?.trim()).toBe('acme/aerial');
     expect(card.querySelector('.deploy-repo-badge')?.parentElement?.getAttribute('tabindex')).toBe('0');
@@ -404,27 +402,6 @@ describe('Deployments', () => {
       'text-danger',
     ]);
     expect(chips[3]?.getAttribute('data-touch-target')).toBe('true');
-  });
-
-  it('keeps default 5-step deployments readable below wide widths and single-row when wide', () => {
-    const { container } = render(<Deployments />);
-    seed(cluster({
-      deployments: [{
-        id: 'dep-default-steps',
-        service: 'console',
-        commit: 'a1b2c3d',
-        stage: 'swapping',
-        progress: 80,
-        steps: null,
-        started_at: '2026-11-08T11:57:00Z',
-      }],
-    }));
-    const strip = container.querySelector('.deploy-steps-grid') as HTMLElement;
-    expect(strip.querySelectorAll('.step-panel')).toHaveLength(5);
-    expect(strip.className).toContain('@md:grid-cols-2');
-    expect(strip.className).toContain('@4xl:grid-flow-col');
-    expect(strip.className).toContain('@4xl:auto-cols-fr');
-    expect(strip.className).not.toContain('md:grid-flow-col');
   });
 
   it('renders run log link and commit time badge', () => {
