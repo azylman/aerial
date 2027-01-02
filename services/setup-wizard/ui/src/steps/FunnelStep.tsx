@@ -416,8 +416,8 @@ export default function FunnelStep() {
         ) : null}
 
         {!isConfigured && provider === 'tailscale' ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Card variant="recessed" className="gap-2">
+          <div className="grid grid-cols-1 divide-y divide-border rounded-md border border-border bg-canvas sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+            <div className="flex min-w-0 flex-col gap-2 p-4">
               <Heading level={2} size="sm">
                 Works without Funnel
               </Heading>
@@ -443,8 +443,8 @@ export default function FunnelStep() {
                   </Text>
                 </li>
               </ul>
-            </Card>
-            <Card variant="recessed" className="gap-2">
+            </div>
+            <div className="flex min-w-0 flex-col gap-2 p-4">
               <Heading level={2} size="sm">
                 Unlocks with Funnel
               </Heading>
@@ -465,7 +465,7 @@ export default function FunnelStep() {
                   </Text>
                 </li>
               </ul>
-            </Card>
+            </div>
           </div>
         ) : null}
 

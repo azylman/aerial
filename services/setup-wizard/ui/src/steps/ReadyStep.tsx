@@ -420,7 +420,7 @@ export default function ReadyStep() {
           </div>
         ) : null}
 
-        <Card variant="recessed" className="w-full text-left">
+        <div className="flex w-full min-w-0 flex-col gap-3.5 border-y border-border py-4 text-left">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <Text as="span" weight="semibold">
               What&apos;s Active
@@ -535,7 +535,7 @@ export default function ReadyStep() {
               </div>
             </li>
           </ul>
-        </Card>
+        </div>
 
         <Banner tone="accent" role="note" icon={TIP_INFO_ICON} className="text-left">
           You can customize {assistantName}&apos;s personality and routines anytime—just ask directly in Discord.

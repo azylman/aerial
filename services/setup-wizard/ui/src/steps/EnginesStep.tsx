@@ -569,7 +569,7 @@ export default function EnginesStep() {
         ) : (
           <>
             <RadioGroup
-              className="mb-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+              className="mb-3.5 gap-0"
               aria-label="AI Engine"
               value={selectedEngine?.id ?? ''}
               onValueChange={(nextId) => {
@@ -579,6 +579,7 @@ export default function EnginesStep() {
                 }
               }}
             >
+              <div className="flex flex-col divide-y divide-border border-y border-border">
               {engines.map((engine) => {
                 const configured =
                   Boolean(signedInEngines[engine.id]) ||
@@ -590,12 +591,10 @@ export default function EnginesStep() {
                 const isSelected = selectedEngine?.id === engine.id;
 
                 return (
-                  <Field.Root key={engine.id} className="h-full gap-0">
-                    <Card
-                      interactive
-                      selected={isSelected}
-                      className="h-full w-full flex-row items-start justify-between gap-2.5"
-                      render={<Field.Label />}
+                  <Field.Root key={engine.id} className="gap-0">
+                    <Field.Label
+                      variant="option"
+                      data-selected={isSelected ? 'true' : undefined}
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <IconBadge tone="accent" size="md" aria-hidden="true">
@@ -621,22 +620,20 @@ export default function EnginesStep() {
                           </Text>
                         </div>
                       </div>
-                      <Radio.Root value={engine.id} className="mt-0.5 shrink-0">
+                      <Radio.Root value={engine.id} className="shrink-0">
                         <Radio.Indicator />
                       </Radio.Root>
-                    </Card>
+                    </Field.Label>
                   </Field.Root>
                 );
               })}
+              </div>
             </RadioGroup>
 
             {selectedEngine ? (
               <div className="flex flex-col gap-3.5">
                 {supportsBrowserLogin ? (
-                  <Card
-                    variant="recessed"
-                    className="gap-3"
-                  >
+                  <div className="flex min-w-0 flex-col gap-3 border-b border-border pb-4">
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
                       <Text as="span" weight="semibold" className="flex items-center gap-2">
                         {isSelectedSignedIn ? CHECK_CIRCLE_ICON : null}
@@ -868,7 +865,7 @@ export default function EnginesStep() {
                               <Text tone="muted">
                                 Copy this one-time code:
                               </Text>
-                              <Card variant="recessed" className="flex-row flex-wrap items-center justify-between gap-2">
+                              <div className="flex min-w-0 flex-row flex-wrap items-center justify-between gap-2 border-y border-border py-2.5">
                                 <span className="min-w-0 break-all">
                                   <InlineCode>{deviceCode}</InlineCode>
                                 </span>
@@ -885,7 +882,7 @@ export default function EnginesStep() {
                                     }
                                   }}
                                 />
-                              </Card>
+                              </div>
                             </div>
                           </li>
                           <li className="flex min-w-0 items-start gap-2.5 sm:gap-3">
@@ -995,7 +992,7 @@ export default function EnginesStep() {
                         </div>
                       </>
                     )}
-                  </Card>
+                  </div>
                 ) : null}
 
                 {selectedEngine.secret_keys.length > 0 ? (
