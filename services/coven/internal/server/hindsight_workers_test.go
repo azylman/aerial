@@ -69,18 +69,16 @@ func TestResolveHindsightBank(t *testing.T) {
 func TestNewRestateServer_HindsightBindings(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name         string
-		retain       *HindsightRetainService
-		thread       *HindsightThread
-		ingest       *HindsightIngest
-		backfill     *HindsightBackfill
-		wantRetain   bool
-		wantThread   bool
-		wantIngest   bool
-		wantBackfill bool
+		name       string
+		retain     *HindsightRetainService
+		thread     *HindsightThread
+		ingest     *HindsightIngest
+		wantRetain bool
+		wantThread bool
+		wantIngest bool
 	}{
 		{name: "none bound"},
-		{name: "all bound", retain: NewHindsightRetainService(nil), thread: NewHindsightThread(nil), ingest: NewHindsightIngest(nil), backfill: NewHindsightBackfill(nil), wantRetain: true, wantThread: true, wantIngest: true, wantBackfill: true},
+		{name: "all bound", retain: NewHindsightRetainService(nil), thread: NewHindsightThread(nil), ingest: NewHindsightIngest(nil), wantRetain: true, wantThread: true, wantIngest: true},
 	}
 	type serviceManifest struct {
 		Name                     string `json:"name"`
@@ -91,7 +89,7 @@ func TestNewRestateServer_HindsightBindings(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			srv := NewRestateServer(nil, nil, nil, nil, nil, tc.retain, tc.thread, tc.ingest, tc.backfill)
+			srv := NewRestateServer(nil, nil, nil, tc.retain, tc.thread, tc.ingest)
 			h, err := srv.Handler()
 			require.NoError(t, err)
 			req := httptest.NewRequest(http.MethodGet, "/discover", http.NoBody)
@@ -110,7 +108,6 @@ func TestNewRestateServer_HindsightBindings(t *testing.T) {
 			assert.Equal(t, tc.wantRetain, byName["HindsightRetainService"].Name != "")
 			assert.Equal(t, tc.wantThread, byName["HindsightThread"].Name != "")
 			assert.Equal(t, tc.wantIngest, byName["HindsightIngest"].Name != "")
-			assert.Equal(t, tc.wantBackfill, byName["HindsightBackfill"].Name != "")
 			if tc.wantRetain {
 				assert.Empty(t, byName["HindsightRetainService"].RetryPolicyOnMaxAttempts)
 			}
@@ -119,10 +116,6 @@ func TestNewRestateServer_HindsightBindings(t *testing.T) {
 			}
 			if tc.wantIngest {
 				assert.Equal(t, int64(3600000), byName["HindsightIngest"].InactivityTimeout)
-			}
-			if tc.wantBackfill {
-				assert.Equal(t, int64(3600000), byName["HindsightBackfill"].InactivityTimeout)
-				assert.Equal(t, int64(3600000), byName["HindsightBackfill"].AbortTimeout)
 			}
 		})
 	}

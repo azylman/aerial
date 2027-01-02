@@ -41,6 +41,7 @@ describe('Badge', () => {
     expect(pulsingDot).toBeTruthy();
     expect(pulsingDot?.className).toContain('animate-pulse');
     expect(pulsingDot?.className).toContain('motion-reduce:animate-none');
+    expect(pulsingDot?.className).toContain('[[data-motion=reduced]_&]:animate-none');
 
     rerender(<Badge>Plain</Badge>);
     const plainBadge = screen.getByText('Plain');

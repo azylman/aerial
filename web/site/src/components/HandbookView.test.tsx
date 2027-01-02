@@ -262,7 +262,7 @@ describe('HandbookView component', () => {
     render(<HandbookView />);
 
     expect(screen.getByTestId('handbook-view')).toBeTruthy();
-    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. GETTING STARTED');
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. Getting Started');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Architecture & Closed-Loop Thesis'
     );

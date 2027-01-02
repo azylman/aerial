@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Card, cn, Progress, Separator, StatusDot, Text } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Banner, Card, cn, Progress, Spinner, Text } from '@aerial/ui';
 import { memo, useCallback, useMemo, useState } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -60,25 +60,23 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
   const isPending = !isLoaded && !hasFailed;
 
   return (
-    <div className="build-card-dag mt-0.5 flex flex-col gap-3.5">
-      <Separator />
+    <div className="build-card-dag mt-0.5 flex min-w-0 flex-col gap-3.5">
       {resolvedChunks.length > 0 ? (
         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
       ) : isPending ? (
-        <div className="overview-build-loading flex items-center gap-2 py-2">
-          <StatusDot tone="ok" />{' '}
-          <Text as="span" size="xs" tone="muted" mono>LOADING BUILD CHUNKS...</Text>
-        </div>
+        <Card variant="recessed" className="overview-build-loading items-center justify-center">
+          <Spinner size="sm" label="LOADING BUILD CHUNKS..." srOnly={false} />
+        </Card>
       ) : hasFailed ? (
-        <div className="overview-build-error py-2">
-          <Text as="span" size="xs" tone="danger" mono>
+        <Banner tone="danger" role="alert" className="overview-build-error">
+          <Text as="span" size="xs" mono className="min-w-0 wrap-anywhere">
             FAILED TO LOAD BUILD CHUNKS // {failed}
           </Text>
-        </div>
+        </Banner>
       ) : (
-        <div className="overview-build-empty py-2">
-          <Text as="span" size="xs" tone="muted" mono>NO CHUNKS REGISTERED</Text>
-        </div>
+        <Card variant="recessed" className="overview-build-empty items-center justify-center">
+          <Text as="span" size="xs" tone="muted" mono align="center">NO CHUNKS REGISTERED</Text>
+        </Card>
       )}
     </div>
   );
@@ -109,11 +107,11 @@ export function ChunkProgress({
 }) {
   return (
     <Progress.Root value={stats.percent} size="sm" tone="accent" active={active}>
-      <Text as="div" size="xs" tone="muted" mono tabular className="build-chunk-progress-header flex justify-between">
-        <Progress.Label className="build-chunk-progress-label">
+      <Text as="div" size="xs" tone="muted" mono tabular className="build-chunk-progress-header flex min-w-0 justify-between gap-2">
+        <Progress.Label className="build-chunk-progress-label min-w-0 truncate">
           {stats.completed} / {stats.total} {suffix}
         </Progress.Label>
-        <Progress.Value className="build-chunk-progress-pct">
+        <Progress.Value className="build-chunk-progress-pct shrink-0">
           {() => `${stats.percent}%`}
         </Progress.Value>
       </Text>
@@ -162,53 +160,51 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
   return (
     <Card
       selected={expanded}
-      className={cn('build-card justify-between', expanded && 'expanded')}
+      className={cn('build-card min-w-0 justify-between', expanded && 'expanded')}
       data-build-id={build.id || ''}
     >
-      <Accordion.Root
-        value={expanded ? ['dag'] : []}
-        onValueChange={(next) => {
-          const open = next.includes('dag');
-          if (build.id && open !== expanded) onToggle(build.id);
-        }}
-      >
-        <Accordion.Item value="dag">
-          <Accordion.Header>
-            <Accordion.Trigger className="build-card-summary">
-              <div className="flex w-full min-w-0 flex-col items-stretch justify-between gap-3.5">
-                <div className="build-card-header flex items-center justify-between gap-2 max-md:flex-col max-md:items-start max-md:gap-1.5">
-                  <div className="build-badge-group flex flex-wrap items-center gap-1.5">
-                    <BuildStatusBadge build={build} />
-                    <AgentBadge agent={build.agent} />
-                  </div>
-                  {running ? <LiveDuration build={build} /> : <DurationBadge text={timing.durationText} />}
-                </div>
-                <div className="build-card-body flex min-w-0 flex-col gap-2">
-                  <Text as="span" size="base" weight="bold" className="build-title min-w-0">
-                    {build.title || build.id || 'Untitled Build'}
-                  </Text>
-                  <Text as="div" size="xs" tone="muted" mono tabular className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5">
-                    <span className="build-time-item">
-                      <Text as="strong" size="xs" tone="muted" weight="bold" mono uppercase>START:</Text> {timing.startText}
-                    </span>
-                    {timing.endText ? (
-                      <span className="build-time-item">
-                        <Text as="strong" size="xs" tone="muted" weight="bold" mono uppercase>END:</Text> {timing.endText}
-                      </span>
-                    ) : null}
-                  </Text>
-                </div>
-                <div className="build-chunk-progress-wrap mt-1 flex flex-col gap-1.5">
-                  <ChunkProgress stats={stats} suffix="CHUNKS" active={running} />
-                </div>
-              </div>
-            </Accordion.Trigger>
-          </Accordion.Header>
-          <Accordion.Panel overflow="visible">
-            {expanded ? <BuildCardInlineDag build={build} /> : null}
-          </Accordion.Panel>
-        </Accordion.Item>
-      </Accordion.Root>
+      <div className="flex w-full min-w-0 flex-col items-stretch justify-between gap-3.5">
+        <div className="build-card-header flex min-w-0 items-center justify-between gap-2 max-md:flex-col max-md:items-start max-md:gap-1.5">
+          <div className="build-badge-group flex min-w-0 flex-wrap items-center gap-1.5">
+            <BuildStatusBadge build={build} />
+            <AgentBadge agent={build.agent} />
+          </div>
+          {running ? <LiveDuration build={build} /> : <DurationBadge text={timing.durationText} />}
+        </div>
+        <Accordion.Root
+          value={expanded ? ['dag'] : []}
+          onValueChange={(next) => {
+            const open = next.includes('dag');
+            if (build.id && open !== expanded) onToggle(build.id);
+          }}
+        >
+          <Accordion.Item value="dag" disabled={!build.id}>
+            <Accordion.Header>
+              <Accordion.Trigger className="build-card-summary">
+                <Text as="span" size="base" weight="bold" className="build-title block min-w-0 break-words">
+                  {build.title || build.id || 'Untitled Build'}
+                </Text>
+              </Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel overflow="visible">
+              {expanded ? <BuildCardInlineDag build={build} /> : null}
+            </Accordion.Panel>
+          </Accordion.Item>
+        </Accordion.Root>
+        <Text as="div" size="xs" tone="muted" mono tabular className="build-timing-meta flex min-w-0 flex-wrap gap-x-3.5 gap-y-1.5">
+          <span className="build-time-item min-w-0">
+            <Text as="strong" size="xs" tone="muted" weight="bold" mono uppercase>START:</Text> {timing.startText}
+          </span>
+          {timing.endText ? (
+            <span className="build-time-item min-w-0">
+              <Text as="strong" size="xs" tone="muted" weight="bold" mono uppercase>END:</Text> {timing.endText}
+            </span>
+          ) : null}
+        </Text>
+        <div className="build-chunk-progress-wrap mt-1 flex min-w-0 flex-col gap-1.5">
+          <ChunkProgress stats={stats} suffix="CHUNKS" active={running} />
+        </div>
+      </div>
     </Card>
   );
 });

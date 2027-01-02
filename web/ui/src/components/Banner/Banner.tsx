@@ -81,6 +81,7 @@ export function Banner({
           {onDismiss !== undefined ? (
             <Button
               iconOnly
+              touchTarget
               variant="ghost"
               size="sm"
               aria-label={dismissLabel}
