@@ -35,6 +35,7 @@ go_library(
         "//pkg/mcpkit/server",
         "//pkg/oauthpage",
         "//pkg/sanitizer",
+        "//pkg/updatewire",
         "//services/setup-wizard/internal/addons",
         "//services/setup-wizard/internal/clilogin",
         "//services/setup-wizard/internal/discordbot",

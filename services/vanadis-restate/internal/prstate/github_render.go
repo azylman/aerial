@@ -72,29 +72,7 @@ func isHeadlessSessionKey(id string) bool {
 // FormatCollaboratorPRTarget renders the PR link plus title, branch, and
 // short commit, matching synapse FormatCollaboratorPRTarget.
 func FormatCollaboratorPRTarget(repo string, prNumber int, title, branch, headSHA string) string {
-	repo = strings.TrimSpace(repo)
-	short := strings.TrimSpace(headSHA)
-	if len(short) > 7 {
-		short = short[:7]
-	}
-	link := fmt.Sprintf("PR #%d", prNumber)
-	if repo != "" {
-		link = fmt.Sprintf("[%s#%d](https://github.com/%s/pull/%d)", repo, prNumber, repo, prNumber)
-	}
-	var meta []string
-	if clean := strings.TrimSpace(title); clean != "" {
-		meta = append(meta, fmt.Sprintf("%q", clean))
-	}
-	if clean := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/"); clean != "" {
-		meta = append(meta, "branch: "+clean)
-	}
-	if short != "" {
-		meta = append(meta, "commit: "+short)
-	}
-	if len(meta) == 0 {
-		return link
-	}
-	return fmt.Sprintf("%s (%s)", link, strings.Join(meta, ", "))
+	return prwire.FormatCollaboratorPRTarget(repo, prNumber, title, branch, headSHA)
 }
 
 // CollaboratorConflictMessage renders the collaborator merge-conflict DM,

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
 )
 
@@ -100,33 +101,7 @@ func FormatRoboRevPrompt(repo string, prNumber int, headSHA, comment string) str
 
 // FormatCollaboratorPRTarget builds a markdown link and metadata summary for a PR.
 func FormatCollaboratorPRTarget(repo string, prNumber int, prTitle, branch, headSHA string) string {
-	normRepo := strings.TrimSpace(repo)
-	cleanTitle := strings.TrimSpace(prTitle)
-	cleanBranch := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
-	shortSHA := strings.TrimSpace(headSHA)
-	if len(shortSHA) > 7 {
-		shortSHA = shortSHA[:7]
-	}
-
-	prLink := fmt.Sprintf("[%s#%d](https://github.com/%s/pull/%d)", normRepo, prNumber, normRepo, prNumber)
-	if normRepo == "" {
-		prLink = fmt.Sprintf("PR #%d", prNumber)
-	}
-
-	var meta []string
-	if cleanTitle != "" {
-		meta = append(meta, fmt.Sprintf("%q", cleanTitle))
-	}
-	if cleanBranch != "" {
-		meta = append(meta, "branch: "+cleanBranch)
-	}
-	if shortSHA != "" {
-		meta = append(meta, "commit: "+shortSHA)
-	}
-	if len(meta) > 0 {
-		return fmt.Sprintf("%s (%s)", prLink, strings.Join(meta, ", "))
-	}
-	return prLink
+	return prwire.FormatCollaboratorPRTarget(repo, prNumber, prTitle, branch, headSHA)
 }
 
 // BuildCollaboratorAlertMessage builds a notification message when a collaborator's PR fails CI.
