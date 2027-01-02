@@ -157,34 +157,27 @@ export function ComparisonMatrix() {
         </div>
         <Separator />
 
-        <ol role="list" className="m-0 grid list-none grid-cols-1 gap-3 p-4 sm:grid-cols-2 sm:px-6 sm:py-6 lg:grid-cols-4 lg:gap-7">
+        <ol role="list" className="m-0 grid list-none grid-cols-1 divide-border p-0 max-sm:divide-y sm:grid-cols-2 lg:grid-cols-4 lg:divide-x">
           {AERIAL_LOOP_STAGES.map((stage, idx) => (
-            <li key={stage.step} className="relative flex min-w-0 items-stretch" data-testid={`comparison-loop-stage-${stage.step}`}>
-              <Card
-                variant="recessed"
-                className="h-full min-w-0 flex-1 flex-row items-start gap-3"
-              >
+            <li key={stage.step} className="flex min-w-0 flex-col gap-2 px-5 py-5" data-testid={`comparison-loop-stage-${stage.step}`}>
+              <div className="flex items-center justify-between gap-2">
                 <IconBadge tone="accent" size="sm">
                   <Text as="span" size="xs" tone="accent" weight="bold" mono>{stage.step}</Text>
                 </IconBadge>
-                <div className="flex min-w-0 flex-col gap-1">
-                  <Text as="div" size="base" weight="bold">{stage.title}</Text>
-                  <Text size="sm" tone="muted" className="m-0">{stage.detail}</Text>
-                </div>
-              </Card>
-              {idx < AERIAL_LOOP_STAGES.length - 1 && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 -right-5.5 hidden -translate-y-1/2 text-ink-muted lg:inline-flex"
-                >
-                  <Icon name="arrow-right" size={16} />
-                </span>
-              )}
+                {idx < AERIAL_LOOP_STAGES.length - 1 && (
+                  <span aria-hidden="true" className="hidden text-ink-muted lg:inline-flex">
+                    <Icon name="arrow-right" size={15} />
+                  </span>
+                )}
+              </div>
+              <Text as="div" size="base" weight="bold">{stage.title}</Text>
+              <Text size="sm" tone="muted" className="m-0">{stage.detail}</Text>
             </li>
           ))}
         </ol>
+        <Separator />
 
-        <div className="px-4 pb-4 sm:px-6">
+        <div className="p-4 sm:px-6">
           <Banner
             tone="ok"
             icon={null}

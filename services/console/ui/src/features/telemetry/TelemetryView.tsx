@@ -245,15 +245,14 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
             Loading builds…
           </Banner>
         ) : panel === 'idle' ? (
-          <Card
-            variant="recessed"
+          <div
             className={cn(
               OVERVIEW_IDLE_CLASS,
-              'items-center justify-center gap-2 text-center',
+              'flex items-center justify-center border-y border-border px-3 py-4 text-center',
             )}
           >
             <Text size="sm" tone="muted">No active or queued builds</Text>
-          </Card>
+          </div>
         ) : (
           <Accordion.Root
             value={expandedId === null ? [] : [expandedId]}
@@ -318,15 +317,14 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                           Failed to load build chunks: {failed.error}
                         </Banner>
                       ) : (
-                        <Card
-                          variant="recessed"
+                        <div
                           className={cn(
                             OVERVIEW_EMPTY_CLASS,
-                            'items-center justify-center gap-2 text-center',
+                            'flex items-center justify-center border-y border-border px-3 py-4 text-center',
                           )}
                         >
                           <Text size="sm" tone="muted">No chunks registered</Text>
-                        </Card>
+                        </div>
                       )}
                     </div>
                   </Accordion.Panel>
@@ -400,15 +398,14 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
       </div>
       <div className="overview-bento-body flex min-w-0 flex-col gap-2.5">
         {upcoming.length === 0 ? (
-          <Card
-            variant="recessed"
+          <div
             className={cn(
               OVERVIEW_IDLE_CLASS,
-              'items-center justify-center gap-2 text-center',
+              'flex items-center justify-center border-y border-border px-3 py-4 text-center',
             )}
           >
             <Text size="sm" tone="muted">No upcoming schedules</Text>
-          </Card>
+          </div>
         ) : (
           <Accordion.Root
             value={expandedId === null ? [] : [expandedId]}
@@ -447,14 +444,14 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                     </Accordion.Trigger>
                   </Accordion.Header>
                   <Accordion.Panel overflow="visible">
-                    <Card variant="recessed" className="overview-schedule-prompt gap-1.5">
+                    <div className="overview-schedule-prompt flex min-w-0 flex-col gap-1.5 border-l-2 border-border py-1 pl-3">
                       <Text as="span" size="xs" tone="muted" weight="semibold" className="overview-schedule-prompt-label">
                         Prompt directive
                       </Text>
                       <Text as="div" size="sm" className="overview-schedule-prompt-body break-words whitespace-pre-wrap">
                         {item.prompt}
                       </Text>
-                    </Card>
+                    </div>
                   </Accordion.Panel>
                 </Accordion.Item>
               );

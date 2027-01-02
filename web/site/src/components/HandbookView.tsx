@@ -444,26 +444,23 @@ export function HandbookView({
               </Text>
               <ul className="m-0 flex list-none flex-wrap gap-2.5 p-0">
                 {displayPage.relatedPages.map((link) => (
-                  <li key={`${link.categoryId}/${link.pageId}`}>
-                    <Card
-                      variant="recessed"
-                      interactive
-                      render={
-                        <a
-                          href={`#/docs/${link.categoryId}/${link.pageId}`}
-                          data-testid={`related-link-${link.categoryId}-${link.pageId}`}
-                          className="no-underline"
-                        />
-                      }
-                      className="flex-row items-center gap-2"
+                  <li
+                    key={`${link.categoryId}/${link.pageId}`}
+                    className="relative min-w-0 max-w-full rounded-lg border border-border px-3 py-1.5 transition-colors hover:border-accent motion-reduce:transition-none"
+                  >
+                    <Link
+                      href={`#/docs/${link.categoryId}/${link.pageId}`}
+                      variant="stretched"
+                      data-testid={`related-link-${link.categoryId}-${link.pageId}`}
+                      className="inline-flex max-w-full flex-wrap items-center gap-2"
                     >
-                      <Text as="span" size="sm" weight="medium">{link.label}</Text>
+                      <Text as="span" size="sm" weight="medium" className="min-w-0 break-words">{link.label}</Text>
                       {link.relation && (
                         <Badge tone="neutral">
                           {link.relation}
                         </Badge>
                       )}
-                    </Card>
+                    </Link>
                   </li>
                 ))}
               </ul>
