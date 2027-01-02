@@ -196,12 +196,6 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                   setActiveIndex((prev) =>
                     results.length === 0 ? 0 : (prev - 1 + results.length) % results.length,
                   );
-                } else if (event.key === 'Home' && hasResults) {
-                  event.preventDefault();
-                  setActiveIndex(0);
-                } else if (event.key === 'End' && hasResults) {
-                  event.preventDefault();
-                  setActiveIndex(results.length - 1);
                 } else if (event.key === 'Enter') {
                   const chosen = results[clampedIndex];
                   if (chosen) {

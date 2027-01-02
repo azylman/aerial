@@ -238,11 +238,8 @@ export function ShellView({ slug }: ShellViewProps) {
 
           {detail && remaining ? (
             <>
-              <Badge
-                tone={liveTone}
-                aria-label={`Live reload status: ${liveLabel}`}
-                className="hidden shrink-0 sm:inline-flex"
-              >
+              <Badge tone={liveTone} className="hidden shrink-0 sm:inline-flex">
+                <span className="sr-only">Live reload status: </span>
                 {liveLabel}
               </Badge>
               <Badge tone={remaining.expired ? 'danger' : 'neutral'} className="shrink-0">

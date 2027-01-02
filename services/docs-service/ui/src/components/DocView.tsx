@@ -365,7 +365,7 @@ export function DocView({
   };
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div className="flex min-w-0 flex-1 flex-col safe-pb">
       <AppHeader
         sticky
         maxWidth="default"
@@ -457,7 +457,7 @@ export function DocView({
         </div>
       </AppHeader>
 
-      <main className="mx-auto w-full min-w-0 max-w-4xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 safe-pb">
+      <main className="mx-auto w-full min-w-0 max-w-4xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
         {state.status === 'loading' ? (
           <Card>
             <Skeleton variant="line" count={6} label="Loading documentation" />

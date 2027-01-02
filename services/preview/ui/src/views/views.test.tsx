@@ -220,12 +220,23 @@ describe('ShellView', () => {
     act(() => {
       source.emit('open');
     });
-    expect(screen.getByText('Live')).toBeTruthy();
+    const liveBadge = screen.getByText(
+      (_content, element) =>
+        element?.getAttribute('data-tone') === 'ok' &&
+        element.textContent === 'Live reload status: Live',
+    );
+    expect(liveBadge.getAttribute('aria-label')).toBeNull();
 
     act(() => {
       source.emit('error');
     });
-    expect(screen.getByText('Reconnecting')).toBeTruthy();
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.getAttribute('data-tone') === 'warn' &&
+          element.textContent === 'Live reload status: Reconnecting',
+      ),
+    ).toBeTruthy();
 
     act(() => {
       source.emit('reload');
@@ -411,5 +422,64 @@ describe('ShellView', () => {
     await waitFor(() => {
       expect(screen.getByText('expired')).toBeTruthy();
     });
+  });
+
+  it('refreshes remaining-time badge on minute boundary when visible and resumes immediately after tab unhides', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date('2026-12-27T12:00:30Z'));
+    const hiddenDescriptor = Object.getOwnPropertyDescriptor(document, 'hidden');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ...detailPayload,
+            expires_at: '2026-12-27T14:00:30Z',
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+
+    try {
+      render(<ShellView slug="demo" />);
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(screen.getByText('2h 0m left')).toBeTruthy();
+
+      // Crossing the minute boundary refreshes the remaining-time badge.
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      expect(screen.getByText('1h 59m left')).toBeTruthy();
+
+      // Hiding the tab pauses the minute timer.
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      act(() => {
+        vi.advanceTimersByTime(125_000);
+      });
+      expect(screen.getByText('1h 59m left')).toBeTruthy();
+
+      // Making the tab visible again refreshes immediately without waiting for the next minute boundary.
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(screen.getByText('1h 57m left')).toBeTruthy();
+    } finally {
+      if (hiddenDescriptor) {
+        Object.defineProperty(document, 'hidden', hiddenDescriptor);
+      } else {
+        Reflect.deleteProperty(document, 'hidden');
+      }
+    }
   });
 });

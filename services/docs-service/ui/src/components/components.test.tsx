@@ -399,9 +399,21 @@ describe('SearchDialog', () => {
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     expect(options[1]?.getAttribute('aria-selected')).toBe('true');
     expect(input.getAttribute('aria-activedescendant')).toBe(options[1]?.id);
-    fireEvent.keyDown(input, { key: 'Home' });
-    expect(options[0]?.getAttribute('aria-selected')).toBe('true');
-    fireEvent.keyDown(input, { key: 'End' });
+    // Home/End (and modified variants) stay native so caret movement and selection keep working.
+    const homeEvent = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+    input.dispatchEvent(homeEvent);
+    expect(homeEvent.defaultPrevented).toBe(false);
+    const shiftHomeEvent = new KeyboardEvent('keydown', {
+      key: 'Home',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(shiftHomeEvent);
+    expect(shiftHomeEvent.defaultPrevented).toBe(false);
+    const endEvent = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
+    input.dispatchEvent(endEvent);
+    expect(endEvent.defaultPrevented).toBe(false);
     expect(options[1]?.getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(input, { key: 'ArrowUp' });
     expect(options[0]?.getAttribute('aria-selected')).toBe('true');
