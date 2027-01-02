@@ -1,4 +1,4 @@
-import { Accordion, Badge, Banner, Button, Card, cn, Heading, Icon, Link, Spinner, StatusDot, type StatusDotTone, Text, Tooltip } from '@aerial/ui';
+import { Accordion, Badge, Banner, Button, cn, Heading, Icon, Link, Spinner, StatusDot, type StatusDotTone, Text, Tooltip } from '@aerial/ui';
 import { memo, useId, useMemo } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { usePollingSync } from '../../hooks/usePollingSync';
@@ -101,7 +101,7 @@ export function BuildDagGraph({
   const arrowId = (tone: DagEdgeTone) => `${svgId}-dag-arrow-${tone}`;
 
   return (
-    <Card variant="recessed" padding="none" className="build-dag-viewport mt-2 mb-3 w-full">
+    <div className="build-dag-viewport mt-2 mb-3 w-full overflow-hidden rounded-md border border-border bg-canvas">
       <div
         role="region"
         aria-label="Build chunk dependency graph"
@@ -202,30 +202,26 @@ export function BuildDagGraph({
                     <Tooltip.Root>
                       <Tooltip.Trigger
                         render={
-                          <Card
-                            interactive
-                            padding="none"
-                            selected={isActive}
+                          <button
+                            type="button"
+                            data-chunk-id={node.chunk.id}
+                            data-chunk-index={node.number}
+                            aria-label={`${titleText}, chunk ${node.number}, status ${node.status.label}`}
+                            aria-current={isActive ? 'true' : undefined}
+                            onClick={() =>
+                              useConsoleStore.getState().openDrawer({ kind: 'build', id: buildId, chunkId: node.chunk.id })
+                            }
                             className={cn(
                               'build-dag-node',
                               `node-status-${statusRaw}`,
                               isActive && 'active',
-                              'h-full w-full items-stretch justify-center',
+                              'flex h-full w-full cursor-pointer items-center justify-start overflow-hidden rounded-md border text-left transition-[border-color,background-color] ease-out motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
+                              isActive
+                                ? 'border-accent bg-accent-soft'
+                                : 'border-border bg-surface hover:border-accent-border',
                             )}
-                            render={
-                              <button
-                                type="button"
-                                data-chunk-id={node.chunk.id}
-                                data-chunk-index={node.number}
-                                aria-label={`${titleText}, chunk ${node.number}, status ${node.status.label}`}
-                                aria-current={isActive ? 'true' : undefined}
-                                onClick={() =>
-                                  useConsoleStore.getState().openDrawer({ kind: 'build', id: buildId, chunkId: node.chunk.id })
-                                }
-                              />
-                            }
                           >
-                            <div className="min-w-0 px-2.5 py-1.5">
+                            <span className="block min-w-0 px-2.5 py-1.5">
                               <Text
                                 as="span"
                                 size="xs"
@@ -234,8 +230,8 @@ export function BuildDagGraph({
                               >
                                 {titleText}
                               </Text>
-                            </div>
-                          </Card>
+                            </span>
+                          </button>
                         }
                       />
                       <Tooltip.Portal>
@@ -260,7 +256,7 @@ export function BuildDagGraph({
           </div>
         </div>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -281,7 +277,7 @@ export const ChunkCard = memo(function ChunkCard({
   const symbols = chunk.target_symbols ?? [];
   const criteria = chunk.acceptance_criteria ?? [];
   return (
-    <Card className="chunk-card min-w-0 gap-2" data-chunk-index={number}>
+    <div className="chunk-card flex min-w-0 flex-col gap-2 border-t border-border pt-4" data-chunk-index={number}>
       <div className="chunk-header flex min-w-0 flex-wrap items-start justify-between gap-2 max-md:flex-col max-md:gap-1.5">
         <div className="chunk-header-left flex min-w-0 items-center gap-2">
           <Text as="span" size="xs" tone="accent" weight="bold" mono className="chunk-index-badge shrink-0">
@@ -371,7 +367,7 @@ export const ChunkCard = memo(function ChunkCard({
           </div>
         ) : null}
       </div>
-    </Card>
+    </div>
   );
 });
 
@@ -419,7 +415,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
             <Text as="span" size="xs" tone="info" weight="bold" className="build-drawer-section-label mb-1.5 block">
               Shared build context
             </Text>
-            <Card variant="recessed" className="build-context-box min-w-0">
+            <div className="build-context-box min-w-0 border-l-2 border-border pl-3">
               <div
                 role="region"
                 aria-label="Shared build context content"
@@ -430,7 +426,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
                   <Markdown source={build.shared_context} />
                 </Text>
               </div>
-            </Card>
+            </div>
           </section>
         ) : null}
         <div className="build-drawer-progress-bar mt-4 mb-6 min-w-0">
@@ -443,9 +439,9 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
         </Heading>
         <div className="chunks-list flex min-w-0 flex-col gap-3">
           {chunks.length === 0 ? (
-            <Card variant="recessed" className="drawer-no-chunks items-center justify-center">
+            <div className="drawer-no-chunks flex items-center justify-center py-6">
               <Text size="sm" tone="muted" mono align="center">No chunks registered</Text>
-            </Card>
+            </div>
           ) : (
             <>
               <BuildDagGraph buildId={build.id} chunks={chunks} activeChunkId={chunkId} />
@@ -491,9 +487,9 @@ export function BuildDetail({ id, chunkId }: { readonly id: string; readonly chu
     );
   }
   return (
-    <Card variant="recessed" className="drawer-loading-box items-center justify-center">
+    <div className="drawer-loading-box flex items-center justify-center py-6">
       <Spinner size="sm" label={`Loading build telemetry (${id})…`} srOnly={false} />
-    </Card>
+    </div>
   );
 }
 
