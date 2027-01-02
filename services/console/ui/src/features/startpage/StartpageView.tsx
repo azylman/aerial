@@ -68,7 +68,7 @@ export const WeatherStrip = memo(function WeatherStrip() {
 
   if (loading && weather === null) {
     return (
-      <Card className="flex-row items-center gap-2">
+      <Card className="min-w-0 flex-row items-center gap-2">
         <Spinner size="sm" label="Loading weather" />
         <Skeleton variant="line" className="h-3 w-24" />
       </Card>
@@ -77,16 +77,17 @@ export const WeatherStrip = memo(function WeatherStrip() {
   if (weather === null) return null;
   if (weather.status !== 'ok') {
     return (
-      <Badge tone="warn">
-        <span>{weather.error ?? 'Weather unavailable'}</span>
+      <Badge tone="warn" className="max-w-full">
+        <span className="truncate">{weather.error ?? 'Weather unavailable'}</span>
       </Badge>
     );
   }
 
   return (
     <Card
+      role="group"
       aria-label="Current weather"
-      className="flex-row flex-wrap items-center gap-2.5"
+      className="min-w-0 flex-row flex-wrap items-center gap-2.5"
     >
       <Text as="span" size="xs" tone="accent" weight="semibold" className="inline-flex items-center gap-1.5">
         <StartpageIcon name="sun" size={14} />
@@ -146,9 +147,9 @@ const ServicesSection = memo(function ServicesSection({
       ? 'lg:grid-cols-3'
       : 'lg:grid-cols-4';
   return (
-    <section className="flex flex-col gap-3.5" aria-label="Services">
+    <section className="flex min-w-0 flex-col gap-3.5" aria-label="Services">
       {widgets.length > 0 ? (
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-12">
+        <div className="grid min-w-0 grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-12">
           {widgets.map((item, idx) => (
             <BentoWidgetSlot
               key={item.card.id}
@@ -159,7 +160,7 @@ const ServicesSection = memo(function ServicesSection({
         </div>
       ) : null}
       {tiles.length > 0 ? (
-        <div className={`grid grid-cols-1 gap-3.5 sm:grid-cols-2 ${lgCols}`}>
+        <div className={`grid min-w-0 grid-cols-1 gap-3.5 sm:grid-cols-2 ${lgCols}`}>
           {tiles.map((item) => (
             <ServiceCard key={item.card.id} card={item.card} layout="tile" accentBar={item.accent} />
           ))}
@@ -171,21 +172,23 @@ const ServicesSection = memo(function ServicesSection({
 
 const ExternalLinksSection = memo(function ExternalLinksSection({
   bookmarks,
+  headingLevel = 3,
 }: {
   readonly bookmarks: readonly StartpageBookmarkGroup[];
+  readonly headingLevel?: 2 | 3;
 }) {
   if (bookmarks.length === 0) return null;
   return (
     <Card padding="none">
-      <section aria-label="External links" className="px-3.5 py-2.5">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Heading level={3} size="xs" tone="muted" className="shrink-0">
+      <section aria-label="External links" className="min-w-0 px-3.5 py-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+          <Heading level={headingLevel} size="xs" tone="muted" className="shrink-0">
             External links
           </Heading>
           {bookmarks.map((group) => (
-            <div key={group.name} className="flex flex-wrap items-center gap-1.5">
+            <div key={group.name} className="flex min-w-0 flex-wrap items-center gap-1.5">
               <Text as="span" size="xs" tone="muted" weight="medium">{group.name}</Text>
-              <ul className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
+              <ul className="m-0 flex min-w-0 list-none flex-wrap items-center gap-1.5 p-0">
                 {group.items.map((item) => {
                   const external = isExternalHref(item.href);
                   return (
@@ -195,7 +198,9 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
                         href={item.href}
                         external={external}
                         title={item.description}
+                        className="inline-flex items-center gap-1.5"
                       >
+                        <span className="inline-flex items-center gap-1.5 max-md:min-h-11">
                         {item.icon !== undefined ? (
                           <span className="inline-flex shrink-0 text-accent">
                             <StartpageIcon name={item.icon} size={13} />
@@ -210,6 +215,7 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
                           </span>
                         )}
                         <span>{item.name}</span>
+                        </span>
                       </Link>
                     </li>
                   );
@@ -288,12 +294,12 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
 
   if (config === null && configError !== null) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-4">
         <Banner
           tone="danger"
           title="Unable to load Startpage"
           action={
-            <Button variant="secondary" size="sm" loading={refreshing} onClick={handleRetry}>
+            <Button variant="secondary" size="sm" touchTarget loading={refreshing} onClick={handleRetry}>
               Retry
             </Button>
           }
@@ -306,7 +312,7 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
 
   if (config === null) {
     return (
-      <div className="flex flex-col gap-5" aria-busy="true">
+      <div className="flex min-w-0 flex-col gap-5" aria-busy="true">
         <div className="flex items-center justify-between gap-3">
           <Skeleton variant="line" className="h-6 w-40" />
           <Spinner size="sm" label="Loading startpage" srOnly={false} />
@@ -331,15 +337,15 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
     partitioned.bookmarks.length === 0;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       {showHeader ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Heading level={2} size="lg">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <Heading level={2} size="lg" truncate className="min-w-0">
             {config.title}
           </Heading>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             {config.weather_enabled ? <WeatherStrip /> : null}
-            <Button variant="secondary" size="sm" loading={refreshing} onClick={handleRetry}>
+            <Button variant="secondary" size="sm" touchTarget loading={refreshing} onClick={handleRetry}>
               Refresh
             </Button>
           </div>
@@ -351,7 +357,7 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
           tone="warn"
           title="Showing last known startpage data"
           action={
-            <Button variant="secondary" size="sm" loading={refreshing} onClick={handleRetry}>
+            <Button variant="secondary" size="sm" touchTarget loading={refreshing} onClick={handleRetry}>
               Retry
             </Button>
           }
@@ -369,7 +375,7 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
             </Text>
           </div>
           <div className="mt-1 flex shrink-0 items-center gap-2">
-            <Button variant="secondary" size="sm" loading={refreshing} onClick={handleRetry}>
+            <Button variant="secondary" size="sm" touchTarget loading={refreshing} onClick={handleRetry}>
               Retry
             </Button>
           </div>
@@ -377,7 +383,7 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
       ) : noMatches ? (
         <Card variant="recessed" className="items-center justify-center gap-3 text-center">
           <div className="max-w-md min-w-0 space-y-1">
-            <Text as="div" size="sm" weight="semibold">{`No matches for "${trimmedQuery}"`}</Text>
+            <Text as="div" size="sm" weight="semibold" className="break-words">{`No matches for "${trimmedQuery}"`}</Text>
             <Text size="sm" tone="muted">
               Try a different service name, group, or bookmark keyword.
             </Text>
@@ -386,7 +392,7 @@ export function StartpageView({ showHeader = true, searchQuery = '' }: Startpage
       ) : (
         <>
           <ServicesSection widgets={partitioned.widgets} tiles={partitioned.tiles} />
-          <ExternalLinksSection bookmarks={partitioned.bookmarks} />
+          <ExternalLinksSection bookmarks={partitioned.bookmarks} headingLevel={showHeader ? 3 : 2} />
         </>
       )}
     </div>
