@@ -27,7 +27,7 @@ export type TabsPanelProps = BaseTabs.Panel.Props;
 const ROOT_CLASSES = 'flex min-w-0 flex-col gap-3 data-[orientation=vertical]:flex-row';
 
 const LIST_CLASSES =
-  'relative inline-flex w-fit max-w-full items-center gap-1 overflow-x-auto overscroll-x-contain rounded-full border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-1 backdrop-blur-sm data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:overflow-x-visible data-[orientation=vertical]:rounded-lg';
+  'relative inline-flex w-fit max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-full border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-1 backdrop-blur-sm ae-scrollbar-none data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:overflow-x-visible data-[orientation=vertical]:rounded-lg';
 
 const TAB_BASE_CLASSES =
   'relative z-1 inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full whitespace-nowrap font-medium text-ink-muted select-none transition-colors ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset data-[active]:text-ink data-[selected]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';

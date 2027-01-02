@@ -60,6 +60,9 @@ describe('Tabs', () => {
     expect(tablist.className).toContain('rounded-full');
     expect(tablist.className).toContain('max-w-full');
     expect(tablist.className).toContain('overflow-x-auto');
+    expect(tablist.className).toContain('overflow-y-hidden');
+    expect(tablist.className).toContain('ae-scrollbar-none');
+    expect(tablist.className).toContain('data-[orientation=vertical]:overflow-x-visible');
 
     const first = screen.getByRole('tab', { name: 'First' });
     expect(first.getAttribute('data-size')).toBe('sm');
