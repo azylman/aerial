@@ -133,8 +133,9 @@ describe('Popover', () => {
     const defaultPopup = screen.getByTestId('popover-popup');
     expect(defaultPopup.className).toContain('backdrop-blur-md');
     expect(defaultPopup.className).toContain('transition-[opacity,scale]');
-    expect(defaultPopup.className).toContain('duration-150');
+    expect(defaultPopup.className).not.toContain('duration-150');
     expect(defaultPopup.className).toContain('ease-out');
+    expect(defaultPopup.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(defaultPopup.className).toContain('data-[starting-style]:');
     expect(defaultPopup.className).toContain('data-[ending-style]:');
     expect(defaultPopup.classList.contains('transition-none')).toBe(false);

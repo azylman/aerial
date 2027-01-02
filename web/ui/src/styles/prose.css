@@ -57,11 +57,13 @@
     scroll-margin-top: 7.5rem;
   }
 
+  .docs-prose a.docs-heading-anchor,
   .docs-heading-anchor {
     margin-left: 0.45rem;
     color: var(--ae-ink-muted);
     font-weight: 400;
     text-decoration: none;
+    border-radius: var(--ae-radius-md);
     opacity: 0;
     transition-property: opacity, color;
     transition-duration: var(--default-transition-duration);
@@ -69,9 +71,18 @@
   }
 
   .docs-prose :is(h1, h2, h3, h4, h5, h6):hover .docs-heading-anchor,
+  .docs-prose :is(h1, h2, h3, h4, h5, h6):focus-within .docs-heading-anchor,
+  .docs-prose a.docs-heading-anchor:focus-visible,
   .docs-heading-anchor:focus-visible {
     opacity: 1;
     color: var(--ae-accent);
+  }
+
+  @media (hover: none), (pointer: coarse) {
+    .docs-prose a.docs-heading-anchor,
+    .docs-heading-anchor {
+      opacity: 1;
+    }
   }
 
   .docs-prose p {
@@ -93,12 +104,14 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .docs-prose a.docs-heading-anchor,
     .docs-heading-anchor,
     .docs-prose a {
       transition: none;
     }
   }
 
+  [data-motion="reduced"] .docs-prose a.docs-heading-anchor,
   [data-motion="reduced"] .docs-heading-anchor,
   [data-motion="reduced"] .docs-prose a {
     transition: none;
