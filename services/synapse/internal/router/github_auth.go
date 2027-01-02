@@ -56,7 +56,6 @@ type RouterOption func(*routerOptions)
 
 type routerOptions struct {
 	githubTokens      githubauth.TokenSource
-	trustedBotLogins  []string
 	trustedBotLoginFn func(context.Context) string
 }
 
@@ -64,14 +63,6 @@ type routerOptions struct {
 // uses. Without it synapse attaches the live config's static GITHUB_PAT.
 func WithGitHubTokenSource(src githubauth.TokenSource) RouterOption {
 	return func(o *routerOptions) { o.githubTokens = src }
-}
-
-// WithTrustedBotLogins configures static GitHub App bot logins trusted for
-// PR self-registration, RoboRev comments, and Renovate branch automation.
-func WithTrustedBotLogins(logins ...string) RouterOption {
-	return func(o *routerOptions) {
-		o.trustedBotLogins = append([]string(nil), logins...)
-	}
 }
 
 // WithTrustedBotLoginResolver configures a dynamic resolver returning the

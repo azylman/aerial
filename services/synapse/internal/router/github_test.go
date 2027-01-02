@@ -840,10 +840,11 @@ func runTrustedBotCases(t *testing.T, cfg Config, cases []trustedBotCase, check 
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var calls atomic.Int64
-			srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLogins("static-app[bot]"), WithTrustedBotLoginResolver(func(context.Context) string {
+			srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLoginResolver(func(context.Context) string {
 				calls.Add(1)
 				return tc.resolvedLogin
 			}))
+			srv.trustedBotLogins = []string{"static-app[bot]"}
 			assert.Equal(t, tc.want, check(srv, t.Context(), tc.login))
 			assert.Equal(t, tc.wantCalls, calls.Load())
 		})
@@ -909,10 +910,11 @@ func TestConfiguredBotTrust(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				var calls atomic.Int64
-				srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLogins("static-app[bot]"), WithTrustedBotLoginResolver(func(context.Context) string {
+				srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLoginResolver(func(context.Context) string {
 					calls.Add(1)
 					return tc.resolvedLogin
 				}))
+				srv.trustedBotLogins = []string{"static-app[bot]"}
 				assert.Equal(t, tc.want, srv.isAutomatedDepAuthorForBranch(t.Context(), tc.branch, tc.login))
 				assert.Equal(t, tc.wantCalls, calls.Load())
 
@@ -925,9 +927,10 @@ func TestConfiguredBotTrust(t *testing.T) {
 		}
 	})
 
-	t.Run("WithTrustedBotLogins static option trusts custom bot", func(t *testing.T) {
+	t.Run("static trusted bot logins trust custom bot", func(t *testing.T) {
 		t.Parallel()
-		srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLogins("custom-bot[bot]"))
+		srv := NewRouterServer(fixedConfig(cfg), nil)
+		srv.trustedBotLogins = []string{"custom-bot[bot]"}
 		assert.True(t, srv.isTrustedSelfRegistrationAuthor(t.Context(), "custom-bot[bot]"))
 		assert.True(t, srv.isTrustedRoboRevCommentAuthor(t.Context(), "custom-bot[bot]"))
 		assert.True(t, srv.isAutomatedDepAuthorForBranch(t.Context(), "renovate/deps", "custom-bot[bot]"))

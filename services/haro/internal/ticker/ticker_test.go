@@ -111,7 +111,8 @@ func seedOutcomeHeartbeat(ctx context.Context, t *testing.T, db *sql.DB, schedul
 		CronExpr: "*/5 * * * *", Prompt: "prompt", Timezone: "UTC",
 		NextRunAt: now, Enabled: true, Silent: true,
 	}
-	require.NoError(t, store.InsertCronSchedule(ctx, db, hb), "InsertCronSchedule failed")
+	_, _, err := store.InsertOrGetCronSchedule(ctx, db, hb)
+	require.NoError(t, err, "InsertOrGetCronSchedule failed")
 }
 
 func seedOutcomeRun(ctx context.Context, t *testing.T, db *sql.DB, runID, dispatchID, scheduleType, scheduleID, status string, startedAt time.Time) {
@@ -127,7 +128,8 @@ func seedOutcomeRun(ctx context.Context, t *testing.T, db *sql.DB, runID, dispat
 		TargetID: "1234567890", ThreadID: "thread-" + scheduleID,
 		Title: "Run Title", Prompt: "Run Prompt", Status: status, StartedAt: startedAt,
 	}
-	require.NoError(t, store.CreateScheduleRun(ctx, db, run), "CreateScheduleRun failed")
+	_, _, err := store.RecordScheduleRunAndOutcome(ctx, db, run, false)
+	require.NoError(t, err, "RecordScheduleRunAndOutcome failed")
 }
 
 func runDispatchOutcomeGuardCase(t *testing.T, tc dispatchOutcomeGuardCase, now time.Time) {
@@ -453,10 +455,11 @@ func TestHeartbeatRunLifecycle(t *testing.T) {
 
 func seedLifecycleHeartbeat(ctx context.Context, t *testing.T, db *sql.DB, scheduleID string, due time.Time, watermark *time.Time) {
 	t.Helper()
-	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+	_, _, err := store.InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 		ID: scheduleID, TargetID: "100000000000000003", CronExpr: "*/5 * * * *",
 		Prompt: "Prompt heartbeat", Timezone: "UTC", NextRunAt: due, Enabled: true, Silent: true,
-	}), "InsertCronSchedule")
+	})
+	require.NoError(t, err, "InsertOrGetCronSchedule")
 	if watermark == nil {
 		return
 	}
@@ -570,7 +573,8 @@ func TestAdvanceCronWatermark(t *testing.T) {
 					CronExpr: "*/5 * * * *", Prompt: "p", Timezone: "UTC",
 					NextRunAt: now, Enabled: true, Silent: true,
 				}
-				require.NoError(t, store.InsertCronSchedule(ctx, db, hb), "InsertCronSchedule failed")
+				_, _, err := store.InsertOrGetCronSchedule(ctx, db, hb)
+				require.NoError(t, err, "InsertOrGetCronSchedule failed")
 			}
 			run := &model.ScheduleRun{ScheduleID: tc.scheduleID, ScheduleType: tc.scheduleType}
 			advanceCronWatermark(ctx, db, run, tc.status, tc.startedAt)

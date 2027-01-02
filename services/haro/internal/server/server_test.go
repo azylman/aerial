@@ -188,15 +188,16 @@ func TestServer_HTTPEndpointsAndMCPProtocol(t *testing.T) {
 	}
 
 	rpcCtx := context.Background()
-	require.NoError(t, store.InsertCronSchedule(rpcCtx, server.handler.DB, model.CronSchedule{
+	_, _, err := store.InsertOrGetCronSchedule(rpcCtx, server.handler.DB, model.CronSchedule{
 		ID:        "test-cron-id",
 		TargetID:  "123",
 		CronExpr:  "0 0 * * *",
 		Prompt:    "test",
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
-	}), "InsertCronSchedule failed")
-	require.NoError(t, store.InsertCronSchedule(rpcCtx, server.handler.DB, model.CronSchedule{
+	})
+	require.NoError(t, err, "InsertOrGetCronSchedule failed")
+	_, _, err = store.InsertOrGetCronSchedule(rpcCtx, server.handler.DB, model.CronSchedule{
 		ID:        "test-hb-id",
 		TargetID:  "123",
 		CronExpr:  "0 0 * * *",
@@ -204,7 +205,8 @@ func TestServer_HTTPEndpointsAndMCPProtocol(t *testing.T) {
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
 		Silent:    true,
-	}), "InsertCronSchedule failed")
+	})
+	require.NoError(t, err, "InsertOrGetCronSchedule failed")
 	require.NoError(t, store.InsertOneShotSchedule(rpcCtx, server.handler.DB, model.OneShotSchedule{
 		ID:       "test-once-id",
 		ThreadID: "123",
@@ -281,7 +283,7 @@ func TestHandleSchedules_Table(t *testing.T) {
 	defer ts.Close()
 
 	ctx := context.Background()
-	err := store.InsertCronSchedule(ctx, db, model.CronSchedule{
+	_, _, err := store.InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 		ID:          "cron-1",
 		TargetID:    "123456789012345678",
 		TitlePrefix: "Cron Token: [REDACTED]",
@@ -295,7 +297,7 @@ func TestHandleSchedules_Table(t *testing.T) {
 	})
 	require.NoError(t, err, "failed to insert cron")
 
-	err = store.InsertCronSchedule(ctx, db, model.CronSchedule{
+	_, _, err = store.InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 		ID:          "hb-1",
 		TargetID:    "123456789012345678",
 		TitlePrefix: "HB Alert",
@@ -320,7 +322,7 @@ func TestHandleSchedules_Table(t *testing.T) {
 	})
 	require.NoError(t, err, "failed to insert oneshot")
 
-	require.NoError(t, store.CreateScheduleRun(ctx, db, model.ScheduleRun{
+	_, _, err = store.RecordScheduleRunAndOutcome(ctx, db, model.ScheduleRun{
 		ID:           "run-1",
 		ScheduleID:   "cron-1",
 		ScheduleType: "cron",
@@ -331,8 +333,9 @@ func TestHandleSchedules_Table(t *testing.T) {
 		Status:       "completed",
 		StartedAt:    time.Now().UTC().Add(-1 * time.Hour),
 		DurationMs:   100,
-	}), "CreateScheduleRun run-1 failed")
-	require.NoError(t, store.CreateScheduleRun(ctx, db, model.ScheduleRun{
+	}, false)
+	require.NoError(t, err, "RecordScheduleRunAndOutcome run-1 failed")
+	_, _, err = store.RecordScheduleRunAndOutcome(ctx, db, model.ScheduleRun{
 		ID:           "run-2",
 		ScheduleID:   "cron-1",
 		ScheduleType: "cron",
@@ -344,7 +347,8 @@ func TestHandleSchedules_Table(t *testing.T) {
 		Error:        "Failed with token=supersecret",
 		StartedAt:    time.Now().UTC().Add(-30 * time.Minute),
 		DurationMs:   200,
-	}), "CreateScheduleRun run-2 failed")
+	}, false)
+	require.NoError(t, err, "RecordScheduleRunAndOutcome run-2 failed")
 
 	closedDB := testutil.NewClosedDB(t)
 	serverClosed := NewServer(tools.NewToolHandler(&config.Config{DatabaseURL: ":memory:"}, closedDB))
@@ -422,7 +426,7 @@ func TestHandleScheduleRuns_Table(t *testing.T) {
 			status = "failed"
 		}
 		completedAt := completedAtForStatus(status, i)
-		require.NoError(t, store.CreateScheduleRun(ctx, db, model.ScheduleRun{
+		_, _, err := store.RecordScheduleRunAndOutcome(ctx, db, model.ScheduleRun{
 			ID:           fmt.Sprintf("run-%d", i),
 			ScheduleID:   fmt.Sprintf("sched-%d", i%2+1),
 			ScheduleType: "cron",
@@ -435,7 +439,8 @@ func TestHandleScheduleRuns_Table(t *testing.T) {
 			CompletedAt:  completedAt,
 			DurationMs:   int64(i * 10),
 			Error:        "Error with TOKEN=supersecret",
-		}), "CreateScheduleRun run-%d failed", i)
+		}, false)
+		require.NoError(t, err, "RecordScheduleRunAndOutcome run-%d failed", i)
 	}
 
 	closedDB := testutil.NewClosedDB(t)
@@ -710,9 +715,11 @@ func runMCPToolAuthTest(t *testing.T, toolRPC string, rt *k8sauthtest.RoundTripp
 
 	now := time.Now().UTC()
 	ctx := context.Background()
-	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "c-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Agent: "agent-alpha"}), "failed to seed cron schedule")
+	_, _, err := store.InsertOrGetCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "c-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Agent: "agent-alpha"})
+	require.NoError(t, err, "failed to seed cron schedule")
 	require.NoError(t, store.InsertOneShotSchedule(ctx, server.handler.DB, model.OneShotSchedule{ID: "s-auth-test", ThreadID: "123", Prompt: "p", RunAt: now, Agent: "agent-alpha"}), "failed to seed one-shot schedule")
-	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "h-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p-silent", NextRunAt: now, Enabled: true, Silent: true, Agent: "agent-alpha"}), "failed to seed silent cron schedule")
+	_, _, err = store.InsertOrGetCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "h-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p-silent", NextRunAt: now, Enabled: true, Silent: true, Agent: "agent-alpha"})
+	require.NoError(t, err, "failed to seed silent cron schedule")
 	require.NoError(t, store.InsertEventTrigger(ctx, server.handler.DB, model.EventTrigger{ID: "et-auth-test", ChannelID: "123456789012345678", Source: "flux", Target: "t", EventType: "ev", Prompt: "p", Agent: "agent-alpha"}), "failed to seed event trigger")
 
 	req, err := http.NewRequest(http.MethodPost, ts.URL+"/mcp", strings.NewReader(toolRPC))
