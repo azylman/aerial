@@ -305,6 +305,8 @@ RUN ln -s /opt/aerial-ui-lint/node_modules/.bin/aerial-ui-lint /usr/local/bin/ae
 # --- amd64 base toolchain (Rust Blaze only; no Java Bazel / bazelisk) ----
 FROM base-toolchain-common AS base-toolchain-amd64
 
+ENV BLAZE_SERVER_MODE=daemon
+
 RUN test -x /usr/local/bin/blaze && \
     ln -sfn /usr/local/bin/blaze /usr/local/bin/bazel && \
     test ! -e /usr/local/bin/bazelisk && \
