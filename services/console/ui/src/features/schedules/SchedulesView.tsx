@@ -87,7 +87,7 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
       className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2"
     >
       <Card data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
-        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>ACTIVE CRONS</Text>{' '}
+        <Text as="span" size="xs" tone="muted" weight="semibold" className={SUMMARY_LABEL_CLASS}>Active crons</Text>{' '}
         <Text as="span" size="lg" weight="bold" tabular data-slot="metric-value" id="schedules-crons-count">
           {summary === null
             ? '--'
@@ -98,7 +98,7 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS} data-slot="metric-sub">RECURRING ROUTINES</Text>
       </Card>
       <Card data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
-        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>PENDING ONCE</Text>{' '}
+        <Text as="span" size="xs" tone="muted" weight="semibold" className={SUMMARY_LABEL_CLASS}>Pending once</Text>{' '}
         <Text as="span" size="lg" weight="bold" tabular data-slot="metric-value" id="schedules-oneshot-count">
           {summary === null
             ? '--'
@@ -109,12 +109,12 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS} data-slot="metric-sub">ONE-SHOT REMINDERS</Text>
       </Card>
       <Card data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
-        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>NEXT TRIGGER</Text>{' '}
+        <Text as="span" size="xs" tone="muted" weight="semibold" className={SUMMARY_LABEL_CLASS}>Next trigger</Text>{' '}
         <span data-slot="metric-value"><NextTriggerValue target={next} /></span>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS} data-slot="metric-sub">UPCOMING RUN</Text>
       </Card>
       <Card data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
-        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>24H SUCCESS RATE</Text>{' '}
+        <Text as="span" size="xs" tone="muted" weight="semibold" className={SUMMARY_LABEL_CLASS}>24h success rate</Text>{' '}
         <Text
           as="span"
           size="lg"
@@ -355,7 +355,7 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
         id="schedules-search-input"
         size="md"
         shortcut="/"
-        placeholder="Search schedules, prompts, or target IDs (press '/' to focus)..."
+        placeholder="Search schedules, prompts, or target IDs (press '/' to focus)…"
         aria-label="Search schedules"
         autoComplete="off"
         spellCheck={false}
@@ -453,14 +453,14 @@ export default function SchedulesView() {
       <SchedulePills filter={filter} onSelect={setFilter} />
 
       <div className="mb-3 flex items-center justify-between px-1">
-        <Text as="span" size="xs" tone="muted" mono>
+        <Text as="span" size="xs" tone="muted" tabular>
           {resultsLabel(
             phase === 'ready' || phase === 'stale',
             visibleCrons.length + visibleOneShots.length,
             crons.length + oneShots.length,
           )}
         </Text>
-        <Text as="span" size="xs" tone="subtle" mono>Press Esc to clear search</Text>
+        <Text as="span" size="xs" tone="subtle">Press Esc to clear search</Text>
       </div>
 
       {showsGrid(filter) ? (

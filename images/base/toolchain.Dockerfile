@@ -89,6 +89,12 @@ ENV NPM_CONFIG_PREFIX=/opt/npm-global
 RUN --mount=type=cache,target=/root/.npm \
     npm install -g @openai/codex
 
+FROM node:26-bookworm-slim AS npm-aerial-ui-lint
+
+RUN --mount=type=cache,target=/root/.npm \
+    npm install --prefix /opt/aerial-ui-lint --no-save @azylman/aerial-ui typescript && \
+    /opt/aerial-ui-lint/node_modules/.bin/aerial-ui-lint --help
+
 # --- CLI tools builder stage (mise + non-standard downloads) --------------
 # mise is used strictly at build time and is never shipped in runtime images.
 FROM ubuntu:26.04 AS cli-tools
@@ -208,6 +214,9 @@ COPY --link --from=go-tools-builder /out/shared/bin/ /usr/local/bin/
 COPY --link --from=registry.k8s.io/kubectl:v1.37.4 /bin/kubectl /usr/local/bin/kubectl
 COPY --link --from=gcr.io/go-containerregistry/crane:v0.22.1 /ko-app/crane /usr/local/bin/crane
 COPY --link --from=cli-tools /out-shared/usr/local/bin/ /usr/local/bin/
+COPY --link --from=npm-aerial-ui-lint /opt/aerial-ui-lint /opt/aerial-ui-lint
+RUN ln -s /opt/aerial-ui-lint/node_modules/.bin/aerial-ui-lint /usr/local/bin/aerial-ui-lint && \
+    /usr/local/bin/aerial-ui-lint --help
 
 ENV BAZELISK_HOME=/opt/bazel-cache
 
