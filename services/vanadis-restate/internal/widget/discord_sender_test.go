@@ -140,8 +140,8 @@ func TestDeliverDirectMessageWithAgent(t *testing.T) {
 		{name: "empty channel is no-op", d: newSenderDeliverer(&mockWidgetSender{}, ""), channelID: "   ", content: "alert"},
 		{name: "empty content is no-op", d: newSenderDeliverer(&mockWidgetSender{}, ""), agent: "aerial", channelID: "123456", content: "   "},
 		{
-			name: "channel policy redirect when no_progress_cards", d: newSenderDeliverer(&mockWidgetSender{}, "999888"), channelID: "123456",
-			content: "alert msg", wantChannel: "999888", wantContent: "alert msg",
+			name: "channel policy redirect when no_progress_cards", d: newSenderDeliverer(&mockWidgetSender{}, "999888000000000000"), channelID: "123456000000000000",
+			content: "alert msg", wantChannel: "999888000000000000", wantContent: "alert msg",
 		},
 		{
 			name: "successful send suppresses allowed mentions", d: newSenderDeliverer(&mockWidgetSender{}, ""), channelID: " 123456 ",

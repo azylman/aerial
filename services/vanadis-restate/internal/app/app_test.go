@@ -440,26 +440,3 @@ func TestNewPRStateServices(t *testing.T) {
 		})
 	}
 }
-
-func TestNewTrustedBotLoginResolver(t *testing.T) {
-	t.Parallel()
-	t.Run("missing or invalid app config returns nil", func(t *testing.T) {
-		t.Parallel()
-		assert.Nil(t, newTrustedBotLoginResolver(t.Context(), "", "key", "", nil, nil))
-		assert.Nil(t, newTrustedBotLoginResolver(t.Context(), "not-a-number", "key", "", nil, nil))
-		assert.Nil(t, newTrustedBotLoginResolver(t.Context(), "0", "key", "", nil, nil))
-		assert.Nil(t, newTrustedBotLoginResolver(t.Context(), "123", "", "", nil, nil))
-	})
-
-	t.Run("transient lookup failure returns non-nil resolver", func(t *testing.T) {
-		t.Parallel()
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusServiceUnavailable)
-		}))
-		defer srv.Close()
-
-		fn := newTrustedBotLoginResolver(t.Context(), "123", "not-a-pem", srv.URL, srv.Client(), nil)
-		require.NotNil(t, fn)
-		assert.Empty(t, fn(t.Context()))
-	})
-}

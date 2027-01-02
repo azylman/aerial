@@ -11,6 +11,7 @@ import (
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/updatewire"
 	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 )
@@ -29,15 +30,7 @@ type CorePinUpdateStatus struct {
 }
 
 // CorePinUpdateResult describes the outcome of applying an Aerial Core pin update.
-type CorePinUpdateResult struct {
-	Updated            bool                `json:"updated"`
-	CurrentCommit      string              `json:"current_commit"`
-	LatestCommit       string              `json:"latest_commit"`
-	NextCommit         string              `json:"next_commit,omitempty"`
-	PendingCheckpoints int                 `json:"pending_checkpoints,omitempty"`
-	ChangedServices    []string            `json:"changed_services,omitempty"`
-	PR                 *githubapp.PRResult `json:"pr,omitempty"`
-}
+type CorePinUpdateResult = updatewire.CorePinUpdateResult
 
 func decodeOptionalJSON(r *http.Request, dst any) error {
 	if r.Body == nil {

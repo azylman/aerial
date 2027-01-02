@@ -986,23 +986,33 @@ func turnEndHistory(base time.Time, first, last int) []HistoryMessage {
 	return msgs
 }
 
+const (
+	turnEndMsgBase = 100000000000001000
+	turnEndMsg1001 = "100000000000001001"
+	turnEndMsg1004 = "100000000000001004"
+	turnEndMsg1007 = "100000000000001007"
+	turnEndMsg1008 = "100000000000001008"
+	turnEndMsg1009 = "100000000000001009"
+	turnEndMsg1010 = "100000000000001010"
+)
+
 func TestRefreshThreadSummaryAtTurnEnd_Skips(t *testing.T) {
 	t.Parallel()
 	base := time.Now().UTC().Add(-time.Hour)
 	prior := "<THREAD_SUMMARY>Prior</THREAD_SUMMARY>"
-	window := turnEndHistory(base, 1000, 1008)
+	window := turnEndHistory(base, turnEndMsgBase, turnEndMsgBase+8)
 
 	tests := []turnEndRefreshSkipCase{
-		{name: "no history fetched", turnStatus: "success", wantOutcome: "no_history", wantSum: prior, wantMsgID: "1001"},
-		{name: "non-thread turn skipped", histMsgs: window, turnStatus: "success", notThread: true, wantSum: prior, wantMsgID: "1001"},
-		{name: "dispatch turn skipped", histMsgs: window, turnStatus: "success", dispatch: true, wantSum: prior, wantMsgID: "1001"},
-		{name: "ephemeral turn skipped", histMsgs: window, turnStatus: "success", ephem: true, wantSum: prior, wantMsgID: "1001"},
-		{name: "failed turn skipped", histMsgs: window, turnStatus: "failed", wantSum: prior, wantMsgID: "1001"},
+		{name: "no history fetched", turnStatus: "success", wantOutcome: "no_history", wantSum: prior, wantMsgID: turnEndMsg1001},
+		{name: "non-thread turn skipped", histMsgs: window, turnStatus: "success", notThread: true, wantSum: prior, wantMsgID: turnEndMsg1001},
+		{name: "dispatch turn skipped", histMsgs: window, turnStatus: "success", dispatch: true, wantSum: prior, wantMsgID: turnEndMsg1001},
+		{name: "ephemeral turn skipped", histMsgs: window, turnStatus: "success", ephem: true, wantSum: prior, wantMsgID: turnEndMsg1001},
+		{name: "failed turn skipped", histMsgs: window, turnStatus: "failed", wantSum: prior, wantMsgID: turnEndMsg1001},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			runTurnEndRefreshSkipCase(t, tc, prior, "1001", "1007")
+			runTurnEndRefreshSkipCase(t, tc, prior, turnEndMsg1001, turnEndMsg1007)
 		})
 	}
 }
@@ -1069,17 +1079,17 @@ func TestRefreshThreadSummaryAtTurnEnd(t *testing.T) {
 	t.Parallel()
 	base := time.Now().UTC().Add(-time.Hour)
 	prior, fresh := "<THREAD_SUMMARY>Prior</THREAD_SUMMARY>", "Fresh"
-	window := turnEndHistory(base, 1000, 1008)
+	window := turnEndHistory(base, turnEndMsgBase, turnEndMsgBase+8)
 
 	tests := []turnEndRefreshCase{
-		{name: "stale watermark refreshes with prior summary", cachedSum: prior, cachedMsgID: "1001", histMsgs: window, wantOutcome: "refreshed", wantLLMPrompts: 1, wantPromptContains: []string{"<prior_thread_summary>", "Prior", "<thread_origin_anchor>", "content-1008"}, wantSum: fresh, wantMsgID: "1008"},
-		{name: "first summary sends whole window", histMsgs: window, wantOutcome: "refreshed", wantLLMPrompts: 1, wantPromptContains: []string{"content-1000", "content-1008"}, wantPromptExcludes: []string{"<prior_thread_summary>"}, wantSum: fresh, wantMsgID: "1008"},
-		{name: "watermark at delivered reply is cache hit", cachedSum: prior, cachedMsgID: "1008", histMsgs: window, wantOutcome: "cache_hit", wantSum: prior, wantMsgID: "1008"},
-		{name: "watermark among newest five is fresh enough", cachedSum: prior, cachedMsgID: "1004", histMsgs: window, wantOutcome: "fresh_enough", wantSum: prior, wantMsgID: "1004"},
-		{name: "watermark among newest five refreshes when lease will rotate", cachedSum: prior, cachedMsgID: "1004", histMsgs: window, rotatingLease: true, wantOutcome: "refreshed", wantLLMPrompts: 1, wantSum: fresh, wantMsgID: "1008"},
-		{name: "llm error leaves stored summary untouched", cachedSum: prior, cachedMsgID: "1001", histMsgs: window, llmErr: errors.New("ephemeral pool busy"), wantOutcome: "failed", wantLLMPrompts: 1, wantSum: prior, wantMsgID: "1001"},
-		{name: "next burst user message excluded from watermark", cachedSum: prior, cachedMsgID: "1001", histMsgs: turnEndHistory(base, 1000, 1009), wantOutcome: "refreshed", wantLLMPrompts: 1, wantPromptContains: []string{"content-1008"}, wantPromptExcludes: []string{"content-1009"}, wantSum: fresh, wantMsgID: "1008"},
-		{name: "mid-turn follow-up keeps watermark before it", cachedSum: prior, cachedMsgID: "1001", histMsgs: append(turnEndHistory(base, 1000, 1007), HistoryMessage{ID: "1009", Role: "User", AuthorName: "User", Content: "content-1009", CreatedAt: base.Add(9 * time.Minute)}, HistoryMessage{ID: "1010", Role: "Assistant", AuthorName: "Assistant", Content: "content-1010", CreatedAt: base.Add(10 * time.Minute)}), wantOutcome: "refreshed", wantLLMPrompts: 1, wantPromptContains: []string{"content-1007"}, wantPromptExcludes: []string{"content-1009", "content-1010"}, wantSum: fresh, wantMsgID: "1007"},
+		{name: "stale watermark refreshes with prior summary", cachedSum: prior, cachedMsgID: turnEndMsg1001, histMsgs: window, wantOutcome: "refreshed", wantLLMPrompts: 1, wantPromptContains: []string{"<prior_thread_summary>", "Prior", "<thread_origin_anchor>", "content-" + turnEndMsg1008}, wantSum: fresh, wantMsgID: turnEndMsg1008},
+		{name: "first summary sends whole window", histMsgs: window, wantOutcome: "refreshed", wantLLMPrompts: 1, wantPromptContains: []string{"content-" + strconv.Itoa(turnEndMsgBase), "content-" + turnEndMsg1008}, wantPromptExcludes: []string{"<prior_thread_summary>"}, wantSum: fresh, wantMsgID: turnEndMsg1008},
+		{name: "watermark at delivered reply is cache hit", cachedSum: prior, cachedMsgID: turnEndMsg1008, histMsgs: window, wantOutcome: "cache_hit", wantSum: prior, wantMsgID: turnEndMsg1008},
+		{name: "watermark among newest five is fresh enough", cachedSum: prior, cachedMsgID: turnEndMsg1004, histMsgs: window, wantOutcome: "fresh_enough", wantSum: prior, wantMsgID: turnEndMsg1004},
+		{name: "watermark among newest five refreshes when lease will rotate", cachedSum: prior, cachedMsgID: turnEndMsg1004, histMsgs: window, rotatingLease: true, wantOutcome: "refreshed", wantLLMPrompts: 1, wantSum: fresh, wantMsgID: turnEndMsg1008},
+		{name: "llm error leaves stored summary untouched", cachedSum: prior, cachedMsgID: turnEndMsg1001, histMsgs: window, llmErr: errors.New("ephemeral pool busy"), wantOutcome: "failed", wantLLMPrompts: 1, wantSum: prior, wantMsgID: turnEndMsg1001},
+		{name: "next burst user message excluded from watermark", cachedSum: prior, cachedMsgID: turnEndMsg1001, histMsgs: turnEndHistory(base, turnEndMsgBase, turnEndMsgBase+9), wantOutcome: "refreshed", wantLLMPrompts: 1, wantPromptContains: []string{"content-" + turnEndMsg1008}, wantPromptExcludes: []string{"content-" + turnEndMsg1009}, wantSum: fresh, wantMsgID: turnEndMsg1008},
+		{name: "mid-turn follow-up keeps watermark before it", cachedSum: prior, cachedMsgID: turnEndMsg1001, histMsgs: append(turnEndHistory(base, turnEndMsgBase, turnEndMsgBase+7), HistoryMessage{ID: turnEndMsg1009, Role: "User", AuthorName: "User", Content: "content-" + turnEndMsg1009, CreatedAt: base.Add(9 * time.Minute)}, HistoryMessage{ID: turnEndMsg1010, Role: "Assistant", AuthorName: "Assistant", Content: "content-" + turnEndMsg1010, CreatedAt: base.Add(10 * time.Minute)}), wantOutcome: "refreshed", wantLLMPrompts: 1, wantPromptContains: []string{"content-" + turnEndMsg1007}, wantPromptExcludes: []string{"content-" + turnEndMsg1009, "content-" + turnEndMsg1010}, wantSum: fresh, wantMsgID: turnEndMsg1007},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1150,7 +1160,7 @@ func runTurnEndRefreshCase(t *testing.T, tc turnEndRefreshCase, llmOut string) {
 		},
 	}}
 	te := &turnExecution{
-		pool: pool, threadID: "th-end", burst: []db.Message{{ID: "1007", ThreadID: "th-end"}},
+		pool: pool, threadID: "th-end", burst: []db.Message{{ID: turnEndMsg1007, ThreadID: "th-end"}},
 		turnStatus: "success", summarizeThread: true, isEphemeral: false,
 		lease: &testTurnEndSessionLease{rotating: tc.rotatingLease},
 	}

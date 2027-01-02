@@ -27,7 +27,7 @@ func TestMCP_AuthRBAC(t *testing.T) {
 		failArgs     = `{"chunk_id":"chunk-4-0","reason":"failure"}`
 		completeArgs = `{"chunk_id":"chunk-1","dispatch_id":"vanadis-chunk-1-turn-0","summary":"ok"}`
 		retryArgs    = `{"build_id":"build-mcp-1","chunk_id":"chunk-1","expected_dispatch_id":"d1","reason":"retry"}`
-		createArgs   = `{"agent":"aerial","thread_id":"1234567890","objective":"test obj","chunks":[{"repo":"aerial","title":"c1","instructions":"i1","depends_on":[]}]}`
+		createArgs   = `{"agent":"aerial","thread_id":"123456789012345678","objective":"test obj","chunks":[{"repo":"aerial","title":"c1","instructions":"i1","depends_on":[]}]}`
 		cancelArgs   = `{"build_id":"build-mcp-1"}`
 	)
 	tests := []struct {

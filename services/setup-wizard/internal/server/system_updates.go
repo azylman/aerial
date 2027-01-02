@@ -13,6 +13,7 @@ import (
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/updatewire"
 	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
@@ -28,44 +29,29 @@ const (
 )
 
 // SystemUpdateAction is the allowlisted action enum for system update requests.
-type SystemUpdateAction string
+type SystemUpdateAction = updatewire.SystemUpdateAction
 
 const (
-	SystemUpdateActionCore    SystemUpdateAction = "update_core"
-	SystemUpdateActionVM      SystemUpdateAction = "update_vm"
-	SystemUpdateActionDesktop SystemUpdateAction = "update_desktop"
-	SystemUpdateActionAll     SystemUpdateAction = "update_all"
+	SystemUpdateActionCore    = updatewire.SystemUpdateActionCore
+	SystemUpdateActionVM      = updatewire.SystemUpdateActionVM
+	SystemUpdateActionDesktop = updatewire.SystemUpdateActionDesktop
+	SystemUpdateActionAll     = updatewire.SystemUpdateActionAll
 )
 
 // SystemUpdateStatus represents the lifecycle state of a system update request.
-type SystemUpdateStatus string
+type SystemUpdateStatus = updatewire.SystemUpdateStatus
 
 const (
-	SystemUpdateStatusPending   SystemUpdateStatus = "pending"
-	SystemUpdateStatusRunning   SystemUpdateStatus = "running"
-	SystemUpdateStatusCompleted SystemUpdateStatus = "completed"
-	SystemUpdateStatusFailed    SystemUpdateStatus = "failed"
-	SystemUpdateStatusCancelled SystemUpdateStatus = "cancelled"
-	SystemUpdateStatusExpired   SystemUpdateStatus = "expired"
+	SystemUpdateStatusPending   = updatewire.SystemUpdateStatusPending
+	SystemUpdateStatusRunning   = updatewire.SystemUpdateStatusRunning
+	SystemUpdateStatusCompleted = updatewire.SystemUpdateStatusCompleted
+	SystemUpdateStatusFailed    = updatewire.SystemUpdateStatusFailed
+	SystemUpdateStatusCancelled = updatewire.SystemUpdateStatusCancelled
+	SystemUpdateStatusExpired   = updatewire.SystemUpdateStatusExpired
 )
 
 // SystemUpdateRequest is the persisted queue entry stored in Secret/setup-wizard-state.
-type SystemUpdateRequest struct {
-	ID                 string               `json:"id"`
-	Action             SystemUpdateAction   `json:"action"`
-	Status             SystemUpdateStatus   `json:"status"`
-	RequestedBy        string               `json:"requested_by"`
-	CreatedAt          time.Time            `json:"created_at"`
-	UpdatedAt          time.Time            `json:"updated_at"`
-	ExpiresAt          time.Time            `json:"expires_at"`
-	LeaseExpiresAt     *time.Time           `json:"lease_expires_at,omitempty"`
-	StartedAt          *time.Time           `json:"started_at,omitempty"`
-	FinishedAt         *time.Time           `json:"finished_at,omitempty"`
-	Summary            string               `json:"summary,omitempty"`
-	Error              string               `json:"error,omitempty"`
-	CorePinResult      *CorePinUpdateResult `json:"core_pin_result,omitempty"`
-	PendingCheckpoints int                  `json:"pending_checkpoints,omitempty"`
-}
+type SystemUpdateRequest = updatewire.SystemUpdateRequest
 
 // SystemUpdateStatusResponse aggregates host heartbeat, Core pin state, and update queue state.
 type SystemUpdateStatusResponse struct {
@@ -77,22 +63,10 @@ type SystemUpdateStatusResponse struct {
 }
 
 // SystemUpdateReportRequest reports progress or terminal outcome for a claimed update request.
-type SystemUpdateReportRequest struct {
-	ID                 string               `json:"id"`
-	Status             SystemUpdateStatus   `json:"status"`
-	Summary            string               `json:"summary,omitempty"`
-	Error              string               `json:"error,omitempty"`
-	CorePinResult      *CorePinUpdateResult `json:"core_pin_result,omitempty"`
-	PendingCheckpoints int                  `json:"pending_checkpoints,omitempty"`
-}
+type SystemUpdateReportRequest = updatewire.SystemUpdateReportRequest
 
 func isValidSystemUpdateAction(action SystemUpdateAction) bool {
-	switch action {
-	case SystemUpdateActionCore, SystemUpdateActionVM, SystemUpdateActionDesktop, SystemUpdateActionAll:
-		return true
-	default:
-		return false
-	}
+	return updatewire.IsValidSystemUpdateAction(action)
 }
 
 func isValidReportStatus(status SystemUpdateStatus) bool {

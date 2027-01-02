@@ -46,6 +46,7 @@ func TestCleanRepoNameAndNormalizeDiscordThreadID(t *testing.T) {
 			assert.Equal(t, tc.wantThread, NormalizeDiscordThreadID(tc.thread))
 		})
 	}
+	assert.Equal(t, "aerial", CleanRepoName("azylman/aerial"))
 }
 
 func TestExtractChunkIDFromBranch(t *testing.T) {
