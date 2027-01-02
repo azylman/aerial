@@ -128,6 +128,7 @@ RUN (useradd -m -u 1000 runner 2>/dev/null || true) && \
         "CARGO_HOME=${CARGO_HOME}" \
         "CARGO_TARGET_DIR=${CARGO_TARGET_DIR}" \
         "NPM_CONFIG_CACHE=${NPM_CONFIG_CACHE}" \
+        "BLAZE_SERVER_MODE=daemon" \
         > /actions-runner/.env && \
     chown 1000:1000 /actions-runner/.path /actions-runner/.env && \
     chmod 0600 /actions-runner/.path /actions-runner/.env
