@@ -243,16 +243,3 @@ export function HighlightedTokens({ code, language }: HighlightedCodeProps) {
     </>
   );
 }
-
-export function HighlightedCode({ code, language }: HighlightedCodeProps) {
-  const rule = selectRule(language);
-  if (!rule) {
-    return <InlineCode>{code}</InlineCode>;
-  }
-
-  return (
-    <InlineCode data-language={(language ?? '').trim().toLowerCase()}>
-      <HighlightedTokens code={code} language={language} />
-    </InlineCode>
-  );
-}
