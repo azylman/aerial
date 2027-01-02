@@ -25,6 +25,7 @@ const (
 	defaultUbuntuHome   = "/home/ubuntu"
 	defaultRunnerCmd    = "./run.sh"
 	defaultWorkDir      = "/actions-runner"
+	defaultBlazeBin     = "/usr/local/bin/blaze"
 	defaultBazelBin     = "/usr/local/bin/bazel-real"
 	defaultRoborevBin   = "/usr/local/bin/roborev.real"
 	defaultAgyAuthSrc   = "/local/auth/antigravity-oauth-token"
@@ -73,7 +74,7 @@ func loadConfig() config {
 		ubuntuHome:   defaultUbuntuHome,
 		runnerCmd:    defaultRunnerCmd,
 		workDir:      defaultWorkDir,
-		bazelBin:     defaultBazelBin,
+		bazelBin:     resolveBazelBin(defaultBlazeBin, defaultBazelBin),
 		roborevBin:   defaultRoborevBin,
 		agyAuthSrc:   defaultAgyAuthSrc,
 		baseEnv:      os.Environ(),
@@ -218,6 +219,13 @@ func acquireBazelSlot(cfg config) *bazelSlot {
 	return nil
 }
 
+func resolveBazelBin(blazeBin, fallbackBin string) string {
+	if isExecutable(blazeBin) {
+		return blazeBin
+	}
+	return fallbackBin
+}
+
 func isExecutable(path string) bool {
 	fi, err := os.Stat(path)
 	if err != nil || fi.IsDir() {
@@ -226,17 +234,30 @@ func isExecutable(path string) bool {
 	return fi.Mode()&0o111 != 0
 }
 
+func hasEnvKey(env []string, key string) bool {
+	prefix := key + "="
+	for _, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func releaseBazelSlot(cfg config, slot *bazelSlot) {
 	if slot == nil {
 		return
 	}
-	// Blaze (amd64) runs in-process without a daemon/server.pid.txt and cannot shut down a Java
-	// Bazel server ("Blaze has no server protocol"); keep bazel-real so legacy Java Bazel servers
-	// (e.g. arm64) are stopped before flock release, while amd64 skips cleanly when absent.
+	// Blaze (amd64) runs in daemon mode with server.pid.txt (matching legacy Java Bazel on
+	// arm64); default BLAZE_SERVER_MODE=daemon when unset so shutdown targets the persistent
+	// server and flushes caches before releasing the slot flock.
 	pidFile := filepath.Join(slot.dir, "server", "server.pid.txt")
 	if _, err := os.Stat(pidFile); err == nil && isExecutable(cfg.bazelBin) {
 		ctx, cancel := context.WithTimeout(context.Background(), bazelShutdownTTL)
 		env := buildRunnerEnv(cfg.baseEnv, cfg.runnerLabels)
+		if !hasEnvKey(env, "BLAZE_SERVER_MODE") {
+			env = append(env, "BLAZE_SERVER_MODE=daemon")
+		}
 		cmd := buildCommand(ctx, env, cfg.bazelBin, "--output_base="+slot.dir, "shutdown")
 		ignoreErr(cmd.Run())
 		cancel()
