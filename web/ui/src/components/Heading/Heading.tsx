@@ -85,7 +85,7 @@ export function Heading({
         BASE_CLASSES,
         TONE_CLASSES[tone],
         align !== undefined && ALIGN_CLASSES[align],
-        truncate && 'truncate',
+        truncate ? 'min-w-0 truncate' : 'text-balance',
         mono && 'font-mono',
         className,
       )}

@@ -109,4 +109,22 @@ describe('RadioGroup', () => {
     expect(list.getAttribute('aria-checked')).toBe('true');
     expect(grid.getAttribute('aria-checked')).toBe('false');
   });
+
+  it('supports touchTarget propagation, coarse-pointer hit area, and reduced-motion guards', () => {
+    render(
+      <RadioGroup aria-label="Touch rollout" defaultValue="a" touchTarget>
+        <Radio.Root value="a" aria-label="Option A">
+          <Radio.Indicator />
+        </Radio.Root>
+      </RadioGroup>,
+    );
+
+    const group = screen.getByRole('radiogroup', { name: 'Touch rollout' });
+    const radio = screen.getByRole('radio', { name: 'Option A' });
+    expect(group.getAttribute('data-touch-target')).toBe('true');
+    expect(radio.getAttribute('data-touch-target')).toBe('true');
+    expect(radio.className).toContain('after:min-h-12');
+    expect(radio.className).toContain('[[data-motion=reduced]_&]:transition-none');
+    expect(radio.className).not.toContain('duration-150');
+  });
 });

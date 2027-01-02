@@ -88,7 +88,7 @@ export function Text<T extends TextAs = 'p'>({
       align !== undefined && ALIGN_CLASSES[align],
       mono && 'font-mono',
       tabular && 'tabular-nums',
-      truncate && 'truncate',
+      truncate && 'min-w-0 truncate',
       uppercase && 'uppercase tracking-wider',
       className,
     ),

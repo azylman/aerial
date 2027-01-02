@@ -104,4 +104,28 @@ describe('Toolbar', () => {
     expect(toolbar.className).toContain('ae-glass-specular');
     expect(toolbar.className).toContain('--ae-glass-toolbar-bg');
   });
+
+  it('supports touchTarget propagation, coarse-pointer hit areas, and reduced-motion guards', () => {
+    render(
+      <Toolbar.Root touchTarget aria-label="Touch actions">
+        <Toolbar.Button>Save</Toolbar.Button>
+        <Toolbar.Link href="#help">Help</Toolbar.Link>
+        <Toolbar.Input aria-label="Filter" />
+      </Toolbar.Root>,
+    );
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Touch actions' });
+    expect(toolbar.getAttribute('data-touch-target')).toBe('true');
+
+    const btn = screen.getByRole('button', { name: 'Save' });
+    const link = screen.getByRole('link', { name: 'Help' });
+    const input = screen.getByRole('textbox', { name: 'Filter' });
+    for (const el of [btn, link, input]) {
+      expect(el.getAttribute('data-touch-target')).toBe('true');
+      expect(el.className).toContain('min-h-12');
+      expect(el.className).toContain('[[data-motion=reduced]_&]:transition-none');
+      expect(el.className).not.toContain('duration-150');
+    }
+    expect(input.className).toContain('pointer-coarse:text-base');
+  });
 });

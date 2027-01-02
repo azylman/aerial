@@ -2,6 +2,9 @@ import { createContext, useContext } from 'react';
 import { PasswordFieldPreview as BasePasswordField } from '@base-ui/react/password-field';
 import { cn, mergeClassName } from '../../lib/cn';
 import {
+  CONTROL_TOUCH_MANIPULATION_CLASSES,
+} from '../../lib/styles/buttonStyles';
+import {
   INPUT_DISABLED_CLASSES,
   INPUT_FOCUS_WITHIN_CLASSES,
   INPUT_GROUP_INVALID_CLASSES,
@@ -15,19 +18,31 @@ import { Icon } from '../Icon/Icon';
 
 export type PasswordFieldSize = 'sm' | 'md';
 
-const PasswordFieldSizeContext = createContext<PasswordFieldSize>('md');
+interface PasswordFieldContextValue {
+  size: PasswordFieldSize;
+  touchTarget: boolean;
+}
+
+const PasswordFieldContext = createContext<PasswordFieldContextValue>({
+  size: 'md',
+  touchTarget: false,
+});
 
 export interface PasswordFieldRootProps extends BasePasswordField.Root.Props {
   size?: PasswordFieldSize;
+  touchTarget?: boolean;
 }
 export interface PasswordFieldGroupProps extends BasePasswordField.Group.Props {
   size?: PasswordFieldSize;
+  touchTarget?: boolean;
 }
 export interface PasswordFieldInputProps extends Omit<BasePasswordField.Input.Props, 'size'> {
   size?: PasswordFieldSize;
+  touchTarget?: boolean;
 }
 export interface PasswordFieldToggleProps extends BasePasswordField.Toggle.Props {
   size?: PasswordFieldSize;
+  touchTarget?: boolean;
 }
 export type PasswordFieldToggleIndicatorProps = BasePasswordField.ToggleIndicator.Props;
 
@@ -37,10 +52,10 @@ const GROUP_BASE_CLASSES = cn(
   INPUT_FOCUS_WITHIN_CLASSES,
   INPUT_GROUP_INVALID_CLASSES,
   INPUT_DISABLED_CLASSES,
-  'flex w-full items-center rounded-md',
+  'flex w-full items-center rounded-md pointer-coarse:min-h-11 [[data-motion=reduced]_&]:transition-none',
 );
 
-const INPUT_BASE_CLASSES = cn(INPUT_INNER_CLASSES, 'w-full flex-1');
+const INPUT_BASE_CLASSES = cn(INPUT_INNER_CLASSES, 'w-full flex-1 pointer-coarse:text-base');
 
 const INPUT_SIZE_CLASSES: Record<PasswordFieldSize, string> = {
   sm: 'px-2.5 text-xs',
@@ -49,7 +64,7 @@ const INPUT_SIZE_CLASSES: Record<PasswordFieldSize, string> = {
 
 const TOGGLE_BASE_CLASSES = cn(
   INPUT_ICON_BUTTON_CLASSES,
-  'rounded-r-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring focus-visible:ring-inset',
+  'rounded-r-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring focus-visible:ring-inset pointer-coarse:min-w-11 [[data-motion=reduced]_&]:transition-none',
 );
 
 const TOGGLE_SIZE_CLASSES: Record<PasswordFieldSize, string> = {
@@ -59,34 +74,47 @@ const TOGGLE_SIZE_CLASSES: Record<PasswordFieldSize, string> = {
 
 const TOGGLE_INDICATOR_CLASSES = 'inline-flex shrink-0 items-center justify-center';
 
-function PasswordFieldRoot({ size = 'md', ...props }: PasswordFieldRootProps) {
+function PasswordFieldRoot({ size = 'md', touchTarget = false, ...props }: PasswordFieldRootProps) {
   return (
-    <PasswordFieldSizeContext.Provider value={size}>
+    <PasswordFieldContext.Provider value={{ size, touchTarget }}>
       <BasePasswordField.Root {...props} />
-    </PasswordFieldSizeContext.Provider>
+    </PasswordFieldContext.Provider>
   );
 }
 
-function PasswordFieldGroup({ size, className, ...props }: PasswordFieldGroupProps) {
-  const inheritedSize = useContext(PasswordFieldSizeContext);
-  const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(GROUP_BASE_CLASSES, INPUT_HEIGHT_SIZE_CLASSES[resolvedSize]);
+function PasswordFieldGroup({ size, touchTarget, className, ...props }: PasswordFieldGroupProps) {
+  const ctx = useContext(PasswordFieldContext);
+  const resolvedSize = size ?? ctx.size;
+  const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
+  const baseClasses = cn(
+    GROUP_BASE_CLASSES,
+    resolvedTouchTarget
+      ? cn('min-h-12', CONTROL_TOUCH_MANIPULATION_CLASSES)
+      : INPUT_HEIGHT_SIZE_CLASSES[resolvedSize],
+  );
   return (
     <BasePasswordField.Group
       data-size={resolvedSize}
+      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
   );
 }
 
-function PasswordFieldInput({ size, className, ...props }: PasswordFieldInputProps) {
-  const inheritedSize = useContext(PasswordFieldSizeContext);
-  const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(INPUT_BASE_CLASSES, INPUT_SIZE_CLASSES[resolvedSize]);
+function PasswordFieldInput({ size, touchTarget, className, ...props }: PasswordFieldInputProps) {
+  const ctx = useContext(PasswordFieldContext);
+  const resolvedSize = size ?? ctx.size;
+  const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
+  const baseClasses = cn(
+    INPUT_BASE_CLASSES,
+    INPUT_SIZE_CLASSES[resolvedSize],
+    resolvedTouchTarget && cn('px-4 text-base', CONTROL_TOUCH_MANIPULATION_CLASSES),
+  );
   return (
     <BasePasswordField.Input
       data-size={resolvedSize}
+      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
@@ -95,19 +123,30 @@ function PasswordFieldInput({ size, className, ...props }: PasswordFieldInputPro
 
 function PasswordFieldToggle({
   size,
+  touchTarget,
   className,
   children,
   render,
   'aria-label': ariaLabel,
   ...props
 }: PasswordFieldToggleProps) {
-  const inheritedSize = useContext(PasswordFieldSizeContext);
-  const resolvedSize = size ?? inheritedSize;
+  const ctx = useContext(PasswordFieldContext);
+  const resolvedSize = size ?? ctx.size;
+  const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
   const isDefaultIcon = children === undefined && render === undefined;
-  const baseClasses = render !== undefined ? '' : cn(TOGGLE_BASE_CLASSES, TOGGLE_SIZE_CLASSES[resolvedSize]);
+  const baseClasses =
+    render !== undefined
+      ? ''
+      : cn(
+          TOGGLE_BASE_CLASSES,
+          resolvedTouchTarget
+            ? cn('h-full min-w-12', CONTROL_TOUCH_MANIPULATION_CLASSES)
+            : TOGGLE_SIZE_CLASSES[resolvedSize],
+        );
   return (
     <BasePasswordField.Toggle
       data-size={resolvedSize}
+      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
       render={render}
       aria-label={ariaLabel ?? (isDefaultIcon ? 'Show password' : undefined)}
       className={mergeClassName(baseClasses, className)}

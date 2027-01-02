@@ -54,6 +54,10 @@ describe('Toast', () => {
 
     const vp = screen.getByTestId('toast-viewport');
     expect(vp.className).toContain('z-[var(--ae-z-toast)]');
+    expect(vp.className).toContain('focus-visible:ring-2');
+    expect(vp.className).toContain('focus-visible:ring-accent');
+    expect(vp.className).toContain('safe-right-4');
+    expect(vp.className).not.toMatch(/(?<![:-])outline-none/);
     expect(vp.className).toContain('custom-vp');
     expect(host.contains(vp)).toBe(true);
 
@@ -78,6 +82,10 @@ describe('Toast', () => {
     expect(okToast?.className).toContain('rounded-lg');
     expect(okToast?.className).toContain('data-[limited]:hidden');
     expect(okToast?.className).toContain('border-ok-border');
+    expect(okToast?.className).toContain('focus-visible:ring-2');
+    expect(okToast?.className).toContain('[[data-motion=reduced]_&]:transition-none');
+    expect(okToast?.className).not.toContain('duration-');
+    expect(okToast?.className).not.toMatch(/(?<![:-])outline-none/);
     expect(neutralToast?.className).toContain('border-border');
     expect(document.querySelector('.custom-content')).not.toBeNull();
 
@@ -164,5 +172,46 @@ describe('Toast', () => {
     });
 
     expect(host.querySelectorAll('[data-limited]').length).toBe(0);
+  });
+
+  it('supports touchTarget on Toast.Action and Toast.Close', () => {
+    const manager = createToastManager();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    function TouchList() {
+      const { toasts } = useToastManager();
+      return toasts.map((toast) => (
+        <Toast.Root key={toast.id} toast={toast}>
+          <Toast.Title>{toast.title}</Toast.Title>
+          <Toast.Action touchTarget>Undo</Toast.Action>
+          <Toast.Close touchTarget />
+        </Toast.Root>
+      ));
+    }
+
+    render(
+      <Toast.Provider toastManager={manager}>
+        <Toast.Portal container={host}>
+          <Toast.Viewport>
+            <TouchList />
+          </Toast.Viewport>
+        </Toast.Portal>
+      </Toast.Provider>,
+    );
+
+    act(() => {
+      manager.add({ title: 'Updated', type: 'ok' });
+    });
+
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    expect(undo.getAttribute('data-touch-target')).toBe('true');
+    expect(undo.className).toContain('min-h-12');
+    expect(undo.className).toContain('pointer-coarse:min-h-11');
+    const closeBtn = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.getAttribute('aria-label') === 'Close notification',
+    );
+    expect(closeBtn?.getAttribute('data-touch-target')).toBe('true');
+    expect(closeBtn?.className).toContain('after:min-h-12');
   });
 });

@@ -152,5 +152,35 @@ describe('Menu', () => {
     );
     expect(explicitHost.textContent).toContain('Explicit');
     expect(screen.getByTestId('menu-explicit').className).toContain('transition-[opacity,scale]');
+    expect(screen.getByTestId('menu-explicit').className).toContain('min-w-40');
+    expect(screen.getByTestId('menu-explicit').className).not.toContain('min-w-[10rem]');
+  });
+
+  it('supports touchTarget propagation across menu items', () => {
+    render(
+      <Menu.Root touchTarget open>
+        <Menu.Portal>
+          <Menu.Positioner>
+            <Menu.Popup>
+              <Menu.Item>Open</Menu.Item>
+              <Menu.RadioGroup defaultValue="a">
+                <Menu.RadioItem value="a">Radio A</Menu.RadioItem>
+              </Menu.RadioGroup>
+              <Menu.CheckboxItem>Check A</Menu.CheckboxItem>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>,
+    );
+
+    const item = screen.getByRole('menuitem', { name: 'Open' });
+    const radio = screen.getByRole('menuitemradio', { name: 'Radio A' });
+    const check = screen.getByRole('menuitemcheckbox', { name: 'Check A' });
+    for (const el of [item, radio, check]) {
+      expect(el.getAttribute('data-touch-target')).toBe('true');
+      expect(el.className).toContain('min-h-12');
+      expect(el.className).toContain('[[data-motion=reduced]_&]:transition-none');
+      expect(el.className).not.toContain('duration-150');
+    }
   });
 });

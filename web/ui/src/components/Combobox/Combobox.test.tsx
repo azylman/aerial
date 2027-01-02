@@ -224,6 +224,45 @@ describe('Combobox', () => {
     expect(defaultPopup.className).toContain('ease-out');
     expect(defaultPopup.className).toContain('data-[starting-style]:');
     expect(defaultPopup.className).toContain('data-[ending-style]:');
+    expect(defaultPopup.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(defaultPopup.classList.contains('transition-none')).toBe(false);
+  });
+
+  it('supports touchTarget propagation and coarse-pointer hit areas', () => {
+    render(
+      <Combobox.Root items={SIMPLE_ITEMS} defaultValue="Alpha" touchTarget>
+        <Combobox.Input aria-label="Touch combo" />
+        <Combobox.Trigger />
+        <Combobox.Clear />
+        <Combobox.Portal>
+          <Combobox.Positioner disableAnchorTracking>
+            <Combobox.Popup>
+              <Combobox.List>
+                {(item: string) => (
+                  <Combobox.Item key={item} value={item}>
+                    {item}
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>,
+    );
+
+    const input = screen.getByRole('combobox', { name: 'Touch combo' });
+    expect(input.getAttribute('data-touch-target')).toBe('true');
+    expect(input.className).toContain('h-12');
+    const trigger = screen.getByRole('button', { name: 'Toggle options' });
+    expect(trigger.getAttribute('data-touch-target')).toBe('true');
+    expect(trigger.className).toContain('after:min-h-12');
+    const clear = screen.getByRole('button', { name: 'Clear selection' });
+    expect(clear.getAttribute('data-touch-target')).toBe('true');
+    expect(clear.className).toContain('after:min-h-12');
+
+    fireEvent.click(trigger);
+    const option = screen.getByRole('option', { name: 'Alpha' });
+    expect(option.getAttribute('data-touch-target')).toBe('true');
+    expect(option.className).toContain('min-h-12');
   });
 });

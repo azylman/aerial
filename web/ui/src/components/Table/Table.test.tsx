@@ -44,6 +44,8 @@ describe('Table', () => {
 
     const container = table.parentElement;
     expect(container?.getAttribute('data-slot')).toBe('table-container');
+    expect(container?.getAttribute('tabindex')).toBe('0');
+    expect(container?.className).toContain('focus-visible:ring-2');
     expect(container?.className).toContain('custom-container');
 
     const header = table.querySelector('thead');
@@ -65,6 +67,8 @@ describe('Table', () => {
     const firstRow = header?.querySelector('tr');
     expect(firstRow?.getAttribute('data-slot')).toBe('table-row');
     expect(firstRow?.className).toContain('custom-row');
+    expect(firstRow?.className).toContain('[[data-motion=reduced]_&]:transition-none');
+    expect(firstRow?.className).not.toContain('duration-150');
 
     const cell = screen.getByRole('cell', { name: 'eri' });
     expect(cellRef.current).toBe(cell);
