@@ -82,12 +82,24 @@ describe('LandingView Component', () => {
     expect(within(screen.getByTestId('section-tech-stack')).getByTestId('tech-stack-section')).toBeTruthy();
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
     expect(within(screen.getByTestId('section-faq')).getByTestId('faq-section')).toBeTruthy();
-    expect(screen.getByTestId('section-comparison').getAttribute('aria-labelledby')).toBe('heading-comparison');
-    expect(screen.getByTestId('section-use-cases').getAttribute('aria-labelledby')).toBe('heading-use-cases');
-    expect(screen.getByTestId('section-factory').getAttribute('aria-labelledby')).toBe('heading-software-factory');
-    expect(screen.getByTestId('section-skill-refinement').getAttribute('aria-labelledby')).toBe('heading-skill-refinement');
-    expect(screen.getByTestId('section-quickstart').getAttribute('aria-labelledby')).toBe('heading-quickstart');
-    expect(screen.getByTestId('section-faq').getAttribute('aria-labelledby')).toBe('heading-faq');
+    expect(screen.getByRole('region', { name: 'Other tools stop halfway. Aerial closes the loop.' })).toBe(
+      screen.getByTestId('section-comparison'),
+    );
+    expect(screen.getByRole('region', { name: 'What Aerial Does in Practice' })).toBe(
+      screen.getByTestId('section-use-cases'),
+    );
+    expect(screen.getByRole('region', { name: 'Autonomous Software Factory' })).toBe(
+      screen.getByTestId('section-factory'),
+    );
+    expect(screen.getByRole('region', { name: 'Engineering Skills, Refined via RRSI' })).toBe(
+      screen.getByTestId('section-skill-refinement'),
+    );
+    expect(screen.getByRole('region', { name: 'Setup Guide' })).toBe(
+      screen.getByTestId('section-quickstart'),
+    );
+    expect(screen.getByRole('region', { name: 'Frequently Asked Questions' })).toBe(
+      screen.getByTestId('section-faq'),
+    );
     const sectionOrder = Array.from(
       document.querySelectorAll('[data-testid="landing-view"] > section'),
     ).map((el) => el.id);

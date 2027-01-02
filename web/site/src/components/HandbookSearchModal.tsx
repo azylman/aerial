@@ -44,9 +44,7 @@ export function HandbookSearchModal({
     if (!isOpen && returnFocusRef.current) {
       const prev = returnFocusRef.current;
       returnFocusRef.current = null;
-      if (prev.isConnected) {
-        prev.focus();
-      }
+      prev.focus();
     }
   }, [isOpen]);
 

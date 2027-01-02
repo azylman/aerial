@@ -392,7 +392,7 @@ export function App() {
             </Link>
 
             <nav
-              className="flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              className="-m-1 flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               aria-label="Main Navigation"
             >
               <Link

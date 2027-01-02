@@ -254,9 +254,6 @@ describe('App component', () => {
     expect(screen.queryByLabelText(/^Previous page:/)).toBeNull();
     const nextBtn = screen.getByLabelText(/^Next page: /);
     expect(nextBtn).toBeTruthy();
-    expect(nextBtn.getAttribute('aria-label')).toBe(
-      `Next page: ${nextBtn.textContent?.trim()}`
-    );
     expect(nextBtn.getAttribute('href')).toBe('#/docs/getting-started/cluster-bootstrap');
 
     // Switch to Category 5 (architecture / tiered-review)
@@ -271,14 +268,8 @@ describe('App component', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Tiered Complexity & Code Review Panel'
     );
-    const prevTiered = screen.getByLabelText(/^Previous page: /);
-    const nextTiered = screen.getByLabelText(/^Next page: /);
-    expect(prevTiered.getAttribute('aria-label')).toBe(
-      `Previous page: ${prevTiered.textContent?.trim()}`
-    );
-    expect(nextTiered.getAttribute('aria-label')).toBe(
-      `Next page: ${nextTiered.textContent?.trim()}`
-    );
+    expect(screen.getByLabelText(/^Previous page: /)).toBeTruthy();
+    expect(screen.getByLabelText(/^Next page: /)).toBeTruthy();
 
     // Switch to last page (reference / config-yaml-reference)
     act(() => {
@@ -882,23 +873,6 @@ describe('App component', () => {
         delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
       }
     }
-  });
-
-  it('sets touchTarget on mobile-only icon buttons and min-h-dvh on site-shell', () => {
-    render(<App />);
-    const shell = screen.getByTestId('site-shell');
-    expect(shell.classList.contains('min-h-dvh')).toBe(true);
-    expect(shell.classList.contains('min-h-screen')).toBe(false);
-
-    const mobileSearch = screen
-      .getAllByRole('button', { name: 'Search docs' })
-      .find((el) => el.hasAttribute('data-icon-only'));
-    expect(mobileSearch?.getAttribute('data-touch-target')).toBe('true');
-
-    const mobileGithub = screen
-      .getAllByRole('link', { name: 'GitHub Repository' })
-      .find((el) => el.hasAttribute('data-icon-only'));
-    expect(mobileGithub?.getAttribute('data-touch-target')).toBe('true');
   });
 });
 

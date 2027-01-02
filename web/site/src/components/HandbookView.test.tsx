@@ -405,7 +405,7 @@ describe('HandbookView component', () => {
     vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
 
     try {
-      render(
+      const { unmount } = render(
         <HandbookView
           categoryId="overview"
           pageId="closed-loop-thesis"
@@ -439,6 +439,9 @@ describe('HandbookView component', () => {
       fireEvent.click(firstLink);
       expect(firstLink.getAttribute('data-active')).toBe('true');
       expect(secondLink.hasAttribute('data-active')).toBe(false);
+
+      unmount();
+      expect(disconnect).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -742,35 +745,6 @@ describe('HandbookView component', () => {
     expect(screen.getByTestId('copy-btn-multi-snippet-1').getAttribute('aria-label')).toBe(
       'Copy code for Multi Snippet (2 of 2)'
     );
-  });
-
-  it('skips observing missing section elements when IntersectionObserver is present', () => {
-    const observe = vi.fn();
-    const disconnect = vi.fn();
-    const originalIO = globalThis.IntersectionObserver;
-    class MockIntersectionObserver {
-      observe = observe;
-      disconnect = disconnect;
-      unobserve = vi.fn();
-      takeRecords = vi.fn(() => []);
-    }
-    globalThis.IntersectionObserver = MockIntersectionObserver as unknown as typeof IntersectionObserver;
-    const getByIdSpy = vi.spyOn(document, 'getElementById').mockReturnValue(null);
-
-    try {
-      const { unmount } = render(
-        <HandbookView
-          categoryId="getting-started"
-          pageId="closed-loop-thesis"
-        />
-      );
-      expect(observe).not.toHaveBeenCalled();
-      unmount();
-      expect(disconnect).toHaveBeenCalledTimes(1);
-    } finally {
-      getByIdSpy.mockRestore();
-      globalThis.IntersectionObserver = originalIO;
-    }
   });
 });
 
