@@ -58,16 +58,40 @@ describe('Tabs', () => {
     const tablist = screen.getByRole('tablist', { name: 'Small views' });
     expect(tablist.parentElement?.getAttribute('data-size')).toBe('sm');
     expect(tablist.className).toContain('rounded-full');
+    expect(tablist.className).toContain('max-w-full');
+    expect(tablist.className).toContain('overflow-x-auto');
 
     const first = screen.getByRole('tab', { name: 'First' });
     expect(first.getAttribute('data-size')).toBe('sm');
     expect(first.className).toContain('h-8');
     expect(first.className).toContain('px-2.5');
     expect(first.className).toContain('text-xs');
+    expect(first.className).toContain('pointer-coarse:min-h-11');
+    expect(first.className).toContain('[[data-motion=reduced]_&]:transition-none');
 
     const second = screen.getByRole('tab', { name: 'Second' });
     expect(second.getAttribute('data-size')).toBe('md');
     expect(second.className).toContain('h-9');
-    expect(document.querySelector('.pill-indicator')?.className).toContain('rounded-full');
+    const indicator = document.querySelector('.pill-indicator');
+    expect(indicator?.className).toContain('rounded-full');
+    expect(indicator?.className).toContain('[[data-motion=reduced]_&]:transition-none');
+  });
+
+  it('supports touchTarget propagation on Tabs.Root and Tabs.Tab', () => {
+    render(
+      <Tabs.Root defaultValue="one" touchTarget>
+        <Tabs.List aria-label="Touch tabs">
+          <Tabs.Tab value="one">One</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="one">One panel</Tabs.Panel>
+      </Tabs.Root>,
+    );
+
+    const tab = screen.getByRole('tab', { name: 'One' });
+    expect(tab.getAttribute('data-touch-target')).toBe('true');
+    expect(tab.className).toContain('min-h-12');
+    expect(tab.className).not.toContain('pointer-coarse:min-h-11');
+    expect(screen.getByRole('tabpanel').className).toContain('focus-visible:outline-none');
+    expect(screen.getByRole('tabpanel').className).not.toMatch(/(?<![:-])outline-none/);
   });
 });

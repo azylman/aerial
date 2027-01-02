@@ -9,7 +9,8 @@ export interface SkeletonProps extends ComponentPropsWithRef<'div'> {
   label?: string;
 }
 
-const PLACEHOLDER_CLASSES = 'animate-pulse bg-border motion-reduce:animate-none';
+const PLACEHOLDER_CLASSES =
+  'animate-pulse bg-border motion-reduce:animate-none [[data-motion=reduced]_&]:animate-none';
 
 const VARIANT_CLASSES: Record<SkeletonVariant, string> = {
   line: 'h-3.5 w-full rounded-md',
@@ -26,18 +27,26 @@ export function Skeleton({
   count = 1,
   label,
   role,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
+  'aria-hidden': ariaHidden,
   className,
   ...props
 }: SkeletonProps) {
   const safeCount = Math.max(1, Math.floor(count));
-  const computedRole = role ?? (label !== undefined ? 'status' : undefined);
+  const hasLabel = Boolean(label?.trim());
+  const hasAriaName = Boolean(ariaLabel?.trim() || ariaLabelledBy?.trim());
+  const computedRole = role ?? (hasLabel || hasAriaName ? 'status' : undefined);
   const isLive = computedRole !== undefined;
+  const resolvedAriaHidden = ariaHidden ?? (isLive || hasAriaName ? undefined : true);
 
-  if (safeCount === 1 && label === undefined) {
+  if (safeCount === 1 && !hasLabel) {
     return (
       <div
         role={computedRole}
-        aria-hidden={isLive ? undefined : true}
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabelledBy}
+        aria-hidden={resolvedAriaHidden}
         aria-busy={isLive ? true : undefined}
         data-variant={variant}
         className={cn(PLACEHOLDER_CLASSES, VARIANT_CLASSES[variant], className)}
@@ -51,14 +60,16 @@ export function Skeleton({
   return (
     <div
       role={computedRole}
-      aria-hidden={isLive ? undefined : true}
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledBy}
+      aria-hidden={resolvedAriaHidden}
       aria-busy={isLive ? true : undefined}
       data-variant={variant}
       data-count={singleLabeled ? undefined : safeCount}
       className={cn(WRAPPER_CLASSES[variant], singleLabeled ? undefined : className)}
       {...props}
     >
-      {label !== undefined ? <span className="sr-only">{label}</span> : null}
+      {hasLabel ? <span className="sr-only">{label}</span> : null}
       {Array.from({ length: safeCount }, (_, index) => (
         <span
           key={index}

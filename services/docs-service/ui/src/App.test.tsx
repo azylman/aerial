@@ -106,7 +106,7 @@ describe('App', () => {
       expect(screen.getByRole('dialog', { name: 'Search documentation' })).toBeTruthy();
     });
     // Pressing '/' inside search input should not prevent default.
-    const searchInput = screen.getByRole('searchbox', { name: 'Search docs' });
+    const searchInput = screen.getByRole('combobox', { name: 'Search docs' });
     expect(fireEvent.keyDown(searchInput, { key: '/' })).toBe(true);
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => {

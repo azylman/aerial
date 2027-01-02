@@ -69,7 +69,11 @@ describe('Header', () => {
     expect(telemetry.getAttribute('aria-selected')).toBe('true');
     const rail = document.getElementById('command-rail');
     expect(rail?.getAttribute('data-collapsed')).toBe('false');
+    expect(rail?.querySelectorAll('[role="separator"]')).toHaveLength(2);
     expect(document.querySelectorAll('#permet-score-val')).toHaveLength(1);
+    const gauge = document.getElementById('permet-score-val')?.closest('[role="status"]');
+    expect(gauge?.getAttribute('aria-live')).toBe('polite');
+    expect(document.getElementById('command-rail-toggle')?.getAttribute('data-touch-target')).toBe('true');
   });
 
   it('toggles the command rail and persists state to localStorage', () => {
@@ -140,6 +144,9 @@ describe('Header', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aerial Console');
     expect(screen.getByText('Ready')).toBeTruthy();
     expect(document.querySelectorAll('#permet-score-val')).toHaveLength(1);
+    expect(document.getElementById('permet-score-val')?.closest('[role="status"]')?.getAttribute('aria-live')).toBe('polite');
+    expect(screen.getByRole('button', { name: 'All' }).getAttribute('data-touch-target')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Aerial' }).getAttribute('data-touch-target')).toBe('true');
 
     act(() => screen.getByRole('button', { name: 'Count: 0' }).click());
     expect(screen.getByRole('button', { name: 'Count: 1' })).toBeTruthy();

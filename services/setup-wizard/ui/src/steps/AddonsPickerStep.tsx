@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Heading, Icon, IconBadge, Text } from '@aerial/ui';
+import { Badge, Button, Card, Heading, Icon, IconBadge, Spinner, Text } from '@aerial/ui';
 import { useEffect, useState } from 'react';
 import { isRecord, type AddonCatalogEntry, type StatusResponse } from '../api/schemas';
 import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
@@ -163,11 +163,14 @@ export default function AddonsPickerStep() {
 
         {loadView.kind === 'loading' ? (
           <div
-            className="flex items-center justify-center px-4 py-12"
+            className="flex items-center justify-center gap-2.5 px-4 py-12"
             role="status"
+            aria-live="polite"
+            aria-busy="true"
           >
+            <Spinner size="sm" />
             <Text size="base" tone="muted">
-              Loading available integrations...
+              Loading available integrations…
             </Text>
           </div>
         ) : null}
@@ -178,7 +181,7 @@ export default function AddonsPickerStep() {
 
         {loadView.kind === 'ready' ? (
           <div className="flex flex-col gap-2.5" role="group" aria-label="Available integrations">
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2.5 min-[360px]:grid-cols-2 sm:grid-cols-3">
               {loadView.addons.map((addon) => {
                 const selected = selectedAddons.includes(addon.name);
                 const configured = isAddonConfigured(addon.name, status, savedAddons);
@@ -191,7 +194,7 @@ export default function AddonsPickerStep() {
                     interactive
                     variant="recessed"
                     selected={selected}
-                    className="group items-center gap-1.5 text-center"
+                    className="group touch-manipulation items-center gap-1.5 text-center"
                     render={
                       <button
                         type="button"
@@ -201,7 +204,7 @@ export default function AddonsPickerStep() {
                     }
                   >
                     <span
-                      className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none ${
+                      className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none ${
                         selected ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
                       }`}
                       aria-hidden="true"
@@ -216,10 +219,10 @@ export default function AddonsPickerStep() {
                     >
                       {icon}
                     </span>
-                    <Text as="span" weight="semibold">
+                    <Text as="span" weight="semibold" className="min-w-0 break-words">
                       {addon.display_name}
                     </Text>
-                    <Text as="span" size="xs" tone="muted">{sub}</Text>
+                    <Text as="span" size="xs" tone="muted" className="min-w-0 break-words">{sub}</Text>
                     {configured ? (
                       <Badge tone="ok" dot>
                         Configured
@@ -233,7 +236,7 @@ export default function AddonsPickerStep() {
               interactive
               variant="recessed"
               selected={customSelected}
-              className="group flex-row items-center justify-start gap-3 text-left"
+              className="group touch-manipulation flex-row items-center justify-start gap-3 text-left"
               render={
                 <button
                   type="button"
@@ -243,7 +246,7 @@ export default function AddonsPickerStep() {
               }
             >
               <span
-                className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none ${
+                className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none ${
                   customSelected ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
                 }`}
                 aria-hidden="true"
@@ -259,10 +262,10 @@ export default function AddonsPickerStep() {
                 {ADDON_LOGOS['custom']}
               </span>
               <span className="flex min-w-0 flex-col gap-0.5">
-                <Text as="span" weight="semibold">
+                <Text as="span" weight="semibold" className="break-words">
                   Add your own
                 </Text>
-                <Text as="span" size="xs" tone="muted">
+                <Text as="span" size="xs" tone="muted" className="break-words">
                   Custom app or integration
                 </Text>
               </span>
@@ -273,6 +276,7 @@ export default function AddonsPickerStep() {
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
           <Button
             variant="ghost"
+            touchTarget
             onClick={() => setStep(5)}
           >
             <Icon name="arrow-left" size={14} />
@@ -281,6 +285,7 @@ export default function AddonsPickerStep() {
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant={selectedCount === 0 ? 'secondary' : 'primary'}
+              touchTarget
               onClick={handlePrimaryAction}
             >
               {primaryActionLabel}

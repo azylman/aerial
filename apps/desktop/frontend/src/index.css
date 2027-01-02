@@ -20,7 +20,12 @@
   body {
     background-color: rgb(var(--ae-canvas-rgb) / 0.84);
     color: var(--ae-ink);
+    overscroll-behavior: contain;
     -webkit-font-smoothing: antialiased;
+  }
+
+  [data-glass="off"] body {
+    background-color: var(--ae-canvas);
   }
 }
 

@@ -219,6 +219,8 @@ func TestWriteStart_DefaultsAndSecurityHeaders(t *testing.T) {
 	assert.Contains(t, body, `<script type="module" src="/oauth/assets/oauth.js" defer></script>`)
 	assert.Contains(t, body, `<script nonce="`+nonce+`">`)
 	assert.Contains(t, body, `<title>Connect Google — Aerial</title>`)
+	assert.NotContains(t, lowerBody, `name="theme-color"`)
+	assert.Contains(t, body, `<noscript><p>JavaScript is required to complete authorization.</p></noscript>`)
 
 	state := extractState(t, body)
 	assert.Equal(t, "start", state.Variant)

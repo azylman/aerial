@@ -9,7 +9,8 @@ export interface LinkProps extends ComponentPropsWithRef<'a'> {
   active?: boolean;
 }
 
-const BASE_CLASSES = 'transition-colors duration-150 motion-reduce:transition-none';
+const BASE_CLASSES =
+  'transition-colors motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
 
 const FOCUS_RING_CLASSES =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas';

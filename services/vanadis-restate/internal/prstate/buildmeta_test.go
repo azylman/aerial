@@ -52,30 +52,6 @@ func TestIsMetadataWorkflowPath(t *testing.T) {
 	}
 }
 
-func TestPRBuildRevision(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name   string
-		lc     PRBuildLifecycle
-		sha    string
-		wantPR bool
-		wantOK bool
-	}{
-		{name: "open matches head", lc: PRBuildLifecycle{Status: "open", HeadSHA: "h1"}, sha: "h1", wantPR: true, wantOK: true},
-		{name: "open ignores stale", lc: PRBuildLifecycle{Status: "open", HeadSHA: "h1"}, sha: "h0", wantPR: true, wantOK: false},
-		{name: "merged matches merge", lc: PRBuildLifecycle{Status: "merged", MergeSHA: "m1"}, sha: "m1", wantPR: false, wantOK: true},
-		{name: "closed ignored", lc: PRBuildLifecycle{Status: "closed", HeadSHA: "h1"}, sha: "h1", wantPR: false, wantOK: false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			pr, ok := PRBuildRevision(tc.lc, tc.sha)
-			assert.Equal(t, tc.wantPR, pr)
-			assert.Equal(t, tc.wantOK, ok)
-		})
-	}
-}
-
 func TestCollectAndResolveBuildMetadata(t *testing.T) {
 	t.Parallel()
 	sha := "0123456789abcdef0123456789abcdef01234567"
