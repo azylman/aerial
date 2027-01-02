@@ -48,8 +48,10 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/server"
 
+	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
+	"github.com/azylman/aerial/pkg/strutil"
 )
 
 // errDomain is the oops domain for errors raised by the prstate package.
@@ -467,7 +469,7 @@ func applyEventRow(st *PRState, ev PREvent) {
 		st.SetHead(head)
 	}
 	st.ApplyIdentity(prBranch(ev.Branch), ev.Title)
-	if tid := strings.TrimSpace(ev.TargetID); st.TargetID == "" && IsValidDiscordSnowflake(tid) {
+	if tid := strings.TrimSpace(ev.TargetID); st.TargetID == "" && discordutil.IsSnowflake(tid) {
 		st.TargetID = tid
 	}
 }
@@ -750,7 +752,7 @@ func (s *PRObjectService) HandleMerged(ctx restate.ObjectContext, ev PREvent) er
 		len(merged.KustomizationRequests) == 0 &&
 		!merged.hasExpectedDeployJobs() &&
 		s.kube != nil {
-		s.discoverAndDeferPRToRollout(ctx, merged, merged.Repo, merged.PRNumber, firstNonEmptyString(merged.MergeSHA, ev.MergeSHA))
+		s.discoverAndDeferPRToRollout(ctx, merged, merged.Repo, merged.PRNumber, strutil.FirstNonEmpty(merged.MergeSHA, ev.MergeSHA))
 	}
 	return nil
 }
