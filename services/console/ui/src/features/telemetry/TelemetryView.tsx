@@ -172,7 +172,6 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
   const listError = useConsoleStore((s) => s.builds.list.error);
   const detailData = useConsoleStore((s) => s.builds.detail.data);
   const builds = useMemo(() => filterByAgent(rawBuilds, selectedAgent), [rawBuilds, selectedAgent]);
-  const activeCount = buildsBadgeCount(data, selectedAgent);
   const topBuilds = useMemo(
     () =>
       [...builds]
@@ -224,9 +223,6 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
           <Heading level={2} size="lg" truncate className="min-w-0">Vanadis Build Pipeline</Heading>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
-          <Badge tone="neutral" id="overview-builds-badge">
-            {activeCount} ACTIVE
-          </Badge>
           <Button variant="secondary" size="sm" touchTarget onClick={viewAllBuilds}>
             <span className="inline-flex items-center gap-1">
               Builds <Icon name="arrow-up-right" size={12} />
