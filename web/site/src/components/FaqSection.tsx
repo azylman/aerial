@@ -1,4 +1,4 @@
-import { Accordion, Heading, Text } from '@aerial/ui';
+import { Accordion, Card, Heading, Text } from '@aerial/ui';
 
 export interface FaqItem {
   id: string;
@@ -66,33 +66,34 @@ export function FaqSection() {
         </Text>
       </div>
 
-      <Accordion.Root
-        defaultValue={[FAQ_ITEMS[0]!.id]}
-        aria-label="Frequently Asked Questions"
-        className="gap-4"
-      >
-        {FAQ_ITEMS.map((item) => (
-          <Accordion.Item
-            key={item.id}
-            value={item.id}
-            data-testid={`faq-item-${item.id}`}
-          >
-            <Accordion.Header>
-              <Accordion.Trigger data-testid={`faq-btn-${item.id}`}>
-                {item.question}
-              </Accordion.Trigger>
-            </Accordion.Header>
-            <Accordion.Panel
-              id={`faq-answer-${item.id}`}
-              data-testid={`faq-answer-${item.id}`}
+      <Card padding="none">
+        <Accordion.Root
+          defaultValue={[FAQ_ITEMS[0]!.id]}
+          aria-label="Frequently Asked Questions"
+        >
+          {FAQ_ITEMS.map((item) => (
+            <Accordion.Item
+              key={item.id}
+              value={item.id}
+              data-testid={`faq-item-${item.id}`}
             >
-              <Text size="base" tone="muted">
-                {item.answer}
-              </Text>
-            </Accordion.Panel>
-          </Accordion.Item>
-        ))}
-      </Accordion.Root>
+              <Accordion.Header>
+                <Accordion.Trigger data-testid={`faq-btn-${item.id}`}>
+                  {item.question}
+                </Accordion.Trigger>
+              </Accordion.Header>
+              <Accordion.Panel
+                id={`faq-answer-${item.id}`}
+                data-testid={`faq-answer-${item.id}`}
+              >
+                <Text size="base" tone="muted">
+                  {item.answer}
+                </Text>
+              </Accordion.Panel>
+            </Accordion.Item>
+          ))}
+        </Accordion.Root>
+      </Card>
     </div>
   );
 }
