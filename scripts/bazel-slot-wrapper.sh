@@ -82,7 +82,7 @@ acquire_slot() {
     done
     rc=0; try_all_slots 0 || rc=$?; [ "$rc" -eq 0 ] && return 0; [ "$rc" -eq 2 ] && return 1
     poll="$(parse_pos_int "${BAZEL_SLOT_POLL_SECS:-5}" 5)"
-    hb="$(parse_pos_int "${BAZEL_SLOT_HEARTBEAT_SECS:-30}" 30)"
+    hb="$(parse_pos_int "${BAZEL_SLOT_HEARTBEAT_SECS:-10}" 10)"
     slp="$poll"; [ "$hb" -lt "$slp" ] && slp="$hb"
     t0="$SECONDS"; last_hb="$t0"; sidx=$(($$ % max))
     while true; do
