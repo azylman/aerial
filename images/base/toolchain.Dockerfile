@@ -191,7 +191,7 @@ RUN if [ "${TARGETARCH}" = "amd64" ]; then \
             HOME=/tmp /tmp/bazel-oracle --nosystem_rc --output_user_root=/tmp/blaze-oracle-ur --output_base=/tmp/blaze-oracle-out info release) && \
         (cd /tmp/blaze-oracle-ws && \
             HOME=/tmp /tmp/bazel-oracle --nosystem_rc --output_user_root=/tmp/blaze-oracle-ur --output_base=/tmp/blaze-oracle-out shutdown) && \
-        set -- /tmp/blaze-oracle-ur/install/* && \
+        set -- /tmp/blaze-oracle-ur/install/*/ && \
         test "$#" -eq 1 && test -d "$1" && test -f "$1/install_base_key" && test -f "$1/A-server.jar" && \
         rm -rf /tmp/bazel-oracle /tmp/blaze-oracle-ws /tmp/blaze-oracle-out; \
     fi
@@ -200,9 +200,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/tmp/blaze-target \
     mkdir -p /out/usr/local/bin && \
     if [ "${TARGETARCH}" = "amd64" ]; then \
-        set -- /tmp/blaze-oracle-ur/install/* && \
+        set -- /tmp/blaze-oracle-ur/install/*/ && \
         test "$#" -eq 1 && test -d "$1" && test -f "$1/install_base_key" && test -f "$1/A-server.jar" && \
-        ORACLE_INSTALL_BASE="$1" && \
+        ORACLE_INSTALL_BASE="${1%/}" && \
         git init /tmp/blaze-src && \
         git -C /tmp/blaze-src remote add origin https://github.com/liamwarfield/blaze.git && \
         git -C /tmp/blaze-src fetch --depth 1 origin "${BLAZE_COMMIT}" && \
