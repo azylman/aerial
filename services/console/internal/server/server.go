@@ -601,6 +601,11 @@ func startpageWidgetsHandler(engine *startpage.WidgetEngine) http.HandlerFunc {
 
 // SetupConsoleMux configures the HTTP router and route handlers.
 func SetupConsoleMux(cfg ConsoleConfig, assetReg *AssetRegistry) http.Handler {
+	handler, _ := newConsoleMux(cfg, assetReg)
+	return handler
+}
+
+func newConsoleMux(cfg ConsoleConfig, assetReg *AssetRegistry) (http.Handler, func()) {
 	mux := http.NewServeMux()
 	memoryURL := strings.TrimSpace(cfg.MemoryURL)
 	if memoryURL == "" {
@@ -661,7 +666,7 @@ func SetupConsoleMux(cfg ConsoleConfig, assetReg *AssetRegistry) http.Handler {
 		tracing.Middleware("console", mux),
 		httpkit.DefaultReportOnlyCSP,
 		httpkit.DefaultReportingEndpoints,
-	))
+	)), spEngine.Close
 }
 
 // RunConsoleServer starts the GitHub poller, creates the asset registry, and listens on the configured port.
@@ -728,7 +733,8 @@ func runConsoleServer(ctx context.Context, cfg ConsoleConfig, githubAPIBaseURL s
 		}
 	}()
 
-	handler := SetupConsoleMux(cfg, assetReg)
+	handler, closeConsole := newConsoleMux(cfg, assetReg)
+	defer closeConsole()
 
 	log.Printf("aerial-console server starting on :%s (upstream brain=%s)", cfg.Port, cfg.BrainURL)
 	srv := &http.Server{

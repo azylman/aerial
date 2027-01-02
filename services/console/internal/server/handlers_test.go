@@ -1428,3 +1428,16 @@ func TestFactsResponseCache_ResetDiscardsInFlightRefresh(t *testing.T) {
 	assert.Empty(t, cache.refreshing, "refreshing map must be empty after reset")
 	cache.mu.RUnlock()
 }
+
+func (c *factsResponseCache) wait() {
+	c.wg.Wait()
+}
+
+func (c *factsResponseCache) reset() {
+	c.mu.Lock()
+	c.gen++
+	clear(c.entries)
+	clear(c.refreshing)
+	c.mu.Unlock()
+	c.wait()
+}
