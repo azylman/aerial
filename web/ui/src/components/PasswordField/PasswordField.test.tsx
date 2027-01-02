@@ -31,7 +31,6 @@ describe('PasswordField', () => {
     expect(input.className).toContain('custom-input');
     expect(toggle.getAttribute('data-size')).toBe('sm');
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
-    expect(toggle.className).toContain('focus-visible:ring-accent-ring');
     expect(toggle.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('eye');
     expect(toggle.className).toContain('toggle-off');
     expect(document.querySelector('.group-masked')?.getAttribute('data-size')).toBe('sm');

@@ -66,7 +66,7 @@ const INPUT_SIZE_CLASSES: Record<PasswordFieldSize, string> = {
 
 const TOGGLE_BASE_CLASSES = cn(
   INPUT_ICON_BUTTON_CLASSES,
-  'rounded-r-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring focus-visible:ring-inset [[data-motion=reduced]_&]:transition-none',
+  'rounded-r-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset [[data-motion=reduced]_&]:transition-none',
 );
 
 const TOGGLE_COARSE_CLASSES = 'pointer-coarse:min-w-11';
