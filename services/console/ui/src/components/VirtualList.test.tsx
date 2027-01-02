@@ -134,19 +134,20 @@ describe('VirtualList window', () => {
     geometry.width = 1100;
     renderList({ minItemWidth: 340, gap: 20 });
     const row = screen.getByRole('list').querySelector('.virtual-list-row') as HTMLElement;
-    expect(row.style.gridTemplateColumns).toBe('repeat(3, minmax(340px, 1fr))');
+    expect(row.style.gridTemplateColumns).toBe('repeat(3, minmax(min(340px, 100%), 1fr))');
     expect(row.children).toHaveLength(3);
     act(() => {
       geometry.width = 500;
       FakeResizeObserver.last?.resize([[screen.getByRole('list'), 0]]);
     });
     expect((screen.getByRole('list').querySelector('.virtual-list-row') as HTMLElement).style.gridTemplateColumns).toBe(
-      'repeat(1, minmax(340px, 1fr))',
+      'repeat(1, minmax(min(340px, 100%), 1fr))',
     );
   });
 
-  it('keeps the focused row mounted after it scrolls out of the window', () => {
+  it('keeps the focused row mounted in DOM order before or after the window', () => {
     renderList();
+    const list = screen.getByRole('list', { name: 'Facts' });
     const button = screen.getByRole('button', { name: 'copy item-2' });
     act(() => button.focus());
     act(() => {
@@ -154,12 +155,31 @@ describe('VirtualList window', () => {
       window.dispatchEvent(new Event('scroll'));
     });
     expect(screen.getByRole('button', { name: 'copy item-2' })).toBe(document.activeElement);
-    const row = button.closest('.virtual-list-row');
-    expect(row?.classList.contains('detached')).toBe(true);
+    const detachedBefore = button.closest('.virtual-list-row');
+    expect(detachedBefore?.classList.contains('detached')).toBe(true);
+    // Scrolled past item-2 (detached < start): inserted before the visible window.
+    expect(list.firstElementChild).toBe(detachedBefore);
+
+    // Focus a row near the end, then scroll back to the top (detached >= end): inserted after.
     act(() => {
-      fireEvent.blur(button, { relatedTarget: null });
+      geometry.top = -20000;
+      window.dispatchEvent(new Event('scroll'));
     });
-    expect(screen.queryByRole('button', { name: 'copy item-2' })).toBeNull();
+    const lateButton = screen.getByRole('button', { name: 'copy item-149' });
+    act(() => lateButton.focus());
+    act(() => {
+      geometry.top = 0;
+      window.dispatchEvent(new Event('scroll'));
+    });
+    expect(screen.getByRole('button', { name: 'copy item-149' })).toBe(document.activeElement);
+    const detachedAfter = lateButton.closest('.virtual-list-row');
+    expect(detachedAfter?.classList.contains('detached')).toBe(true);
+    expect(list.lastElementChild).toBe(detachedAfter);
+
+    act(() => {
+      fireEvent.blur(lateButton, { relatedTarget: null });
+    });
+    expect(screen.queryByRole('button', { name: 'copy item-149' })).toBeNull();
   });
 
   it('stops observing rows that unmount', () => {
