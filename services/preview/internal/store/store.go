@@ -133,6 +133,15 @@ func (s *Store) PublishTar(ctx context.Context, slug, title string, ttl time.Dur
 		return model.PreviewMeta{}, extractErr
 	}
 
+	deltaBytes, inlineErr := inlineIndexAssets(stageDir, s.cfg.MaxExtractedBytes)
+	if inlineErr != nil {
+		return model.PreviewMeta{}, inlineErr
+	}
+	if deltaBytes > 0 && deltaBytes > s.cfg.MaxExtractedBytes-bytesTotal {
+		return model.PreviewMeta{}, bundleTooLargeErr(slug, "inlined bundle exceeds %d bytes", s.cfg.MaxExtractedBytes)
+	}
+	bytesTotal += deltaBytes
+
 	meta = model.PreviewMeta{
 		Slug:          slug,
 		Title:         title,

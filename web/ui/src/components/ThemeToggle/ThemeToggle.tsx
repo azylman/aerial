@@ -5,12 +5,14 @@ import { Icon } from '../Icon/Icon';
 
 export type ThemeToggleProps = Omit<HTMLAttributes<HTMLButtonElement>, 'children' | 'onChange'> & {
   ref?: Ref<HTMLButtonElement>;
+  touchTarget?: boolean;
 };
 
 export function ThemeToggle({
   className,
   'aria-label': ariaLabel,
   title,
+  touchTarget = true,
   onClick,
   ref,
   ...props
@@ -22,6 +24,7 @@ export function ThemeToggle({
   return (
     <Button
       iconOnly
+      touchTarget={touchTarget}
       ref={ref}
       variant="secondary"
       size="sm"
