@@ -14,6 +14,7 @@ import (
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
@@ -37,10 +38,6 @@ type SteerDrainResponse struct {
 	Prompts []string `json:"prompts"`
 }
 
-func writeDrainError(w http.ResponseWriter, status int, msg string) {
-	httpkit.WriteJSON(w, status, map[string]string{"error": msg})
-}
-
 func (p *WorkerPool) drainHTTPClient() *http.Client {
 	if p != nil && p.cfg.DrainHTTPClient != nil {
 		return p.cfg.DrainHTTPClient
@@ -61,16 +58,16 @@ func RegisterSteerHandler(mux *http.ServeMux, pool *WorkerPool) {
 func (p *WorkerPool) HandleDrainPending(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		writeDrainError(w, http.StatusMethodNotAllowed, "method not allowed")
+		httpkit.WriteError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if p == nil || p.turns == nil {
-		writeDrainError(w, http.StatusNotFound, "turn registry not available")
+		httpkit.WriteError(w, http.StatusNotFound, "turn registry not available")
 		return
 	}
 	var req SteerDrainRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeDrainError(w, http.StatusBadRequest, fmt.Sprintf("invalid request: %v", err))
+		httpkit.WriteError(w, http.StatusBadRequest, fmt.Sprintf("invalid request: %v", err))
 		return
 	}
 
@@ -78,7 +75,7 @@ func (p *WorkerPool) HandleDrainPending(w http.ResponseWriter, r *http.Request) 
 	reqConvID := strings.TrimSpace(req.ConversationID)
 	reqSessID := strings.TrimSpace(req.SessionID)
 	if reqDaemonID == "" && reqConvID == "" && reqSessID == "" {
-		writeDrainError(w, http.StatusBadRequest, "at least one of daemon_id, conversation_id, or session_id is required")
+		httpkit.WriteError(w, http.StatusBadRequest, "at least one of daemon_id, conversation_id, or session_id is required")
 		return
 	}
 
@@ -86,7 +83,7 @@ func (p *WorkerPool) HandleDrainPending(w http.ResponseWriter, r *http.Request) 
 		return matchTurnExecution(candidate, reqDaemonID, reqConvID, reqSessID)
 	})
 	if te == nil {
-		writeDrainError(w, http.StatusNotFound, "no active turn found")
+		httpkit.WriteError(w, http.StatusNotFound, "no active turn found")
 		return
 	}
 
@@ -94,13 +91,13 @@ func (p *WorkerPool) HandleDrainPending(w http.ResponseWriter, r *http.Request) 
 	defer te.steerMu.Unlock()
 
 	if te.steeringClosed || te.finalized.Load() || te.isInterrupted() || r.Context().Err() != nil {
-		writeDrainError(w, http.StatusConflict, "turn steering closed or interrupted")
+		httpkit.WriteError(w, http.StatusConflict, "turn steering closed or interrupted")
 		return
 	}
 
 	coordResp, cErr := p.callRestateDrain(r.Context(), te)
 	if cErr != nil {
-		writeDrainError(w, http.StatusBadGateway, cErr.Error())
+		httpkit.WriteError(w, http.StatusBadGateway, cErr.Error())
 		return
 	}
 
@@ -111,7 +108,7 @@ func (p *WorkerPool) HandleDrainPending(w http.ResponseWriter, r *http.Request) 
 
 	s := p.Store()
 	if s == nil {
-		writeDrainError(w, http.StatusInternalServerError, "store not available")
+		httpkit.WriteError(w, http.StatusInternalServerError, "store not available")
 		return
 	}
 
@@ -123,7 +120,7 @@ func (p *WorkerPool) HandleDrainPending(w http.ResponseWriter, r *http.Request) 
 
 	prompts, bErr := p.drainBurstTurn(r.Context(), te, s, coordResp.DrainedIDs)
 	if bErr != nil {
-		writeDrainError(w, http.StatusInternalServerError, bErr.Error())
+		httpkit.WriteError(w, http.StatusInternalServerError, bErr.Error())
 		return
 	}
 	httpkit.WriteJSON(w, http.StatusOK, SteerDrainResponse{Prompts: prompts})
@@ -137,9 +134,9 @@ func (p *WorkerPool) callRestateDrain(ctx context.Context, te *turnExecution) (D
 	agentName := p.cfg.AgentName
 	var serviceName string
 	if te.isDispatch() {
-		serviceName = DispatchSessionServiceName(agentName)
+		serviceName = eriwire.DispatchSessionServiceName(agentName)
 	} else {
-		serviceName = ThreadSessionServiceName(agentName)
+		serviceName = eriwire.ThreadSessionServiceName(agentName)
 	}
 	targetURL := fmt.Sprintf("%s/%s/%s/DrainPending", ingressURL, serviceName, url.PathEscape(te.threadID))
 

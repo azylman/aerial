@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -27,6 +26,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/httpkit"
+	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/pkg/env"
 	"github.com/azylman/aerial/services/eri/pkg/guard"
@@ -233,37 +233,6 @@ func (p *TraceProxy) BearerToken() string {
 	return p.cachedToken
 }
 
-func isClusterInternalHost(host string) bool {
-	h := strings.ToLower(strings.TrimSpace(host))
-	if h == "" {
-		return false
-	}
-	if h == "localhost" {
-		return true
-	}
-	if ip := net.ParseIP(h); ip != nil {
-		return ip.IsLoopback()
-	}
-	for _, suffix := range []string{".aerial", ".lan", ".cluster.local", ".svc"} {
-		if strings.HasSuffix(h, suffix) {
-			return true
-		}
-	}
-	return false
-}
-
-func matchHostPattern(host, pattern string) bool {
-	pat := strings.ToLower(strings.TrimSpace(pattern))
-	if pat == "" {
-		return false
-	}
-	if strings.HasPrefix(pat, "*.") {
-		domain := pat[2:]
-		return host == domain || strings.HasSuffix(host, pat[1:])
-	}
-	return host == pat
-}
-
 func (p *TraceProxy) shouldInjectBearer(u *url.URL) bool {
 	if u == nil {
 		return false
@@ -274,13 +243,13 @@ func (p *TraceProxy) shouldInjectBearer(u *url.URL) bool {
 	}
 	if len(p.allowedAuthHosts) > 0 {
 		for _, pattern := range p.allowedAuthHosts {
-			if matchHostPattern(host, pattern) {
+			if k8sauth.MatchHostPattern(host, pattern) {
 				return true
 			}
 		}
 		return false
 	}
-	return isClusterInternalHost(host)
+	return k8sauth.IsClusterInternalHost(host)
 }
 
 // Register mounts the loopback-only proxy and announce routes on mux.

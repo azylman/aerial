@@ -1435,15 +1435,9 @@ func decodeJSON(r *http.Request, dst any) error {
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(payload); err != nil {
-		return
-	}
+	httpkit.WriteJSON(w, status, payload)
 }
 
 func writeError(w http.ResponseWriter, status int, err error) {
-	writeJSON(w, status, map[string]any{
-		"error": err.Error(),
-	})
+	httpkit.WriteError(w, status, err.Error())
 }

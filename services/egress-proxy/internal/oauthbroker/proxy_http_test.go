@@ -159,7 +159,7 @@ func TestProxyHandler_EgressScanHardening(t *testing.T) {
 	h.ServeHTTP(recEmptyProv, reqEmptyProv)
 	assert.Equal(t, http.StatusNotFound, recEmptyProv.Code)
 
-	// Nested JSON string leaves within maxScanJSONDepth are decoded and blocked.
+	// Nested JSON string leaves within guard's depth limit (8) are decoded and blocked.
 	nestJSON := func(leaf string, depth int) string {
 		s := `"` + leaf + `"`
 		for range depth {
@@ -172,8 +172,8 @@ func TestProxyHandler_EgressScanHardening(t *testing.T) {
 	h.ServeHTTP(recNestedWithin, reqNestedWithin)
 	assert.Equal(t, http.StatusForbidden, recNestedWithin.Code)
 
-	// Nested JSON string leaves past maxScanJSONDepth stop recursing and forward cleanly.
-	reqDeep := httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/p?empty=", strings.NewReader(nestJSON(escapedSecret, maxScanJSONDepth+2)))
+	// Nested JSON string leaves past guard's depth limit (8) stop recursing and forward cleanly.
+	reqDeep := httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/p?empty=", strings.NewReader(nestJSON(escapedSecret, 10)))
 	recDeep := httptest.NewRecorder()
 	h.ServeHTTP(recDeep, reqDeep)
 	assert.Equal(t, http.StatusOK, recDeep.Code)

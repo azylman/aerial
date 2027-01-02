@@ -11,6 +11,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
@@ -118,13 +119,13 @@ func ReflectTurnRunner(svc *TurnRunnerService) restate.ServiceDefinition {
 // RunBurst runs one burst turn of a ThreadSession key.
 func (s *TurnRunnerService) RunBurst(ctx restate.Context, req BurstTurnRequest) (TurnRunResult, error) {
 	subj := burstRunner{steps: s.steps, threadID: req.ThreadID, ids: normalizeStepIDs(req.MessageIDs)}
-	return s.drive(ctx, subj, ThreadSessionServiceName(s.agentName), req.ThreadID, req.TurnID, req.Continuation)
+	return s.drive(ctx, subj, eriwire.ThreadSessionServiceName(s.agentName), req.ThreadID, req.TurnID, req.Continuation)
 }
 
 // RunDispatch runs one dispatch turn of a DispatchSession key.
 func (s *TurnRunnerService) RunDispatch(ctx restate.Context, req DispatchTurnRequest) (TurnRunResult, error) {
 	subj := dispatchRunner{steps: s.steps, sessionKey: req.SessionKey, dispatchID: req.DispatchID, ids: normalizeStepIDs([]string{req.DispatchID})}
-	return s.drive(ctx, subj, DispatchSessionServiceName(s.agentName), req.SessionKey, req.TurnID, req.Continuation)
+	return s.drive(ctx, subj, eriwire.DispatchSessionServiceName(s.agentName), req.SessionKey, req.TurnID, req.Continuation)
 }
 
 // runnerSubject is what differs between a burst turn and a dispatch turn. Every method runs

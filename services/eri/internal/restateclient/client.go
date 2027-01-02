@@ -17,6 +17,7 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/pkg/approvals"
 	"github.com/azylman/aerial/services/eri/pkg/llmcall"
@@ -197,13 +198,9 @@ func (c *RestateIngressClient) CompleteLLM(ctx context.Context, req llmcall.Requ
 	if c == nil || c.llmIngress == nil {
 		return "", oops.In(errDomain).New("restate ingress client is nil")
 	}
-	var opts []ingress.RequestOption
-	if key := strings.TrimSpace(llmcall.IdempotencyKey(req)); key != "" {
-		opts = append(opts, restate.WithIdempotencyKey(key))
-	}
 	out, err := ingress.Service[llmcall.Request, llmcall.Response](
 		c.llmIngress, url.PathEscape(llmcall.ServiceName(c.agentName)), "Complete",
-	).Request(ctx, req, opts...)
+	).Request(ctx, req, restatekit.RequestOpts(llmcall.IdempotencyKey(req))...)
 	if err != nil {
 		if _, ok := errors.AsType[*json.SyntaxError](err); ok {
 			return "", oops.In(errDomain).Wrapf(err, "unmarshal restate llm response")
@@ -224,15 +221,6 @@ func NewRestateLLMFunc(client *RestateIngressClient) runner.LLMFunc {
 	return func(ctx context.Context, model, prompt string) (string, error) {
 		return client.CompleteLLM(ctx, llmcall.Request{Prompt: prompt, Model: model, CallerKey: runner.LLMCallerKey(ctx)})
 	}
-}
-
-func requestOptions(idempotencyKey ...string) []ingress.RequestOption {
-	if len(idempotencyKey) > 0 {
-		if key := strings.TrimSpace(idempotencyKey[0]); key != "" {
-			return []ingress.RequestOption{restate.WithIdempotencyKey(key)}
-		}
-	}
-	return nil
 }
 
 // ErrApprovalConflict is returned when an ApprovalObject transition fails with HTTP 412.
@@ -291,9 +279,11 @@ func callObject[Req, Resp any](ctx context.Context, c *RestateIngressClient, ser
 	if c == nil || c.ingress == nil {
 		return zero, oops.In(errDomain).New("restate ingress client is nil")
 	}
-	resp, err := ingress.Object[Req, Resp](
-		c.ingress, url.PathEscape(service), url.PathEscape(key), handler,
-	).Request(ctx, req, requestOptions(idempotencyKey...)...)
+	var idem string
+	if len(idempotencyKey) > 0 {
+		idem = idempotencyKey[0]
+	}
+	resp, err := restatekit.CallObject[Req, Resp](ctx, c.ingress, service, key, handler, idem, req)
 	if err != nil {
 		return zero, formatActorError(err)
 	}

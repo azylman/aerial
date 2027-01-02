@@ -11,6 +11,7 @@ go_library(
     visibility = ["//services/eri:__subpackages__"],
     deps = [
         "//pkg/eriwire",
+        "//pkg/restatekit",
         "//pkg/tracing",
         "//services/eri/pkg/approvals",
         "//services/eri/pkg/llmcall",

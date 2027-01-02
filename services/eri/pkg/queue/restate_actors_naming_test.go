@@ -12,26 +12,21 @@ func TestServiceNaming(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name          string
-		agent         string
-		wantThreadSvc string
-		wantDispSvc   string
-		wantVoiceSvc  string
+		name         string
+		agent        string
+		wantVoiceSvc string
 	}{
-		{name: "empty agent uses canonical names", agent: "", wantThreadSvc: "ThreadSession", wantDispSvc: "DispatchSession", wantVoiceSvc: "VoiceSession"},
-		{name: "aerial uses canonical names", agent: "aerial", wantThreadSvc: "ThreadSession", wantDispSvc: "DispatchSession", wantVoiceSvc: "VoiceSession"},
-		{name: "aerial with spaces and caps", agent: "  AERIAL  ", wantThreadSvc: "ThreadSession", wantDispSvc: "DispatchSession", wantVoiceSvc: "VoiceSession"},
-		{name: "agent-alpha namespaced", agent: "agent-alpha", wantThreadSvc: "ThreadSession-agent-alpha", wantDispSvc: "DispatchSession-agent-alpha", wantVoiceSvc: "VoiceSession-agent-alpha"},
-		{name: "agent-beta namespaced with whitespace", agent: " Agent-Beta ", wantThreadSvc: "ThreadSession-agent-beta", wantDispSvc: "DispatchSession-agent-beta", wantVoiceSvc: "VoiceSession-agent-beta"},
-		{name: "unsafe characters route to canonical names", agent: "Foo Bar", wantThreadSvc: "ThreadSession", wantDispSvc: "DispatchSession", wantVoiceSvc: "VoiceSession"},
+		{name: "empty agent uses canonical names", agent: "", wantVoiceSvc: "VoiceSession"},
+		{name: "aerial uses canonical names", agent: "aerial", wantVoiceSvc: "VoiceSession"},
+		{name: "aerial with spaces and caps", agent: "  AERIAL  ", wantVoiceSvc: "VoiceSession"},
+		{name: "agent-alpha namespaced", agent: "agent-alpha", wantVoiceSvc: "VoiceSession-agent-alpha"},
+		{name: "agent-beta namespaced with whitespace", agent: " Agent-Beta ", wantVoiceSvc: "VoiceSession-agent-beta"},
+		{name: "unsafe characters route to canonical names", agent: "Foo Bar", wantVoiceSvc: "VoiceSession"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.wantThreadSvc, ThreadSessionServiceName(tc.agent))
-			assert.Equal(t, tc.wantDispSvc, DispatchSessionServiceName(tc.agent))
-			assert.Equal(t, tc.wantVoiceSvc, VoiceSessionServiceName(tc.agent))
 			assert.Equal(t, tc.wantVoiceSvc, NewVoiceSessionObject(nil, tc.agent).ServiceName())
 		})
 	}

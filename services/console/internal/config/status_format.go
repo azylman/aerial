@@ -15,6 +15,7 @@ import (
 
 	"github.com/samber/oops"
 
+	agentpkg "github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/docketwire"
 )
 
@@ -699,16 +700,10 @@ func IsDeployOngoing(target any) bool {
 	return false
 }
 
-// NormalizeAgent cleans an agent identifier to a lowercase DNS slug ([a-z0-9-]).
-func NormalizeAgent(agent string) string {
-	clean := strings.ToLower(strings.TrimSpace(agent))
-	var sb strings.Builder
-	for _, r := range clean {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
-			sb.WriteRune(r)
-		}
-	}
-	return sb.String()
+// NormalizeAgent cleans an agent identifier using pkg/agent.Normalize (preserving
+// underscores and falling back to agent.Default on invalid characters).
+func NormalizeAgent(agentName string) string {
+	return agentpkg.Normalize(agentName)
 }
 
 // MatchAgent reports whether an item's agent matches filterAgent.

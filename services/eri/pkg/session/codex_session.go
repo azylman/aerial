@@ -107,13 +107,7 @@ func (m *Manager) CodexSessionExistsOnDisk(sessionID string) bool {
 	if m == nil {
 		return false
 	}
-	paths := m.codexTranscriptPaths(sessionID)
-	for _, p := range paths {
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Size() > 0 {
-			return true
-		}
-	}
-	return false
+	return nonEmptyFileExists(m.codexTranscriptPaths(sessionID))
 }
 
 func isCodexStepLine(line string) bool {
@@ -156,14 +150,7 @@ func countTurnsInCodexTranscript(filePath string) int {
 }
 
 func findLastCodexUserInputIdx(lines []string) int {
-	lastUserInputIdx := -1
-	for i, rawLine := range lines {
-		line := strings.TrimSpace(rawLine)
-		if line != "" && isNonAmbientCodexUserLine(line) {
-			lastUserInputIdx = i
-		}
-	}
-	return lastUserInputIdx
+	return findLastMatchingLineIdx(lines, isNonAmbientCodexUserLine)
 }
 
 func extractErrorBytes(raw json.RawMessage) string {
@@ -335,10 +322,5 @@ func scanCodexLinesForResponse(ctx context.Context, lines []string, since time.T
 }
 
 func extractResponseFromCodexTranscriptFile(ctx context.Context, tPath string, since time.Time) string {
-	data, err := os.ReadFile(tPath)
-	if err != nil || len(data) == 0 {
-		return ""
-	}
-	lines := strings.Split(string(data), "\n")
-	return scanCodexLinesForResponse(ctx, lines, since)
+	return extractResponseFromFile(ctx, tPath, since, scanCodexLinesForResponse)
 }

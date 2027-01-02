@@ -23,13 +23,7 @@ const (
 	ProxyPrefix = "/internal/oauth-mcp/"
 
 	maxProxyBodyBytes = 4 << 20 // 4 MiB
-	maxScanJSONDepth  = 8
-	jsonErrorKey      = "error"
 )
-
-func writeJSONError(w http.ResponseWriter, status int, msg string) {
-	httpkit.WriteJSON(w, status, map[string]string{jsonErrorKey: msg})
-}
 
 // ProxyHandler serves /internal/oauth-mcp/{provider}/..., and
 // /internal/oauth-mcp/{provider}/@{account}/... for explicit multi-account routing.
@@ -40,17 +34,17 @@ func ProxyHandler(broker *Broker) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		provider, account, subpath, ok := parseProxyPath(r.URL.Path)
 		if !ok {
-			writeJSONError(w, http.StatusNotFound, "provider not specified")
+			httpkit.WriteError(w, http.StatusNotFound, "provider not specified")
 			return
 		}
 
 		_, pc, acc, err := broker.lookupProviderAccount(provider, account)
 		if err != nil {
 			if errors.Is(err, ErrUnknownAccount) {
-				writeJSONError(w, http.StatusNotFound, "unknown account")
+				httpkit.WriteError(w, http.StatusNotFound, "unknown account")
 				return
 			}
-			writeJSONError(w, http.StatusNotFound, "unknown provider")
+			httpkit.WriteError(w, http.StatusNotFound, "unknown provider")
 			return
 		}
 
@@ -73,12 +67,12 @@ func ProxyHandler(broker *Broker) http.Handler {
 
 		targetURL, err := buildUpstreamURL(pc.UpstreamURL, subpath, r.URL.RawQuery)
 		if err != nil {
-			writeJSONError(w, http.StatusBadRequest, "invalid proxy subpath")
+			httpkit.WriteError(w, http.StatusBadRequest, "invalid proxy subpath")
 			return
 		}
 		resp, err := broker.doUpstreamRequest(r, targetURL, body, token)
 		if err != nil {
-			writeJSONError(w, http.StatusBadGateway, "upstream request failed")
+			httpkit.WriteError(w, http.StatusBadGateway, "upstream request failed")
 			return
 		}
 
@@ -97,7 +91,7 @@ func ProxyHandler(broker *Broker) http.Handler {
 			}
 			resp, err = broker.doUpstreamRequest(r, targetURL, body, refreshedToken)
 			if err != nil {
-				writeJSONError(w, http.StatusBadGateway, "upstream retry failed")
+				httpkit.WriteError(w, http.StatusBadGateway, "upstream retry failed")
 				return
 			}
 		}
@@ -142,10 +136,10 @@ func readAndScanProxyBody(w http.ResponseWriter, r *http.Request, pc ProviderCon
 		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, maxProxyBodyBytes))
 		if err != nil {
 			if _, isMax := errors.AsType[*http.MaxBytesError](err); isMax {
-				writeJSONError(w, http.StatusRequestEntityTooLarge, "request body exceeds 4Mi limit")
+				httpkit.WriteError(w, http.StatusRequestEntityTooLarge, "request body exceeds 4Mi limit")
 				return nil, false
 			}
-			writeJSONError(w, http.StatusBadRequest, "failed to read request body")
+			httpkit.WriteError(w, http.StatusBadRequest, "failed to read request body")
 			return nil, false
 		}
 	}
@@ -160,14 +154,14 @@ func readAndScanProxyBody(w http.ResponseWriter, r *http.Request, pc ProviderCon
 
 	parsedQuery, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid query string for egress scan")
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid query string for egress scan")
 		return nil, false
 	}
 
 	texts := collectEgressScanTexts(decodedBody, subpath, r.URL.RawQuery, parsedQuery)
 	if cats := scanEgressTexts(texts); len(cats) > 0 {
 		httpkit.WriteJSON(w, http.StatusForbidden, map[string]any{
-			jsonErrorKey: "egress secret scan blocked request",
+			"error":      "egress secret scan blocked request",
 			"categories": cats,
 		})
 		return nil, false
@@ -183,7 +177,7 @@ func decodeScanBody(w http.ResponseWriter, contentEncodings []string, body []byt
 			continue
 		}
 		if strings.Contains(trimmed, ",") || enc != "" {
-			writeJSONError(w, http.StatusUnsupportedMediaType, "multiple content-encoding values not supported for egress scan")
+			httpkit.WriteError(w, http.StatusUnsupportedMediaType, "multiple content-encoding values not supported for egress scan")
 			return nil, false
 		}
 		enc = strings.ToLower(trimmed)
@@ -192,12 +186,12 @@ func decodeScanBody(w http.ResponseWriter, contentEncodings []string, body []byt
 		return body, true
 	}
 	if enc != "gzip" {
-		writeJSONError(w, http.StatusUnsupportedMediaType, "unsupported content-encoding for egress scan")
+		httpkit.WriteError(w, http.StatusUnsupportedMediaType, "unsupported content-encoding for egress scan")
 		return nil, false
 	}
 	zr, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "failed to decode gzip request body")
+		httpkit.WriteError(w, http.StatusBadRequest, "failed to decode gzip request body")
 		return nil, false
 	}
 	decoded, err := io.ReadAll(io.LimitReader(zr, maxProxyBodyBytes+1))
@@ -205,11 +199,11 @@ func decodeScanBody(w http.ResponseWriter, contentEncodings []string, body []byt
 		err = closeErr
 	}
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "failed to decode gzip request body")
+		httpkit.WriteError(w, http.StatusBadRequest, "failed to decode gzip request body")
 		return nil, false
 	}
 	if len(decoded) > maxProxyBodyBytes {
-		writeJSONError(w, http.StatusRequestEntityTooLarge, "decoded request body exceeds 4Mi limit")
+		httpkit.WriteError(w, http.StatusRequestEntityTooLarge, "decoded request body exceeds 4Mi limit")
 		return nil, false
 	}
 	return decoded, true
@@ -235,38 +229,10 @@ func collectEgressScanTexts(decodedBody []byte, subpath, rawQuery string, parsed
 		texts = append(texts, string(trimmed))
 		var decoded any
 		if json.Unmarshal(trimmed, &decoded) == nil {
-			texts = collectJSONScanStrings(decoded, texts, 0)
+			texts = guard.CollectJSONStrings(decoded, texts, 0)
 		}
 	}
 	return texts
-}
-
-func collectJSONScanStrings(v any, out []string, depth int) []string {
-	switch val := v.(type) {
-	case string:
-		out = append(out, val)
-		if depth >= maxScanJSONDepth {
-			return out
-		}
-		inner := strings.TrimSpace(val)
-		if inner == "" || (inner[0] != '{' && inner[0] != '[' && inner[0] != '"') {
-			return out
-		}
-		var nested any
-		if json.Unmarshal([]byte(inner), &nested) == nil {
-			out = collectJSONScanStrings(nested, out, depth+1)
-		}
-	case map[string]any:
-		for k, child := range val {
-			out = append(out, k)
-			out = collectJSONScanStrings(child, out, depth)
-		}
-	case []any:
-		for _, child := range val {
-			out = collectJSONScanStrings(child, out, depth)
-		}
-	}
-	return out
 }
 
 func scanEgressTexts(texts []string) []string {
@@ -337,14 +303,14 @@ func (b *Broker) doUpstreamRequest(orig *http.Request, targetURL string, body []
 func writeTokenError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrUnknownAccount):
-		writeJSONError(w, http.StatusNotFound, "unknown account")
+		httpkit.WriteError(w, http.StatusNotFound, "unknown account")
 	case errors.Is(err, ErrNeedsReauth):
-		writeJSONError(w, http.StatusServiceUnavailable, "oauth provider requires re-authorization")
+		httpkit.WriteError(w, http.StatusServiceUnavailable, "oauth provider requires re-authorization")
 	case errors.Is(err, ErrNotFound):
-		writeJSONError(w, http.StatusServiceUnavailable, "oauth provider is not connected")
+		httpkit.WriteError(w, http.StatusServiceUnavailable, "oauth provider is not connected")
 	case errors.Is(err, ErrMissingCredential), errors.Is(err, ErrStoreUnavailable):
-		writeJSONError(w, http.StatusServiceUnavailable, "provider credentials not configured")
+		httpkit.WriteError(w, http.StatusServiceUnavailable, "provider credentials not configured")
 	default:
-		writeJSONError(w, http.StatusBadGateway, "failed to obtain provider token")
+		httpkit.WriteError(w, http.StatusBadGateway, "failed to obtain provider token")
 	}
 }

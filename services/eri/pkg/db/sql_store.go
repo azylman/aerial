@@ -8,19 +8,22 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	agentpkg "github.com/azylman/aerial/pkg/agent"
 )
 
 // DefaultAgent is the fallback agent tenant identifier when none is explicitly specified.
-const DefaultAgent = "aerial"
+const DefaultAgent = agentpkg.Default
 
-// ResolveAgentName returns candidate if non-empty (trimmed), else checks the AGENT_NAME
-// environment variable, defaulting to DefaultAgent ("aerial") if neither is set.
+// ResolveAgentName returns candidate if non-empty (normalized via agent.Normalize),
+// else checks the AGENT_NAME environment variable, defaulting to DefaultAgent ("aerial")
+// if neither is set.
 func ResolveAgentName(candidate string) string {
-	if trimmed := strings.TrimSpace(candidate); trimmed != "" {
-		return trimmed
+	if norm := agentpkg.Normalize(candidate); norm != "" {
+		return norm
 	}
-	if env := strings.TrimSpace(os.Getenv("AGENT_NAME")); env != "" {
-		return env
+	if norm := agentpkg.Normalize(os.Getenv("AGENT_NAME")); norm != "" {
+		return norm
 	}
 	return DefaultAgent
 }

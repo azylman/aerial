@@ -32,7 +32,7 @@ func NewDispatchCoordinator(store coordinatorStore, agentName string) *DispatchC
 		store:     store,
 		agentName: agentName,
 		core: coordinatorCore{
-			selfService:   DispatchSessionServiceName(agentName),
+			selfService:   eriwire.DispatchSessionServiceName(agentName),
 			runnerService: TurnRunnerServiceName(agentName),
 			records:       dispatchRecords{store: store},
 		},
@@ -41,7 +41,7 @@ func NewDispatchCoordinator(store coordinatorStore, agentName string) *DispatchC
 
 // ServiceName returns the per-agent DispatchSession service name.
 func (d *DispatchCoordinator) ServiceName() string {
-	return DispatchSessionServiceName(d.agentName)
+	return eriwire.DispatchSessionServiceName(d.agentName)
 }
 
 // dispatchRecords maps coordinator record operations onto the dispatches table.

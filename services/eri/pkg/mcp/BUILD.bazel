@@ -19,6 +19,7 @@ go_library(
     deps = [
         "//pkg/eriwire",
         "//pkg/httpkit",
+        "//pkg/k8sauth",
         "//pkg/mcpkit/client",
         "//pkg/sanitizer",
         "//pkg/strutil",

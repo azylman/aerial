@@ -64,7 +64,7 @@ func NewThreadCoordinator(store coordinatorStore, resolver threadResolver, agent
 		detacher:  detacher,
 		agentName: agentName,
 		core: coordinatorCore{
-			selfService:           ThreadSessionServiceName(agentName),
+			selfService:           eriwire.ThreadSessionServiceName(agentName),
 			runnerService:         TurnRunnerServiceName(agentName),
 			records:               threadRecords{store: store},
 			checklistFinalizer:    finalizer,
@@ -75,7 +75,7 @@ func NewThreadCoordinator(store coordinatorStore, resolver threadResolver, agent
 
 // ServiceName returns the per-agent ThreadSession service name.
 func (t *ThreadCoordinator) ServiceName() string {
-	return ThreadSessionServiceName(t.agentName)
+	return eriwire.ThreadSessionServiceName(t.agentName)
 }
 
 // threadRecords maps coordinator record operations onto the messages table.

@@ -62,6 +62,6 @@ func serve(w http.ResponseWriter, r *http.Request, cfg *config.Config, getenv fu
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) int {
-	httpkit.WriteJSON(w, status, map[string]string{"error": msg})
+	httpkit.WriteError(w, status, msg)
 	return status
 }

@@ -70,7 +70,7 @@ type forkContext struct {
 }
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
-	httpkit.WriteJSON(w, status, map[string]string{"error": msg})
+	httpkit.WriteError(w, status, msg)
 }
 
 func writePATMissing(w http.ResponseWriter, r *http.Request) {

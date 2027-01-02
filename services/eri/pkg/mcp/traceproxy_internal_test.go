@@ -8,41 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestIsClusterInternalHost(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		host string
-		want bool
-	}{
-		{name: "empty string", host: "", want: false},
-		{name: "whitespace only", host: "   ", want: false},
-		{name: "localhost", host: "localhost", want: true},
-		{name: "localhost with mixed case", host: "LocalHost", want: true},
-		{name: "ipv4 loopback", host: "127.0.0.1", want: true},
-		{name: "ipv6 loopback", host: "::1", want: true},
-		{name: "aerial domain suffix", host: "coven.aerial", want: true},
-		{name: "lan domain suffix", host: "haro.lan", want: true},
-		{name: "cluster local suffix", host: "restate.cluster.local", want: true},
-		{name: "svc domain suffix", host: "kubernetes-mcp.svc", want: true},
-		{name: "svc cluster local full fqdn", host: "vanadis.default.svc.cluster.local", want: true},
-		{name: "third party cloudflare mcp", host: "mcp.cloudflare.com", want: false},
-		{name: "third party ubereats mcp", host: "mcp.ubereats.com", want: false},
-		{name: "external example host", host: "example.com", want: false},
-		{name: "evil lookalike domain", host: "evil-aerial.com", want: false},
-		{name: "external public ip", host: "8.8.8.8", want: false},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got := isClusterInternalHost(tc.host)
-			assert.Equal(t, tc.want, got, "isClusterInternalHost(%q)", tc.host)
-		})
-	}
-}
-
 func TestTraceProxy_ShouldInjectBearer(t *testing.T) {
 	t.Parallel()
 

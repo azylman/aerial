@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/samber/oops"
+
+	"github.com/azylman/aerial/pkg/strutil"
 )
 
 type Dispatch struct {
@@ -181,7 +183,7 @@ func (s *SQLStore) ClaimPendingDispatch(ctx context.Context, id string, turnID .
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	tid := firstNonEmpty(turnID)
+	tid := strutil.FirstNonEmpty(turnID...)
 	query := `UPDATE dispatches SET status = 'PROCESSING', turn_id = CASE WHEN $3 <> '' THEN $3 ELSE turn_id END, updated_at = CURRENT_TIMESTAMP WHERE agent = $1 AND id = $2 AND status = 'PENDING' RETURNING id`
 	var claimedID string
 	err := s.db.QueryRowContext(queryCtx, query, s.effectiveAgent(), strings.TrimSpace(id), tid).Scan(&claimedID)

@@ -16,30 +16,6 @@ import (
 	"github.com/azylman/aerial/services/coven/internal/config"
 )
 
-func TestParseRetryAfterHeader(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
-	tests := []struct {
-		name string
-		raw  string
-		want time.Duration
-	}{
-		{name: "empty defaults", raw: "", want: defaultHindsightRateLimitDelay},
-		{name: "unparseable defaults", raw: "soon", want: defaultHindsightRateLimitDelay},
-		{name: "delta seconds", raw: "45", want: 45 * time.Second},
-		{name: "zero delta clamps to 1s", raw: "0", want: time.Second},
-		{name: "negative delta clamps to 1s", raw: "-5", want: time.Second},
-		{name: "future http date", raw: now.Add(90 * time.Second).Format(http.TimeFormat), want: 90 * time.Second},
-		{name: "past http date clamps to 1s", raw: now.Add(-10 * time.Second).Format(http.TimeFormat), want: time.Second},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, parseRetryAfterHeader(tc.raw, now))
-		})
-	}
-}
-
 func TestHTTPHindsightClient_Retain(t *testing.T) {
 	t.Parallel()
 
@@ -69,6 +45,8 @@ func TestHTTPHindsightClient_Retain(t *testing.T) {
 	}{
 		{name: "200 ok", statusCode: http.StatusOK, body: `{"ok":true}`, wantKind: HindsightRetainOK},
 		{name: "429 rate limited", statusCode: http.StatusTooManyRequests, retryAfter: "17", body: "slow down", wantKind: HindsightRetainRateLimited, wantDelay: 17 * time.Second},
+		{name: "429 rate limited clamps zero to 1s", statusCode: http.StatusTooManyRequests, retryAfter: "0", body: "slow down", wantKind: HindsightRetainRateLimited, wantDelay: time.Second},
+		{name: "429 rate limited clamps excessive retry-after", statusCode: http.StatusTooManyRequests, retryAfter: "999999", body: "slow down", wantKind: HindsightRetainRateLimited, wantDelay: maxHindsightRetryBackoff},
 		{name: "503 rate limited without retry-after", statusCode: http.StatusServiceUnavailable, body: "Server is at capacity for 'retain' (64 concurrent)", wantKind: HindsightRetainRateLimited, wantDelay: defaultHindsightRateLimitDelay},
 		{name: "503 rate limited with retry-after", statusCode: http.StatusServiceUnavailable, retryAfter: "23", body: "at capacity", wantKind: HindsightRetainRateLimited, wantDelay: 23 * time.Second},
 		{name: "400 terminal", statusCode: http.StatusBadRequest, body: "bad payload", wantKind: HindsightRetainTerminal, wantErr: true},

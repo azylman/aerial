@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -90,7 +89,7 @@ func CurateDailyIdeas(ctx context.Context, s store.Store, llmFunc LLMClientFunc,
 		return 0, oops.In(errDomain).Wrapf(err, "curate ideas llm call failed")
 	}
 
-	parsed, err := parseCurateIdeasResponse(rawResp)
+	parsed, err := parseDreamJSON[curateIdeasResponse](rawResp, "curate ideas")
 	if err != nil {
 		log.Printf("[coven-ideas] warning: invalid ideas response: %v", err)
 		return 0, nil
@@ -204,17 +203,4 @@ func buildCurateIdeasPrompt(agent string, turns []store.Message, entities []stor
 		}
 	}
 	return sb.String(), strings.Join(sigParts, ",")
-}
-
-func parseCurateIdeasResponse(raw string) (*curateIdeasResponse, error) {
-	clean := cleanOuterCodeFences(raw)
-	firstBrace := strings.Index(clean, "{")
-	if firstBrace == -1 {
-		return nil, oops.In(errDomain).New("no json object found in curate ideas response")
-	}
-	var resp curateIdeasResponse
-	if err := json.NewDecoder(strings.NewReader(clean[firstBrace:])).Decode(&resp); err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "failed to decode curate ideas response")
-	}
-	return &resp, nil
 }

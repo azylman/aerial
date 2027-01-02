@@ -63,7 +63,6 @@ go_library(
         "//services/eri/pkg/transcript",
         "@com_github_bwmarrin_discordgo//:go_default_library",
         "@com_github_google_uuid//:go_default_library",
-        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
         "@com_github_restatedev_sdk_go//:go_default_library",
         "@com_github_restatedev_sdk_go//ingress:go_default_library",
         "@com_github_samber_oops//:go_default_library",
