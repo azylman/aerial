@@ -172,7 +172,6 @@ func NewRouterServer(cfgSrc ConfigSource, client *http.Client, opts ...RouterOpt
 		cfgSrc:            cfgSrc,
 		httpClient:        tracing.Client(client),
 		githubClient:      tracing.ExternalClient(&ghHTTP),
-		trustedBotLogins:  append([]string(nil), o.trustedBotLogins...),
 		trustedBotLoginFn: o.trustedBotLoginFn,
 	}
 	return srv

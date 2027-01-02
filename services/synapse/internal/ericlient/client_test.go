@@ -3,6 +3,7 @@ package ericlient
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -64,7 +65,9 @@ func newDispatchClient(t *testing.T, tc dispatchCase) (*Client, context.Context,
 	if tc.noBrainURL {
 		brainURL = ""
 	}
-	c := NewClient(brainURL, nil, WithRetry(tc.retryDelay, tc.maxAttempts))
+	c := NewClient(brainURL, nil)
+	c.retryDelay = tc.retryDelay
+	c.maxAttempts = tc.maxAttempts
 	if tc.ctxState == "cancelled" {
 		cancel()
 	}
@@ -242,4 +245,35 @@ func TestPostDiscordInternalJSONToURL_Errors(t *testing.T) {
 			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
+}
+
+type failingReadCloser struct{ err error }
+
+func (f failingReadCloser) Read([]byte) (int, error) { return 0, f.err }
+func (failingReadCloser) Close() error               { return nil }
+
+type fixedStatusRoundTripper struct {
+	status int
+	err    error
+}
+
+func (rt fixedStatusRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: rt.status,
+		Header:     make(http.Header),
+		Body:       failingReadCloser{err: rt.err},
+	}, nil
+}
+
+func TestClient_ResponseBodyReadError(t *testing.T) {
+	t.Parallel()
+	readErr := errors.New("broken pipe")
+	client := &http.Client{Transport: fixedStatusRoundTripper{status: http.StatusBadRequest, err: readErr}}
+	c := NewClient("http://eri.invalid", client)
+
+	err := c.PostBrainWithRetry(t.Context(), "/discord/message", "direct message", "brain internal message", dispatchSnowflake, 1, time.Millisecond, false, map[string]string{"k": "v"})
+	require.ErrorContains(t, err, "error reading body: broken pipe")
+
+	err = c.PostDiscordInternalJSONToURL(t.Context(), "", client, time.Second, "/test", "test", "test status", map[string]string{"k": "v"})
+	require.ErrorContains(t, err, "read test response: broken pipe")
 }

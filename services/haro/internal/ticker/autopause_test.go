@@ -42,7 +42,7 @@ func TestHaroSchedule_AutoPauseOnConsecutiveFailures(t *testing.T) {
 
 	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 	schedID := "cron-autopause-1"
-	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+	_, _, err := store.InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 		ID:                     schedID,
 		TargetID:               "100000000000000001",
 		TitlePrefix:            "Broken Digest",
@@ -52,7 +52,8 @@ func TestHaroSchedule_AutoPauseOnConsecutiveFailures(t *testing.T) {
 		NextRunAt:              now,
 		Enabled:                true,
 		MaxConsecutiveFailures: 2,
-	}))
+	})
+	require.NoError(t, err)
 
 	disp := &autoPauseTestDispatcher{failPrompts: true}
 	s := NewHaroSchedule(db, disp)
@@ -61,7 +62,7 @@ func TestHaroSchedule_AutoPauseOnConsecutiveFailures(t *testing.T) {
 
 	// First failure: increments consecutive_failures to 1, stays enabled, re-arms next tick.
 	h1 := restatetest.NewObjectHarness(t, schedID)
-	_, err := s.Fire(h1.ObjCtx, FireRequest{Generation: 0, ScheduleType: model.ScheduleTypeCron, DueAt: now})
+	_, err = s.Fire(h1.ObjCtx, FireRequest{Generation: 0, ScheduleType: model.ScheduleTypeCron, DueAt: now})
 	require.NoError(t, err)
 	assert.Len(t, fireKeys(h1.Client), 1, "first failure should still re-arm")
 
@@ -96,7 +97,7 @@ func TestHaroSchedule_SuccessResetsConsecutiveFailures(t *testing.T) {
 
 	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 	schedID := "cron-reset-on-success"
-	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+	_, _, err := store.InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 		ID:                     schedID,
 		TargetID:               "100000000000000001",
 		TitlePrefix:            "Recovering Digest",
@@ -107,14 +108,15 @@ func TestHaroSchedule_SuccessResetsConsecutiveFailures(t *testing.T) {
 		Enabled:                true,
 		ConsecutiveFailures:    2,
 		MaxConsecutiveFailures: 3,
-	}))
+	})
+	require.NoError(t, err)
 
 	disp := &autoPauseTestDispatcher{}
 	s := NewHaroSchedule(db, disp)
 	s.nowFn = func() time.Time { return now }
 
 	h := restatetest.NewObjectHarness(t, schedID)
-	_, err := s.Fire(h.ObjCtx, FireRequest{Generation: 0, ScheduleType: model.ScheduleTypeCron, DueAt: now})
+	_, err = s.Fire(h.ObjCtx, FireRequest{Generation: 0, ScheduleType: model.ScheduleTypeCron, DueAt: now})
 	require.NoError(t, err)
 	assert.Len(t, fireKeys(h.Client), 1)
 

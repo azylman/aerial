@@ -164,7 +164,7 @@ func TestProactivePreferences_ValidationErrors(t *testing.T) {
 	require.Error(t, err)
 
 	badState := map[string]any{"bad": make(chan int)}
-	err = InsertCronSchedule(ctx, db, model.CronSchedule{
+	_, _, err = InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 		ID:         "bad-ws-cron",
 		TargetID:   "123",
 		CronExpr:   "* * * * *",
@@ -213,7 +213,7 @@ func TestWatchState_CronAndEventPersistence(t *testing.T) {
 		Enabled:    true,
 		WatchState: map[string]any{"seen": 1},
 	}
-	require.NoError(t, InsertCronSchedule(ctx, db, cron))
+	mustInsertCron(ctx, t, db, cron)
 
 	gotCron, err := GetCronSchedule(ctx, db, cron.ID)
 	require.NoError(t, err)

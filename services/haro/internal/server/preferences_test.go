@@ -200,7 +200,7 @@ func TestServer_PreferenceAndWatchStateMCPTools(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	// Set watch_state via MCP.
-	require.NoError(t, store.InsertCronSchedule(t.Context(), db, model.CronSchedule{
+	_, _, err = store.InsertOrGetCronSchedule(t.Context(), db, model.CronSchedule{
 		ID:        "cron-mcp-ws",
 		Agent:     "aerial",
 		TargetID:  "123456789012345678",
@@ -209,7 +209,8 @@ func TestServer_PreferenceAndWatchStateMCPTools(t *testing.T) {
 		Timezone:  "UTC",
 		NextRunAt: time.Now().UTC().Add(time.Hour),
 		Enabled:   true,
-	}))
+	})
+	require.NoError(t, err)
 
 	rec = callPreferenceMCPTool(t, routes, "set_watch_state", map[string]any{
 		"schedule_id": "cron-mcp-ws",
