@@ -16,7 +16,6 @@ if [ "$MODE" = "staged" ]; then
     for f in $CHANGED; do case "$f" in *.go) [ -f "$f" ] && gofmt -w "$f" && git add "$f" ;; esac; done
 fi
 unf=$(gofmt -l . 2>/dev/null || true); [ -z "$unf" ] || { echo "🚨 [Aerial Verify] Unformatted Go files: $unf" >&2; exit 1; }
-"$REPO_ROOT/scripts/check-legacy-css.sh"
 if command -v buildifier >/dev/null 2>&1; then
     bzl=$(git ls-files '*.bazel' '*.bzl' 2>/dev/null || true)
     # shellcheck disable=SC2086
@@ -72,6 +71,7 @@ run_bazel() {
 }
 
 acquire_bazel_slot
+"$REPO_ROOT/scripts/check-legacy-css.sh" 9>&-
 if command -v gazelle >/dev/null 2>&1; then gazelle -mode=diff; else run_bazel run //:gazelle -- -mode=diff; fi
 "$REPO_ROOT/scripts/sync-go-deadcode-targets.sh" --check 9>&-
 run_bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"

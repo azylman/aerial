@@ -96,7 +96,7 @@ export function StartpageApp() {
   }, []);
 
   return (
-    <div className="relative z-[var(--ae-z-sticky)] flex min-h-screen w-full flex-col gap-4 pt-3 pb-6 max-md:gap-3 max-md:pt-2 max-md:pb-5">
+    <div className="relative z-[var(--ae-z-sticky)] flex min-h-screen w-full flex-col gap-4 pb-6 max-md:gap-3 max-md:pb-5">
       <AppHeader sticky maxWidth="default">
         <div className="flex w-full flex-wrap items-center justify-between gap-2.5 py-2 max-md:gap-2">
           <div className="flex min-w-0 shrink-0 items-center gap-2.5 max-md:order-1">

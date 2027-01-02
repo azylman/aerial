@@ -95,8 +95,9 @@ export const WeatherStrip = memo(function WeatherStrip() {
         </Text>
       </Text>
       <Text as="span" size="xs" tone="muted">{weather.condition}</Text>
-      <Text as="span" size="xs" tone="muted" mono tabular>
-        H {formatTemp(weather.temp_high, weather.units)} · L {formatTemp(weather.temp_low, weather.units)}
+      <Text as="span" size="xs" tone="muted" mono tabular className="inline-flex items-center gap-2">
+        <span>H {formatTemp(weather.temp_high, weather.units)}</span>
+        <span>L {formatTemp(weather.temp_low, weather.units)}</span>
       </Text>
       <Text as="span" size="xs" tone="muted" mono tabular className="max-sm:hidden">
         Wind {formatWind(weather.wind_speed, weather.units)}
@@ -200,7 +201,7 @@ const ExternalLinksSection = memo(function ExternalLinksSection({
                             <StartpageIcon name={item.icon} size={13} />
                           </span>
                         ) : item.abbr !== undefined ? (
-                          <Text as="span" size="xs" tone="accent" weight="bold" mono uppercase>
+                          <Text as="span" size="xs" tone="accent" weight="semibold">
                             {item.abbr}
                           </Text>
                         ) : (

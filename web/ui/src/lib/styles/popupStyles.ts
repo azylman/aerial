@@ -9,7 +9,7 @@ export const POPUP_OPEN_CLOSED_CLASSES =
   'data-[open]:scale-100 data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0';
 
 export const POPUP_ANIMATED_CLASSES =
-  'transition-[opacity,scale] ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
+  'origin-[var(--transform-origin)] transition-[opacity,scale] ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
 
 export const POPUP_ITEM_BASE_CLASSES =
   'relative flex cursor-pointer items-center rounded-md text-ink select-none outline-none data-[highlighted]:bg-accent-soft data-[highlighted]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
