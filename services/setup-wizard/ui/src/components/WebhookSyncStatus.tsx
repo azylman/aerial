@@ -74,7 +74,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
           </Text>
           {state.settingsUrl ? (
             <Text size="xs" tone="muted">
-              <Link href={state.settingsUrl} external className="inline-flex items-center gap-1">
+              <Link href={state.settingsUrl} external className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-1 break-words">
                 Open GitHub App webhook settings
                 <Icon name="arrow-up-right" size={14} />
               </Link>
@@ -117,7 +117,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
             Tailscale admin, then check again.
           </Text>
           <div className="mt-0.5 flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={onRetry}>
+            <Button variant="secondary" size="sm" touchTarget onClick={onRetry}>
               Check again
             </Button>
           </div>
@@ -130,21 +130,20 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
     return (
       <Banner
         tone="danger"
-        role="alert"
         className={SYNC_BANNER_CLASS}
       >
         <div className="flex min-w-0 flex-col gap-1.5">
-          <Text tone="danger" className="min-w-0">{state.message}</Text>
+          <Text tone="danger" className="min-w-0 break-words">{state.message}</Text>
           {state.code === 'invalid_auth_key' ? (
             <Text size="xs" tone="muted">
-              <Link href="https://login.tailscale.com/admin/settings/keys" external className="inline-flex items-center gap-1">
+              <Link href="https://login.tailscale.com/admin/settings/keys" external className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-1 break-words">
                 Open Tailscale Keys
                 <Icon name="arrow-up-right" size={14} />
               </Link>
             </Text>
           ) : state.code === 'funnel_not_enabled' ? (
             <Text size="xs" tone="muted">
-              <Link href="https://login.tailscale.com/admin/dns" external className="inline-flex items-center gap-1">
+              <Link href="https://login.tailscale.com/admin/dns" external className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-1 break-words">
                 Open Tailscale DNS
                 <Icon name="arrow-up-right" size={14} />
               </Link>
@@ -155,14 +154,14 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
                 {state.enableUrl &&
                 state.enableUrl.startsWith('https://login.tailscale.com/f/funnel') ? (
                   <>
-                    <Link href={state.enableUrl} external className="inline-flex items-center gap-1">
+                    <Link href={state.enableUrl} external className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-1 break-words">
                       Enable Tailscale Funnel for this node
                       <Icon name="arrow-up-right" size={14} />
                     </Link>
                     {', '}
                   </>
                 ) : null}
-                <Link href="https://login.tailscale.com/admin/acls/file" external className="inline-flex items-center gap-1">
+                <Link href="https://login.tailscale.com/admin/acls/file" external className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-1 break-words">
                   Open Tailscale Access Controls
                   <Icon name="arrow-up-right" size={14} />
                 </Link>
@@ -174,7 +173,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
             </>
           ) : null}
           <div className="mt-0.5 flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={onRetry}>
+            <Button variant="secondary" size="sm" touchTarget onClick={onRetry}>
               Check again
             </Button>
           </div>
@@ -186,13 +185,12 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
   return (
     <Banner
       tone="danger"
-      role="alert"
       className={SYNC_BANNER_CLASS}
     >
       <div className="flex min-w-0 flex-col gap-1.5">
-        <Text tone="danger" className="min-w-0">{state.message}</Text>
+        <Text tone="danger" className="min-w-0 break-words">{state.message}</Text>
         <div className="mt-0.5 flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" onClick={onRetry}>
+          <Button variant="secondary" size="sm" touchTarget onClick={onRetry}>
             Check again
           </Button>
         </div>

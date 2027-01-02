@@ -556,9 +556,12 @@ export default function EnginesStep() {
 
         {loading ? (
           <div
-            className="flex items-center justify-center px-4 py-12"
+            className="flex items-center justify-center gap-2.5 px-4 py-12"
             role="status"
+            aria-live="polite"
+            aria-busy="true"
           >
+            <Spinner size="sm" />
             <Text size="base" tone="muted">
               Loading available engines…
             </Text>
@@ -604,7 +607,7 @@ export default function EnginesStep() {
                         </IconBadge>
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <Text as="span" size="base" weight="semibold">
+                            <Text as="span" size="base" weight="semibold" className="min-w-0 break-words">
                               {engine.display_name}
                             </Text>
                             {configured ? (
@@ -613,12 +616,12 @@ export default function EnginesStep() {
                               </Badge>
                             ) : null}
                           </div>
-                          <Text as="div" size="xs" tone="muted">
+                          <Text as="div" size="xs" tone="muted" className="break-words">
                             {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
                           </Text>
                         </div>
                       </div>
-                      <Radio.Root value={engine.id} className="mt-0.5">
+                      <Radio.Root value={engine.id} className="mt-0.5 shrink-0">
                         <Radio.Indicator />
                       </Radio.Root>
                     </Card>
@@ -664,6 +667,7 @@ export default function EnginesStep() {
                           <Button
                             variant="secondary"
                             size="sm"
+                            touchTarget
                             disabled={cancellingLogin}
                             onClick={() => void handleCancelLogin(activeLogin.id)}
                           >
@@ -684,6 +688,7 @@ export default function EnginesStep() {
                           <Button
                             variant="secondary"
                             size="sm"
+                            touchTarget
                             disabled={startingLoginId === selectedEngine.id}
                             onClick={() => void handleStartCLILogin(selectedEngine)}
                           >
@@ -703,7 +708,6 @@ export default function EnginesStep() {
                           <Banner
                             key="login-failed"
                             tone="warn"
-                            role="alert"
                             title={expired ? 'Sign-in link expired' : 'Sign-in could not be completed'}
                           >
                             <div className="flex flex-col gap-2">
@@ -719,6 +723,7 @@ export default function EnginesStep() {
                                 <Button
                                   variant="primary"
                                   size="sm"
+                                  touchTarget
                                   disabled={startingLoginId === selectedEngine.id}
                                   onClick={() => void handleStartCLILogin(selectedEngine)}
                                 >
@@ -778,6 +783,7 @@ export default function EnginesStep() {
                                 <div className="flex flex-wrap items-center gap-2.5">
                                   <Button
                                     size="sm"
+                                    touchTarget
                                     variant={openedAuthPage ? 'secondary' : 'primary'}
                                     nativeButton={false}
                                     role="link"
@@ -819,12 +825,12 @@ export default function EnginesStep() {
                                   <Field.Label htmlFor={`code-${selectedEngine.id}`}>
                                     Authorization Code
                                   </Field.Label>
-                                  <div className="flex items-stretch gap-2">
+                                  <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
                                     <Field.Control
                                       ref={codeInputRef}
                                       id={`code-${selectedEngine.id}`}
                                       type="text"
-                                      className="flex-1"
+                                      className="min-w-0 sm:flex-1"
                                       value={loginCode}
                                       onChange={(e) => setLoginCode(e.target.value)}
                                       placeholder="Paste the authorization code from the sign-in tab"
@@ -832,6 +838,7 @@ export default function EnginesStep() {
                                     />
                                     <Button
                                       type="submit"
+                                      touchTarget
                                       variant={openedAuthPage || !activeLogin.auth_url ? 'primary' : 'secondary'}
                                       disabled={submittingCode || !loginCode.trim()}
                                     >
@@ -861,14 +868,17 @@ export default function EnginesStep() {
                               <Text tone="muted">
                                 Copy this one-time code:
                               </Text>
-                              <Card variant="recessed" className="flex-row flex-wrap items-center justify-between">
-                                <InlineCode>{deviceCode}</InlineCode>
+                              <Card variant="recessed" className="flex-row flex-wrap items-center justify-between gap-2">
+                                <span className="min-w-0 break-all">
+                                  <InlineCode>{deviceCode}</InlineCode>
+                                </span>
                                 <CopyButton
                                   value={deviceCode}
                                   label="Copy Code"
                                   copiedLabel="Copied"
                                   failedLabel="Copy Code"
                                   resetDelay={1500}
+                                  touchTarget
                                   onCopy={(ok) => {
                                     if (ok) {
                                       setCopiedDeviceStep(true);
@@ -894,6 +904,7 @@ export default function EnginesStep() {
                                 <div className="flex flex-wrap items-center gap-2.5">
                                   <Button
                                     size="sm"
+                                    touchTarget
                                     variant="primary"
                                     nativeButton={false}
                                     role="link"
@@ -935,6 +946,7 @@ export default function EnginesStep() {
                                 <div className="flex flex-wrap items-center gap-2.5">
                                   <Button
                                     size="sm"
+                                    touchTarget
                                     variant="primary"
                                     nativeButton={false}
                                     role="link"
@@ -972,6 +984,7 @@ export default function EnginesStep() {
                         <div className="flex flex-wrap items-center gap-2.5">
                           <Button
                             variant="primary"
+                            touchTarget
                             disabled={startingLoginId === selectedEngine.id}
                             onClick={() => void handleStartCLILogin(selectedEngine)}
                           >
@@ -1078,7 +1091,7 @@ export default function EnginesStep() {
         )}
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
-          <Button variant="ghost" onClick={() => setStep(3)}>
+          <Button variant="ghost" touchTarget onClick={() => setStep(3)}>
             <Icon name="arrow-left" size={14} />
             Back
           </Button>
@@ -1086,27 +1099,24 @@ export default function EnginesStep() {
             <Tooltip.Root disabled={hasConfiguredEngine || hasPendingManualSecret}>
               <Tooltip.Trigger
                 render={
-                  <span
-                    className="inline-flex"
-                    tabIndex={!hasConfiguredEngine && !hasPendingManualSecret ? 0 : undefined}
-                  />
+                  <Button
+                    variant="primary"
+                    touchTarget
+                    disabled={savingEngineId !== null || (!hasConfiguredEngine && !hasPendingManualSecret)}
+                    focusableWhenDisabled={!hasConfiguredEngine && !hasPendingManualSecret}
+                    onClick={() => void handleContinue()}
+                  >
+                    {savingEngineId !== null ? (
+                      'Saving…'
+                    ) : (
+                      <>
+                        Continue
+                        <Icon name="arrow-right" size={14} />
+                      </>
+                    )}
+                  </Button>
                 }
-              >
-                <Button
-                  variant="primary"
-                  disabled={savingEngineId !== null || (!hasConfiguredEngine && !hasPendingManualSecret)}
-                  onClick={() => void handleContinue()}
-                >
-                  {savingEngineId !== null ? (
-                    'Saving…'
-                  ) : (
-                    <>
-                      Continue
-                      <Icon name="arrow-right" size={14} />
-                    </>
-                  )}
-                </Button>
-              </Tooltip.Trigger>
+              />
               {!hasConfiguredEngine && !hasPendingManualSecret ? (
                 <Tooltip.Portal>
                   <Tooltip.Positioner>

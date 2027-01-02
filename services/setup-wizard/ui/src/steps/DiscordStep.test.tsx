@@ -70,7 +70,10 @@ describe('DiscordStep', () => {
     // Step 2 stays collapsed until the bot token is verified.
     expect(screen.queryByLabelText('Default Discord Channel ID')).toBeNull();
     expect(screen.queryByText('Need help getting a Discord Channel ID?')).toBeNull();
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
+    const continueBtn = screen.getByRole('button', { name: 'Continue' });
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.hasAttribute('disabled')).toBe(false);
+    expect(continueBtn.parentElement?.getAttribute('tabindex')).toBeNull();
 
     const input = screen.getByLabelText('Discord Bot Token') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'bot-secret-token' } });
@@ -118,7 +121,7 @@ describe('DiscordStep', () => {
     expect(screen.queryByText('Change default Discord channel')).toBeNull();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Invite to Server' })).toBeNull();
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Continue' }).getAttribute('aria-disabled')).toBeNull();
 
     // Clicking Change re-opens Step 2, and Done collapses it again.
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
@@ -148,7 +151,10 @@ describe('DiscordStep', () => {
     expect(screen.getByText('Discord bot token configured')).toBeTruthy();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.getByText('Enter channel ID manually')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
+    const continueBtn = screen.getByRole('button', { name: 'Continue' });
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.hasAttribute('disabled')).toBe(false);
+    expect(continueBtn.parentElement?.getAttribute('tabindex')).toBeNull();
     expect(screen.queryByText('Need help getting a Discord bot token?')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Replace Discord bot token' }));
@@ -248,7 +254,10 @@ describe('DiscordStep', () => {
     expect(screen.queryByRole('link', { name: 'Invite to Server' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
     expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
+    const continueBtn = screen.getByRole('button', { name: 'Continue' });
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.hasAttribute('disabled')).toBe(false);
+    expect(continueBtn.parentElement?.getAttribute('tabindex')).toBeNull();
   });
 
   it('resolves Discord channel name with guild, strips leading hash, hides invite, and enables Continue', async () => {
@@ -289,7 +298,7 @@ describe('DiscordStep', () => {
       expect(screen.getAllByText('#suletta-dev in Asticassia').length).toBeGreaterThan(0);
     });
     expect(screen.queryByRole('link', { name: 'Invite to Server' })).toBeNull();
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Continue' }).getAttribute('aria-disabled')).toBeNull();
     expect(useWizardStore.getState().discordChannelName).toBe('suletta-dev');
   });
 
@@ -335,7 +344,10 @@ describe('DiscordStep', () => {
     const inviteLink = screen.getByRole('link', { name: 'Invite to Server' }) as HTMLAnchorElement;
     expect(inviteLink.href).toBe('https://discord.com/oauth2/authorize?client_id=123');
     expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
+    const continueBtn = screen.getByRole('button', { name: 'Continue' });
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.hasAttribute('disabled')).toBe(false);
+    expect(continueBtn.parentElement?.getAttribute('tabindex')).toBeNull();
     expect(useWizardStore.getState().discordChannelName).toBe('');
 
     shouldSucceed = true;
@@ -345,7 +357,7 @@ describe('DiscordStep', () => {
       expect(screen.getAllByText('#suletta-dev').length).toBeGreaterThan(0);
     });
     expect(screen.queryByRole('link', { name: 'Invite to Server' })).toBeNull();
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Continue' }).getAttribute('aria-disabled')).toBeNull();
     expect(useWizardStore.getState().discordChannelName).toBe('suletta-dev');
   });
 
@@ -387,7 +399,10 @@ describe('DiscordStep', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
     });
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
+    const continueBtn = screen.getByRole('button', { name: 'Continue' });
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.hasAttribute('disabled')).toBe(false);
+    expect(continueBtn.parentElement?.getAttribute('tabindex')).toBeNull();
 
     // Flush passive useEffect so the window focus listener for the error state is attached.
     await act(async () => {});
@@ -402,7 +417,7 @@ describe('DiscordStep', () => {
       { timeout: 3000 },
     );
     expect(screen.queryByRole('link', { name: 'Invite to Server' })).toBeNull();
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Continue' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('renders server-hydrated channel summary strip, auto-fetches channels, and tucks editor in collapsible disclosure', () => {
@@ -446,7 +461,7 @@ describe('DiscordStep', () => {
     expect(screen.getByLabelText('Default Discord Channel ID')).toBeTruthy();
     expect(screen.getByText('Enter channel ID manually')).toBeTruthy();
 
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Continue' }).getAttribute('aria-disabled')).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -614,7 +629,7 @@ describe('DiscordStep', () => {
       expect(screen.getByText('#alerts in Earth House')).toBeTruthy();
     });
     expect(screen.queryByText(/Verified —/)).toBeNull();
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Continue' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('shows invite link when bot has zero channels and refreshes on window focus', async () => {

@@ -51,6 +51,8 @@ describe('Day2HubView', () => {
     const { container } = render(<Day2HubView />);
 
     expect(screen.getByRole('heading', { name: 'Settings & Connections' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Settings & Connections' })).toBeTruthy();
+    expect(screen.getAllByRole('img', { name: 'Configured' })).toHaveLength(5);
     expect(container.textContent).not.toMatch(/Day-2|First-Boot|GEMINI_HARNESS_API_KEY/i);
 
     expect(screen.getByText('Assistant & Discord')).toBeTruthy();

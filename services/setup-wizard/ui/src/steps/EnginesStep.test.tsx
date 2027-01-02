@@ -176,15 +176,17 @@ describe('EnginesStep', () => {
 
     expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save Credentials' })).toBeNull();
-    const continueBtn = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
-    expect(continueBtn.disabled).toBe(true);
+    const continueBtn = screen.getByRole('button', { name: 'Continue' });
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.hasAttribute('disabled')).toBe(false);
+    expect(continueBtn.parentElement?.getAttribute('tabindex')).toBeNull();
     fireEvent.click(continueBtn);
     expect(useWizardStore.getState().currentStep).toBe(4);
 
     fireEvent.change(screen.getByLabelText('Gemini API Key'), {
       target: { value: 'typed-key' },
     });
-    expect(continueBtn.disabled).toBe(false);
+    expect(continueBtn.getAttribute('aria-disabled')).toBeNull();
   });
 
   it('advances an already-configured engine on Continue without re-posting saveEngineAuth', async () => {
@@ -681,8 +683,8 @@ describe('EnginesStep', () => {
     expect(screen.getByText('Credentials are saved securely for Antigravity.')).toBeTruthy();
     expect(screen.queryByText('Signed in with Antigravity')).toBeNull();
     expect(screen.queryByText('Signed in')).toBeNull();
-    const continueBtn = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
-    expect(continueBtn.disabled).toBe(false);
+    const continueBtn = screen.getByRole('button', { name: 'Continue' });
+    expect(continueBtn.getAttribute('aria-disabled')).toBeNull();
   });
 
   it('persists active CLI login ID, resumes on mount, and clears on cancel or 404', async () => {

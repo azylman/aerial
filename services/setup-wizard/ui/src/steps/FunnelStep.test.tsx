@@ -169,7 +169,10 @@ describe('FunnelStep', () => {
 
     // Wrong key type flips to disabled Enable Tailscale Funnel and shows inline error
     fireEvent.change(keyInput, { target: { value: API_TEST_KEY } });
-    expect(screen.getByRole('alert').textContent).toContain('Tailscale API key');
+    const keyError = screen.getByRole('alert');
+    expect(keyError.textContent).toContain('Tailscale API key');
+    expect(keyError.id).toBe('tailscale-authkey-error');
+    expect(keyInput.getAttribute('aria-describedby')).toBe('tailscale-authkey-error');
     expect(keyInput.getAttribute('aria-invalid')).toBe('true');
     expect(keyInput.closest('[data-invalid]')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
@@ -181,6 +184,7 @@ describe('FunnelStep', () => {
     // Valid key turns input green inline and enables Enable Tailscale Funnel
     fireEvent.change(keyInput, { target: { value: VALID_TEST_KEY } });
     expect(keyInput.getAttribute('aria-invalid')).toBe('false');
+    expect(keyInput.getAttribute('aria-describedby')).toBe('tailscale-authkey-valid');
     expect(keyInput.closest('[data-invalid]')).toBeNull();
     expect(screen.getByText('Valid format')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Enable Tailscale Funnel' }) as HTMLButtonElement).disabled).toBe(false);
@@ -667,7 +671,10 @@ describe('FunnelStep', () => {
 
     // Invalid hostname shows inline alert and disables submit.
     fireEvent.change(hostInput, { target: { value: 'https://bad' } });
-    expect(screen.getByRole('alert').textContent).toContain('lowercase public hostname');
+    const hostError = screen.getByRole('alert');
+    expect(hostError.textContent).toContain('lowercase public hostname');
+    expect(hostError.id).toBe('cloudflared-hostname-error');
+    expect(hostInput.getAttribute('aria-describedby')).toBe('cloudflared-hostname-error');
     expect(
       (screen.getByRole('button', { name: 'Enable Cloudflare Tunnel' }) as HTMLButtonElement)
         .disabled,
