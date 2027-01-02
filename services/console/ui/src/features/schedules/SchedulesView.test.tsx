@@ -163,7 +163,7 @@ describe('SchedulesView list lifecycle', () => {
     expect([
       container.querySelectorAll('.fact-card-skeleton').length,
       texts(container, '#schedules-grid [role="alert"] p').length,
-      container.querySelectorAll('[role="alert"][data-tone="warn"]').length,
+      container.querySelectorAll('[role="status"][data-tone="warn"]').length,
       container.querySelectorAll('.schedule-card').length,
       container.querySelectorAll('#schedules-grid [data-empty-state="true"]').length,
       screen.getByText(/^SHOWING/).textContent,

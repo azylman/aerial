@@ -17,6 +17,8 @@ describe('Switch', () => {
     expect(label?.className).toContain('pointer-coarse:min-h-11');
     const thumb = toggle.querySelector('span');
     expect(thumb?.className).not.toContain('duration-250');
+    expect(thumb?.className).toContain('bg-[var(--ae-control-thumb-bg)]');
+    expect(thumb?.className).toContain('data-[checked]:bg-[var(--ae-control-thumb-checked-bg)]');
     expect(thumb?.className).toContain('motion-reduce:transition-none');
     expect(thumb?.className).toContain('[[data-motion=reduced]_&]:transition-none');
   });

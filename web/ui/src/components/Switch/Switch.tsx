@@ -28,7 +28,7 @@ const COARSE_TOUCH_TARGET_CLASSES =
   "pointer-coarse:relative pointer-coarse:touch-manipulation pointer-coarse:[-webkit-tap-highlight-color:transparent] pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']";
 
 const THUMB_BASE_CLASSES =
-  'pointer-events-none block rounded-full bg-[var(--ae-control-thumb-bg)] shadow-sm transition-[translate,box-shadow] ease-spring motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
+  'pointer-events-none block rounded-full bg-[var(--ae-control-thumb-bg)] data-[checked]:bg-[var(--ae-control-thumb-checked-bg)] shadow-sm transition-[translate,box-shadow] ease-spring motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
 
 const THUMB_SIZE_CLASSES: Record<SwitchSize, string> = {
   sm: 'size-3.5 data-[checked]:translate-x-4',
