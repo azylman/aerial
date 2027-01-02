@@ -60,10 +60,10 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh,
           onSearch('');
           inputRef.current?.focus();
         }}
-        className="min-w-[min(280px,100%)] flex-1"
+        className="min-w-0 basis-64 flex-1"
       />
       <Toolbar.Root aria-label="Docket actions">
-        <Toolbar.Button title="Sync Docket tasks" onClick={onRefresh}>
+        <Toolbar.Button aria-label="Sync Docket tasks" title="Sync Docket tasks" onClick={onRefresh}>
           <Icon name="refresh" size={14} /> Sync
         </Toolbar.Button>
       </Toolbar.Root>
@@ -82,7 +82,8 @@ const StatusPills = memo(function StatusPills({
   return (
     <ToggleGroup
       variant="segmented"
-      size="sm"
+      size="md"
+      touchTarget
       value={groupValue}
       onValueChange={(next) => {
         const value = next[0] as DocketStatusFilter | undefined;
@@ -95,9 +96,6 @@ const StatusPills = memo(function StatusPills({
         <Toggle
           key={pill.filter}
           value={pill.filter}
-          variant="segmented"
-          size="md"
-          touchTarget
         >
           {pill.label}
         </Toggle>
@@ -144,15 +142,29 @@ function TaskCards({
   }
   return (
     <>
-      <div className="mb-3 flex items-center justify-between px-1">
-        <Text as="span" size="xs" tone="muted" mono tabular id="docket-results-count">
+      <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2 px-1">
+        <Text
+          as="span"
+          size="xs"
+          tone="muted"
+          mono
+          tabular
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          id="docket-results-count"
+          className="min-w-0"
+        >
           {resultsLabel(tasks.length, searching)}
         </Text>
         {loaded && error !== null ? (
-          <Text as="span" size="xs" tone="danger" mono className="docket-error wrap-anywhere">Showing cached data — {error}</Text>
+          <Text as="span" size="xs" tone="danger" mono role="alert" className="docket-error min-w-0 wrap-anywhere">Showing cached data — {error}</Text>
         ) : null}
       </div>
-      <div className="docket-list flex flex-col gap-2.5" aria-live="polite">
+      <div
+        className="docket-list flex min-w-0 flex-col gap-2.5"
+        aria-busy={!loaded && error === null ? true : undefined}
+      >
         {body}
       </div>
     </>
@@ -210,7 +222,7 @@ export default function DocketView() {
     <>
       <DocketToolbar search={search} onSearch={setSearch} onRefresh={refresh} inputRef={inputRef} />
       <StatusPills filter={filter} onSelect={setFilter} />
-      <section className="docket-section mb-10">
+      <section aria-label="Docket tasks" className="docket-section mb-10 min-w-0">
         {query === '' ? (
           <TaskList key={filter} filter={filter} />
         ) : (

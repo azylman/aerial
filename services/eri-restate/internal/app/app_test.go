@@ -672,7 +672,7 @@ func TestStartUsagePoller(t *testing.T) {
 					cur.MuseBin = script
 				}
 			}
-			startUsagePoller(context.Background(), cur, ephemeralHome, discordHome, []string{"A=B"})
+			startUsagePollerWithSync(context.Background(), cur, ephemeralHome, discordHome, []string{"A=B"}, nil)
 
 			assert.Equal(t, tc.wantStarted, started)
 			if tc.wantStarted {

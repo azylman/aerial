@@ -163,15 +163,6 @@ func BlockedToolCallReason(rawReq []byte, policy env.ServerPolicy) (reason ToolB
 	return ToolBlockNone, nil, ""
 }
 
-// IsBlockedToolCall returns whether a JSON-RPC request tries to call a blocked tool.
-// It returns true ONLY when the request is positively identified as tools/call to a disallowed
-// or approval-required tool. Non-tools/call methods, notifications, and unparseable bodies return
-// false so upstream handles them.
-func IsBlockedToolCall(rawReq []byte, policy env.ServerPolicy) (blocked bool, reqID any, toolName string) {
-	reason, id, name := BlockedToolCallReason(rawReq, policy)
-	return reason != ToolBlockNone, id, name
-}
-
 // BuildJSONRPCErrorResponse constructs a JSON-RPC 2.0 error response payload.
 func BuildJSONRPCErrorResponse(reqID any, code int, message string) []byte {
 	resp := map[string]any{
@@ -415,11 +406,6 @@ func extractReqArguments(rawReq []byte) map[string]any {
 	return argsMap
 }
 
-// ShapeResponseBody transforms response bytes according to policy and RPC method.
-func ShapeResponseBody(ctx context.Context, respBytes []byte, contentType, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy) ([]byte, error) {
-	return ShapeResponseBodyForServer(ctx, respBytes, contentType, "", rpcMethod, tool, reqBody, policy, time.Local)
-}
-
 // ShapeResponseBodyForServer transforms response bytes according to policy, server, and RPC method.
 func ShapeResponseBodyForServer(ctx context.Context, respBytes []byte, contentType, server, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy, localTZ *time.Location) ([]byte, error) {
 	if strings.HasPrefix(contentType, "text/event-stream") {
@@ -472,11 +458,6 @@ func shapeSSEBody(ctx context.Context, respBytes []byte, server, rpcMethod, tool
 		return respBytes, err
 	}
 	return buf.Bytes(), nil
-}
-
-// ShapeSSEStream streams and transforms SSE data: events line-by-line from r to w.
-func ShapeSSEStream(ctx context.Context, r io.Reader, w io.Writer, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy) error {
-	return ShapeSSEStreamForServer(ctx, r, w, "", rpcMethod, tool, reqBody, policy, time.Local)
 }
 
 // ShapeSSEStreamForServer streams and transforms SSE data: events line-by-line from r to w for a specific server.

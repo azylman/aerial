@@ -69,8 +69,8 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
   return (
     <Card padding="none" role="figure" aria-label="Mermaid diagram" className="my-5">
       <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-elevated px-3.5 py-2">
-        <Text as="span" size="xs" weight="semibold" tone="muted" mono uppercase>
-          mermaid
+        <Text as="span" size="xs" weight="semibold" tone="muted">
+          Mermaid
         </Text>
         <div className="flex items-center gap-1.5">
           <CopyButton
@@ -96,7 +96,7 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
           <div className="flex items-center justify-center gap-2 py-8" role="status">
             <Spinner size="sm" />
             <Text as="span" size="xs" tone="muted">
-              Rendering diagram...
+              Rendering diagram…
             </Text>
           </div>
         ) : state.status === 'error' ? (
