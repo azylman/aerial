@@ -2468,4 +2468,109 @@ describe('lintTsxSource', () => {
     );
     expect(hits.map((v) => v.line)).toEqual([3, 3, 4, 5]);
   });
+
+  it('enforces tsx-tracked-uppercase-eyebrow on <Text uppercase> and uppercase + tracking-* className combinations', () => {
+    const src = `
+      import { Text } from '@azylman/aerial-ui';
+      import * as UI from '@azylman/aerial-ui';
+      import { cn } from './cn';
+      export const Eyebrows = ({ active, flag }: { active: boolean; flag: boolean }) => (
+        <div>
+          <Text uppercase>Eyebrow</Text>
+          <UI.Text uppercase={true}>Namespace eyebrow</UI.Text>
+          <Text uppercase={flag}>Dynamic eyebrow</Text>
+          <Text uppercase className="uppercase tracking-wider">Deduplicated once</Text>
+          <span className="text-xs uppercase tracking-wide">Wide eyebrow</span>
+          <div className="uppercase tracking-wider">Wider eyebrow</div>
+          <p className="uppercase tracking-widest">Widest eyebrow</p>
+          <span className="uppercase tracking-[0.08em]">Arbitrary tracking</span>
+          <span className={cn('text-xs uppercase', active && 'tracking-wide')}>Branch eyebrow</span>
+          <span className="sm:uppercase sm:tracking-wider">Responsive eyebrow</span>
+          <Text uppercase={false}>Explicit false</Text>
+          <Text uppercase={undefined}>Explicit undefined</Text>
+          <Text uppercase={null}>Explicit null</Text>
+          <Text>Sentence case</Text>
+          <span className="uppercase">Uppercase without tracking</span>
+          <span className="tracking-wide">Tracking without uppercase</span>
+          <span className="hover:uppercase tracking-wide">Interactive variant ignored</span>
+          <span className="uppercase group-hover:tracking-wider">Group hover ignored</span>
+        </div>
+      );
+    `;
+    const hits = lintTsxSource(session, 'app/src/Eyebrows.tsx', src).filter(
+      (v) => v.rule === 'tsx-tracked-uppercase-eyebrow',
+    );
+    expect(hits.map((v) => v.line)).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Text/Text.tsx', src, {
+        isUiLibraryFile: true,
+      }).filter((v) => v.rule === 'tsx-tracked-uppercase-eyebrow'),
+    ).toEqual([]);
+  });
+
+  it('enforces tsx-ascii-ellipsis on JsxText and UI copy attributes while ignoring spread syntax, code containers, and test files', () => {
+    const src = `
+      import { CodeBlock, InlineCode } from '@azylman/aerial-ui';
+      import * as UI from '@azylman/aerial-ui';
+      export const Copy = ({
+        busy,
+        name,
+        fallback,
+        props,
+        items,
+      }: {
+        busy: boolean;
+        name: string;
+        fallback: string;
+        props: Record<string, unknown>;
+        items: string[];
+      }) => {
+        const merged = { ...props };
+        const copy = [...items];
+        const fn = (...args: string[]) => args.join(' ');
+        return (
+          <div {...merged} data-count={copy.length} data-fn={fn('a')}>
+            <p>Loading...</p>
+            <span>Saving ...</span>
+            <input placeholder="Search..." />
+            <div label={'Working...'} />
+            <div title={\`Loading \${name}...\`} />
+            <div description={\`Fetching...\`} />
+            <button aria-label={busy ? 'Saving...' : 'Save'} />
+            <div emptyText={fallback || 'No items yet...'} />
+            <div loadingText={busy && 'Loading more...'} />
+            <CodeBlock title="Example...">
+              const a = ...;
+              <span>Still inside code...</span>
+            </CodeBlock>
+            <InlineCode>npm run ...</InlineCode>
+            <UI.CodeBlock>git log ...</UI.CodeBlock>
+            <UI.InlineCode>...args</UI.InlineCode>
+            <code>const x = ...</code>
+            <pre>output...</pre>
+            <div data-raw="allowed..." title="Proper ellipsis…" />
+            <p>Loading…</p>
+            <input placeholder="Search…" />
+          </div>
+        );
+      };
+    `;
+    const hits = lintTsxSource(session, 'app/src/Copy.tsx', src).filter(
+      (v) => v.rule === 'tsx-ascii-ellipsis',
+    );
+    expect(hits.map((v) => v.line)).toEqual([22, 23, 24, 25, 26, 27, 28, 29, 30, 31]);
+
+    for (const testPath of [
+      'app/src/Copy.test.tsx',
+      'app/src/Copy.stories.tsx',
+      'app/src/__tests__/Copy.tsx',
+      'app/src/test/Copy.tsx',
+      'app/e2e/copy.tsx',
+    ]) {
+      expect(
+        lintTsxSource(session, testPath, src).filter((v) => v.rule === 'tsx-ascii-ellipsis'),
+        testPath,
+      ).toEqual([]);
+    }
+  });
 });
