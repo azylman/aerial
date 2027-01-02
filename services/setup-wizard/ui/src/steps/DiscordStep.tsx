@@ -52,7 +52,7 @@ const STEP_SECTION_CLASS =
   'flex flex-col gap-2.5 border-t border-border first:border-t-0 first:pt-0';
 const STEP_INPUT_CLASS = 'min-w-0 sm:flex-1';
 const SECRET_GROUP_CLASS = 'min-w-0 sm:flex-1';
-const READINESS_ITEM_CLASS = 'flex min-w-0 flex-wrap items-center gap-2 px-3.5 py-2.5';
+const READINESS_ITEM_CLASS = 'flex min-w-0 flex-wrap items-center gap-2 py-2.5';
 
 export default function DiscordStep() {
   const {
@@ -544,11 +544,10 @@ export default function DiscordStep() {
       : 'Paste your Discord bot token so your assistant can join your server and reply to messages.';
 
   const readinessChecklist = (
-    <Card variant="recessed" padding="none">
-      <ul
-        className="m-0 flex list-none flex-col p-0"
-        aria-label="Discord setup readiness"
-      >
+    <ul
+      className="m-0 flex min-w-0 list-none flex-col divide-y divide-border border-y border-border p-0 text-sm text-ink"
+      aria-label="Discord setup readiness"
+    >
       <li className={READINESS_ITEM_CLASS} data-state="done">
         <Text as="span" tone="ok" className="inline-flex shrink-0 items-center justify-center" aria-hidden="true">
           {STRIP_CHECK_ICON}
@@ -556,7 +555,7 @@ export default function DiscordStep() {
         <Text as="span" weight="medium">Bot connected</Text>
       </li>
       <li
-        className={`${READINESS_ITEM_CLASS} border-t border-border`}
+        className={READINESS_ITEM_CLASS}
         data-state={isIntentDisabled ? 'warn' : 'done'}
       >
         <Text
@@ -598,7 +597,7 @@ export default function DiscordStep() {
         ) : null}
       </li>
       <li
-        className={`${READINESS_ITEM_CLASS} border-t border-border`}
+        className={READINESS_ITEM_CLASS}
         data-state={resolvedChannel !== null ? 'done' : 'pending'}
       >
         <Text
@@ -615,8 +614,7 @@ export default function DiscordStep() {
             : 'Default channel selected'}
         </Text>
       </li>
-      </ul>
-    </Card>
+    </ul>
   );
 
   const channelField = (
