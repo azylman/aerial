@@ -203,4 +203,20 @@ describe('HandbookSearchModal', () => {
       }
     }
   });
+
+  it('skips restoring focus when the trigger element is disconnected before close', () => {
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const { rerender } = render(
+      <HandbookSearchModal isOpen onClose={vi.fn()} searchIndex={MOCK_INDEX} />,
+    );
+
+    const focusSpy = vi.spyOn(trigger, 'focus');
+    trigger.remove();
+    rerender(<HandbookSearchModal isOpen={false} onClose={vi.fn()} searchIndex={MOCK_INDEX} />);
+    expect(focusSpy).not.toHaveBeenCalled();
+  });
 });

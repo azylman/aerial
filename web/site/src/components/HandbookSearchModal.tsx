@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Combobox, Dialog, Icon, Kbd, Separator, Text, cn } from '@aerial/ui';
 import {
   type HandbookSearchDocument,
@@ -6,6 +6,7 @@ import {
   searchHandbook,
   tokenizeSearchQuery,
 } from '../data/handbookSearch';
+import { getScrollBehavior } from '../scrollBehavior';
 
 export interface HandbookSearchModalProps {
   readonly isOpen: boolean;
@@ -20,17 +21,38 @@ export function HandbookSearchModal({
 }: HandbookSearchModalProps) {
   const [query, setQuery] = useState('');
   const [wasOpen, setWasOpen] = useState(false);
-  const [returnFocusEl, setReturnFocusEl] = useState<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+
+  const setInputNode = useCallback((node: HTMLInputElement | null) => {
+    inputRef.current = node;
+    if (node) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== node) {
+        returnFocusRef.current = active;
+      }
+      node.focus();
+    }
+  }, []);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!isOpen && returnFocusRef.current) {
+      const prev = returnFocusRef.current;
+      returnFocusRef.current = null;
+      if (prev.isConnected) {
+        prev.focus();
+      }
+    }
+  }, [isOpen]);
 
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen);
     if (isOpen) {
-      setReturnFocusEl(
-        document.activeElement instanceof HTMLElement ? document.activeElement : null,
-      );
       setQuery('');
     }
   }
@@ -41,16 +63,11 @@ export function HandbookSearchModal({
     [query, searchIndex],
   );
 
-  useEffect(() => {
-    if (!isOpen && returnFocusEl) {
-      returnFocusEl.focus();
-      setReturnFocusEl(null);
-    }
-  }, [isOpen, returnFocusEl]);
-
   const navigateToHit = (hit: HandbookSearchHit) => {
     if (window.location.hash === hit.href) {
-      document.getElementById(`section-${hit.sectionId}`)?.scrollIntoView?.({ behavior: 'smooth' });
+      document.getElementById(`section-${hit.sectionId}`)?.scrollIntoView?.({
+        behavior: getScrollBehavior(),
+      });
     } else {
       window.location.hash = hit.href;
     }
@@ -83,7 +100,6 @@ export function HandbookSearchModal({
           size="lg"
           flush
           initialFocus={inputRef}
-          finalFocus={() => returnFocusEl}
           aria-label="Search docs"
           data-testid="handbook-search-dialog"
         >
@@ -108,8 +124,7 @@ export function HandbookSearchModal({
                   <Icon name="search" size={18} />
                 </span>
                 <Combobox.Input
-                  ref={inputRef}
-                  autoFocus
+                  ref={setInputNode}
                   placeholder="Search Docs pages, commands, or concepts…"
                   aria-label="Search docs query"
                   data-testid="handbook-search-palette-input"
@@ -117,7 +132,7 @@ export function HandbookSearchModal({
                 />
               </div>
               <Dialog.Close
-                aria-label="Close search"
+                aria-label="Close search (Esc)"
                 data-testid="handbook-search-close"
               >
                 Esc
@@ -176,17 +191,19 @@ export function HandbookSearchModal({
                       value={hit}
                       data-testid={`handbook-search-item-${idx}`}
                     >
-                      <div className="flex flex-col gap-1 whitespace-normal">
+                      <div className="flex min-w-0 flex-1 flex-col gap-1 whitespace-normal">
                         <Text as="span" size="xs" tone="accent" weight="semibold">
                           {hit.categoryNumber}. {hit.categoryTitle} &rsaquo; {hit.pageTitle}
                         </Text>
-                        <Text as="span" size="sm" weight="bold">
+                        <Text as="span" size="sm" weight="bold" className="break-words">
                           {hit.sectionTitle}
                         </Text>
                         <Text as="span" size="sm" tone="muted" className="break-words">
                           {hit.snippetSegments.map((seg, segIdx) =>
                             seg.match ? (
-                              <mark key={segIdx}>{seg.text}</mark>
+                              <mark key={segIdx} className="rounded-md bg-accent-soft px-0.5 text-ink">
+                                {seg.text}
+                              </mark>
                             ) : (
                               <span key={segIdx}>{seg.text}</span>
                             ),

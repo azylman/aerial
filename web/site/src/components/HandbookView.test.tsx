@@ -274,6 +274,9 @@ describe('HandbookView component', () => {
     expect(screen.queryByTestId('prev-page-btn')).toBeNull();
     const nextBtn = screen.getByTestId('next-page-btn');
     expect(nextBtn.getAttribute('href')).toBe('#/docs/getting-started/cluster-bootstrap');
+    expect(nextBtn.getAttribute('aria-label')).toBe(
+      `Next page: ${nextBtn.textContent?.trim()}`
+    );
   });
 
   it('hides TOC and renders cleanly when a page has no sections', () => {
@@ -328,7 +331,13 @@ describe('HandbookView component', () => {
     const prevBtn = screen.getByTestId('prev-page-btn');
     const nextBtn = screen.getByTestId('next-page-btn');
     expect(prevBtn.getAttribute('href')).toBe('#/docs/getting-started/configuration');
+    expect(prevBtn.getAttribute('aria-label')).toBe(
+      `Previous page: ${prevBtn.textContent?.trim()}`
+    );
     expect(nextBtn.getAttribute('href')).toBe('#/docs/using-and-customizing/multi-engine-cli');
+    expect(nextBtn.getAttribute('aria-label')).toBe(
+      `Next page: ${nextBtn.textContent?.trim()}`
+    );
   });
 
   it('updates rendered page when categoryId or pageId changes', () => {
@@ -525,7 +534,9 @@ describe('HandbookView component', () => {
 
     const copyBtn = screen.getByTestId('copy-btn-closed-loop-thesis-0');
     expect(copyBtn.textContent).toContain('Copy Code');
-    expect(copyBtn.getAttribute('aria-label')).toBe('Copy code for Synthetic Thesis Section');
+    expect(copyBtn.getAttribute('aria-label')).toBe(
+      'Copy code for Hermetic staged verification workflow'
+    );
 
     await act(async () => {
       fireEvent.click(copyBtn);
@@ -678,6 +689,88 @@ describe('HandbookView component', () => {
     tocLink.dispatchEvent(missingTargetClick);
     expect(missingTargetClick.defaultPrevented).toBe(true);
     getByIdSpy.mockRestore();
+  });
+
+  it('builds accessible copy button labels for single and multiple captionless snippets', () => {
+    const categories: readonly HandbookCategory[] = [
+      {
+        id: 'snippets',
+        number: 1,
+        title: 'Snippets',
+        summary: 'Snippet labels.',
+        pages: [
+          {
+            id: 'copy-labels',
+            title: 'Copy Labels',
+            summary: 'Check aria-label formatting.',
+            sections: [
+              {
+                id: 'single-snippet',
+                title: 'Single Snippet',
+                paragraphs: [],
+                codeSnippets: [{ code: 'echo one' }],
+              },
+              {
+                id: 'multi-snippet',
+                title: 'Multi Snippet',
+                paragraphs: [],
+                codeSnippets: [
+                  { code: 'echo first' },
+                  { code: 'echo second' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    render(
+      <HandbookView
+        categoryId="snippets"
+        pageId="copy-labels"
+        categories={categories}
+      />
+    );
+
+    expect(screen.getByTestId('copy-btn-single-snippet-0').getAttribute('aria-label')).toBe(
+      'Copy code for Single Snippet'
+    );
+    expect(screen.getByTestId('copy-btn-multi-snippet-0').getAttribute('aria-label')).toBe(
+      'Copy code for Multi Snippet (1 of 2)'
+    );
+    expect(screen.getByTestId('copy-btn-multi-snippet-1').getAttribute('aria-label')).toBe(
+      'Copy code for Multi Snippet (2 of 2)'
+    );
+  });
+
+  it('skips observing missing section elements when IntersectionObserver is present', () => {
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    const originalIO = globalThis.IntersectionObserver;
+    class MockIntersectionObserver {
+      observe = observe;
+      disconnect = disconnect;
+      unobserve = vi.fn();
+      takeRecords = vi.fn(() => []);
+    }
+    globalThis.IntersectionObserver = MockIntersectionObserver as unknown as typeof IntersectionObserver;
+    const getByIdSpy = vi.spyOn(document, 'getElementById').mockReturnValue(null);
+
+    try {
+      const { unmount } = render(
+        <HandbookView
+          categoryId="getting-started"
+          pageId="closed-loop-thesis"
+        />
+      );
+      expect(observe).not.toHaveBeenCalled();
+      unmount();
+      expect(disconnect).toHaveBeenCalledTimes(1);
+    } finally {
+      getByIdSpy.mockRestore();
+      globalThis.IntersectionObserver = originalIO;
+    }
   });
 });
 

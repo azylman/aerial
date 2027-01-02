@@ -53,12 +53,12 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
 
 export function FaqSection() {
   return (
-    <div className="flex flex-col gap-8" data-testid="faq-section">
+    <div className="flex min-w-0 flex-col gap-8" data-testid="faq-section">
       <div>
         <Text as="span" size="sm" tone="accent" weight="semibold" className="mb-2 block">
           Technical FAQ
         </Text>
-        <Heading level={2} size="3xl" className="mb-3">
+        <Heading level={2} id="heading-faq" size="3xl" className="mb-3">
           Frequently Asked Questions
         </Heading>
         <Text size="base" tone="muted" className="mb-8 max-w-3xl">
@@ -69,7 +69,7 @@ export function FaqSection() {
       <Card padding="none">
         <Accordion.Root
           defaultValue={[FAQ_ITEMS[0]!.id]}
-          aria-label="Frequently Asked Questions"
+          aria-labelledby="heading-faq"
         >
           {FAQ_ITEMS.map((item) => (
             <Accordion.Item

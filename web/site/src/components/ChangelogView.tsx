@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import changelogRaw from '@changelog?raw';
-import { Badge, Card, Heading, InlineCode, Link, Text, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Banner, Card, Heading, InlineCode, Link, Separator, Text, Toggle, ToggleGroup } from '@aerial/ui';
 import { type ChangelogEntry, parseChangelog } from '../data/changelogParser';
 
 export type ChangelogFilter = 'all' | 'day' | 'week';
@@ -43,7 +43,6 @@ export function renderInlineMarkdown(text: string): ReactNode[] {
             key={key}
             href={linkMatch[2]}
             external
-            className="whitespace-nowrap"
           >
             {linkMatch[1]}
           </Link>
@@ -95,9 +94,10 @@ export function ChangelogView({
   };
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-8" data-testid="changelog-view">
-      <div className="flex flex-wrap items-start justify-between gap-5 border-b border-border pb-6 sm:items-end">
-        <div className="max-w-xl">
+    <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-8" data-testid="changelog-view">
+      <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-start justify-between gap-5 sm:items-end">
+        <div className="min-w-0 max-w-xl">
           <Text as="span" size="sm" tone="accent" weight="semibold" className="mb-1.5 inline-block">
             Release feed
           </Text>
@@ -111,6 +111,7 @@ export function ChangelogView({
         <ToggleGroup
           variant="segmented"
           size="sm"
+          touchTarget
           value={[activeFilter]}
           onValueChange={(values) => {
             const next = values[0] as ChangelogFilter | undefined;
@@ -131,14 +132,19 @@ export function ChangelogView({
           ))}
         </ToggleGroup>
       </div>
+      <Separator />
+      </div>
 
       {filteredEntries.length === 0 ? (
-        <Card
-          variant="recessed"
+        <Banner
+          tone="info"
+          role="status"
+          aria-live="polite"
+          icon={null}
           data-testid="changelog-empty"
-          className="items-center justify-center gap-3 text-center"
+          className="justify-center text-center"
         >
-          <div className="max-w-md min-w-0 space-y-1">
+          <div className="mx-auto max-w-md min-w-0 space-y-1">
             <Text as="div" size="sm" weight="semibold">
               {entries.length === 0 ? 'No changelog entries yet' : 'No matching entries'}
             </Text>
@@ -148,7 +154,7 @@ export function ChangelogView({
                 : `No ${activeFilter === 'day' ? 'daily' : 'weekly'} entries are available yet. Switch back to All to see the full history.`}
             </Text>
           </div>
-        </Card>
+        </Banner>
       ) : (
         <div className="flex flex-col gap-6" data-testid="changelog-timeline">
           {filteredEntries.map((entry) => {
@@ -162,8 +168,8 @@ export function ChangelogView({
                 className="scroll-mt-28"
                 data-testid={`changelog-entry-${entry.id}`}
               >
-                <div className="flex flex-col items-start justify-between gap-3 border-b border-border pb-3 sm:flex-row sm:items-center">
-                  <Heading level={2} size="xl">
+                <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+                  <Heading level={2} size="xl" className="min-w-0">
                     <Link variant="subtle" href={`#/changelog/${entry.id}`}>
                       {entry.title}
                     </Link>
@@ -175,40 +181,41 @@ export function ChangelogView({
                     {entry.kind === 'day' ? 'Daily' : 'Weekly'}
                   </Badge>
                 </div>
+                <Separator />
 
                 <div className="flex flex-col gap-5">
                   {entry.sections.map((section, idx) => {
                     const breaking = isBreakingHeading(section.heading);
-                    const content = (
-                      <>
-                        {section.heading ? (
-                          <Heading level={3} size="sm" tone={breaking ? 'accent' : 'muted'}>
-                            <Text as="span" size="sm" weight="semibold" tone={breaking ? 'warn' : 'muted'}>
-                              {section.heading}
-                            </Text>
-                          </Heading>
-                        ) : null}
-                        <ul className="flex list-disc flex-col gap-2 pl-5">
-                          {section.items.map((item, itemIdx) => (
-                            <li key={`${entry.id}-${idx}-${itemIdx}`}>
-                              <Text as="span" size="base">{renderInlineMarkdown(item)}</Text>
-                            </li>
-                          ))}
-                        </ul>
-                      </>
+                    const list = (
+                      <ul className="flex list-disc flex-col gap-2 pl-5">
+                        {section.items.map((item, itemIdx) => (
+                          <li key={`${entry.id}-${idx}-${itemIdx}`} className="min-w-0 break-words">
+                            <Text as="span" size="base">{renderInlineMarkdown(item)}</Text>
+                          </li>
+                        ))}
+                      </ul>
                     );
                     return breaking ? (
-                      <Card
+                      <Banner
                         key={`${entry.id}-${section.heading || idx}`}
-                        render={<section />}
-                        variant="recessed"
-                        className="gap-2"
+                        tone="warn"
+                        role="note"
+                        title={
+                          <Heading level={3} size="sm">
+                            {section.heading}
+                          </Heading>
+                        }
                       >
-                        {content}
-                      </Card>
+                        {list}
+                      </Banner>
                     ) : (
                       <section key={`${entry.id}-${section.heading || idx}`} className="flex flex-col gap-2">
-                        {content}
+                        {section.heading ? (
+                          <Heading level={3} size="sm" tone="muted">
+                            {section.heading}
+                          </Heading>
+                        ) : null}
+                        {list}
                       </section>
                     );
                   })}
