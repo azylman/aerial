@@ -187,6 +187,7 @@ describe('EnginesStep', () => {
       target: { value: 'typed-key' },
     });
     expect(continueBtn.getAttribute('aria-disabled')).toBeNull();
+    expect((continueBtn as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('advances an already-configured engine on Continue without re-posting saveEngineAuth', async () => {
@@ -685,6 +686,7 @@ describe('EnginesStep', () => {
     expect(screen.queryByText('Signed in')).toBeNull();
     const continueBtn = screen.getByRole('button', { name: 'Continue' });
     expect(continueBtn.getAttribute('aria-disabled')).toBeNull();
+    expect((continueBtn as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('persists active CLI login ID, resumes on mount, and clears on cancel or 404', async () => {

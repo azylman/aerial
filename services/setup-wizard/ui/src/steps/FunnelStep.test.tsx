@@ -185,6 +185,9 @@ describe('FunnelStep', () => {
     fireEvent.change(keyInput, { target: { value: VALID_TEST_KEY } });
     expect(keyInput.getAttribute('aria-invalid')).toBe('false');
     expect(keyInput.getAttribute('aria-describedby')).toBe('tailscale-authkey-valid');
+    expect(document.getElementById('tailscale-authkey-valid')?.textContent).toContain(
+      'Auth key format looks good',
+    );
     expect(keyInput.closest('[data-invalid]')).toBeNull();
     expect(screen.getByText('Valid format')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Enable Tailscale Funnel' }) as HTMLButtonElement).disabled).toBe(false);

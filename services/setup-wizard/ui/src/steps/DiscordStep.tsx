@@ -1052,6 +1052,7 @@ export default function DiscordStep() {
                   <Button
                     variant="primary"
                     touchTarget
+                    className="data-[disabled]:pointer-events-auto"
                     disabled={!canContinue}
                     focusableWhenDisabled={!canContinue}
                     onClick={() => setStep(3)}

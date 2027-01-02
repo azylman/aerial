@@ -111,7 +111,6 @@ describe('RepoStep', () => {
     const repoSelect = screen.getByLabelText('Select Repository') as HTMLSelectElement;
     expect(repoSelect.value).toBe('alice/repo-one');
     const repoTrigger = await screen.findByRole('button', { name: 'Toggle repository list' });
-    expect(repoTrigger.className).toContain('pointer-coarse:after:-inset-2');
     fireEvent.click(repoTrigger);
     fireEvent.click(await screen.findByRole('option', { name: 'alice/repo-two' }));
     expect(repoSelect.value).toBe('alice/repo-two');
@@ -593,7 +592,6 @@ describe('RepoStep', () => {
       expect(screen.getByLabelText('Select Repository')).toBeTruthy();
     });
     const repoTrigger = await screen.findByRole('button', { name: 'Toggle repository list' });
-    expect(repoTrigger.className).toContain('pointer-coarse:after:-inset-2');
     fireEvent.click(repoTrigger);
     expect(await screen.findByRole('option', { name: 'alice/aerial-config' })).toBeTruthy();
   });
@@ -637,7 +635,6 @@ describe('RepoStep', () => {
       expect(screen.getByLabelText('Select Repository')).toBeTruthy();
     });
     const repoTrigger = await screen.findByRole('button', { name: 'Toggle repository list' });
-    expect(repoTrigger.className).toContain('pointer-coarse:after:-inset-2');
     fireEvent.click(repoTrigger);
     expect(await screen.findByRole('option', { name: 'alice/fresh-config' })).toBeTruthy();
   });

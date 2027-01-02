@@ -180,6 +180,9 @@ describe('App', () => {
       { timeout: 5000 },
     );
 
+    const initialHeading = screen.getByRole('heading', { name: 'Choose Your AI Brain' });
+    expect(document.activeElement).not.toBe(initialHeading);
+
     const nav = screen.getByRole('navigation');
     fireEvent.click(within(nav).getByRole('button', { name: /Discord/i }));
     await waitFor(

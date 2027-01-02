@@ -1102,6 +1102,7 @@ export default function EnginesStep() {
                   <Button
                     variant="primary"
                     touchTarget
+                    className="data-[disabled]:pointer-events-auto"
                     disabled={savingEngineId !== null || (!hasConfiguredEngine && !hasPendingManualSecret)}
                     focusableWhenDisabled={!hasConfiguredEngine && !hasPendingManualSecret}
                     onClick={() => void handleContinue()}

@@ -1743,38 +1743,36 @@ export default function AddonConfigStep() {
                         <Text as="span" weight="semibold">Permissions</Text>
                         <CheckboxGroup
                           size="sm"
-                          className="mt-1 grid grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-2"
+                          className="mt-1 grid grid-cols-1 gap-x-3 gap-y-5 sm:grid-cols-2 sm:gap-y-2"
                           aria-label={`X permissions for account ${idx + 1}`}
                         >
                           {X_SCOPE_OPTIONS.map((opt) => {
                             const scopeSet = parseScopeSet(acct.scopes);
                             const checked = opt.scopes.every((sc) => scopeSet.has(sc));
                             return (
-                              <div key={opt.id} className="flex min-h-11 items-center sm:min-h-0">
-                                <Field.Root>
-                                  <Field.Label className="inline-flex cursor-pointer flex-row items-center gap-2">
-                                    <Checkbox.Root
-                                      size="sm"
-                                      checked={checked}
-                                      onCheckedChange={(nextChecked) =>
-                                        setXAccounts((prev) =>
-                                          prev.map((item) =>
-                                            item.id === acct.id
-                                              ? {
-                                                  ...item,
-                                                  scopes: toggleScopeOption(item.scopes, opt.scopes, nextChecked),
-                                                }
-                                              : item,
-                                          ),
-                                        )
-                                      }
-                                    >
-                                      <Checkbox.Indicator />
-                                    </Checkbox.Root>
-                                    <Text as="span" className="min-w-0 break-words">{opt.label}</Text>
-                                  </Field.Label>
-                                </Field.Root>
-                              </div>
+                              <Field.Root key={opt.id}>
+                                <Field.Label className="relative inline-flex cursor-pointer flex-row items-center gap-2 after:absolute after:inset-x-0 after:-inset-y-3 after:content-[''] sm:after:hidden">
+                                  <Checkbox.Root
+                                    size="sm"
+                                    checked={checked}
+                                    onCheckedChange={(nextChecked) =>
+                                      setXAccounts((prev) =>
+                                        prev.map((item) =>
+                                          item.id === acct.id
+                                            ? {
+                                                ...item,
+                                                scopes: toggleScopeOption(item.scopes, opt.scopes, nextChecked),
+                                              }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                  >
+                                    <Checkbox.Indicator />
+                                  </Checkbox.Root>
+                                  <Text as="span" className="min-w-0 break-words">{opt.label}</Text>
+                                </Field.Label>
+                              </Field.Root>
                             );
                           })}
                         </CheckboxGroup>

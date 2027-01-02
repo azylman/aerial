@@ -109,6 +109,7 @@ export function App() {
 
   useEffect(() => {
     if (view.kind !== 'ready') return;
+    if (activeView === 'step' && displayedStep !== currentStep) return;
     window.scrollTo({ top: 0, behavior: 'instant' });
     const focusKey = activeView === 'hub' ? 'hub' : `step-${displayedStep}`;
     if (lastFocusKeyRef.current === null) {
@@ -139,7 +140,7 @@ export function App() {
     return () => {
       observer.disconnect();
     };
-  }, [view.kind, activeView, displayedStep]);
+  }, [view.kind, activeView, currentStep, displayedStep]);
 
   useEffect(() => {
     if (view.kind !== 'ready') return;
