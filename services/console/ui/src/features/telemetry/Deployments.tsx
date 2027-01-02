@@ -78,9 +78,12 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
               size="xs"
               weight="bold"
               tone={CHIP_TEXT_TONE[styleKey] ?? 'muted'}
-              truncate
+              className="inline-flex min-w-0 items-center gap-1"
             >
-              {chip.label}
+              <span className="min-w-0 truncate">{chip.label}</span>
+              <span className="inline-flex shrink-0 items-center">
+                <Glyph name={chip.icon} />
+              </span>
             </Text>
           </Button>
         }
@@ -240,7 +243,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           </Badge>
         </div>
       </div>
-      <div className="deploy-steps-grid grid grid-cols-1 divide-y divide-border overflow-hidden rounded-md border border-border bg-canvas md:grid-cols-4 md:divide-x md:divide-y-0">
+      <div className="deploy-steps-grid grid grid-cols-1 divide-y divide-border overflow-hidden rounded-md border border-border bg-canvas md:auto-cols-fr md:grid-flow-col md:divide-x md:divide-y-0">
         {deploySteps(dep).map((step) => (
           <StepPanel key={step.key} step={step} />
         ))}
