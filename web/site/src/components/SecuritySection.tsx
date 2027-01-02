@@ -67,7 +67,7 @@ export function SecuritySection() {
   return (
     <div className="flex flex-col gap-7" data-testid="security-section">
       <div>
-        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
+        <Text as="div" size="sm" tone="accent" weight="semibold" className="mb-2">
           Defense-in-Depth Guardrails
         </Text>
         <Heading level={2} size="3xl" className="mb-3">
@@ -92,7 +92,7 @@ export function SecuritySection() {
                 {SECURITY_ICONS[pillar.id]}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <Text as="span" size="xs" tone="accent" weight="bold" mono>{pillar.badge}</Text>
+                <Text as="span" size="xs" tone="accent" weight="semibold">{pillar.badge}</Text>
                 <Heading level={3} size="md">{pillar.title}</Heading>
               </div>
             </div>

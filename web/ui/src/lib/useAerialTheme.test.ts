@@ -572,4 +572,29 @@ describe('useAerialTheme', () => {
     });
     expect(document.documentElement.dataset.theme).toBe('light');
   });
+
+  it('clears opposing theme classes on html and updates all theme-color meta tags', () => {
+    const lightMeta = document.createElement('meta');
+    lightMeta.name = 'theme-color';
+    lightMeta.media = '(prefers-color-scheme: light)';
+    lightMeta.content = '';
+    document.head.appendChild(lightMeta);
+    document.documentElement.classList.add('dark');
+
+    const { result } = renderHook(() => useAerialTheme());
+    act(() => {
+      result.current.setTheme('light');
+    });
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    const metas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+    expect(metas.length).toBeGreaterThanOrEqual(2);
+    expect(metas.every((meta) => meta.content === '#eff1f5')).toBe(true);
+
+    document.documentElement.classList.add('light');
+    act(() => {
+      result.current.setTheme('dark');
+    });
+    expect(document.documentElement.classList.contains('light')).toBe(false);
+    expect(metas.every((meta) => meta.content === '#181825')).toBe(true);
+  });
 });

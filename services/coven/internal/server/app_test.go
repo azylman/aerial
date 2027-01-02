@@ -390,74 +390,46 @@ func TestNewRestateServer(t *testing.T) {
 		name                  string
 		thread                *CovenThread
 		dreamer               *CovenDreamer
-		backfill              *CovenEmailBackfill
 		relationships         *CovenRelationships
-		relBackfill           *CovenRelationshipsBackfill
 		wantThread            bool
 		wantDreamer           bool
-		wantBackfill          bool
 		wantRelationships     bool
-		wantRelBackfill       bool
 		wantThreadOnMaxRetry  string
 		wantDreamerOnMaxRetry string
 		wantRelOnMaxRetry     string
-		wantRelBFOnMaxRetry   string
 	}{
 		{
 			name:                  "all bound",
 			thread:                NewCovenThread(nil),
 			dreamer:               NewCovenDreamer(nil),
-			backfill:              NewCovenEmailBackfill(nil),
 			relationships:         NewCovenRelationships(nil),
-			relBackfill:           NewCovenRelationshipsBackfill(nil),
 			wantThread:            true,
 			wantDreamer:           true,
-			wantBackfill:          true,
 			wantRelationships:     true,
-			wantRelBackfill:       true,
 			wantThreadOnMaxRetry:  "KILL",
 			wantDreamerOnMaxRetry: "",
 			wantRelOnMaxRetry:     "",
-			wantRelBFOnMaxRetry:   "",
 		},
 		{
 			name:                 "only thread bound",
 			thread:               NewCovenThread(nil),
 			dreamer:              nil,
-			backfill:             nil,
 			wantThread:           true,
 			wantDreamer:          false,
-			wantBackfill:         false,
 			wantThreadOnMaxRetry: "KILL",
 		},
 		{
 			name:                  "only dreamer bound",
 			thread:                nil,
 			dreamer:               NewCovenDreamer(nil),
-			backfill:              nil,
 			wantThread:            false,
 			wantDreamer:           true,
-			wantBackfill:          false,
 			wantDreamerOnMaxRetry: "",
-		},
-		{
-			name:         "only backfill bound",
-			thread:       nil,
-			dreamer:      nil,
-			backfill:     NewCovenEmailBackfill(nil),
-			wantThread:   false,
-			wantDreamer:  false,
-			wantBackfill: true,
 		},
 		{
 			name:              "only relationships bound",
 			relationships:     NewCovenRelationships(nil),
 			wantRelationships: true,
-		},
-		{
-			name:            "only relationship backfill bound",
-			relBackfill:     NewCovenRelationshipsBackfill(nil),
-			wantRelBackfill: true,
 		},
 	}
 
@@ -472,7 +444,7 @@ func TestNewRestateServer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := NewRestateServer(tc.thread, tc.dreamer, tc.backfill, tc.relationships, tc.relBackfill, nil, nil, nil, nil)
+			srv := NewRestateServer(tc.thread, tc.dreamer, tc.relationships, nil, nil, nil)
 			require.NotNil(t, srv)
 			h, err := srv.Handler()
 			require.NoError(t, err)
@@ -494,20 +466,13 @@ func TestNewRestateServer(t *testing.T) {
 			}
 			require.Equal(t, tc.wantThread, byName["CovenThread"].Name != "", "CovenThread binding mismatch")
 			require.Equal(t, tc.wantDreamer, byName["CovenDreamer"].Name != "", "CovenDreamer binding mismatch")
-			require.Equal(t, tc.wantBackfill, byName["CovenEmailBackfill"].Name != "", "CovenEmailBackfill binding mismatch")
 			require.Equal(t, tc.wantRelationships, byName["CovenRelationships"].Name != "", "CovenRelationships binding mismatch")
-			require.Equal(t, tc.wantRelBackfill, byName["CovenRelationshipsBackfill"].Name != "", "CovenRelationshipsBackfill binding mismatch")
 			require.Equal(t, tc.wantThreadOnMaxRetry, byName["CovenThread"].RetryPolicyOnMaxAttempts, "CovenThread retryPolicyOnMaxAttempts mismatch")
 			require.Equal(t, tc.wantDreamerOnMaxRetry, byName["CovenDreamer"].RetryPolicyOnMaxAttempts, "CovenDreamer retryPolicyOnMaxAttempts mismatch")
 			require.Equal(t, tc.wantRelOnMaxRetry, byName["CovenRelationships"].RetryPolicyOnMaxAttempts, "CovenRelationships retryPolicyOnMaxAttempts mismatch")
-			require.Equal(t, tc.wantRelBFOnMaxRetry, byName["CovenRelationshipsBackfill"].RetryPolicyOnMaxAttempts, "CovenRelationshipsBackfill retryPolicyOnMaxAttempts mismatch")
 			if tc.wantRelationships {
 				require.Equal(t, int64(3600000), byName["CovenRelationships"].InactivityTimeout, "CovenRelationships inactivityTimeout must be 1h")
 				require.Equal(t, int64(3600000), byName["CovenRelationships"].AbortTimeout, "CovenRelationships abortTimeout must be 1h")
-			}
-			if tc.wantRelBackfill {
-				require.Equal(t, int64(3600000), byName["CovenRelationshipsBackfill"].InactivityTimeout, "CovenRelationshipsBackfill inactivityTimeout must be 1h")
-				require.Equal(t, int64(3600000), byName["CovenRelationshipsBackfill"].AbortTimeout, "CovenRelationshipsBackfill abortTimeout must be 1h")
 			}
 		})
 	}
@@ -963,153 +928,4 @@ func TestDispatchCovenExtract(t *testing.T) {
 	// Ingress without msgKey omits Idempotency-Key header so distinct events are not collapsed
 	require.NoError(t, dispatchCovenExtract(context.Background(), wIngress, "aerial", "th-nomsg"))
 	require.Empty(t, gotIdempotency)
-}
-
-func TestNewBackfillHooks(t *testing.T) {
-	t.Parallel()
-
-	var mu sync.Mutex
-	var paths []string
-	var idempotencyKeys []string
-	mockRestate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		paths = append(paths, r.URL.Path)
-		idempotencyKeys = append(idempotencyKeys, r.Header.Get("Idempotency-Key"))
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"run_id":"r-1","active":true,"seen_thread_count":4}`))
-	}))
-	defer mockRestate.Close()
-
-	cfg := &config.Config{Stack: "aerial", RestateIngressURL: mockRestate.URL}
-	worker := NewWorker(WorkerConfig{
-		Stack:             "aerial",
-		RestateIngressURL: mockRestate.URL,
-		HTTPClient:        mockRestate.Client(),
-	})
-	hooks := newBackfillHooks(cfg, worker)
-
-	st, err := hooks.Start(t.Context(), StartBackfillRequest{Days: 90}, "req-start-1")
-	require.NoError(t, err)
-	require.Equal(t, "r-1", st.RunID)
-
-	st, err = hooks.Status(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, 4, st.SeenThreadCount)
-
-	st, err = hooks.Cancel(t.Context(), "req-cancel-1")
-	require.NoError(t, err)
-	require.Equal(t, "r-1", st.RunID)
-
-	require.Equal(t, []string{
-		"/CovenEmailBackfill/aerial/Start",
-		"/CovenEmailBackfill/aerial/Status",
-		"/CovenEmailBackfill/aerial/Cancel",
-	}, paths)
-	require.Equal(t, []string{
-		"admin:email-backfill:start:aerial:req-start-1",
-		"",
-		"admin:email-backfill:cancel:aerial:req-cancel-1",
-	}, idempotencyKeys)
-	require.Empty(t, adminBackfillIdempotencyKey("start", "aerial", "   "))
-}
-
-func TestNewRelationshipBackfillHooks(t *testing.T) {
-	t.Parallel()
-
-	var mu sync.Mutex
-	var paths []string
-	var idempotencyKeys []string
-	mockRestate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		paths = append(paths, r.URL.Path)
-		idempotencyKeys = append(idempotencyKeys, r.Header.Get("Idempotency-Key"))
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"run_id":"rb-1","active":true,"end_row_id":100,"cursor_row_id":10}`))
-	}))
-	defer mockRestate.Close()
-
-	cfg := &config.Config{Stack: "aerial", RestateIngressURL: mockRestate.URL}
-	worker := NewWorker(WorkerConfig{
-		Stack:             "aerial",
-		RestateIngressURL: mockRestate.URL,
-		HTTPClient:        mockRestate.Client(),
-	})
-	hooks := newRelationshipBackfillHooks(cfg, worker)
-
-	st, err := hooks.Start(t.Context(), StartRelationshipBackfillRequest{EndRowID: 100}, "req-rb-start-1")
-	require.NoError(t, err)
-	require.Equal(t, "rb-1", st.RunID)
-
-	st, err = hooks.Status(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, int64(100), st.EndRowID)
-
-	st, err = hooks.Cancel(t.Context(), "req-rb-cancel-1")
-	require.NoError(t, err)
-	require.Equal(t, "rb-1", st.RunID)
-
-	require.Equal(t, []string{
-		"/CovenRelationshipsBackfill/aerial/Start",
-		"/CovenRelationshipsBackfill/aerial/Status",
-		"/CovenRelationshipsBackfill/aerial/Cancel",
-	}, paths)
-	require.Equal(t, []string{
-		"admin:relationships-backfill:start:aerial:req-rb-start-1",
-		"",
-		"admin:relationships-backfill:cancel:aerial:req-rb-cancel-1",
-	}, idempotencyKeys)
-	require.Empty(t, adminRelBackfillIdempotencyKey("start", "aerial", "   "))
-}
-
-func TestNewHindsightBackfillHooks(t *testing.T) {
-	t.Parallel()
-
-	var mu sync.Mutex
-	var paths []string
-	var idempotencyKeys []string
-	mockRestate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		paths = append(paths, r.URL.Path)
-		idempotencyKeys = append(idempotencyKeys, r.Header.Get("Idempotency-Key"))
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"run_id":"hb-1","active":true,"phase":"discord","end_row_id":80,"cursor_row_id":10,"seen_email_count":3}`))
-	}))
-	defer mockRestate.Close()
-
-	cfg := &config.Config{Stack: "aerial", RestateIngressURL: mockRestate.URL}
-	worker := NewWorker(WorkerConfig{
-		Stack:             "aerial",
-		RestateIngressURL: mockRestate.URL,
-		HTTPClient:        mockRestate.Client(),
-	})
-	hooks := newHindsightBackfillHooks(cfg, worker)
-
-	st, err := hooks.Start(t.Context(), StartHindsightBackfillRequest{EndRowID: 80}, "req-hb-start-1")
-	require.NoError(t, err)
-	require.Equal(t, "hb-1", st.RunID)
-
-	st, err = hooks.Status(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, 3, st.SeenEmailCount)
-
-	st, err = hooks.Cancel(t.Context(), "req-hb-cancel-1")
-	require.NoError(t, err)
-	require.Equal(t, "hb-1", st.RunID)
-
-	require.Equal(t, []string{
-		"/HindsightBackfill/aerial/Start",
-		"/HindsightBackfill/aerial/Status",
-		"/HindsightBackfill/aerial/Cancel",
-	}, paths)
-	require.Equal(t, []string{
-		"admin:hindsight-backfill:start:aerial:req-hb-start-1",
-		"",
-		"admin:hindsight-backfill:cancel:aerial:req-hb-cancel-1",
-	}, idempotencyKeys)
 }

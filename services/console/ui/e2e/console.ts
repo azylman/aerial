@@ -184,8 +184,8 @@ const DRAWER_TEXTS = [
 // Rows with steps end by scrolling to the bottom and re-selecting the active SCHEDULES tab, which
 // proves re-selecting a tab keeps pill and search state.
 const settleScroll = (): readonly Step[] => [{ kind: 'scrollBottom' }, { kind: 'clickTab', tab: 'Schedules' }];
-const SCHEDULES_SEARCH = "Search schedules, prompts, or target IDs (press '/' to focus)...";
-const SCHEDULE_HEADINGS = ['ACTIVE CRONS', 'PENDING ONCE', 'NEXT TRIGGER', '24H SUCCESS RATE', '94.0%', '50 RUNS LOGGED (24H)'];
+const SCHEDULES_SEARCH = "Search schedules, prompts, or target IDs (press '/' to focus)…";
+const SCHEDULE_HEADINGS = ['Active crons', 'Pending once', 'Next trigger', '24h success rate', '94.0%', '50 RUNS LOGGED (24H)'];
 
 const scheduleCounts = (crons: number, oneShots: number, runs: number, marks: number): readonly CountExpectation[] => [
   { selector: '#schedules-view .schedule-card.cron-card:visible', count: crons },
@@ -220,17 +220,17 @@ const SCHEDULES_DEFAULT_TEXTS = [
  * last card NODE #1019 ("... Vanadis queue (#20)"). Counts compare the reported totals, never
  * rendered cards: the React archive mounts only the cards near the viewport.
  */
-const MEMORY_SEARCH = "Search facts or node IDs (press '/' to focus)...";
+const MEMORY_SEARCH = "Search facts or node IDs (press '/' to focus)…";
 const MEMORY_HEADINGS = [
-  'TOTAL MEMORY NODES',
+  'Total memory nodes',
   '150',
   '50 REINFORCED',
-  'PERMET SYNAPSE STORE',
+  'Permet synapse store',
   'OPTIMAL',
   'SYNCED 12:00:00 PM',
-  'AVG REINFORCEMENTS',
+  'Avg reinforcements',
   '2.79x',
-  'VECTOR EMBEDDING MODEL',
+  'Vector embedding model',
   'SENSES',
 ];
 // Rows with steps press End, click the cards of the last row the list shows, last card first, and

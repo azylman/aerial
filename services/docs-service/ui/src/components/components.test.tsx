@@ -463,7 +463,7 @@ describe('SearchDialog', () => {
         onSelect={vi.fn()}
       />,
     );
-    expect(screen.getByText('Indexing documentation...')).toBeTruthy();
+    expect(screen.getByText('Indexing documentation…')).toBeTruthy();
     await waitFor(() => {
       expect(staleDeferred.resolve).toBeDefined();
     });

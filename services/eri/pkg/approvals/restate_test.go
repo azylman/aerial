@@ -84,7 +84,7 @@ func TestApprovalRoundTripper_AuthAndStatusHandling(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		cli := exec.newMCPHTTPClient()
+		cli := exec.newMCPHTTPClientWithHooks(nil, nil)
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL, http.NoBody)
 		require.NoError(t, err)
 		resp, err := cli.Do(req)
@@ -104,7 +104,7 @@ func TestApprovalRoundTripper_AuthAndStatusHandling(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		cli := exec.newMCPHTTPClient()
+		cli := exec.newMCPHTTPClientWithHooks(nil, nil)
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL, http.NoBody)
 		require.NoError(t, err)
 		req.Header.Set("Authorization", "Bearer caller-token")
@@ -160,7 +160,7 @@ func TestApprovalRoundTripper_AuthAndStatusHandling(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		cli := exec.newMCPHTTPClient()
+		cli := exec.newMCPHTTPClientWithHooks(nil, nil)
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL, http.NoBody)
 		require.NoError(t, err)
 		resp, err := cli.Do(req)
@@ -179,7 +179,7 @@ func TestApprovalRoundTripper_AuthAndStatusHandling(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		cli := exec.newMCPHTTPClient()
+		cli := exec.newMCPHTTPClientWithHooks(nil, nil)
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL, http.NoBody)
 		require.NoError(t, err)
 		resp, err := cli.Do(req)
@@ -201,7 +201,7 @@ func TestApprovalRoundTripper_AuthAndStatusHandling(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		cli := exec.newMCPHTTPClient()
+		cli := exec.newMCPHTTPClientWithHooks(nil, nil)
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL, http.NoBody)
 		require.NoError(t, err)
 		req.Header.Set("Mcp-Session-Id", "sess-123")
