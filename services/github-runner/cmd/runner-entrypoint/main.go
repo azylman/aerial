@@ -25,7 +25,7 @@ const (
 	defaultUbuntuHome   = "/home/ubuntu"
 	defaultRunnerCmd    = "./run.sh"
 	defaultWorkDir      = "/actions-runner"
-	defaultBazelBin     = "/usr/local/bin/bazel-real"
+	defaultBazelBin     = "/usr/local/bin/blaze"
 	defaultRoborevBin   = "/usr/local/bin/roborev.real"
 	defaultAgyAuthSrc   = "/local/auth/antigravity-oauth-token"
 	bazelShutdownTTL    = 10 * time.Second
