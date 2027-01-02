@@ -99,6 +99,8 @@ RUN --mount=type=cache,target=/root/.npm \
 # mise is used strictly at build time and is never shipped in runtime images.
 FROM ubuntu:26.04 AS cli-tools
 
+ARG TARGETARCH
+
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean && \
@@ -117,8 +119,10 @@ RUN MISE_DATA_DIR=/opt/mise \
     MISE_CONFIG_FILE=/tmp/mise/mise.toml \
     MISE_TRUSTED_CONFIG_PATHS=/tmp/mise \
     mise install --yes && \
-    install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which bazelisk)" /out-shared/usr/local/bin/bazelisk && \
-    ln -s bazelisk /out-shared/usr/local/bin/bazel && \
+    if [ "${TARGETARCH}" != "amd64" ]; then \
+        install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which bazelisk)" /out-shared/usr/local/bin/bazelisk && \
+        ln -s bazelisk /out-shared/usr/local/bin/bazel; \
+    fi && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which buildifier)" /out-shared/usr/local/bin/buildifier && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which pnpm)" /out-shared/usr/local/bin/pnpm && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which vl-convert)" /out-shared/usr/local/bin/vl-convert && \
@@ -220,7 +224,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     fi
 
 # --- Shared base toolchain stage (eri-restate-* and github-runner) --------
-FROM ubuntu:26.04 AS base-toolchain
+FROM ubuntu:26.04 AS base-toolchain-common
 
 ENV DEBIAN_FRONTEND=noninteractive \
     GIT_TERMINAL_PROMPT=0
@@ -298,6 +302,28 @@ COPY --link --from=npm-aerial-ui-lint /opt/aerial-ui-lint /opt/aerial-ui-lint
 RUN ln -s /opt/aerial-ui-lint/node_modules/.bin/aerial-ui-lint /usr/local/bin/aerial-ui-lint && \
     /usr/local/bin/aerial-ui-lint --help
 
+ENV GOCACHE=/data/cache/go-build \
+    GOPATH=/data/cache/go \
+    GOMODCACHE=/data/cache/go/pkg/mod \
+    GOLANGCI_LINT_CACHE=/data/cache/golangci-lint \
+    PNPM_STORE_DIR=/data/cache/pnpm/store \
+    XDG_CACHE_HOME=/data/cache \
+    GOFLAGS=-trimpath \
+    PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome
+
+# --- amd64 base toolchain (Rust Blaze only; no Java Bazel / bazelisk) ----
+FROM base-toolchain-common AS base-toolchain-amd64
+
+RUN test -x /usr/local/bin/blaze && \
+    ln -sfn /usr/local/bin/blaze /usr/local/bin/bazel && \
+    test ! -e /usr/local/bin/bazelisk && \
+    test ! -e /usr/local/bin/bazel-real && \
+    test ! -e /opt/bazel-cache && \
+    test ! -e /opt/bazel-install
+
+# --- arm64 base toolchain (fallback to bazelisk + Java Bazel) -------------
+FROM base-toolchain-common AS base-toolchain-arm64
+
 ENV BAZELISK_HOME=/opt/bazel-cache
 
 # Pre-warm Bazelisk cache using the repository's canonical .bazelversion
@@ -308,7 +334,7 @@ RUN --mount=type=bind,from=repo,source=.bazelversion,target=/tmp/.bazelversion \
     chmod -R go+rX /opt/bazel-cache
 
 # Pre-extract Bazel's embedded JDK and A-server.jar as UID/GID 1000:1000 and symlink bazel-real
-# so both eri-restate-* and github-runner can use startup --output_user_root=/opt/bazel-install.
+# so arm64 eri-restate-* can use startup --output_user_root=/opt/bazel-install.
 RUN --mount=type=bind,from=repo,source=.bazelversion,target=/tmp/.bazelversion \
     BAZEL_VERSION="$(tr -d '[:space:]' < /tmp/.bazelversion)" && \
     mkdir -p /opt/bazel-install /tmp/bazel-init-ws /tmp/bazel-init-out && \
@@ -332,17 +358,12 @@ RUN --mount=type=bind,from=repo,source=.bazelversion,target=/tmp/.bazelversion \
     ln -sfn "${BAZEL_REAL}" /usr/local/bin/bazel-real && \
     test -x /usr/local/bin/bazel-real
 
-ENV GOCACHE=/data/cache/go-build \
-    GOPATH=/data/cache/go \
-    GOMODCACHE=/data/cache/go/pkg/mod \
-    GOLANGCI_LINT_CACHE=/data/cache/golangci-lint \
-    PNPM_STORE_DIR=/data/cache/pnpm/store \
-    XDG_CACHE_HOME=/data/cache \
-    GOFLAGS=-trimpath \
-    PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome
+FROM base-toolchain-${TARGETARCH} AS base-toolchain
 
 # --- Shared eri-restate runtime stage (no Rust, no agent CLIs) ------------
 FROM base-toolchain AS eri-common
+
+ARG TARGETARCH
 
 # Playwright Chromium runtime libs + CI-matching fonts for the console e2e suite (turns run without root, so they can't apt-get at runtime)
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -396,22 +417,26 @@ ENV PATH="/opt/harness/bin:/opt/rust/cargo/bin:/opt/npm-global/bin:/usr/local/go
 
 # /etc/bazel.bazelrc ships conservative standalone defaults (sized for 2-vCPU / 8 GiB nodes) and may be overridden by a cluster-specific bazel-agent-rc ConfigMap.
 RUN echo 'rewrite https://ghcr.io/token(.*) http://127.0.0.1:4028/internal/github-ghcr-token$1' > /etc/bazel-downloader.cfg && \
-    printf '%s\n' \
-        'startup --output_user_root=/opt/bazel-install' \
-        'startup --host_jvm_args=-Xmx1g' \
-        'common --repository_cache=/data/cache/bazel-repo-cache' \
-        'common --repo_contents_cache=/data/cache/bazel-repo-contents' \
-        'common --experimental_repository_cache_hardlinks' \
-        'common --repo_contents_cache_gc_max_age=0' \
-        'build --jobs=1' \
-        'build --local_resources=cpu=1' \
-        'build --local_resources=memory=1024' \
-        'build --worker_max_instances=1' \
-        'build --sandbox_base=/tmp' \
-        'build --disk_cache=/data/cache/bazel-disk' \
-        'build --experimental_disk_cache_gc_max_size=3G' \
-        'test --local_test_jobs=1' \
-        > /etc/bazel.bazelrc && \
+    { \
+        if [ "${TARGETARCH}" != "amd64" ]; then \
+            printf '%s\n' \
+                'startup --output_user_root=/opt/bazel-install' \
+                'startup --host_jvm_args=-Xmx1g'; \
+        fi; \
+        printf '%s\n' \
+            'common --repository_cache=/data/cache/bazel-repo-cache' \
+            'common --repo_contents_cache=/data/cache/bazel-repo-contents' \
+            'common --experimental_repository_cache_hardlinks' \
+            'common --repo_contents_cache_gc_max_age=0' \
+            'build --jobs=1' \
+            'build --local_resources=cpu=1' \
+            'build --local_resources=memory=1024' \
+            'build --worker_max_instances=1' \
+            'build --sandbox_base=/tmp' \
+            'build --disk_cache=/data/cache/bazel-disk' \
+            'build --experimental_disk_cache_gc_max_size=3G' \
+            'test --local_test_jobs=1'; \
+    } > /etc/bazel.bazelrc && \
     chmod 0644 /etc/bazel-downloader.cfg /etc/bazel.bazelrc
 
 # Copy decoupled superpowers skills

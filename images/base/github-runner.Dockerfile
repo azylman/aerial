@@ -86,10 +86,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list && \
     apt-get update && apt-get install -y --no-install-recommends gh
 
-# Cut over default bazel entrypoint to blaze (liamwarfield/blaze is intentionally a Bazel 9.3.2 port;
-# keep bazelisk/bazel-real intact for fallback and .bazelversion-pinned hosted/arm64 runners via setup-toolchain).
-RUN if [ -x /usr/local/bin/blaze ]; then ln -sfn /usr/local/bin/blaze /usr/local/bin/bazel; fi
-
 # Runner-specific toolchain & CLIs: Rust stable + cargo-llvm-cov, roborev, Docker CLI + plugins, claude, agy, muse, target-determinator, actions-runner
 COPY --link --from=toolchain-rust /rustup /usr/local/rustup
 COPY --link --chown=1000:1000 --from=toolchain-rust /cargo /usr/local/cargo
@@ -132,7 +128,6 @@ RUN (useradd -m -u 1000 runner 2>/dev/null || true) && \
         "CARGO_HOME=${CARGO_HOME}" \
         "CARGO_TARGET_DIR=${CARGO_TARGET_DIR}" \
         "NPM_CONFIG_CACHE=${NPM_CONFIG_CACHE}" \
-        "BAZELISK_HOME=${BAZELISK_HOME}" \
         > /actions-runner/.env && \
     chown 1000:1000 /actions-runner/.path /actions-runner/.env && \
     chmod 0600 /actions-runner/.path /actions-runner/.env
