@@ -134,8 +134,8 @@ export function FactoryStepper() {
   return (
     <div className="flex flex-col gap-6" data-testid="factory-stepper">
       <div>
-        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
-          Software Factory · Continuous CI/CD Pipeline
+        <Text as="div" size="sm" tone="accent" weight="semibold" className="mb-2">
+          Continuous CI/CD Pipeline
         </Text>
         <Heading level={2} size="3xl" className="mb-3">
           Autonomous Software Factory
@@ -294,7 +294,7 @@ export function FactoryStepper() {
               {STAGE_ICONS[currentStage.id]}
             </IconBadge>
             <div>
-              <Text as="span" size="xs" tone="accent" weight="bold" mono>{currentStage.component}</Text>
+              <Text as="span" size="xs" tone="accent" weight="semibold">{currentStage.component}</Text>
               <Heading level={3} size="xl" className="mt-1">
                 Stage {currentStage.id}: {currentStage.title}
               </Heading>
@@ -333,9 +333,7 @@ export function FactoryStepper() {
         <div className="grid grid-cols-1 gap-6 border-t border-border pt-6 md:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3" data-testid="stage-what-happens">
             <Heading level={4} size="sm" tone="muted">
-              <Text as="span" size="sm" tone="muted" weight="bold" uppercase>
-                What Happens
-              </Text>
+              What happens
             </Heading>
             <ul className="flex list-none flex-col gap-2 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {currentStage.whatHappens.map((item) => (
@@ -352,9 +350,7 @@ export function FactoryStepper() {
             data-testid="stage-guardrails"
           >
             <Heading level={4} size="sm" tone="muted">
-              <Text as="span" size="sm" tone="muted" weight="bold" uppercase>
-                Guardrails
-              </Text>
+              Guardrails
             </Heading>
             <ul className="flex list-none flex-col gap-2 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {currentStage.guardrails.map((item) => (

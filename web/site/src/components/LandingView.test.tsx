@@ -371,7 +371,7 @@ describe('ComparisonMatrix Component', () => {
     }
 
     const loopCard = screen.getByTestId('comparison-aerial-loop');
-    expect(loopCard.textContent).toContain('AERIAL · CLOSED-LOOP');
+    expect(loopCard.textContent).toContain('Aerial Closed-Loop');
     expect(loopCard.textContent).toContain(
       'One self-hosted agent for everyday tasks and your own apps, covering the full software-development lifecycle',
     );
@@ -703,6 +703,7 @@ describe('UseCaseGallery Component', () => {
 
       const panel = screen.getByTestId('usecase-active-panel');
       expect(panel.textContent).toContain(scenario.channel);
+      expect(panel.textContent).toContain(scenario.threadTitle);
       expect(panel.textContent).toContain(scenario.cardTitle);
       expect(panel.textContent).toContain(scenario.category);
       if (scenario.proactive) {
@@ -720,7 +721,7 @@ describe('UseCaseGallery Component', () => {
         expect(screen.getByTestId('usecase-prompt').textContent).toBe(scenario.prompt);
       }
 
-      expect(panel.textContent).toContain('Done · 5 of 5 completed');
+      expect(panel.textContent).toContain('Done — 5 of 5 completed');
       expect(scenario.steps).toHaveLength(5);
       scenario.steps.forEach((step, idx) => {
         const stepEl = screen.getByTestId(`usecase-step-${idx}`);
