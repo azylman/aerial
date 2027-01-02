@@ -23,6 +23,10 @@ describe('CopyButton', () => {
 
     render(<CopyButton value="npm test" resetDelay={1500} onCopy={onCopy} className="copy-el" />);
     const button = screen.getByRole('button', { name: 'Copy to clipboard' });
+    const liveRegion = screen.getByRole('status');
+    expect(liveRegion.getAttribute('aria-live')).toBe('polite');
+    expect(liveRegion.className).toContain('sr-only');
+    expect(liveRegion.textContent).toBe('');
     expect(button.getAttribute('data-variant')).toBe('ghost');
     expect(button.getAttribute('data-size')).toBe('sm');
     expect(button.className).toContain('copy-el');
@@ -35,6 +39,7 @@ describe('CopyButton', () => {
     expect(writeText).toHaveBeenCalledWith('npm test');
     expect(onCopy).toHaveBeenCalledWith(true);
     expect(button.getAttribute('aria-label')).toBe('Copied');
+    expect(liveRegion.textContent).toBe('Copied');
     expect(button.getAttribute('data-copied')).toBe('true');
     expect(button.className).toContain('text-ok');
     expect(button.className).toContain('hover:text-ok');
@@ -44,6 +49,7 @@ describe('CopyButton', () => {
       vi.advanceTimersByTime(1500);
     });
     expect(button.getAttribute('aria-label')).toBe('Copy to clipboard');
+    expect(liveRegion.textContent).toBe('');
     expect(button.getAttribute('data-copied')).toBeNull();
     expect(button.className).toContain('hover:text-ink');
   });
@@ -92,8 +98,23 @@ describe('CopyButton', () => {
       await Promise.resolve();
     });
     expect(button.textContent).toBe('Oops');
+    expect(screen.getByRole('status').textContent).toBe('Oops');
     expect(button.getAttribute('data-failed')).toBe('true');
     expect(onCopy).toHaveBeenLastCalledWith(false);
+  });
+
+  it('forwards optional touchTarget prop to Button in both icon-only and labeled modes', () => {
+    render(
+      <>
+        <CopyButton value="one" touchTarget aria-label="Copy one" />
+        <CopyButton value="two" label="Copy two" touchTarget />
+        <CopyButton value="three" aria-label="Copy three" />
+      </>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Copy one' }).getAttribute('data-touch-target')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Copy two' }).getAttribute('data-touch-target')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Copy three' }).getAttribute('data-touch-target')).toBeNull();
   });
 
   it('shows failed state for icon-only button and respects defaultPrevented', async () => {
