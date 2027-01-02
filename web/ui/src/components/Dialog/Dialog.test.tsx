@@ -37,8 +37,17 @@ describe('Dialog', () => {
     expect(dialog.getAttribute('data-prevent-screen-swipe')).toBe('true');
     expect(dialog.getAttribute('data-size')).toBe('md');
     expect(dialog.className).toContain('popup-open');
-    expect(dialog.querySelector('.custom-header')?.className).toContain('z-[var(--ae-z-sticky)]');
-    expect(dialog.querySelector('.custom-footer')).not.toBeNull();
+    const header = dialog.querySelector('.custom-header');
+    expect(header?.className).toContain('z-[var(--ae-z-sticky)]');
+    expect(header?.className).toContain('bg-[var(--ae-glass-card)]');
+    expect(header?.className).toContain('backdrop-blur-md');
+    expect(header?.className).toContain('border-[var(--ae-glass-dialog-border)]');
+    expect(header?.className).not.toContain('bg-transparent');
+    const footer = dialog.querySelector('.custom-footer');
+    expect(footer).not.toBeNull();
+    expect(footer?.className).toContain('border-[var(--ae-glass-dialog-border)]');
+    expect(footer?.className).toContain('bg-transparent');
+    expect(footer?.className).not.toContain('bg-surface');
     expect(screen.getByText('Rollout details').className).toContain('custom-body');
     expect(screen.getByText('This rolls out the latest image to the cluster.').className).toContain(
       'custom-desc',

@@ -15,6 +15,7 @@ import {
   MODAL_FOOTER_CLASSES,
   MODAL_HEADER_BASE_CLASSES,
   MODAL_POPUP_BASE_CLASSES,
+  MODAL_STICKY_HEADER_CLASSES,
   MODAL_TITLE_CLASSES,
 } from '../../lib/styles/modalStyles';
 import { Icon } from '../Icon/Icon';
@@ -57,7 +58,7 @@ const POPUP_SIZE_CLASSES: Record<DialogSize, string> = {
 
 const HEADER_CLASSES = cn(
   MODAL_HEADER_BASE_CLASSES,
-  'sticky top-0 z-[var(--ae-z-sticky)] items-start border-[var(--ae-glass-dialog-border)] bg-transparent',
+  MODAL_STICKY_HEADER_CLASSES,
 );
 
 const CLOSE_ICON_CLASSES = cn(MODAL_CLOSE_ICON_BASE_CLASSES, 'rounded-full');

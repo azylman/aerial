@@ -25,11 +25,14 @@ export const MODAL_DIALOG_SURFACE_CLASSES =
 export const MODAL_HEADER_BASE_CLASSES =
   'flex shrink-0 justify-between gap-4 border-b px-5 py-4';
 
+export const MODAL_STICKY_HEADER_CLASSES =
+  'sticky top-0 z-[var(--ae-z-sticky)] items-start border-[var(--ae-glass-dialog-border)] bg-[var(--ae-glass-card)] backdrop-blur-md';
+
 export const MODAL_BODY_CLASSES =
   'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 text-sm leading-6 text-ink';
 
 export const MODAL_FOOTER_CLASSES =
-  'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface px-5 py-3.5';
+  'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--ae-glass-dialog-border)] bg-transparent px-5 py-3.5';
 
 export const MODAL_TITLE_CLASSES = 'text-base font-semibold leading-6 text-ink';
 

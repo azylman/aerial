@@ -15,6 +15,7 @@ import {
   MODAL_FOOTER_CLASSES,
   MODAL_HEADER_BASE_CLASSES,
   MODAL_POPUP_BASE_CLASSES,
+  MODAL_STICKY_HEADER_CLASSES,
   MODAL_TITLE_CLASSES,
 } from '../../lib/styles/modalStyles';
 import { Icon } from '../Icon/Icon';
@@ -41,12 +42,12 @@ const POPUP_CLASSES = cn(
   MODAL_POPUP_BASE_CLASSES,
   MODAL_CENTERED_POPUP_CLASSES,
   MODAL_DIALOG_SURFACE_CLASSES,
-  'w-[min(460px,calc(100vw-2rem))] rounded-lg transition-[opacity,scale] ease-spring data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none',
+  'w-[min(460px,calc(100vw-2rem))] rounded-lg transition-[opacity,scale] duration-250 ease-spring data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
 );
 
 const HEADER_CLASSES = cn(
   MODAL_HEADER_BASE_CLASSES,
-  'sticky top-0 z-[var(--ae-z-sticky)] items-start border-[var(--ae-glass-dialog-border)] bg-transparent',
+  MODAL_STICKY_HEADER_CLASSES,
 );
 
 const CLOSE_ICON_CLASSES = cn(MODAL_CLOSE_ICON_BASE_CLASSES, 'rounded-full');

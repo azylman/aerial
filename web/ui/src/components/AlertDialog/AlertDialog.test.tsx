@@ -36,8 +36,17 @@ describe('AlertDialog', () => {
     const dialog = screen.getByRole('alertdialog', { name: 'Confirm deletion' });
     expect(dialog.getAttribute('data-prevent-screen-swipe')).toBe('true');
     expect(dialog.className).toContain('popup-open');
-    expect(dialog.querySelector('.custom-header')?.className).toContain('z-[var(--ae-z-sticky)]');
-    expect(dialog.querySelector('.custom-footer')).not.toBeNull();
+    const header = dialog.querySelector('.custom-header');
+    expect(header?.className).toContain('z-[var(--ae-z-sticky)]');
+    expect(header?.className).toContain('bg-[var(--ae-glass-card)]');
+    expect(header?.className).toContain('backdrop-blur-md');
+    expect(header?.className).toContain('border-[var(--ae-glass-dialog-border)]');
+    expect(header?.className).not.toContain('bg-transparent');
+    const footer = dialog.querySelector('.custom-footer');
+    expect(footer).not.toBeNull();
+    expect(footer?.className).toContain('border-[var(--ae-glass-dialog-border)]');
+    expect(footer?.className).toContain('bg-transparent');
+    expect(footer?.className).not.toContain('bg-surface');
     expect(screen.getByText('Action cannot be undone.').className).toContain('custom-body');
     expect(screen.getByText('This permanently removes the staging namespace.').className).toContain(
       'custom-desc',
@@ -112,7 +121,10 @@ describe('AlertDialog', () => {
     expect(defaultBd.className).toContain('data-[ending-style]:');
 
     const defaultPopup = screen.getByTestId('alert-popup');
+    expect(defaultPopup.className).toContain('duration-250');
     expect(defaultPopup.className).toContain('data-[starting-style]:');
     expect(defaultPopup.className).toContain('data-[ending-style]:');
+    expect(defaultPopup.className).toContain('motion-reduce:transition-none');
+    expect(defaultPopup.className).toContain('[[data-motion=reduced]_&]:transition-none');
   });
 });
