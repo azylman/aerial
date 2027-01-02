@@ -3332,7 +3332,11 @@ export function lintTsxSource(
       // tsx-a11y-clickable-non-interactive
       if (node.tagName?.kind === k.Identifier && node.tagName.text) {
         const htmlTag = node.tagName.text;
-        if ((htmlTag === 'div' || htmlTag === 'span' || htmlTag === 'li') && getJsxAttr(node, 'onClick')) {
+        if (
+          (htmlTag === 'div' || htmlTag === 'span' || htmlTag === 'li') &&
+          getJsxAttr(node, 'onClick') &&
+          !hasSpreadAttr(node)
+        ) {
           const hasKeyboard = Boolean(getJsxAttr(node, 'onKeyDown') || getJsxAttr(node, 'onKeyUp'));
           const roleVal = getStaticStringAttr(getJsxAttr(node, 'role'))?.trim().toLowerCase();
           const hasInteractiveRole = Boolean(roleVal && INTERACTIVE_ROLES.has(roleVal));
@@ -3464,7 +3468,8 @@ export function lintTsxSource(
         const resetsToolbarGroup = Boolean(
           canonicalChain &&
             canonicalChain.length === 2 &&
-            (canonicalChain[0] === 'Dialog' ||
+            (canonicalChain[0] === 'AlertDialog' ||
+              canonicalChain[0] === 'Dialog' ||
               canonicalChain[0] === 'Drawer' ||
               canonicalChain[0] === 'Popover' ||
               canonicalChain[0] === 'Menu' ||

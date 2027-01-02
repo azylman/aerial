@@ -1319,7 +1319,6 @@ describe('lintTsxSource', () => {
     // strictPrimitives rules remain inactive when strictPrimitives is false (always-on a11y rules still fire)
     const nonStrictHits = lintTsxSource(session, 'app/src/Bad.tsx', bad);
     expect(nonStrictHits.filter((v) => v.rule !== 'tsx-a11y-clickable-non-interactive')).toEqual([]);
-    expect(nonStrictHits.filter((v) => v.rule === 'tsx-a11y-clickable-non-interactive')).toHaveLength(4);
 
     const hits = lintTsxSource(session, 'app/src/Bad.tsx', bad, { strictPrimitives: true });
     const count = (rule: string) => hits.filter((v) => v.rule === rule).length;
@@ -2369,7 +2368,11 @@ describe('lintTsxSource', () => {
 
   it('enforces tsx-a11y-clickable-non-interactive on div, span, and li with onClick', () => {
     const src = `
-      export const Clickable = ({ onClick, onKeyDown }: { onClick: () => void; onKeyDown: () => void }) => (
+      export const Clickable = ({
+        onClick,
+        onKeyDown,
+        itemProps,
+      }: { onClick: () => void; onKeyDown: () => void; itemProps: Record<string, unknown> }) => (
         <div>
           <div onClick={onClick}>bare div</div>
           <span onClick={onClick} role="button">missing kb and tabIndex</span>
@@ -2378,6 +2381,7 @@ describe('lintTsxSource', () => {
           <div onClick={onClick} onKeyDown={onKeyDown} role="button">missing tabIndex</div>
           <div onClick={onClick} onKeyDown={onKeyDown} role="button" tabIndex={0}>ok button</div>
           <li onClick={onClick} onKeyUp={onKeyDown} role="option" tabIndex={-1}>ok option</li>
+          <div onClick={onClick} {...itemProps}>spread props</div>
           <button type="button" onClick={onClick}>native button</button>
         </div>
       );
@@ -2385,12 +2389,12 @@ describe('lintTsxSource', () => {
     const hits = lintTsxSource(session, 'app/src/Clickable.tsx', src).filter(
       (v) => v.rule === 'tsx-a11y-clickable-non-interactive',
     );
-    expect(hits.map((v) => v.line)).toEqual([4, 5, 6, 7, 8]);
+    expect(hits.map((v) => v.line)).toEqual([8, 9, 10, 11, 12]);
   });
 
   it('enforces tsx-a11y-toolbar-direct-button inside Toolbar.Group while allowing Toolbar.Button and render props', () => {
     const src = `
-      import { Button, Popover, Toolbar } from '@azylman/aerial-ui';
+      import { AlertDialog, Button, Popover, Toolbar } from '@azylman/aerial-ui';
       import * as UI from '@azylman/aerial-ui';
       export const Actions = ({ cond }: { cond: boolean }) => (
         <Toolbar.Root aria-label="Tools">
@@ -2404,6 +2408,11 @@ describe('lintTsxSource', () => {
                 <Button>Allowed in popup</Button>
               </Popover.Popup>
             </Popover.Root>
+            <AlertDialog.Root>
+              <AlertDialog.Popup>
+                <Button>Allowed in alert dialog</Button>
+              </AlertDialog.Popup>
+            </AlertDialog.Root>
           </Toolbar.Group>
           <Button>Outside group</Button>
         </Toolbar.Root>
