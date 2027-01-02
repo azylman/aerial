@@ -64,9 +64,9 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
       {resolvedChunks.length > 0 ? (
         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
       ) : isPending ? (
-        <Card variant="recessed" className="overview-build-loading items-center justify-center">
+        <div className="overview-build-loading flex items-center justify-center border-y border-border px-3 py-4">
           <Spinner size="sm" label="Loading build chunks…" srOnly={false} />
-        </Card>
+        </div>
       ) : hasFailed ? (
         <Banner tone="danger" role="alert" className="overview-build-error">
           <Text as="span" size="xs" mono className="min-w-0 wrap-anywhere">
@@ -74,9 +74,9 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
           </Text>
         </Banner>
       ) : (
-        <Card variant="recessed" className="overview-build-empty items-center justify-center">
+        <div className="overview-build-empty flex items-center justify-center border-y border-border px-3 py-4">
           <Text as="span" size="xs" tone="muted" mono align="center">No chunks registered</Text>
-        </Card>
+        </div>
       )}
     </div>
   );
