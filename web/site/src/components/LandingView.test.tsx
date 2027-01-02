@@ -495,10 +495,10 @@ describe('QuickstartSteps Component', () => {
       fireEvent.click(copyBtn1);
     });
     expect(writeTextMock).toHaveBeenCalledWith(MACOS_INSTALL_COMMAND);
-    expect(screen.getByText('Copied to Clipboard!')).toBeTruthy();
+    expect(screen.getByTestId('copy-btn-1').textContent).toContain('Copied to Clipboard!');
 
     fireEvent.click(screen.getByTestId('quickstart-tab-linux'));
-    expect(screen.getByText('Copy Command')).toBeTruthy();
+    expect(screen.getByTestId('copy-btn-1').textContent).toContain('Copy Command');
 
     // Verify setup notes use product names and scaling callout omits raw file paths
     const stepCardText = screen.getByTestId('step-card-1').textContent ?? '';
@@ -514,7 +514,7 @@ describe('QuickstartSteps Component', () => {
       fireEvent.click(screen.getByTestId('copy-btn-1'));
     });
     expect(writeTextMock).toHaveBeenCalledWith(LINUX_INSTALL_COMMAND);
-    expect(screen.getByText('Copied to Clipboard!')).toBeTruthy();
+    expect(screen.getByTestId('copy-btn-1').textContent).toContain('Copied to Clipboard!');
 
     // Click copy again after 2000ms (resets timer for full 2500ms)
     act(() => {
@@ -528,13 +528,13 @@ describe('QuickstartSteps Component', () => {
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    expect(screen.getByText('Copied to Clipboard!')).toBeTruthy();
+    expect(screen.getByTestId('copy-btn-1').textContent).toContain('Copied to Clipboard!');
 
     // Advance remaining 1500ms -> reverts to Copy Command
     act(() => {
       vi.advanceTimersByTime(1500);
     });
-    expect(screen.getByText('Copy Command')).toBeTruthy();
+    expect(screen.getByTestId('copy-btn-1').textContent).toContain('Copy Command');
   });
 
   it('handles clipboard failure gracefully and cleans up timer on unmount', async () => {
@@ -553,19 +553,19 @@ describe('QuickstartSteps Component', () => {
     });
 
     expect(screen.queryByText('Copied to Clipboard!')).toBeNull();
-    expect(screen.getByText('Copy failed, select manually')).toBeTruthy();
+    expect(copyBtn.textContent).toContain('Copy failed, select manually');
 
     // Advance 2500ms -> reverts to Copy Command
     act(() => {
       vi.advanceTimersByTime(2500);
     });
-    expect(screen.getByText('Copy Command')).toBeTruthy();
+    expect(copyBtn.textContent).toContain('Copy Command');
 
     // Trigger failure again to test unmount cleanup
     await act(async () => {
       fireEvent.click(copyBtn);
     });
-    expect(screen.getByText('Copy failed, select manually')).toBeTruthy();
+    expect(copyBtn.textContent).toContain('Copy failed, select manually');
 
     // Verify timer is registered before unmount
     expect(vi.getTimerCount()).toBe(1);
