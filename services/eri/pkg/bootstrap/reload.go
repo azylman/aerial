@@ -124,17 +124,6 @@ func WithDirtyPools(pools ...DirtyMarker) ReloadOption {
 	}
 }
 
-// WithProvisioner re-provisions runtime assets from the accepted config before
-// pools are marked dirty. A nil provisioner is ignored.
-func WithProvisioner(ctx context.Context, p *env.Provisioner) ReloadOption {
-	return func(o *reloadConfigOptions) {
-		if p == nil {
-			return
-		}
-		o.syncAssets = func(cfg *config.Config) error { return p.Sync(ctx, cfg) }
-	}
-}
-
 // WithProvisionerFactory re-provisions runtime assets using initial when
 // non-nil, or lazily constructs and caches a provisioner via factory on reload
 // when startup provisioning was deferred (e.g. late-arriving credentials).
