@@ -97,7 +97,7 @@ const INPUT_BASE_CLASSES = cn(
 
 const TRIGGER_BASE_CLASSES = cn(
   INPUT_ICON_BUTTON_CLASSES,
-  'rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:text-ink [[data-motion=reduced]_&]:transition-none',
+  'rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring data-[open]:text-ink [[data-motion=reduced]_&]:transition-none',
 );
 
 const TRIGGER_SIZE_CLASSES: Record<ComboboxSize, string> = {
@@ -107,7 +107,7 @@ const TRIGGER_SIZE_CLASSES: Record<ComboboxSize, string> = {
 
 const CLEAR_CLASSES = cn(
   INPUT_ICON_BUTTON_CLASSES,
-  'size-7 rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas [[data-motion=reduced]_&]:transition-none',
+  'size-7 rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring [[data-motion=reduced]_&]:transition-none',
 );
 
 const POPUP_CLASSES = cn(

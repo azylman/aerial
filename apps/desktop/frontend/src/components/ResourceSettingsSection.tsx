@@ -337,6 +337,7 @@ export function ResourceSettingsSection({
                 variant="segmented"
                 size="sm"
                 touchTarget
+                wrap
                 aria-label="Resource presets"
                 value={presetValue}
                 onValueChange={(nextValues) => {
@@ -347,7 +348,7 @@ export function ResourceSettingsSection({
                     handleSelectTier(tier);
                   }
                 }}
-                className="max-w-full shrink-0 flex-wrap"
+                className="max-w-full shrink-0"
               >
                 {RESOURCE_TIERS.map((tier) => {
                   const disabled =

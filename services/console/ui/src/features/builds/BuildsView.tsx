@@ -188,12 +188,13 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
       variant="segmented"
       size="md"
       touchTarget
+      wrap
       value={groupValue}
       onValueChange={(next) => {
         const value = next[0] as BuildFilter | undefined;
         if (value !== undefined) onSelect(value);
       }}
-      className="mb-2.5 flex flex-wrap gap-2"
+      className="mb-2.5 flex gap-2"
       aria-label="Build Queue Filter Pills"
     >
       {BUILD_FILTERS.map((pill) => (
