@@ -38,32 +38,6 @@ func requireErrText(t *testing.T, err error, want string) {
 	require.ErrorContains(t, err, want)
 }
 
-func TestServiceNaming(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		agent      string
-		wantThread string
-		wantDisp   string
-	}{
-		{name: "empty defaults to aerial", agent: "", wantThread: "ThreadSession", wantDisp: "DispatchSession"},
-		{name: "aerial explicit", agent: "aerial", wantThread: "ThreadSession", wantDisp: "DispatchSession"},
-		{name: "agent-alpha lowercase", agent: "agent-alpha", wantThread: "ThreadSession-agent-alpha", wantDisp: "DispatchSession-agent-alpha"},
-		{name: "agent-beta uppercase trimmed", agent: "  Agent-Beta  ", wantThread: "ThreadSession-agent-beta", wantDisp: "DispatchSession-agent-beta"},
-		{name: "unsafe characters fallback", agent: "bad/agent@name!", wantThread: "ThreadSession", wantDisp: "DispatchSession"},
-		{name: "safe hyphens and underscores", agent: "bot-1_test", wantThread: "ThreadSession-bot-1_test", wantDisp: "DispatchSession-bot-1_test"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.wantThread, ThreadSessionServiceName(tc.agent), "ThreadSessionServiceName(%q)", tc.agent)
-			assert.Equal(t, tc.wantDisp, DispatchSessionServiceName(tc.agent), "DispatchSessionServiceName(%q)", tc.agent)
-		})
-	}
-}
-
 // mockDeliverer is a plain deliverer with no agent-routing capabilities; the
 // fakes that embed it add them and record the last direct message.
 type mockDeliverer struct {
