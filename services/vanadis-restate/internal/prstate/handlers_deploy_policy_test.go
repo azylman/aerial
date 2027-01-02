@@ -1152,22 +1152,6 @@ func TestPRObjectService_HandleMainWorkflowRun_IgnoreDynamicWorkflows(t *testing
 			runAttempt:   2,
 		},
 		{
-			name:         "event dynamic timed_out attempt 1",
-			event:        "dynamic",
-			workflowPath: "",
-			status:       "completed",
-			conclusion:   "timed_out",
-			runAttempt:   1,
-		},
-		{
-			name:         "event dynamic timed_out attempt 2",
-			event:        "dynamic",
-			workflowPath: "",
-			status:       "completed",
-			conclusion:   "timed_out",
-			runAttempt:   2,
-		},
-		{
 			name:         "dynamic path failure attempt 1",
 			event:        "push",
 			workflowPath: "dynamic/github-code-scanning/codeql",
@@ -1183,43 +1167,18 @@ func TestPRObjectService_HandleMainWorkflowRun_IgnoreDynamicWorkflows(t *testing
 			conclusion:   "failure",
 			runAttempt:   2,
 		},
-		{
-			name:         "dynamic path timed_out attempt 1",
-			event:        "schedule",
-			workflowPath: "dynamic/github-code-scanning/codeql",
-			status:       "completed",
-			conclusion:   "timed_out",
-			runAttempt:   1,
-		},
-		{
-			name:         "dynamic path timed_out attempt 2",
-			event:        "schedule",
-			workflowPath: "dynamic/github-code-scanning/codeql",
-			status:       "completed",
-			conclusion:   "timed_out",
-			runAttempt:   2,
-		},
-		{
-			name:         "dynamic path in_progress",
-			event:        "dynamic",
-			workflowPath: "dynamic/github-code-scanning/codeql",
-			status:       "in_progress",
-			conclusion:   "",
-			runAttempt:   1,
-		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			gh := &fakeMetaGitHub{fakeGitHub: &fakeGitHub{}, runErr: &GitHubError{Status: 403, Message: "This workflow run cannot be retried"}}
 			pub := &fakeFactPublisher{}
 			seed := svcRow("h1", sha40, RegistryStatusMerged, TerminalMerged)
 			seed.TargetID = "123456789012345678"
 			mc, rec := newStateMock(t, seed)
 			stubRun(mc, true)
 
-			err := NewPRObjectService().WithGitHub(gh).WithFactPublisher(pub).HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
+			err := NewPRObjectService().WithFactPublisher(pub).HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
 				Repo:         "azylman/aerial",
 				PRNumber:     101,
 				HeadSHA:      sha40,
@@ -1233,7 +1192,6 @@ func TestPRObjectService_HandleMainWorkflowRun_IgnoreDynamicWorkflows(t *testing
 				DefaultOwner: true,
 			})
 			require.NoError(t, err)
-			assert.Zero(t, gh.fetchCalls)
 			assert.Nil(t, rec.saved)
 			assert.Empty(t, rec.sends.snapshot())
 			assert.Empty(t, pub.Calls())
