@@ -270,11 +270,9 @@ export function SkillEvalSection() {
                 data-testid="skill-eval-catalog-grid"
               >
                 {categorySkills.map((skill) => (
-                  <Card
+                  <article
                     key={skill.id}
-                    variant="recessed"
-                    render={<article />}
-                    className="gap-2.5"
+                    className="flex flex-col gap-2.5 border-t border-border pt-3.5"
                     data-testid={`skill-card-${skill.id}`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -317,7 +315,7 @@ export function SkillEvalSection() {
                         </span>
                       </Link>
                     </div>
-                  </Card>
+                  </article>
                 ))}
               </Tabs.Panel>
             );

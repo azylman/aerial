@@ -51,7 +51,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
           <RunAge at={run.started_at} />
         </div>
       </div>
-      <Card variant="recessed">
+      <div className="flex min-w-0 flex-col gap-1.5 border-l-2 border-border pl-3">
         <div className="max-h-20 min-w-0 overflow-y-auto overscroll-contain">
           <Text as="div" size="xs" className="whitespace-pre-wrap wrap-break-word">
             <QueryHighlight text={run.prompt || ''} />
@@ -65,7 +65,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
             </Text>
           </Banner>
         ) : null}
-      </Card>
+      </div>
       {thread === null ? null : (
         <>
           <Separator />

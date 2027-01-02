@@ -2573,4 +2573,73 @@ describe('lintTsxSource', () => {
       ).toEqual([]);
     }
   });
+
+  it('enforces tsx-nested-card for direct and deeply nested Card descendants while allowing siblings and subcomponents', () => {
+    const src = `
+      import { Card, Card as PanelCard } from '@azylman/aerial-ui';
+      import * as UI from '@aerial/ui';
+      export const Cards = ({ show, items }: { show: boolean; items: string[] }) => (
+        <div>
+          <Card>
+            <Card.Header>
+              <Card.Title>Outer</Card.Title>
+            </Card.Header>
+            <Card.Body>
+              <Card>Direct child</Card>
+              <div>
+                <section>
+                  <UI.Card>Deeply nested namespace</UI.Card>
+                </section>
+              </div>
+              <PanelCard />
+              {show && (
+                <Card>
+                  <Card>Double nested</Card>
+                </Card>
+              )}
+              {items.map((item) => (
+                <Card key={item}>{item}</Card>
+              ))}
+            </Card.Body>
+            <Card.Footer>Done</Card.Footer>
+          </Card>
+          <Card>Sibling 1</Card>
+          <UI.Card>Sibling 2</UI.Card>
+          <PanelCard>Sibling 3</PanelCard>
+        </div>
+      );
+    `;
+    const hits = lintTsxSource(session, 'app/src/Cards.tsx', src).filter(
+      (v) => v.rule === 'tsx-nested-card',
+    );
+    expect(hits.map((v) => v.line)).toEqual([11, 14, 17, 19, 20, 24]);
+
+    // Unimported local Card component is ignored.
+    const localCardSrc = `
+      const Card = ({ children }: { children: unknown }) => <div>{children as any}</div>;
+      export const Local = () => (
+        <Card>
+          <Card>Local nested</Card>
+        </Card>
+      );
+    `;
+    expect(
+      lintTsxSource(session, 'app/src/Local.tsx', localCardSrc).filter(
+        (v) => v.rule === 'tsx-nested-card',
+      ),
+    ).toEqual([]);
+
+    // Library-internal and test/story/e2e paths are skipped.
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Card/Card.tsx', src, {
+        isUiLibraryFile: true,
+      }).filter((v) => v.rule === 'tsx-nested-card'),
+    ).toEqual([]);
+
+    expect(
+      lintTsxSource(session, 'app/src/Cards.test.tsx', src).filter(
+        (v) => v.rule === 'tsx-nested-card',
+      ),
+    ).toEqual([]);
+  });
 });

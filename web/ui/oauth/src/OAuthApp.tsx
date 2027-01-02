@@ -380,10 +380,9 @@ export function OAuthApp({ state }: OAuthAppProps) {
           </section>
 
           {state.variant === 'start' && state.scopeRows.length > 0 ? (
-            <Card
-              variant="recessed"
-              render={<section aria-label="Permissions requested" />}
-              className="gap-2 text-left"
+            <section
+              aria-label="Permissions requested"
+              className="flex flex-col gap-2 border-y border-border py-3 text-left"
             >
               <Text as="span" size="xs" weight="semibold" tone="muted">
                 Aerial will be able to
@@ -420,7 +419,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
                   </Accordion.Root>
                 </div>
               ) : null}
-            </Card>
+            </section>
           ) : null}
 
           <div className="flex w-full flex-col gap-2.5">

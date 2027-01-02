@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Banner, Button, Card, CodeBlock, CopyButton, Heading, Icon, InlineCode, Separator, Tabs, Text } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, CodeBlock, CopyButton, Heading, Icon, InlineCode, Separator, Tabs, Text } from '@aerial/ui';
 
 export type QuickstartPlatformId = 'macos' | 'windows' | 'linux' | 'gcp';
 export type CliQuickstartPlatformId = Exclude<QuickstartPlatformId, 'gcp'>;
@@ -280,10 +280,13 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                     value={platform.id}
                     data-testid={`quickstart-panel-${platform.id}`}
                   >
-                    <Card
-                      variant="recessed"
-                      selected={platform.id === 'gcp'}
-                      className="gap-3.5"
+                    <div
+                      className={cn(
+                        'flex flex-col gap-3.5 border-t pt-3.5',
+                        platform.id === 'gcp'
+                          ? 'border-accent bg-accent-soft px-3.5 pb-3.5'
+                          : 'border-border',
+                      )}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2.5">
@@ -369,7 +372,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                           ))}
                         </ul>
                       </div>
-                    </Card>
+                    </div>
                   </Tabs.Panel>
                 ))}
               </Tabs.Root>

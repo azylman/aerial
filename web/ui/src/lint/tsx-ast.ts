@@ -1865,6 +1865,7 @@ export function lintTsxSource(
     let buttonDepth = 0;
     let labelContainerDepth = 0;
     let toolbarGroupDepth = 0;
+    let cardDepth = 0;
     const isEllipsisTestFile = ELLIPSIS_TEST_FILE_RE.test(normFile);
 
     const recordBinding = (
@@ -3617,6 +3618,13 @@ export function lintTsxSource(
             canonicalChain[0] === 'Toolbar' &&
             canonicalChain[1] === 'Group',
         );
+        const entersCard = Boolean(
+          !isUiLibraryInternal &&
+            !isEllipsisTestFile &&
+            canonicalChain &&
+            canonicalChain.length === 1 &&
+            canonicalChain[0] === 'Card',
+        );
         const resetsToolbarGroup = Boolean(
           !isUiLibraryInternal &&
             canonicalChain &&
@@ -3635,6 +3643,7 @@ export function lintTsxSource(
           entersUnicodeIcon ||
           entersLabelContainer ||
           entersToolbarGroup ||
+          entersCard ||
           resetsToolbarGroup
         ) {
           walk(node.openingElement);
@@ -3643,12 +3652,14 @@ export function lintTsxSource(
           if (entersButton) buttonDepth += 1;
           if (entersLabelContainer) labelContainerDepth += 1;
           if (entersToolbarGroup) toolbarGroupDepth += 1;
+          if (entersCard) cardDepth += 1;
           const prevToolbarGroupDepth = toolbarGroupDepth;
           if (resetsToolbarGroup) toolbarGroupDepth = 0;
           for (const child of node.children) {
             walk(child);
           }
           toolbarGroupDepth = prevToolbarGroupDepth;
+          if (entersCard) cardDepth -= 1;
           if (entersToolbarGroup) toolbarGroupDepth -= 1;
           if (entersLabelContainer) labelContainerDepth -= 1;
           if (entersButton) buttonDepth -= 1;
@@ -3713,6 +3724,21 @@ export function lintTsxSource(
             line: nodeLine(sourceFile, node),
             rule: 'tsx-button-child-spinner',
             message: `rendering <${uiTarget.displayName}> inside <Button> is forbidden (use <Button loading> instead)`,
+          });
+        }
+        if (
+          cardDepth > 0 &&
+          !isUiLibraryInternal &&
+          !isEllipsisTestFile &&
+          canonicalChain &&
+          canonicalChain.length === 1 &&
+          canonicalChain[0] === 'Card'
+        ) {
+          out.push({
+            file,
+            line: nodeLine(sourceFile, node),
+            rule: 'tsx-nested-card',
+            message: `nesting <${uiTarget!.displayName}> inside another <Card> is forbidden (flatten to a hairline divider or recessed/sunken container instead)`,
           });
         }
         checkMaskIconDuplicate(node, uiTarget);

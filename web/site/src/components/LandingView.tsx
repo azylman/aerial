@@ -172,10 +172,7 @@ function InstallPill({
         </div>
 
         <div className="flex min-w-0 flex-col items-stretch justify-between gap-2.5 sm:flex-row sm:items-center sm:gap-3">
-          <Card
-            variant="recessed"
-            className="min-w-0 flex-1 flex-row items-center gap-2 sm:hidden"
-          >
+          <div className="flex min-w-0 flex-1 flex-row items-center gap-2 border-y border-border py-2 sm:hidden">
             <Text
               as="span"
               size="sm"
@@ -207,7 +204,7 @@ function InstallPill({
                 </Tooltip.Positioner>
               </Tooltip.Portal>
             </Tooltip.Root>
-          </Card>
+          </div>
           <div className="hidden min-w-0 flex-1 items-center gap-2 sm:flex">
             <Text
               as="span"
@@ -377,12 +374,11 @@ export function LandingView() {
               <Heading level={2} size="lg">{pillar.title}</Heading>
             </div>
             <Text size="base" tone="muted" className="flex-1">{pillar.description}</Text>
-            <div className="mt-4 flex flex-col gap-2">
+            <div className="mt-4 flex flex-col divide-y divide-border border-t border-border">
               {pillar.specs.map((spec) => (
-                <Card
+                <div
                   key={spec.id}
-                  variant="recessed"
-                  className="gap-1"
+                  className="flex flex-col gap-1 py-2.5"
                   data-testid={`pillar-spec-${spec.id}`}
                 >
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
@@ -399,7 +395,7 @@ export function LandingView() {
                   <div className="pl-4">
                     <Text as="div" size="xs" tone="muted">{spec.detail}</Text>
                   </div>
-                </Card>
+                </div>
               ))}
             </div>
           </Card>
