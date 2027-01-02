@@ -86,4 +86,13 @@ if [ -d "/proc/$$/fd" ] && command -v readlink >/dev/null 2>&1; then
     (BAZEL_SLOT_POLL_SECS=1 BAZEL_SLOT_HEARTBEAT_SECS=1 FAKE_BAZEL_STARTED_FILE="$STARTED_J" run_wrap "$WS_A" "$TEST_HOME" "$ROOT_J" 1 "$LOG_J" test //...) 7>&- >"$OUT_J" 2>&6 &
     WAIT_PID=$!; exec 6>&-; assert_orphan_exit "deleted-stderr" "$WAIT_PID" "$STARTED_J" "$OUT_J" 30
 fi
+# (k) Binary selection: BAZEL_REAL_BIN override > executable blaze > bazelisk fallback.
+ROOT_K="$TMP/slots-k" LOG_K="$TMP/log-k" FB="$TMP/blaze.sh" FF="$TMP/bazelisk.sh" FO="$TMP/override.sh" NB="$TMP/nonexec.sh" DB="$TMP/dir-blaze"; mkdir -p "$ROOT_K" "$DB"
+for s in "blaze:$FB" "bazelisk:$FF" "override:$FO"; do printf '#!/usr/bin/env bash\nprintf "%s:%%s\\n" "$*" > "$FAKE_BAZEL_LOG"\n' "${s%%:*}" > "${s#*:}"; chmod +x "${s#*:}"; done
+printf '#!/usr/bin/env bash\nexit 99\n' > "$NB"; chmod -x "$NB"
+run_sel() { (cd "$WS_A" && HOME="$TEST_HOME" BAZEL_DEFAULT_BLAZE_BIN="$1" BAZEL_DEFAULT_FALLBACK_BIN="$FF" BAZEL_SLOTS_ROOT="$ROOT_K" BAZEL_SLOTS_MAX=1 FAKE_BAZEL_LOG="$LOG_K" "$SCRIPT" version); }
+BAZEL_REAL_BIN="$FO" run_sel "$FB"; assert_eq "override:--output_base=$ROOT_K/slot-0 version" "$(cat "$LOG_K")" "override precedence"
+(unset BAZEL_REAL_BIN && run_sel "$FB"); assert_eq "blaze:--output_base=$ROOT_K/slot-0 version" "$(cat "$LOG_K")" "default prefers blaze"
+BAZEL_REAL_BIN="" run_sel "$FB"; assert_eq "blaze:--output_base=$ROOT_K/slot-0 version" "$(cat "$LOG_K")" "empty override prefers blaze"
+for m in "$TMP/missing" "$NB" "$DB"; do (unset BAZEL_REAL_BIN && run_sel "$m"); assert_eq "bazelisk:--output_base=$ROOT_K/slot-0 version" "$(cat "$LOG_K")" "fallback for $m"; done
 echo "PASS"
