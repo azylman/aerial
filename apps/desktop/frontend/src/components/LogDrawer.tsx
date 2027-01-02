@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Banner, Button, CodeBlock, CopyButton, Drawer, Spinner, Text, Toolbar } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
@@ -20,19 +20,6 @@ export default function LogDrawer({
   const logsState = useDesktopStore((s) => s.logsState);
   const logOutputRef = useRef<HTMLPreElement>(null);
   const isPinnedToBottomRef = useRef(true);
-  const diagTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const mountedRef = useRef(true);
-  const [diagCopied, setDiagCopied] = useState(false);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      if (diagTimerRef.current !== null) {
-        clearTimeout(diagTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     if (logsState.kind !== 'ready') {
@@ -58,32 +45,9 @@ export default function LogDrawer({
   const canCopy = logsState.kind === 'ready' && logsState.lines.length > 0;
   const logText = logsState.kind === 'ready' ? logsState.lines.join('\n') : '';
 
-  const handleCopyDiagnostics = async () => {
-    if (!onCopyDiagnostics || !navigator.clipboard?.writeText) {
-      return;
-    }
-    try {
-      const text = await onCopyDiagnostics();
-      await navigator.clipboard.writeText(text);
-      if (!mountedRef.current) return;
-      setDiagCopied(true);
-      if (diagTimerRef.current !== null) {
-        clearTimeout(diagTimerRef.current);
-      }
-      diagTimerRef.current = setTimeout(() => {
-        diagTimerRef.current = null;
-        setDiagCopied(false);
-      }, 1500);
-    } catch {
-      // Clipboard or diagnostics call may fail in restricted contexts.
-    }
-  };
-
   return (
     <Drawer.Root
       open
-      modal={false}
-      disablePointerDismissal
       onOpenChange={(open) => {
         if (!open) {
           onClose();
@@ -91,12 +55,13 @@ export default function LogDrawer({
       }}
     >
       <Drawer.Portal>
+        <Drawer.Backdrop />
         <Drawer.Popup side="bottom" size="md">
           <Drawer.Header>
             <Drawer.Title>Activity Logs</Drawer.Title>
             <Drawer.Close
               render={
-                <Button variant="ghost" size="sm" aria-label="Close logs">
+                <Button variant="ghost" size="sm">
                   Done
                 </Button>
               }
@@ -104,6 +69,7 @@ export default function LogDrawer({
           </Drawer.Header>
 
           <Drawer.Body className="flex flex-col gap-2.5">
+            <div className="safe-pb flex min-h-0 flex-1 flex-col gap-2.5">
             <Toolbar.Root aria-label="Log actions" className="flex-wrap gap-1.5">
               <Toolbar.Button
                 focusableWhenDisabled={false}
@@ -122,12 +88,16 @@ export default function LogDrawer({
               {onCopyDiagnostics ? (
                 <Toolbar.Button
                   focusableWhenDisabled={false}
-                  onClick={() => {
-                    void handleCopyDiagnostics();
-                  }}
-                >
-                  {diagCopied ? 'Copied' : 'Copy Diagnostics'}
-                </Toolbar.Button>
+                  render={
+                    <CopyButton
+                      value={onCopyDiagnostics}
+                      label="Copy Diagnostics"
+                      copiedLabel="Copied"
+                      failedLabel="Copy Diagnostics"
+                      resetDelay={1500}
+                    />
+                  }
+                />
               ) : null}
               {onOpenLogFolder ? (
                 <Toolbar.Button
@@ -146,7 +116,7 @@ export default function LogDrawer({
             </Toolbar.Root>
 
             {logsState.kind === 'loading' ? (
-              <Spinner size="sm" label="Loading logs..." srOnly={false} />
+              <Spinner size="sm" label="Loading logs…" srOnly={false} />
             ) : logsState.kind === 'error' ? (
               <Banner tone="danger" role="alert">
                 <span className="break-words">{logsState.message}</span>
@@ -156,8 +126,8 @@ export default function LogDrawer({
                 code={logText}
                 copyable={false}
                 wrap
-                maxHeight={200}
-                className="shrink-0"
+                maxHeight="min(200px, 45dvh)"
+                className="min-h-0"
                 preRef={logOutputRef}
                 preProps={{
                   role: 'log',
@@ -172,6 +142,7 @@ export default function LogDrawer({
                 </Text>
               </div>
             )}
+            </div>
           </Drawer.Body>
         </Drawer.Popup>
       </Drawer.Portal>

@@ -268,7 +268,7 @@ export function ResourceSettingsSection({
                   <Text as="span" size="sm" weight="medium">
                     Resource Profile
                   </Text>
-                  <Text as="span" size="xs" tone="muted" tabular>
+                  <Text as="span" size="xs" tone="muted" tabular className="break-words">
                     {limits.host_cpus > 0 && limits.host_memory_gib > 0
                       ? `Host: ${limits.host_cpus} cores · ${limits.host_memory_gib} GB`
                       : 'Choose how much CPU and memory Aerial uses on this machine.'}
@@ -288,7 +288,7 @@ export function ResourceSettingsSection({
                     handleSelectTier(tier);
                   }
                 }}
-                className="shrink-0"
+                className="max-w-full shrink-0 flex-wrap"
               >
                 {RESOURCE_TIERS.map((tier) => {
                   const disabled =
@@ -326,8 +326,8 @@ export function ResourceSettingsSection({
                 }}
                 className="gap-1.5"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <Slider.Label>CPU cores</Slider.Label>
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <Slider.Label className="min-w-0 truncate">CPU cores</Slider.Label>
                   <Slider.Value className="shrink-0">
                     {(_, values) => {
                       const val = values[0] ?? activeCpus;
@@ -348,11 +348,12 @@ export function ResourceSettingsSection({
                     ))}
                     <Slider.Thumb
                       id="vm-cpu-slider"
+                      aria-describedby={showRestartHint ? 'vm-resource-restart-hint' : undefined}
                       getAriaValueText={(_, value) => `${value} ${value === 1 ? 'core' : 'cores'}`}
                     />
                   </Slider.Track>
                 </Slider.Control>
-                <div className="relative -mt-0.5 h-3.5" aria-hidden="true">
+                <div className="relative -mt-0.5 min-h-4" aria-hidden="true">
                   {cpuTicks.map((tick) => (
                     <span
                       key={tick.value}
@@ -396,8 +397,8 @@ export function ResourceSettingsSection({
                 }}
                 className="gap-1.5"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <Slider.Label>Memory</Slider.Label>
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <Slider.Label className="min-w-0 truncate">Memory</Slider.Label>
                   <Slider.Value className="shrink-0">
                     {(_, values) => `${values[0] ?? activeMemoryGib} GB`}
                   </Slider.Value>
@@ -415,11 +416,12 @@ export function ResourceSettingsSection({
                     ))}
                     <Slider.Thumb
                       id="vm-memory-slider"
+                      aria-describedby={showRestartHint ? 'vm-resource-restart-hint' : undefined}
                       getAriaValueText={(_, value) => `${value} GB`}
                     />
                   </Slider.Track>
                 </Slider.Control>
-                <div className="relative -mt-0.5 h-3.5" aria-hidden="true">
+                <div className="relative -mt-0.5 min-h-4" aria-hidden="true">
                   {memTicks.map((tick) => (
                     <span
                       key={tick.value}
@@ -454,7 +456,7 @@ export function ResourceSettingsSection({
             </Text>
 
             {showRestartHint ? (
-              <Text size="xs" tone="warn" role="note">
+              <Text id="vm-resource-restart-hint" size="xs" tone="warn" role="note" className="break-words">
                 Restart Aerial to apply the new resource allocation.
               </Text>
             ) : null}
@@ -484,8 +486,8 @@ export function ResourceSettingsSection({
                   {CONCURRENCY_ICON}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Slider.Label>Max parallel chunks per build</Slider.Label>
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <Slider.Label className="min-w-0 truncate">Max parallel chunks per build</Slider.Label>
                     {concurrencyState.kind === 'ready' ? (
                       <Slider.Value className="shrink-0">
                         {(_, values) => {
@@ -494,14 +496,14 @@ export function ResourceSettingsSection({
                         }}
                       </Slider.Value>
                     ) : concurrencyState.kind === 'loading' ? (
-                      <Spinner size="sm" label="Loading..." srOnly={false} />
+                      <Spinner size="sm" label="Loading…" srOnly={false} />
                     ) : (
                       <Text as="span" size="xs" weight="semibold" tabular className="shrink-0">
                         Unavailable
                       </Text>
                     )}
                   </div>
-                  <Field.Description>
+                  <Field.Description id="build-concurrency-desc" className="break-words">
                     {concurrencyState.kind === 'unavailable'
                       ? 'Start Aerial and complete setup to configure build concurrency.'
                       : 'Applies within ~1 min (no restart needed).'}
@@ -514,6 +516,11 @@ export function ResourceSettingsSection({
                   <Slider.Indicator />
                   <Slider.Thumb
                     id="build-concurrency-slider"
+                    aria-describedby={
+                      concurrencyState.kind === 'ready' && concurrencyState.error
+                        ? 'build-concurrency-desc build-concurrency-error'
+                        : 'build-concurrency-desc'
+                    }
                     getAriaValueText={(_, value) => `${value} ${value === 1 ? 'chunk' : 'chunks'}`}
                   />
                 </Slider.Track>
@@ -524,12 +531,12 @@ export function ResourceSettingsSection({
               <div className="inline-flex items-center gap-1.5" role="status">
                 <Spinner size="sm" />
                 <Text as="span" size="xs" tone="muted">
-                  Saving build concurrency...
+                  Saving build concurrency…
                 </Text>
               </div>
             ) : null}
             {concurrencyState.kind === 'ready' && concurrencyState.error ? (
-              <Field.Error match role="alert">
+              <Field.Error id="build-concurrency-error" match role="alert" className="break-words">
                 {concurrencyState.error}
               </Field.Error>
             ) : null}

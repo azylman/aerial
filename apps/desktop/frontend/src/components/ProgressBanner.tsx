@@ -146,7 +146,7 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
 
   const metaText = metaParts.length > 0 ? metaParts.join(' · ') : null;
   const detailText = progress.detail && progress.detail.trim().length > 0 ? progress.detail.trim() : null;
-  const labelText = progress.message ?? 'Preparing Aerial...';
+  const labelText = progress.message ?? 'Preparing Aerial…';
 
   return (
     <Card
@@ -162,15 +162,25 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
               const isActive = idx === stepIndex;
               const status = isDone ? 'done' : isActive ? 'active' : 'pending';
               return (
-                <li key={label} data-step-id={label.toLowerCase()} data-status={status}>
-                  <div aria-current={isActive ? 'step' : undefined}>
-                    <Badge tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'}>
-                      <span aria-hidden="true" className="inline-flex items-center font-mono tabular-nums">
-                        {isDone ? <Icon name="check" size={11} /> : idx + 1}
-                      </span>
-                      <span>{label}</span>
-                    </Badge>
-                  </div>
+                <li
+                  key={label}
+                  data-step-id={label.toLowerCase()}
+                  data-status={status}
+                  aria-current={isActive ? 'step' : undefined}
+                >
+                  <Badge tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'}>
+                    <span aria-hidden="true" className="inline-flex items-center font-mono tabular-nums">
+                      {isDone ? <Icon name="check" size={11} /> : idx + 1}
+                    </span>
+                    <span>
+                      {label}
+                      {isDone ? (
+                        <span className="sr-only"> (completed)</span>
+                      ) : !isActive ? (
+                        <span className="sr-only"> (pending)</span>
+                      ) : null}
+                    </span>
+                  </Badge>
                 </li>
               );
             })}
@@ -185,7 +195,7 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
         aria-valuetext={isDeterminate ? `${pct}%` : labelText}
         className="gap-2.5"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center justify-between gap-2">
           <Progress.Label className="min-w-0 truncate">
             {labelText}
           </Progress.Label>
@@ -201,7 +211,7 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
                 disabled={cancelling === true}
                 onClick={onCancel}
               >
-                {cancelling === true ? 'Cancelling...' : 'Cancel'}
+                {cancelling === true ? 'Cancelling…' : 'Cancel'}
               </Button>
             ) : null}
           </span>
@@ -220,12 +230,21 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
       {detailText ? (
         <Tooltip.Provider>
           <Tooltip.Root>
-            <Tooltip.Trigger render={<Text as="div" size="xs" tone="muted" truncate className="min-w-0" />}>
-              {detailText}
+            <Tooltip.Trigger
+              render={
+                <button
+                  type="button"
+                  className="w-full min-w-0 cursor-default rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                />
+              }
+            >
+              <Text as="span" size="xs" tone="muted" truncate className="block min-w-0">
+                {detailText}
+              </Text>
             </Tooltip.Trigger>
             <Tooltip.Portal>
               <Tooltip.Positioner>
-                <Tooltip.Popup>{detailText}</Tooltip.Popup>
+                <Tooltip.Popup className="break-words">{detailText}</Tooltip.Popup>
               </Tooltip.Positioner>
             </Tooltip.Portal>
           </Tooltip.Root>

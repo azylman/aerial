@@ -120,7 +120,7 @@ export default function SettingsView({
       ]
         .filter((part): part is string => part !== null)
         .join(' · ')
-    : 'Checking version...';
+    : 'Checking version…';
 
   const availableUpdates: string[] = [];
   if (allUpdates?.desktop.update_available) {
@@ -162,8 +162,8 @@ export default function SettingsView({
   }
 
   return (
-    <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 pb-6">
-      <div className="sticky top-0 z-[var(--ae-z-header)] -mx-5 [-webkit-app-region:drag] [--wails-draggable:drag]">
+    <main className="mx-auto flex w-full min-w-0 max-w-[560px] flex-col gap-4 overscroll-contain px-5 pb-6">
+      <div className="safe-pt sticky top-0 z-[var(--ae-z-header)] -mx-5 [-webkit-app-region:drag] [--wails-draggable:drag]">
         <AppHeader sticky={false} maxWidth="full">
           <div className="flex w-full min-w-0 select-none items-center justify-center px-16">
             <Heading level={1} size="sm" truncate>
@@ -196,7 +196,7 @@ export default function SettingsView({
                 disabled={isBusy}
                 onClick={onUpdateDesktopApp}
               >
-                {busyAction === 'self_update' ? 'Updating...' : 'Retry Update'}
+                {busyAction === 'self_update' ? 'Updating…' : 'Retry Update'}
               </Button>
               {desktopReleaseURL ? (
                 <Button
@@ -251,7 +251,7 @@ export default function SettingsView({
                 <Text as="span" size="sm" weight="medium" id="pref-launch-label">
                   Launch at Login
                 </Text>
-                <Text as="span" size="xs" tone="muted">
+                <Text as="span" size="xs" tone="muted" id="pref-launch-desc" className="break-words">
                   Open Aerial in the menu bar when you sign in.
                 </Text>
               </div>
@@ -259,6 +259,7 @@ export default function SettingsView({
             <Switch
               size="sm"
               aria-labelledby="pref-launch-label"
+              aria-describedby="pref-launch-desc"
               checked={prefs.launch_at_login}
               disabled={isBusy}
               onCheckedChange={(checked) =>
@@ -279,7 +280,7 @@ export default function SettingsView({
                 <Text as="span" size="sm" weight="medium" id="pref-autostart-label">
                   Start automatically
                 </Text>
-                <Text as="span" size="xs" tone="muted">
+                <Text as="span" size="xs" tone="muted" id="pref-autostart-desc" className="break-words">
                   Start Aerial services automatically when the app opens.
                 </Text>
               </div>
@@ -287,6 +288,7 @@ export default function SettingsView({
             <Switch
               size="sm"
               aria-labelledby="pref-autostart-label"
+              aria-describedby="pref-autostart-desc"
               checked={prefs.auto_start_vm}
               disabled={isBusy}
               onCheckedChange={(checked) =>
@@ -308,7 +310,7 @@ export default function SettingsView({
                   <Text as="span" size="sm" weight="medium" id="pref-keep-awake-label">
                     Keep Aerial awake on power
                   </Text>
-                  <Text as="span" size="xs" tone="muted">
+                  <Text as="span" size="xs" tone="muted" id="pref-keep-awake-desc" className="break-words">
                     Prevents your Mac from sleeping on AC power while Aerial is running. Your display still sleeps normally.
                   </Text>
                 </div>
@@ -316,6 +318,7 @@ export default function SettingsView({
               <Switch
                 size="sm"
                 aria-labelledby="pref-keep-awake-label"
+                aria-describedby="pref-keep-awake-desc"
                 checked={prefs.keep_awake_on_power}
                 disabled={isBusy}
                 onCheckedChange={(checked) =>
@@ -338,7 +341,7 @@ export default function SettingsView({
                   <Text as="span" size="sm" weight="medium">
                     Configuration Repository
                   </Text>
-                  <Text as="span" size="xs" tone="muted">
+                  <Text as="span" size="xs" tone="muted" id="config-repo-label" className="break-words">
                     {formatRepoLabel(configRepoURL)}
                   </Text>
                 </div>
@@ -346,6 +349,7 @@ export default function SettingsView({
               <Button
                 variant="secondary"
                 size="sm"
+                aria-describedby="config-repo-label"
                 onClick={() => onOpenURL(configRepoURL)}
               >
                 Open
@@ -362,7 +366,7 @@ export default function SettingsView({
           </Heading>
         </div>
         <Card padding="none">
-          <div className="flex min-w-0 items-start justify-between gap-3 px-3.5 py-2.5">
+          <div className="flex min-w-0 flex-wrap items-start justify-between gap-3 px-3.5 py-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <IconBadge tone="info" size="sm" aria-hidden="true">
                 {SETTINGS_ICONS.version}
@@ -371,7 +375,7 @@ export default function SettingsView({
                 <Text as="span" size="sm" weight="medium">
                   Updates
                 </Text>
-                <Text as="span" size="xs" tone="muted" tabular>
+                <Text as="span" size="xs" tone="muted" tabular className="break-words">
                   {versionSummary}
                 </Text>
                 {allUpdates?.any_update ? (
@@ -382,33 +386,33 @@ export default function SettingsView({
                     >
                       {availableUpdates.map((item) => (
                         <li key={item}>
-                          <Text as="span" size="xs">
+                          <Text as="span" size="xs" className="break-words">
                             {item}
                           </Text>
                         </li>
                       ))}
                     </ul>
                     {hasCoreCheckpoint ? (
-                      <Text as="span" size="xs" weight="medium" tone="muted" className="shrink-0">
+                      <Text as="span" size="xs" weight="medium" tone="muted" className="min-w-0 break-words">
                         Run Update again once this rollout finishes to continue to the next step.
                       </Text>
                     ) : null}
                   </>
                 ) : (
-                  <Text as="span" size="xs" weight="medium" tone="muted" className="shrink-0">
-                    {checkingUpdates ? 'Checking for updates...' : 'Up to date'}
+                  <Text as="span" size="xs" weight="medium" tone="muted" className="min-w-0 break-words">
+                    {checkingUpdates ? 'Checking for updates…' : 'Up to date'}
                   </Text>
                 )}
               </div>
             </div>
-            <div className="inline-flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+            <div className="inline-flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5">
               <Button
                 variant="secondary"
                 size="sm"
                 disabled={isBusy || checkingUpdates}
                 onClick={onCheckUpdates}
               >
-                {checkingUpdates ? 'Checking...' : 'Check'}
+                {checkingUpdates ? 'Checking…' : 'Check'}
               </Button>
               {allUpdates?.any_cluster ? (
                 <Button
@@ -417,7 +421,7 @@ export default function SettingsView({
                   disabled={isBusy}
                   onClick={onApplyClusterUpdates}
                 >
-                  {busyAction === 'update' ? 'Updating...' : 'Update'}
+                  {busyAction === 'update' ? 'Updating…' : 'Update'}
                 </Button>
               ) : null}
               {allUpdates?.desktop.update_available ? (
@@ -429,7 +433,7 @@ export default function SettingsView({
                     onClick={onUpdateDesktopApp}
                   >
                     {busyAction === 'self_update'
-                      ? 'Updating...'
+                      ? 'Updating…'
                       : activeSelfUpdateError
                         ? 'Retry Update'
                         : 'Update & Relaunch'}
@@ -467,7 +471,7 @@ export default function SettingsView({
               disabled={isBusy}
               onClick={onRefreshRuntime}
             >
-              {busyAction === 'repull' ? 'Re-downloading...' : 'Re-download'}
+              {busyAction === 'repull' ? 'Re-downloading…' : 'Re-download'}
             </Button>
           </div>
 
@@ -488,6 +492,8 @@ export default function SettingsView({
             <Button
               variant="secondary"
               size="sm"
+              aria-expanded={logsOpen}
+              aria-haspopup="dialog"
               onClick={onToggleLogs}
             >
               {logsOpen ? 'Hide Logs' : 'View Logs'}
@@ -497,7 +503,7 @@ export default function SettingsView({
       </section>
 
       {logsOpen ? (
-        <Suspense fallback={<Spinner size="sm" label="Loading log viewer..." srOnly={false} />}>
+        <Suspense fallback={<Spinner size="sm" label="Loading log viewer…" srOnly={false} />}>
           <LogDrawer
             onRefresh={onRefreshLogs}
             onClose={() => useDesktopStore.getState().setLogsOpen(false)}
@@ -545,7 +551,7 @@ export default function SettingsView({
                 <AlertDialog.Popup>
                   <AlertDialog.Header>
                     <AlertDialog.Title>Reset Aerial?</AlertDialog.Title>
-                    <AlertDialog.Close />
+                    <AlertDialog.Close aria-label="Close reset dialog" />
                   </AlertDialog.Header>
                   <AlertDialog.Body>
                     <AlertDialog.Description>

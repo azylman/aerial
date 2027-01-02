@@ -22,8 +22,12 @@
     color: var(--ae-ink);
     -webkit-font-smoothing: antialiased;
   }
-}
 
-#root {
-  isolation: isolate;
+  [data-glass="off"] body {
+    background-color: var(--ae-canvas);
+  }
+
+  #root {
+    isolation: isolate;
+  }
 }

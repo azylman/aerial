@@ -66,17 +66,17 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
       ? 'starting'
       : statusState;
   const badgeLabel = !statusLoaded
-    ? 'Checking...'
+    ? 'Checking…'
     : busyAction === 'install'
       ? 'Installing'
       : STATE_LABELS[statusState];
 
   return (
     <AppHeader sticky={false} maxWidth="full">
-      <div className="flex w-full items-center justify-between gap-2">
+      <div className="flex w-full min-w-0 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           {LOGO_ICON}
-          <Heading level={1} size="sm">
+          <Heading level={1} size="sm" truncate>
             Aerial
           </Heading>
         </div>
@@ -499,7 +499,7 @@ export function App({
       <Suspense
         fallback={
           <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 py-6">
-            <Spinner size="sm" label="Loading settings..." srOnly={false} />
+            <Spinner size="sm" label="Loading settings…" srOnly={false} />
           </main>
         }
       >
@@ -534,8 +534,8 @@ export function App({
     return (
       <Suspense
         fallback={
-          <main className="relative flex min-h-screen items-center justify-center overscroll-contain px-6 pt-14 pb-6">
-            <Spinner size="sm" label="Loading..." srOnly={false} />
+          <main className="relative flex min-h-dvh items-center justify-center overscroll-contain px-6 pt-14 pb-6">
+            <Spinner size="sm" label="Loading…" srOnly={false} />
           </main>
         }
       >
@@ -610,7 +610,7 @@ export function App({
           onDismiss={() => setUpdateDismissed(true)}
         >
           <div className="flex flex-col gap-1.5">
-            <Text as="span" size="xs" tone="muted">
+            <Text as="span" size="xs" tone="muted" className="break-words">
               {updateBannerItems.join(' · ')}
             </Text>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -621,7 +621,7 @@ export function App({
                   disabled={isBusy}
                   onClick={() => void handleApplyClusterUpdates()}
                 >
-                  {busyAction === 'update' ? 'Updating...' : 'Update'}
+                  {busyAction === 'update' ? 'Updating…' : 'Update'}
                 </Button>
               ) : null}
               {allUpdates.desktop.update_available ? (
@@ -633,7 +633,7 @@ export function App({
                     onClick={() => void handleUpdateDesktopApp()}
                   >
                     {busyAction === 'self_update'
-                      ? 'Updating...'
+                      ? 'Updating…'
                       : activeSelfUpdateError
                         ? 'Retry Update'
                         : 'Update & Relaunch'}
@@ -672,7 +672,7 @@ export function App({
                 disabled={isBusy}
                 onClick={() => void handleUpdateDesktopApp()}
               >
-                {busyAction === 'self_update' ? 'Updating...' : 'Retry Update'}
+                {busyAction === 'self_update' ? 'Updating…' : 'Retry Update'}
               </Button>
               {desktopReleaseURL ? (
                 <Button
@@ -720,7 +720,12 @@ export function App({
                           <span aria-hidden="true" className="font-mono tabular-nums">
                             {index + 1}
                           </span>
-                          <span>{step.label}</span>
+                          <span>
+                            {step.label}
+                            {step.status === 'pending' ? (
+                              <span className="sr-only"> (pending)</span>
+                            ) : null}
+                          </span>
                         </Badge>
                       </div>
                     </li>
@@ -737,7 +742,7 @@ export function App({
                 disabled={isBusy}
                 onClick={() => void runAction('install', () => bridge.start())}
               >
-                {busyAction === 'install' ? 'Setting Up...' : 'Set Up Aerial'}
+                {busyAction === 'install' ? 'Setting Up…' : 'Set Up Aerial'}
               </Button>
             </Card>
           ) : isRunning ? (
@@ -798,7 +803,7 @@ export function App({
                       />
                     }
                   >
-                    <div className="flex w-full min-w-0 items-center justify-between gap-2.5">
+                    <span className="flex w-full min-w-0 items-center justify-between gap-2.5">
                       <span className="inline-flex min-w-0 items-center gap-2">
                         <IconBadge tone="ok" size="sm" aria-hidden="true">
                           {PLUG_ICON}
@@ -807,10 +812,13 @@ export function App({
                           Connections
                         </Text>
                       </span>
-                      <Text as="span" size="xs" weight="medium" tone="muted" className="shrink-0" aria-hidden="true">
-                        Manage ›
-                      </Text>
-                    </div>
+                      <span className="inline-flex shrink-0 items-center gap-0.5 text-ink-muted" aria-hidden="true">
+                        <Text as="span" size="xs" weight="medium" tone="muted">
+                          Manage
+                        </Text>
+                        <Icon name="chevron-right" size={14} />
+                      </span>
+                    </span>
                   </Card>
                 </>
               ) : (
@@ -826,7 +834,12 @@ export function App({
                               <span aria-hidden="true" className="inline-flex items-center font-mono tabular-nums">
                                 {step.status === 'done' ? <Icon name="check" size={11} /> : index + 1}
                               </span>
-                              <span>{step.label}</span>
+                              <span>
+                                {step.label}
+                                {step.status === 'done' ? (
+                                  <span className="sr-only"> (completed)</span>
+                                ) : null}
+                              </span>
                             </Badge>
                           </div>
                         </li>
@@ -892,7 +905,7 @@ export function App({
                       disabled={isBusy}
                       onClick={() => void runAction('restart', () => bridge.restart())}
                     >
-                      {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
+                      {busyAction === 'restart' ? 'Restarting…' : 'Restart'}
                     </Toolbar.Button>
                     <Toolbar.Button
                       key="stop"
@@ -905,7 +918,7 @@ export function App({
                           size="sm"
                           className="w-full min-w-0"
                         >
-                          {busyAction === 'stop' ? 'Stopping...' : 'Stop'}
+                          {busyAction === 'stop' ? 'Stopping…' : 'Stop'}
                         </Button>
                       )}
                       onClick={() => {
@@ -924,7 +937,7 @@ export function App({
               disabled={isBusy || status.state === 'starting'}
               onClick={() => void runAction('start', () => bridge.start())}
             >
-              {busyAction === 'start' || status.state === 'starting' ? 'Starting...' : 'Start Aerial'}
+              {busyAction === 'start' || status.state === 'starting' ? 'Starting…' : 'Start Aerial'}
             </Button>
           )}
         </section>
@@ -938,6 +951,7 @@ export function App({
           variant="ghost"
           size="sm"
           className="w-full justify-between"
+          aria-keyshortcuts="Meta+, Control+,"
           onClick={() => void openLink('open settings', () => bridge.showSettings(), true)}
         >
           <span className="inline-flex min-w-0 items-center gap-2">
@@ -947,7 +961,7 @@ export function App({
             >
               {SETTINGS_GEAR_ICON}
             </span>
-            <span>Settings</span>
+            <span className="truncate">Settings</span>
           </span>
           <Kbd aria-hidden="true">
             ⌘,
@@ -957,6 +971,7 @@ export function App({
           variant="ghost"
           size="sm"
           className="group w-full justify-between"
+          aria-keyshortcuts="Meta+Q Control+Q"
           onClick={() => void openLink('quit Aerial', () => bridge.quit())}
         >
           <span className="inline-flex min-w-0 items-center gap-2">
@@ -966,7 +981,7 @@ export function App({
             >
               {POWER_ICON}
             </span>
-            <span className="group-hover:text-danger">Quit Aerial</span>
+            <span className="truncate group-hover:text-danger">Quit Aerial</span>
           </span>
           <Kbd aria-hidden="true">
             ⌘Q

@@ -559,7 +559,9 @@ describe('Aerial Desktop Settings View', () => {
     const launchSwitch = screen.getByRole('switch', { name: 'Launch at Login' });
     const autoStartSwitch = screen.getByRole('switch', { name: 'Start automatically' });
     expect(launchSwitch.getAttribute('aria-checked')).toBe('false');
+    expect(launchSwitch.getAttribute('aria-describedby')).toBe('pref-launch-desc');
     expect(autoStartSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(autoStartSwitch.getAttribute('aria-describedby')).toBe('pref-autostart-desc');
 
     fireEvent.click(launchSwitch);
     await waitFor(() => {
@@ -579,11 +581,20 @@ describe('Aerial Desktop Settings View', () => {
       expect(bridge.checkAllUpdates).toHaveBeenCalledTimes(2);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'View Logs' }));
+    const viewLogsBtn = screen.getByRole('button', { name: 'View Logs' });
+    expect(viewLogsBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(viewLogsBtn.getAttribute('aria-haspopup')).toBe('dialog');
+    fireEvent.click(viewLogsBtn);
     await waitFor(() => {
       expect(screen.getByText(/aerial ready/)).toBeTruthy();
     });
+    expect(viewLogsBtn.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('toolbar', { name: 'Log actions' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Activity Logs' })).toBeNull();
+    });
+    expect(viewLogsBtn.getAttribute('aria-expanded')).toBe('false');
 
     // Verify AlertDialog opens, closes on Escape without resetting, and confirms destructively.
     fireEvent.click(screen.getByRole('button', { name: 'Reset…' }));
@@ -702,6 +713,7 @@ describe('Aerial Desktop Onboarding View', () => {
     render(<App bridge={bridge} />);
 
     expect(await screen.findByRole('heading', { name: 'Welcome to Aerial' })).toBeTruthy();
+    expect(document.querySelector('main')?.className).toContain('min-h-dvh');
     const checklist = screen.getByRole('navigation', { name: 'Setup checklist' });
     const initialItems = Array.from(checklist.querySelectorAll('li'));
     expect(initialItems).toHaveLength(2);
@@ -1311,8 +1323,8 @@ describe('Unified Updates UI', () => {
     await waitFor(() => {
       expect(bridge.updateDesktopApp).toHaveBeenCalledTimes(1);
     });
-    expect(screen.getByRole('button', { name: 'Updating...' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Updating...' }) as HTMLButtonElement).disabled).toBe(
+    expect(screen.getByRole('button', { name: 'Updating…' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Updating…' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
 
@@ -1323,8 +1335,8 @@ describe('Unified Updates UI', () => {
     expect((bridge.getStatus as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
       getStatusCallsBefore,
     );
-    expect(screen.getByRole('button', { name: 'Updating...' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Updating...' }) as HTMLButtonElement).disabled).toBe(
+    expect(screen.getByRole('button', { name: 'Updating…' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Updating…' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
     expect(screen.queryByRole('alert')).toBeNull();
@@ -1387,7 +1399,7 @@ describe('Unified Updates UI', () => {
     expect(useDesktopStore.getState().busyAction).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText('Updates available')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Updating...' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Updating…' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Restart' }) as HTMLButtonElement).disabled).toBe(
       false,
     );
@@ -1652,5 +1664,29 @@ describe('Unified Updates UI', () => {
       expect(screen.queryByRole('list', { name: 'Startup steps' })).toBeNull();
       unmount();
     }
+  });
+
+  it('renders a keyboard-focusable tooltip trigger for ProgressBanner detail text', () => {
+    act(() => {
+      useDesktopStore.getState().setProgress({
+        stage: 'downloading',
+        percent: 42,
+        downloaded: 420_000_000,
+        total: 1_000_000_000,
+        message: 'Downloading image…',
+        detail: 'ghcr.io/example/runtime:very-long-tag-name',
+      });
+    });
+    render(<ProgressBanner />);
+    const trigger = screen.getByRole('button', {
+      name: 'ghcr.io/example/runtime:very-long-tag-name',
+    });
+    expect(trigger.tagName).toBe('BUTTON');
+    expect(trigger.getAttribute('type')).toBe('button');
+
+    const activeStep = screen
+      .getByRole('navigation', { name: 'Startup steps' })
+      .querySelector('li[aria-current="step"]');
+    expect(activeStep?.getAttribute('data-step-id')).toBe('download');
   });
 });

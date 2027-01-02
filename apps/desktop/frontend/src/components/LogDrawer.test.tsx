@@ -28,7 +28,7 @@ describe('LogDrawer', () => {
     render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
 
     expect(screen.queryByRole('log', { name: 'Log output' })).toBeNull();
-    expect(screen.getByRole('status').textContent).toContain('Loading logs...');
+    expect(screen.getByRole('status').textContent).toContain('Loading logs…');
 
     act(() => {
       useDesktopStore.getState().setLogsState({
@@ -164,6 +164,7 @@ describe('LogDrawer', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Copy Diagnostics' }));
       await Promise.resolve();
       await Promise.resolve();
+      await Promise.resolve();
     });
 
     expect(onCopyDiagnostics).toHaveBeenCalledTimes(1);
@@ -220,27 +221,35 @@ describe('LogDrawer', () => {
     expect(pre.scrollTop).toBe(620);
   });
 
-  it('stays open when interacting with outside controls and closes on Done or Escape', () => {
+  it('renders a modal drawer with backdrop and closes on Done, Escape, or backdrop click', () => {
     const onClose = vi.fn();
     useDesktopStore.getState().setLogsState({ kind: 'ready', lines: ['line 1'] });
 
-    render(
+    const { container } = render(
       <>
         <button type="button">Outside Control</button>
         <LogDrawer onRefresh={vi.fn()} onClose={onClose} />
       </>,
     );
 
-    const outsideButton = screen.getByRole('button', { name: 'Outside Control' });
-    fireEvent.pointerDown(outsideButton);
-    fireEvent.click(outsideButton);
-    expect(onClose).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: 'Activity Logs' });
+    expect(dialog.hasAttribute('data-open')).toBe(true);
 
-    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Activity Logs' }), { key: 'Escape' });
-    expect(onClose).toHaveBeenCalledTimes(1);
+    const backdrop = document.body.querySelector('[role="presentation"].fixed.inset-0');
+    expect(backdrop).not.toBeNull();
+    expect(container.getAttribute('aria-hidden') === 'true' || container.hasAttribute('data-base-ui-inert')).toBe(true);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close logs' }));
+    if (backdrop) {
+      fireEvent.pointerDown(backdrop);
+      fireEvent.click(backdrop);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    }
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onClose).toHaveBeenCalledTimes(3);
   });
 
   it('supports arrow-key roving tabIndex in the Log actions toolbar', async () => {
