@@ -37,6 +37,26 @@ var (
 		".webp":  "image/webp",
 		".gif":   "image/gif",
 	}
+
+	// WHATWG MIME Sniffing Standard JavaScript MIME type essences.
+	javascriptMIMETypes = []string{
+		"application/ecmascript",
+		"application/javascript",
+		"application/x-ecmascript",
+		"application/x-javascript",
+		"text/ecmascript",
+		"text/javascript",
+		"text/javascript1.0",
+		"text/javascript1.1",
+		"text/javascript1.2",
+		"text/javascript1.3",
+		"text/javascript1.4",
+		"text/javascript1.5",
+		"text/jscript",
+		"text/livescript",
+		"text/x-ecmascript",
+		"text/x-javascript",
+	}
 )
 
 type limitedBuffer struct {
@@ -210,6 +230,10 @@ func inlineScriptTag(root *os.Root, z *html.Tokenizer, tok html.Token, out *limi
 	if !hasSrc {
 		return false, nil
 	}
+	openTag, ok := scriptOpenTag(tok.Attr)
+	if !ok {
+		return false, nil
+	}
 	relPath, ok := resolveLocalAsset(src, ".")
 	if !ok {
 		return false, nil
@@ -222,10 +246,6 @@ func inlineScriptTag(root *os.Root, z *html.Tokenizer, tok html.Token, out *limi
 		return false, nil
 	}
 
-	openTag := "<script>"
-	if typ, hasType := attrValue(tok.Attr, "type"); hasType && strings.EqualFold(strings.TrimSpace(typ), "module") {
-		openTag = `<script type="module">`
-	}
 	escaped := escapeClosingTag(js, scriptClosePattern)
 	if err := out.writeString(openTag); err != nil {
 		return false, err
@@ -240,6 +260,25 @@ func inlineScriptTag(root *os.Root, z *html.Tokenizer, tok html.Token, out *limi
 	return true, nil
 }
 
+// scriptOpenTag returns the inline opening tag for executable JavaScript
+// script elements (absent/empty type, JavaScript MIME type essence, or module).
+// Non-executable script blocks (e.g. application/json, text/template, importmap)
+// return ok=false so their raw tokens remain untouched.
+func scriptOpenTag(attrs []html.Attribute) (string, bool) {
+	typ, hasType := attrValue(attrs, "type")
+	if !hasType {
+		return "<script>", true
+	}
+	normalized := strings.ToLower(strings.TrimSpace(typ))
+	if normalized == "" || slices.Contains(javascriptMIMETypes, normalized) {
+		return "<script>", true
+	}
+	if normalized == "module" {
+		return `<script type="module">`, true
+	}
+	return "", false
+}
+
 func inlineOrStripLinkTag(root *os.Root, tok html.Token, out *limitedBuffer, maxBytes int64) (bool, error) {
 	relRaw, hasRel := attrValue(tok.Attr, "rel")
 	if !hasRel {
@@ -250,6 +289,11 @@ func inlineOrStripLinkTag(root *os.Root, tok html.Token, out *limitedBuffer, max
 		return true, nil
 	}
 	if !slices.Contains(rels, "stylesheet") || slices.Contains(rels, "alternate") {
+		return false, nil
+	}
+	// HTML <style> has no disabled markup attribute (only the DOM property), so
+	// disabled stylesheet links stay untouched instead of becoming active.
+	if _, disabled := attrValue(tok.Attr, "disabled"); disabled {
 		return false, nil
 	}
 	href, hasHref := attrValue(tok.Attr, "href")
@@ -273,7 +317,13 @@ func inlineOrStripLinkTag(root *os.Root, tok html.Token, out *limitedBuffer, max
 		return false, err
 	}
 	escaped := escapeClosingTag(rewritten, styleClosePattern)
-	openTag := (html.Token{Type: html.StartTagToken, Data: "style"}).String()
+	var styleAttrs []html.Attribute
+	for _, key := range []string{"media", "title"} {
+		if val, ok := attrValue(tok.Attr, key); ok && strings.TrimSpace(val) != "" {
+			styleAttrs = append(styleAttrs, html.Attribute{Key: key, Val: val})
+		}
+	}
+	openTag := (html.Token{Type: html.StartTagToken, Data: "style", Attr: styleAttrs}).String()
 	closeTag := (html.Token{Type: html.EndTagToken, Data: "style"}).String()
 	if err := out.writeString(openTag); err != nil {
 		return false, err
