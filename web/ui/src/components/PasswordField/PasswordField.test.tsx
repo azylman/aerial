@@ -78,4 +78,30 @@ describe('PasswordField', () => {
     expect(renderToggle.className).not.toContain('rounded-r-lg');
     expect(renderToggle.className).not.toContain('w-9');
   });
+
+  it('supports touchTarget propagation and coarse-pointer sizing', () => {
+    render(
+      <PasswordField.Root touchTarget>
+        <PasswordField.Group data-testid="pf-group">
+          <PasswordField.Input aria-label="Touch password" />
+          <PasswordField.Toggle />
+        </PasswordField.Group>
+      </PasswordField.Root>,
+    );
+
+    const group = screen.getByTestId('pf-group');
+    const input = screen.getByLabelText('Touch password');
+    const toggle = screen.getByRole('button', { name: 'Show password' });
+    expect(group.getAttribute('data-touch-target')).toBe('true');
+    expect(group.className).toContain('h-12');
+    expect(group.className).not.toContain('pointer-coarse:min-h-11');
+    expect(group.className).toContain('[[data-motion=reduced]_&]:transition-none');
+    expect(input.getAttribute('data-touch-target')).toBe('true');
+    expect(input.className).toContain('pointer-coarse:text-base');
+    expect(toggle.getAttribute('data-touch-target')).toBe('true');
+    expect(toggle.className).toContain('self-stretch');
+    expect(toggle.className).toContain('min-w-12');
+    expect(toggle.className).not.toContain('pointer-coarse:min-w-11');
+    expect(toggle.className).toContain('[[data-motion=reduced]_&]:transition-none');
+  });
 });

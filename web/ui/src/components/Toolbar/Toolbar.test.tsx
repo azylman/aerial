@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { Button } from '../Button/Button';
 import { Toolbar } from './Toolbar';
 
 afterEach(cleanup);
@@ -103,5 +104,41 @@ describe('Toolbar', () => {
     const toolbar = screen.getByRole('toolbar', { name: 'Glass actions' });
     expect(toolbar.className).toContain('ae-glass-specular');
     expect(toolbar.className).toContain('--ae-glass-toolbar-bg');
+  });
+
+  it('supports touchTarget propagation, coarse-pointer hit areas, and reduced-motion guards', () => {
+    render(
+      <Toolbar.Root touchTarget aria-label="Touch actions">
+        <Toolbar.Button>Save</Toolbar.Button>
+        <Toolbar.Link href="#help">Help</Toolbar.Link>
+        <Toolbar.Input aria-label="Filter" />
+      </Toolbar.Root>,
+    );
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Touch actions' });
+    expect(toolbar.getAttribute('data-touch-target')).toBe('true');
+
+    const btn = screen.getByRole('button', { name: 'Save' });
+    const link = screen.getByRole('link', { name: 'Help' });
+    const input = screen.getByRole('textbox', { name: 'Filter' });
+    for (const el of [btn, link, input]) {
+      expect(el.getAttribute('data-touch-target')).toBe('true');
+      expect(el.className).toContain('min-h-12');
+      expect(el.className).not.toContain('pointer-coarse:min-h-11');
+      expect(el.className).toContain('[[data-motion=reduced]_&]:transition-none');
+    }
+    expect(input.className).toContain('pointer-coarse:text-base');
+  });
+
+  it('preserves data-touch-target on a render prop Button when Toolbar.Root touchTarget is false', () => {
+    render(
+      <Toolbar.Root aria-label="Zoom controls">
+        <Toolbar.Button render={<Button iconOnly touchTarget aria-label="Zoom in" />}>
+          +
+        </Toolbar.Button>
+      </Toolbar.Root>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Zoom in' }).getAttribute('data-touch-target')).toBe('true');
   });
 });

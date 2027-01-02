@@ -26,21 +26,25 @@ export function StatusDot({
   color,
   role,
   'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
   'aria-hidden': ariaHidden,
   style,
   className,
   ...props
 }: StatusDotProps) {
-  const isLabeled = Boolean(ariaLabel);
+  const isLabeled = Boolean(ariaLabel?.trim() || ariaLabelledBy?.trim());
+  const resolvedRole = role ?? (isLabeled ? 'img' : undefined);
+  const resolvedAriaHidden = ariaHidden ?? (isLabeled || role === 'img' ? undefined : true);
   const resolvedStyle = color
     ? ({ ...style, '--ae-status-dot-color': color } as CSSProperties)
     : style;
 
   return (
     <span
-      role={role ?? (isLabeled ? 'img' : undefined)}
+      role={resolvedRole}
       aria-label={ariaLabel}
-      aria-hidden={ariaHidden ?? (isLabeled ? undefined : true)}
+      aria-labelledby={ariaLabelledBy}
+      aria-hidden={resolvedAriaHidden}
       data-tone={tone}
       data-pulse={pulse ? 'true' : undefined}
       data-ring={ring ? 'true' : undefined}
@@ -49,7 +53,7 @@ export function StatusDot({
         'inline-block size-2 shrink-0 rounded-full',
         color ? 'bg-(--ae-status-dot-color)' : TONE_CLASSES[tone],
         ring && 'ring-2 ring-canvas',
-        pulse && 'animate-pulse motion-reduce:animate-none',
+        pulse && 'animate-pulse motion-reduce:animate-none [[data-motion=reduced]_&]:animate-none',
         className,
       )}
       {...props}

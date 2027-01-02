@@ -15,6 +15,7 @@ describe('Skeleton', () => {
     expect(el.getAttribute('aria-busy')).toBeNull();
     expect(el.className).toContain('animate-pulse');
     expect(el.className).toContain('motion-reduce:animate-none');
+    expect(el.className).toContain('[[data-motion=reduced]_&]:animate-none');
   });
 
   it('renders multiple placeholders when count > 1 and clamps count < 1', () => {
@@ -69,5 +70,27 @@ describe('Skeleton', () => {
     const single = screen.getByRole('status', { name: 'Loading title' });
     expect(single.getAttribute('aria-busy')).toBe('true');
     expect(single.getAttribute('aria-hidden')).toBeNull();
+  });
+
+  it('infers status role from aria-label/aria-labelledby and ignores whitespace-only label', () => {
+    render(
+      <>
+        <span id="skel-heading">Loading metrics</span>
+        <Skeleton aria-labelledby="skel-heading" />
+        <Skeleton aria-label="Loading summary" />
+        <Skeleton data-testid="blank-skel" label="   " />
+      </>,
+    );
+
+    const byLabelledBy = screen.getByRole('status', { name: 'Loading metrics' });
+    expect(byLabelledBy.getAttribute('aria-hidden')).toBeNull();
+    expect(byLabelledBy.getAttribute('aria-busy')).toBe('true');
+
+    const byLabel = screen.getByRole('status', { name: 'Loading summary' });
+    expect(byLabel.getAttribute('aria-hidden')).toBeNull();
+
+    const blank = screen.getByTestId('blank-skel');
+    expect(blank.getAttribute('role')).toBeNull();
+    expect(blank.getAttribute('aria-hidden')).toBe('true');
   });
 });
