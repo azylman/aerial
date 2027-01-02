@@ -145,7 +145,7 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
           role="status"
         >
           <Spinner size="sm" />
-          <Text as="span" size="xs" tone="muted">Rendering diagram...</Text>
+          <Text as="span" size="xs" tone="muted">Rendering diagram…</Text>
         </div>
       ) : state.status === 'error' ? (
         <Banner tone="danger" title="Diagram render failure">
