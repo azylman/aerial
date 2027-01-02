@@ -376,7 +376,8 @@ describe('SearchDialog', () => {
       expect(screen.getByRole('option', { name: /Architecture/ })).toBeTruthy();
     });
 
-    const input = screen.getByRole('searchbox', { name: 'Search docs' });
+    const input = screen.getByRole('combobox', { name: 'Search docs' });
+    expect(input.getAttribute('aria-autocomplete')).toBe('list');
     // Title match ("Architecture") must outrank body-only match ("Admin").
     fireEvent.change(input, { target: { value: 'architecture' } });
     await waitFor(() => {
@@ -386,13 +387,37 @@ describe('SearchDialog', () => {
       expect(options[1]?.textContent).toContain('Admin');
     });
 
+    const listbox = screen.getByRole('listbox', { name: 'Search results' });
     const options = screen.getAllByRole('option');
+    expect(listbox.id).not.toBe('');
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    expect(input.getAttribute('aria-controls')).toBe(listbox.id);
+    expect(options[0]?.id).not.toBe('');
+    expect(options[0]?.querySelector('button')).toBeNull();
     expect(options[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(input.getAttribute('aria-activedescendant')).toBe(options[0]?.id);
     fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(options[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(input.getAttribute('aria-activedescendant')).toBe(options[1]?.id);
+    // Home/End (and modified variants) stay native so caret movement and selection keep working.
+    const homeEvent = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+    input.dispatchEvent(homeEvent);
+    expect(homeEvent.defaultPrevented).toBe(false);
+    const shiftHomeEvent = new KeyboardEvent('keydown', {
+      key: 'Home',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(shiftHomeEvent);
+    expect(shiftHomeEvent.defaultPrevented).toBe(false);
+    const endEvent = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
+    input.dispatchEvent(endEvent);
+    expect(endEvent.defaultPrevented).toBe(false);
     expect(options[1]?.getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(input, { key: 'ArrowUp' });
     expect(options[0]?.getAttribute('aria-selected')).toBe('true');
-    fireEvent.mouseEnter(screen.getByRole('button', { name: /Admin/ }));
+    fireEvent.mouseEnter(screen.getByRole('option', { name: /Admin/ }));
     expect(options[1]?.getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(input, { key: 'Enter' });
 
@@ -408,12 +433,16 @@ describe('SearchDialog', () => {
       expect(options[1]?.textContent).toContain('Zeta');
     });
 
-    // Click selection path.
+    // Click selection path (preventing focus loss on mousedown).
     fireEvent.change(input, { target: { value: '' } });
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Overview/ })).toBeTruthy();
+      expect(screen.getByRole('option', { name: /Overview/ })).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: /Overview/ }));
+    const overviewOption = screen.getByRole('option', { name: /Overview/ });
+    const mouseDownEvent = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    overviewOption.dispatchEvent(mouseDownEvent);
+    expect(mouseDownEvent.defaultPrevented).toBe(true);
+    fireEvent.click(overviewOption);
     expect(onSelect).toHaveBeenCalledWith('#/');
 
     // Empty query matches path & Enter on empty list is a no-op.
@@ -421,6 +450,9 @@ describe('SearchDialog', () => {
     await waitFor(() => {
       expect(screen.getByText('No matching documents')).toBeTruthy();
     });
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(input.getAttribute('aria-controls')).toBeNull();
+    expect(input.getAttribute('aria-activedescendant')).toBeNull();
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'ArrowUp' });
     fireEvent.keyDown(input, { key: 'Enter' });

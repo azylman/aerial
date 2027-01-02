@@ -11,7 +11,11 @@ export interface SidebarProps {
 }
 
 function getShortcutHint(): string {
-  return /mac|iphone|ipad|ipod/i.test(navigator.platform) ? '⌘K' : 'Ctrl K';
+  if (typeof navigator === 'undefined') {
+    return 'Ctrl K';
+  }
+  const platform = navigator.platform || navigator.userAgent;
+  return /mac|iphone|ipad|ipod/i.test(platform) ? '⌘K' : 'Ctrl K';
 }
 
 interface NavListProps {
@@ -28,8 +32,8 @@ function SidebarNavList({ nodes, activeFilePath, depth, onLinkClick }: NavListPr
         if (node.kind === 'section') {
           return (
             <li key={`section-${depth}-${index}-${node.title}`} className={cn(depth === 0 ? 'pt-3 first:pt-0' : 'pt-1.5')}>
-              <div className="px-2.5 pb-1">
-                <Text as="div" size="xs" weight="semibold" tone="muted">
+              <div className="min-w-0 px-2.5 pb-1">
+                <Text as="div" size="xs" weight="semibold" tone="muted" truncate>
                   {node.title}
                 </Text>
               </div>
@@ -60,11 +64,11 @@ function SidebarNavList({ nodes, activeFilePath, depth, onLinkClick }: NavListPr
                 event.preventDefault();
                 onLinkClick(node.href);
               }}
-              className="flex w-full items-center justify-between gap-2"
+              className="flex w-full min-w-0 items-center justify-between gap-2"
             >
               <span className="min-w-0 truncate">{node.title}</span>
               {node.external ? (
-                <span className="inline-flex shrink-0">
+                <span className="inline-flex shrink-0" aria-hidden="true">
                   <Icon name="external-link" size={12} />
                 </span>
               ) : null}
@@ -109,10 +113,10 @@ function SidebarContent({
             event.preventDefault();
             onLinkClick('#/');
           }}
-          className="mb-3 flex w-full items-center gap-2"
+          className="mb-3 flex w-full min-w-0 items-center gap-2"
         >
           <BrandMark size="sm" />
-          <Text as="span" size="sm" weight="semibold" truncate>
+          <Text as="span" size="sm" weight="semibold" truncate className="min-w-0">
             Aerial Docs
           </Text>
         </Link>
@@ -121,14 +125,17 @@ function SidebarContent({
           variant="secondary"
           size="md"
           aria-label="Search docs"
+          aria-keyshortcuts="Control+K Meta+K /"
           onClick={onOpenSearch}
-          className="w-full justify-between"
+          className="w-full min-w-0 justify-between"
         >
-          <span className="flex items-center gap-2 text-ink-muted">
+          <span className="flex min-w-0 items-center gap-2 text-ink-muted">
             <Icon name="search" size={16} />
-            <span>Search docs…</span>
+            <span className="truncate">Search docs…</span>
           </span>
-          <Kbd>{shortcut}</Kbd>
+          <span className="shrink-0">
+            <Kbd>{shortcut}</Kbd>
+          </span>
         </Button>
       </div>
 
@@ -174,7 +181,7 @@ export function DocsSidebar({
         side="left"
         width="lg"
         sticky
-        aria-label="Sidebar"
+        aria-label="Documentation sidebar"
         className="hidden lg:flex"
       >
         <SidebarContent
@@ -188,7 +195,7 @@ export function DocsSidebar({
       <Drawer.Root open={mobileOpen} onOpenChange={onMobileOpenChange}>
         <Drawer.Portal>
           <Drawer.Backdrop />
-          <Drawer.Popup side="left" size="sm" aria-label="Documentation navigation drawer">
+          <Drawer.Popup side="left" size="sm">
             <Drawer.Header>
               <Drawer.Title>Aerial Docs</Drawer.Title>
               <Drawer.Close aria-label="Close navigation menu" />

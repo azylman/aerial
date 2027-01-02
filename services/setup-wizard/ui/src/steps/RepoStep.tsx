@@ -182,11 +182,11 @@ export default function RepoStep() {
           </Banner>
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
-            <Button variant="ghost" onClick={() => setStep(2)}>
+            <Button variant="ghost" touchTarget onClick={() => setStep(2)}>
               <Icon name="arrow-left" size={14} />
               Back
             </Button>
-            <Button variant="primary" onClick={() => setStep(4)}>
+            <Button variant="primary" touchTarget onClick={() => setStep(4)}>
               Continue
               <Icon name="arrow-right" size={14} />
             </Button>
@@ -356,6 +356,7 @@ export default function RepoStep() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  touchTarget
                   nativeButton={false}
                   role="link"
                   render={
@@ -422,6 +423,7 @@ export default function RepoStep() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    touchTarget
                     nativeButton={false}
                     role="link"
                     render={
@@ -439,6 +441,7 @@ export default function RepoStep() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    touchTarget
                     disabled={creatingManifest}
                     onClick={() => void handleCreateGitHubApp()}
                   >
@@ -448,6 +451,7 @@ export default function RepoStep() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  touchTarget
                   disabled={loadingInstallations}
                   onClick={handleManualRefresh}
                 >
@@ -487,6 +491,7 @@ export default function RepoStep() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    touchTarget
                     disabled={loadingInstallations}
                     onClick={handleManualRefresh}
                   >
@@ -496,7 +501,7 @@ export default function RepoStep() {
               </div>
 
               {loadingInstallations ? (
-                <Text tone="muted" role="status">
+                <Text tone="muted" role="status" aria-live="polite">
                   Loading GitHub repositories…
                 </Text>
               ) : null}
@@ -542,7 +547,10 @@ export default function RepoStep() {
                         id="repo-select"
                         placeholder="Search repositories…"
                       />
-                      <Combobox.Trigger className="absolute right-1" />
+                      <Combobox.Trigger
+                        aria-label="Toggle repository list"
+                        className="absolute right-1 after:content-[''] max-md:after:absolute max-md:after:-inset-2 pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
+                      />
                     </div>
                     <Combobox.Portal>
                       <Combobox.Positioner>
@@ -583,18 +591,18 @@ export default function RepoStep() {
               )}
 
               {bootstrapState.kind === 'running' ? (
-                <Text tone="muted" role="status" className="mt-2">
+                <Text tone="muted" role="status" aria-live="polite" className="mt-2">
                   Connecting your repository and saving initial settings…
                 </Text>
               ) : bootstrapState.kind === 'done' ? (
-                <div className="mt-2 flex flex-col gap-2" role="status">
+                <div className="mt-2 flex flex-col gap-2" role="status" aria-live="polite">
                   <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
                     {bootstrapState.actions.map((action) => (
-                      <li key={action} className="flex items-center gap-2">
+                      <li key={action} className="flex min-w-0 items-center gap-2">
                         <Text as="span" tone="ok" className="inline-flex shrink-0" aria-hidden="true">
                           {MINI_CHECK_ICON}
                         </Text>
-                        <Text as="span" weight="semibold" tone="ok">
+                        <Text as="span" weight="semibold" tone="ok" className="break-words">
                           {action}
                         </Text>
                       </li>
@@ -607,24 +615,27 @@ export default function RepoStep() {
               ) : null}
             </div>
           ) : (
-            <div className={`${STEP_SECTION_CLASS} px-4 py-3 opacity-75`}>
+            <div className={`${STEP_SECTION_CLASS} px-4 py-3`}>
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <IconBadge size="sm" tone="neutral" aria-hidden="true">
                     <Text as="span" size="xs" weight="bold" tone="muted" tabular>3</Text>
                   </IconBadge>
                   <Heading level={2} size="md">
-                    Select your repository
+                    <Text as="span" size="base" weight="semibold" tone="muted">
+                      Select your repository
+                    </Text>
                   </Heading>
                 </div>
                 {loadingInstallations ? (
-                  <Text as="span" tone="muted" role="status">
+                  <Text as="span" tone="muted" role="status" aria-live="polite">
                     Loading…
                   </Text>
                 ) : (
                   <Button
                     variant="ghost"
                     size="sm"
+                    touchTarget
                     onClick={() => setManualUrlOpen(true)}
                   >
                     Enter URL manually
@@ -643,7 +654,7 @@ export default function RepoStep() {
           ) : null}
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
-            <Button variant="ghost" onClick={() => setStep(2)}>
+            <Button variant="ghost" touchTarget onClick={() => setStep(2)}>
               <Icon name="arrow-left" size={14} />
               Back
             </Button>
@@ -651,6 +662,7 @@ export default function RepoStep() {
               <Button
                 type="submit"
                 variant="primary"
+                touchTarget
                 disabled={bootstrapState.kind !== 'idle'}
               >
                 {bootstrapState.kind === 'running' ? (
