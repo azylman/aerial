@@ -14,6 +14,7 @@ import {
   Link,
   PasswordField,
   Progress,
+  Separator,
   Spinner,
   StatusDot,
   Switch,
@@ -40,7 +41,18 @@ const CARD_SHELL_CENTERED_CLASS = 'w-full text-center';
 
 const HELP_STEPS_CLASS = 'mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5';
 
-const SWITCH_ROW_WRAPPER_CLASS = 'px-3.5 py-3';
+const SWITCH_ROW_WRAPPER_CLASS = 'py-3';
+
+const FLAT_SECTION_BASE_CLASS =
+  'flex min-w-0 flex-col border-t border-border pt-3.5 text-sm text-ink';
+
+const FLAT_SECTION_CLASS = `${FLAT_SECTION_BASE_CLASS} gap-3`;
+
+const FLAT_ROWS_CLASS =
+  'flex min-w-0 flex-col divide-y divide-border border-y border-border text-sm text-ink';
+
+const FLAT_INLINE_COPY_CLASS =
+  'mt-2 flex min-w-0 flex-row flex-wrap items-center justify-between gap-2 border-y border-border py-2.5 text-sm text-ink';
 
 const SWITCH_ROW_CLASS =
   'flex cursor-pointer select-none items-center justify-between gap-3';
@@ -1190,7 +1202,7 @@ export default function AddonConfigStep() {
                     , click <strong>Create client</strong>, choose <strong>Web application</strong>, add
                     the redirect URI below under <strong>Authorized redirect URIs</strong>, and copy the{' '}
                     <strong>Client ID</strong> and <strong>Client Secret</strong> above.
-                    <Card variant="recessed" className="mt-2 flex-row flex-wrap items-center justify-between gap-2">
+                    <div className={FLAT_INLINE_COPY_CLASS}>
                       <Text as="span" size="xs" className="min-w-0 break-all">
                         <InlineCode>{googleRedirectUri}</InlineCode>
                       </Text>
@@ -1201,7 +1213,7 @@ export default function AddonConfigStep() {
                         failedLabel="Copy failed"
                         touchTarget
                       />
-                    </Card>
+                    </div>
                   </li>
                 </ol>
               </Disclosure>
@@ -1243,7 +1255,7 @@ export default function AddonConfigStep() {
                   />
                 </Field.Root>
               </div>
-              <Card variant="recessed" padding="none">
+              <div className={FLAT_ROWS_CLASS}>
                 <div className={SWITCH_ROW_WRAPPER_CLASS}>
                   <Field.Root>
                     <Field.Label className={SWITCH_ROW_CLASS}>
@@ -1258,7 +1270,7 @@ export default function AddonConfigStep() {
                     </Field.Label>
                   </Field.Root>
                 </div>
-                <div className={`${SWITCH_ROW_WRAPPER_CLASS} border-t border-border`}>
+                <div className={SWITCH_ROW_WRAPPER_CLASS}>
                   <Field.Root>
                     <Field.Label className={SWITCH_ROW_CLASS}>
                       <Text as="span" className="min-w-0">Enable Calendar</Text>
@@ -1272,9 +1284,9 @@ export default function AddonConfigStep() {
                     </Field.Label>
                   </Field.Root>
                 </div>
-              </Card>
+              </div>
               {showGoogleAuthPanel ? (
-                <Card variant="recessed">
+                <div className="flex min-w-0 flex-col gap-3 text-sm text-ink">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <Text as="strong" weight="bold" tone="muted">Authorize Google Account</Text>
                     {submitState.kind === 'success' || googleOAuthConnected ? (
@@ -1294,6 +1306,7 @@ export default function AddonConfigStep() {
                       </div>
                     ) : null}
                   </div>
+                  <Separator />
                   {googleOAuthConnected && googleAuthState.kind === 'idle' ? (
                     <StatusBanner variant="success" message="Google account connected." />
                   ) : null}
@@ -1390,7 +1403,7 @@ export default function AddonConfigStep() {
                   {googleAuthState.kind === 'error' ? (
                     <StatusBanner variant="error" message={googleAuthState.message} />
                   ) : null}
-                </Card>
+                </div>
               ) : null}
             </>
           ) : null}
@@ -1411,7 +1424,7 @@ export default function AddonConfigStep() {
                 </Button>
               </div>
               {bskyAccounts.map((acct, idx) => (
-                <Card key={acct.id} variant="recessed">
+                <div key={acct.id} className={FLAT_SECTION_CLASS}>
                   <div className="flex items-center justify-between gap-2">
                     <Text as="span" weight="semibold" tabular>
                       Bluesky Account {idx + 1}
@@ -1427,6 +1440,7 @@ export default function AddonConfigStep() {
                       </Button>
                     ) : null}
                   </div>
+                  <Separator />
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Field.Root className="gap-1.5">
                       <Field.Label
@@ -1521,8 +1535,8 @@ export default function AddonConfigStep() {
                       </li>
                     </ol>
                   </Disclosure>
-                  <Card variant="recessed" padding="none">
-                    <div className={SWITCH_ROW_WRAPPER_CLASS}>
+                  <div className="flex min-w-0 flex-col divide-y divide-border border-t border-border">
+                    <div className="py-3">
                       <Field.Root>
                         <Field.Label className={SWITCH_ROW_CLASS}>
                           <Text as="span" className="min-w-0">
@@ -1539,7 +1553,7 @@ export default function AddonConfigStep() {
                         </Field.Label>
                       </Field.Root>
                     </div>
-                    <div className={`${SWITCH_ROW_WRAPPER_CLASS} border-t border-border`}>
+                    <div className="pt-3">
                       <Field.Root>
                         <Field.Label className={SWITCH_ROW_CLASS}>
                           <Text as="span" className="min-w-0">Watch mentions</Text>
@@ -1554,8 +1568,8 @@ export default function AddonConfigStep() {
                         </Field.Label>
                       </Field.Root>
                     </div>
-                  </Card>
-                </Card>
+                  </div>
+                </div>
               ))}
             </div>
           ) : null}
@@ -1648,7 +1662,7 @@ export default function AddonConfigStep() {
                 )}
                 {xCallbackFullUrl ? (
                   <>
-                    <Card variant="recessed" className="mt-2 flex-row flex-wrap items-center justify-between gap-2">
+                    <div className={FLAT_INLINE_COPY_CLASS}>
                       <Text as="span" size="xs" className="min-w-0 break-all">
                         <InlineCode>{xCallbackFullUrl}</InlineCode>
                       </Text>
@@ -1659,7 +1673,7 @@ export default function AddonConfigStep() {
                         failedLabel="Copy failed"
                         touchTarget
                       />
-                    </Card>
+                    </div>
                     <Text as="span" tone="muted" className="mt-1">
                       Must be registered under Callback URI / Redirect URL in the X Developer Portal before authorizing.
                     </Text>
@@ -1698,7 +1712,7 @@ export default function AddonConfigStep() {
                   </Button>
                 </div>
                 {xAccounts.map((acct, idx) => (
-                  <Card key={acct.id} variant="recessed">
+                  <div key={acct.id} className={FLAT_SECTION_CLASS}>
                     <div className="flex items-center justify-between gap-2">
                       <Text as="span" weight="semibold" tabular>
                         X Account {idx + 1}
@@ -1714,6 +1728,7 @@ export default function AddonConfigStep() {
                         </Button>
                       ) : null}
                     </div>
+                    <Separator />
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <Field.Root className="gap-1.5">
                         <Field.Label
@@ -1778,7 +1793,7 @@ export default function AddonConfigStep() {
                         </CheckboxGroup>
                       </div>
                     </div>
-                  </Card>
+                  </div>
                 ))}
               </div>
             </>
@@ -2074,7 +2089,7 @@ export default function AddonConfigStep() {
           ) : null}
 
           {currentAddon === 'custom' ? (
-            <Card variant="recessed" className="gap-2.5 text-left">
+            <div className={`${FLAT_SECTION_BASE_CLASS} gap-2.5 text-left`}>
               <div className="flex items-center justify-between gap-2">
                 <Heading level={2} size="sm">
                   Ask {assistantName} to add it
@@ -2095,7 +2110,7 @@ export default function AddonConfigStep() {
                 copyFailedLabel="Copy failed"
                 className="my-3 text-left"
               />
-            </Card>
+            </div>
           ) : null}
 
           {submitState.kind === 'error' ? (
@@ -2125,7 +2140,7 @@ export default function AddonConfigStep() {
                 />
               ) : null}
               {currentAddon === 'x' && validXCallbackBase && activeXAccounts.length > 0 ? (
-                <Card variant="recessed">
+                <div className={FLAT_SECTION_CLASS}>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <Text as="strong" weight="bold" tone="muted">Authorize X Accounts</Text>
                     <Text as="span" size="xs" weight="semibold" tone="ok" className="inline-flex items-center gap-1.5">
@@ -2133,6 +2148,7 @@ export default function AddonConfigStep() {
                       Config saved
                     </Text>
                   </div>
+                  <Separator />
                   {hasUnregisteredXAccount ? (
                     <Banner
                       tone="info"
@@ -2193,10 +2209,10 @@ export default function AddonConfigStep() {
                       })}
                     </div>
                   ) : null}
-                </Card>
+                </div>
               ) : null}
               {submitState.response.pr?.url ? (
-                <Card variant="recessed" className="gap-1.5 break-words">
+                <div className={`${FLAT_SECTION_BASE_CLASS} gap-1.5 break-words`}>
                   <div className="min-w-0">
                     <Text as="strong" weight="semibold">
                       Config Pull Request:
@@ -2205,7 +2221,7 @@ export default function AddonConfigStep() {
                       {submitState.response.pr.url}
                     </Link>
                   </div>
-                </Card>
+                </div>
               ) : null}
             </>
           ) : null}
