@@ -10,6 +10,7 @@ describe('Toggle', () => {
     const button = screen.getByRole('button', { name: 'Mute' });
     expect(button.getAttribute('data-variant')).toBe('segmented');
     expect(button.getAttribute('data-size')).toBe('md');
+    expect(button.className).toContain('h-9');
     expect(button.getAttribute('aria-pressed')).toBe('false');
     expect(button.className).toContain('custom-toggle');
 
@@ -32,6 +33,7 @@ describe('Toggle', () => {
     const button = screen.getByRole('button', { name: 'Compact' });
     expect(button.getAttribute('data-variant')).toBe('segmented');
     expect(button.getAttribute('data-size')).toBe('sm');
+    expect(button.className).toContain('h-8');
     expect(button.className).toContain('is-pressed');
 
     fireEvent.click(button);
@@ -57,15 +59,23 @@ describe('ToggleGroup', () => {
     const group = screen.getByRole('group', { name: 'View mode' });
     expect(group.getAttribute('data-variant')).toBe('segmented');
     expect(group.getAttribute('data-size')).toBe('md');
+    expect(group.className).toContain('h-9');
+    expect(group.className).toContain('data-[orientation=vertical]:h-auto');
     expect(group.className).toContain('custom-group');
 
     const grid = screen.getByRole('button', { name: 'Grid' });
     const list = screen.getByRole('button', { name: 'List' });
     expect(grid.getAttribute('data-variant')).toBe('segmented');
     expect(grid.getAttribute('data-size')).toBe('md');
+    expect(grid.className).toContain('h-full');
+    expect(grid.className).toContain('px-3');
+    expect(grid.className).toContain('text-sm');
     expect(grid.getAttribute('aria-pressed')).toBe('true');
     expect(list.getAttribute('data-variant')).toBe('media');
     expect(list.getAttribute('data-size')).toBe('sm');
+    expect(list.className).toContain('h-full');
+    expect(list.className).toContain('px-2.5');
+    expect(list.className).toContain('text-xs');
     expect(list.getAttribute('aria-pressed')).toBe('false');
 
     fireEvent.click(list);
@@ -146,13 +156,14 @@ describe('ToggleGroup', () => {
     expect(segmentedGroup.getAttribute('data-size')).toBe('sm');
     expect(segmentedGroup.getAttribute('data-touch-target')).toBe('true');
     expect(segmentedGroup.className).toContain('rounded-full');
+    expect(segmentedGroup.className).toContain('h-8');
 
     const day = screen.getByRole('button', { name: '1D' });
     expect(day.getAttribute('data-variant')).toBe('segmented');
     expect(day.getAttribute('data-size')).toBe('sm');
     expect(day.getAttribute('data-touch-target')).toBe('true');
     expect(day.className).toContain('rounded-full');
-    expect(day.className).toContain('h-8');
+    expect(day.className).toContain('h-full');
     expect(day.className).toContain('px-2.5');
     expect(day.className).toContain('after:min-h-12');
     expect(day.className).toContain('after:inset-x-0');
@@ -163,6 +174,7 @@ describe('ToggleGroup', () => {
     expect(week.className).not.toContain('after:min-h-12');
 
     const top = screen.getByRole('button', { name: 'Top' });
+    expect(top.className).toContain('h-8');
     expect(top.className).toContain('min-h-11');
     expect(top.className).toContain('after:min-w-12');
     expect(top.className).toContain('after:inset-y-0');
@@ -216,6 +228,7 @@ describe('ToggleGroup', () => {
     const touchGroup = screen.getByRole('group', { name: 'Scrollable touch filters' });
     expect(touchGroup.getAttribute('data-scrollable')).toBe('true');
     expect(touchGroup.className).toContain('ae-scrollbar-none');
+    expect(touchGroup.className).not.toContain('h-8');
 
     const all = screen.getByRole('button', { name: 'All' });
     expect(all.getAttribute('data-touch-target')).toBe('true');
@@ -237,5 +250,23 @@ describe('ToggleGroup', () => {
     const item = screen.getByRole('button', { name: 'Item' });
     expect(item.className).toContain('min-h-11');
     expect(item.className).toContain('after:min-w-12');
+  });
+
+  it('keeps intrinsic item height when wrap is enabled on a horizontal ToggleGroup', () => {
+    render(
+      <ToggleGroup aria-label="Wrapped pills" size="sm" wrap defaultValue={['all']}>
+        <Toggle value="all">All</Toggle>
+        <Toggle value="open">Open</Toggle>
+      </ToggleGroup>,
+    );
+
+    const group = screen.getByRole('group', { name: 'Wrapped pills' });
+    expect(group.getAttribute('data-wrap')).toBe('true');
+    expect(group.className).toContain('flex-wrap');
+    expect(group.className).not.toContain('h-8');
+
+    const all = screen.getByRole('button', { name: 'All' });
+    expect(all.className).toContain('h-8');
+    expect(all.className).not.toContain('h-full');
   });
 });
