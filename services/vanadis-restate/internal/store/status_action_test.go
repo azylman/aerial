@@ -698,14 +698,13 @@ func TestPostgresVanadisStore_CountGlobalActiveWorkers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			st, pool := tc.db.open(t)
+			st := tc.db.store(t)
 			got, err := st.CountGlobalActiveWorkers(context.Background(), tc.agentName)
 			if tc.wantErr {
 				require.Error(t, err)
 				return
 			}
 			require.NoError(t, err)
-			assert.NotNil(t, pool)
 			assert.Equal(t, tc.wantCount, got)
 		})
 	}

@@ -947,7 +947,27 @@ func TestExecuteObjectTransition_GlobalActiveWorkerCap(t *testing.T) {
 				{ID: "c-pend", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Status: statusPending},
 			},
 		},
-		{name: "store count error falls back to local active count", buildAgent: "aerial", foreignAgent: "aerial", foreignWorkers: 6, countErr: errors.New("db hiccup"), ownChunks: twoPending, wantLaunched: []string{"c1", "c2"}},
+		{name: "store count error falls back to local active worker count", buildAgent: "aerial", foreignAgent: "aerial", foreignWorkers: 6, countErr: errors.New("db hiccup"), ownChunks: twoPending, wantLaunched: []string{"c1", "c2"}},
+		{
+			name: "store count error excludes open and deploying pr chunks from worker fallback", buildAgent: "aerial", countErr: errors.New("db hiccup"), globalCap: 3,
+			ownChunks: []model.VanadisChunk{
+				{ID: "c-open", BuildID: "b1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Status: "open", PRNumber: 11},
+				{ID: "c-opened", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Status: statusPROpened, PRNumber: 12},
+				{ID: "c-deploy", BuildID: "b1", ChunkIndex: 2, Mode: "pr", Repo: "aerial", Status: statusDeploying, PRNumber: 13},
+				{ID: "c-run-pr", BuildID: "b1", ChunkIndex: 3, Mode: "pr", Repo: "aerial", Status: statusRunning, PRNumber: 14},
+				{ID: "c-pend", BuildID: "b1", ChunkIndex: 4, Mode: "pr", Repo: "aerial", Status: statusPending},
+			},
+			wantLaunched: []string{"c-pend"},
+		},
+		{
+			name: "store count error throttles when local active workers meet global cap", buildAgent: "aerial", countErr: errors.New("db hiccup"), globalCap: 2,
+			ownChunks: []model.VanadisChunk{
+				{ID: "c-pr-worker", BuildID: "b1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Status: "coding"},
+				{ID: "c-act-worker", BuildID: "b1", ChunkIndex: 1, Mode: "action", Status: statusRunning, PRNumber: 15},
+				{ID: "c-pend", BuildID: "b1", ChunkIndex: 2, Mode: "pr", Repo: "aerial", Status: statusPending},
+			},
+			wantDelayed: capReconcile,
+		},
 		{name: "custom global cap fn enforces valid limit", buildAgent: "aerial", foreignAgent: "aerial", foreignWorkers: 1, globalCap: 2, ownChunks: twoPending, wantLaunched: []string{"c1"}, wantDelayed: capReconcile},
 		{name: "invalid global cap fn falls back to default 6", buildAgent: "aerial", foreignAgent: "aerial", foreignWorkers: 5, globalCap: 99, ownChunks: twoPending, wantLaunched: []string{"c1"}, wantDelayed: capReconcile},
 	}

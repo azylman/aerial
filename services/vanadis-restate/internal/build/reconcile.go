@@ -215,6 +215,18 @@ func countActiveChunks(chunks []model.VanadisChunk) int {
 	return activeCount
 }
 
+func countActiveWorkerChunks(chunks []model.VanadisChunk) int {
+	workerCount := 0
+	for _, c := range chunks {
+		s := strings.ToLower(strings.TrimSpace(c.Status))
+		mode := strings.ToLower(strings.TrimSpace(c.Mode))
+		if (s == statusRunning || s == "coding") && (mode == chunkModeAction || c.PRNumber == 0) {
+			workerCount++
+		}
+	}
+	return workerCount
+}
+
 func isLaunchCandidate(chunk model.VanadisChunk, chunks []model.VanadisChunk, launchedMap map[string]bool) (candidate bool, resuming bool) {
 	s := strings.ToLower(strings.TrimSpace(chunk.Status))
 	res := s == statusRunning && (chunk.Mode == chunkModeAction || chunk.Mode == "pr") && chunk.StallNudges > 0
@@ -259,11 +271,11 @@ func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.Vana
 	limit := b.maxActiveChunks()
 	globalLimit := b.maxGlobalActiveWorkers()
 	activeCount := countActiveChunks(chunks)
-	globalActive := activeCount
+	globalActive := countActiveWorkerChunks(chunks)
 	if b.store != nil {
 		count, err := b.store.CountGlobalActiveWorkers(ctx, build.Agent)
 		if err != nil {
-			slog.WarnContext(ctx, "[vanadis-restate] count global active workers warning; falling back to local active count", "build_id", build.ID, "agent", build.Agent, "error", err)
+			slog.WarnContext(ctx, "[vanadis-restate] count global active workers warning; falling back to local active worker count", "build_id", build.ID, "agent", build.Agent, "error", err)
 		} else {
 			globalActive = count
 		}
