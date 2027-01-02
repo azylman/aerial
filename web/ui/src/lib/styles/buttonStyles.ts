@@ -24,9 +24,6 @@ export const CONTROL_SEGMENT_PRESSED_CLASSES =
 export const CONTROL_TRACK_SURFACE_CLASSES =
   'gap-0.5 border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-1 backdrop-blur-sm';
 
-export const CONTROL_TOUCH_MANIPULATION_CLASSES =
-  'touch-manipulation [-webkit-tap-highlight-color:transparent]';
-
 export const CONTROL_TOUCH_TARGET_BASE_CLASSES =
   "relative touch-manipulation [-webkit-tap-highlight-color:transparent] after:absolute after:content-['']";
 

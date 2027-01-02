@@ -51,11 +51,7 @@ export const GCP_LAUNCH_COMMAND = './deploy/gcp/cloudshell/launch.sh';
 export const CLOUD_SHELL_URL =
   'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt';
 
-export const COPY_ICON = <Icon name="copy" size={14} />;
-
 export const CHECK_ICON = <Icon name="check" size={14} />;
-
-export const ALERT_ICON = <Icon name="alert" size={14} />;
 
 const LIGHTBULB_ICON = <Icon name="lightbulb" size={20} />;
 
