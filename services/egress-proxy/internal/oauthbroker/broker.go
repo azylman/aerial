@@ -62,42 +62,6 @@ func WithGetenv(fn func(string) string) Option {
 	}
 }
 
-// WithTokenClient overrides the HTTP client used for OAuth2 token endpoint requests.
-func WithTokenClient(c *http.Client) Option {
-	return func(b *Broker) {
-		if c != nil {
-			b.tokenClient = c
-		}
-	}
-}
-
-// WithProxyClient overrides the HTTP client used for upstream MCP proxy requests.
-func WithProxyClient(c *http.Client) Option {
-	return func(b *Broker) {
-		if c != nil {
-			b.proxyClient = c
-		}
-	}
-}
-
-// WithAlertClient overrides the HTTP client used for permanent-error alerts.
-func WithAlertClient(c *http.Client) Option {
-	return func(b *Broker) {
-		if c != nil {
-			b.alertClient = c
-		}
-	}
-}
-
-// WithClock overrides time.Now for deterministic expiry testing.
-func WithClock(fn func() time.Time) Option {
-	return func(b *Broker) {
-		if fn != nil {
-			b.now = fn
-		}
-	}
-}
-
 // Broker manages OAuth2 and static Bearer credentials for upstream MCP providers.
 type Broker struct {
 	cfg         *ConfigHolder

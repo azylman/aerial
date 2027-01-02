@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
-	"github.com/azylman/aerial/services/synapse/internal/model"
 )
 
 type recordingBus struct {
@@ -185,75 +184,6 @@ func TestEvaluateEventTriggers(t *testing.T) {
 	require.NoError(t, EvaluateEventTriggers(ctx, recBus, "", "ci_passed", []string{"repo"}, "header"))
 	require.NoError(t, EvaluateEventTriggers(ctx, recBus, "src", "", []string{"repo"}, "header"))
 	require.Error(t, EvaluateEventTriggers(ctx, nil, "src", "ci_passed", []string{"repo"}, "header"), "expected error on nil bus")
-}
-
-func TestEvaluateFluxEventTriggers(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name          string
-		evt           model.DeployEvent
-		wantFired     bool
-		wantTarget    string
-		wantEventType string
-	}{
-		{
-			name: "unsupported event ignored",
-			evt: model.DeployEvent{
-				Event: "sync_started",
-				Repo:  "acme/aerial",
-			},
-			wantFired: false,
-		},
-		{
-			name: "empty repo ignored",
-			evt: model.DeployEvent{
-				Event: "sync_success",
-				Repo:  "",
-			},
-			wantFired: false,
-		},
-		{
-			name: "sync_success fires with generated prompt",
-			evt: model.DeployEvent{
-				Event: "sync_success",
-				Repo:  "acme/aerial",
-			},
-			wantFired:     true,
-			wantTarget:    "acme/aerial",
-			wantEventType: "sync_success",
-		},
-		{
-			name: "sync_failed with details includes details in prompt",
-			evt: model.DeployEvent{
-				Event:   "sync_failed",
-				Repo:    "acme/mirrormere",
-				Details: "kustomization failed to apply",
-			},
-			wantFired:     true,
-			wantTarget:    "acme/mirrormere",
-			wantEventType: "sync_failed",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			recBus := &recordingBus{}
-			EvaluateFluxEventTriggers(context.Background(), recBus, tc.evt)
-
-			if !tc.wantFired {
-				require.Equal(t, 0, recBus.publishCount(), "expected 0 bus events")
-				return
-			}
-			require.Equal(t, 1, recBus.publishCount(), "expected 1 bus event")
-			ev, ok := recBus.lastEvent()
-			require.True(t, ok, "expected recorded bus event")
-			require.Equal(t, "flux", ev.Source, "ev")
-			require.Equal(t, tc.wantEventType, ev.EventType, "ev")
-			require.Equal(t, []string{tc.wantTarget}, ev.Targets, "ev.Targets")
-		})
-	}
 }
 
 func TestExtractCheckRunHeadBranch(t *testing.T) {

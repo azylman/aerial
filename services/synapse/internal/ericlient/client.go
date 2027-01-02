@@ -30,19 +30,8 @@ type Client struct {
 	maxAttempts              int
 }
 
-// Option configures a Client at construction.
-type Option func(*Client)
-
-// WithRetry sets the backoff delay and attempt bound for retried eri posts.
-func WithRetry(delay time.Duration, maxAttempts int) Option {
-	return func(c *Client) {
-		c.retryDelay = delay
-		c.maxAttempts = maxAttempts
-	}
-}
-
 // NewClient constructs a Client configured for Eri dispatch.
-func NewClient(brainURL string, client *http.Client, opts ...Option) *Client {
+func NewClient(brainURL string, client *http.Client) *Client {
 	discordMsgClient := client
 	discordInteractionClient := client
 	if client == nil {
@@ -50,7 +39,7 @@ func NewClient(brainURL string, client *http.Client, opts ...Option) *Client {
 		discordMsgClient = &http.Client{Timeout: 20 * time.Second}
 		discordInteractionClient = &http.Client{Timeout: 2500 * time.Millisecond}
 	}
-	c := &Client{
+	return &Client{
 		brainURL:                 strings.TrimRight(brainURL, "/"),
 		httpClient:               tracing.Client(client),
 		discordMsgClient:         tracing.Client(discordMsgClient),
@@ -58,10 +47,6 @@ func NewClient(brainURL string, client *http.Client, opts ...Option) *Client {
 		retryDelay:               1500 * time.Millisecond,
 		maxAttempts:              6,
 	}
-	for _, opt := range opts {
-		opt(c)
-	}
-	return c
 }
 
 // ValidateBrainChannel checks that the channel identifier is a valid Discord channel.

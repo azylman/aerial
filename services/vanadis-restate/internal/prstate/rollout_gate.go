@@ -87,21 +87,6 @@ func EvaluateKustomizationRequestAction(recorded prwire.KustomizationRequest, ob
 	return KustomizationAction{Kind: KustomizationWait}
 }
 
-// CleanRevisionSHA extracts the commit SHA from a Flux revision metadata string.
-func CleanRevisionSHA(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if idx := strings.Index(raw, "@sha1:"); idx != -1 {
-		return strings.TrimSpace(raw[idx+len("@sha1:"):])
-	}
-	if idx := strings.Index(raw, "@"); idx != -1 {
-		return strings.TrimSpace(raw[idx+1:])
-	}
-	if idx := strings.Index(raw, ":"); idx != -1 {
-		return strings.TrimSpace(raw[idx+1:])
-	}
-	return raw
-}
-
 // NewKustomizationRequests builds the reconcile request recorded for each ref, all requested at now.
 func NewKustomizationRequests(refs []FluxKustomizationRef, now time.Time) map[string]prwire.KustomizationRequest {
 	requestedAt := now.Format(time.RFC3339Nano)

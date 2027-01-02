@@ -86,10 +86,12 @@ function ViewPanel({ tab, visible }: { readonly tab: TabId; readonly visible: bo
       id={tabPanelId(tab)}
       aria-labelledby={tabButtonId(tab)}
     >
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-5 py-4 max-md:px-3.5 max-md:py-3 max-md:pb-20">
-        <TabActiveContext value={visible}>
-          <View />
-        </TabActiveContext>
+      <div className="safe-pb md:pb-0">
+        <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-5 py-4 max-md:px-3.5 max-md:py-3 max-md:pb-20">
+          <TabActiveContext value={visible}>
+            <View />
+          </TabActiveContext>
+        </div>
       </div>
     </Tabs.Panel>
   );

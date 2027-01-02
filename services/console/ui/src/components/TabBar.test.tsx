@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClusterResponse } from '../api/types';
 import { useConsoleStore } from '../store/store';
-import { formatCompactBadge, TabBar, tabButtonId } from './TabBar';
+import { formatCompactBadge, TabBar, tabButtonId, tabPanelId } from './TabBar';
 
 describe('formatCompactBadge', () => {
   it.each([
@@ -47,6 +47,9 @@ describe('TabBar', () => {
     expect(desktopMem).not.toBeNull();
     expect(mobileMem).not.toBeNull();
     expect(desktopMem?.id).not.toBe(mobileMem?.id);
+    expect(desktopMem?.getAttribute('aria-controls')).toBe(tabPanelId('memory'));
+    expect(mobileMem?.getAttribute('aria-controls')).toBe(tabPanelId('memory'));
+    expect(mobileMem?.style.minHeight).toBe('44px');
     expect(desktopMem?.querySelector('[data-tone]')?.textContent).toBe('27842');
     expect(mobileMem?.querySelector('[data-tone]')?.textContent).toBe('27.8k');
     expect(mobileMem?.querySelector('[data-tone]')?.getAttribute('title')).toBe('27842');
@@ -57,7 +60,7 @@ describe('TabBar', () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' });
   });
 
-  it('renders vertical desktop tablist with orientation="vertical" and collapsed icon tooltips', () => {
+  it('renders vertical desktop tablist with orientation="vertical" and collapsed icon tooltips', async () => {
     useConsoleStore.getState().setFactsCount(42);
     const cluster: ClusterResponse = {
       system_time: '2026-11-08T12:00:00Z',
@@ -79,21 +82,28 @@ describe('TabBar', () => {
     const overviewExpanded = document.getElementById(tabButtonId('telemetry'));
     const memoryExpanded = document.getElementById(tabButtonId('memory'));
     expect(overviewExpanded?.getAttribute('title')).toBeNull();
+    expect(overviewExpanded?.getAttribute('aria-controls')).toBe(tabPanelId('telemetry'));
     expect(memoryExpanded?.querySelector('[data-tone]')?.classList.contains('sr-only')).toBe(false);
     expect(memoryExpanded?.querySelector('[aria-hidden="true"][data-tone="accent"]')).toBeNull();
 
     rerender(<TabBar collapsed />);
-    const overviewCollapsed = document.getElementById(tabButtonId('telemetry'));
-    const memoryCollapsed = document.getElementById(tabButtonId('memory'));
-    const tasksCollapsed = document.getElementById(tabButtonId('tasks'));
-    expect(overviewCollapsed?.getAttribute('title')).toBe('Overview');
-    expect(memoryCollapsed?.getAttribute('title')).toBe('Memory (42)');
-    expect(tasksCollapsed?.getAttribute('title')).toBe('Tasks (0)');
-    expect(memoryCollapsed?.querySelector('span')?.classList.contains('sr-only')).toBe(true);
-    expect(memoryCollapsed?.querySelector('[data-tone]')?.classList.contains('sr-only')).toBe(true);
-    expect(memoryCollapsed?.querySelector('[aria-hidden="true"][data-tone="accent"]')).not.toBeNull();
-    expect(tasksCollapsed?.querySelector('[aria-hidden="true"][data-tone="accent"]')).toBeNull();
-    expect(overviewCollapsed?.querySelector('[aria-hidden="true"][data-tone="accent"]')).toBeNull();
+    const overviewCollapsed = document.getElementById(tabButtonId('telemetry'))!;
+    const memoryCollapsed = document.getElementById(tabButtonId('memory'))!;
+    const tasksCollapsed = document.getElementById(tabButtonId('tasks'))!;
+    expect(overviewCollapsed.getAttribute('title')).toBeNull();
+    expect(memoryCollapsed.getAttribute('title')).toBeNull();
+    expect(tasksCollapsed.getAttribute('title')).toBeNull();
+    expect(memoryCollapsed.querySelector('span')?.classList.contains('sr-only')).toBe(true);
+    expect(memoryCollapsed.querySelector('[data-tone]')?.classList.contains('sr-only')).toBe(true);
+    expect(memoryCollapsed.querySelector('[aria-hidden="true"][data-tone="accent"]')).not.toBeNull();
+    expect(tasksCollapsed.querySelector('[aria-hidden="true"][data-tone="accent"]')).toBeNull();
+    expect(overviewCollapsed.querySelector('[aria-hidden="true"][data-tone="accent"]')).toBeNull();
+
+    await act(async () => {
+      fireEvent.focus(memoryCollapsed);
+      await Promise.resolve();
+    });
+    expect(await screen.findByText('Memory (42)')).toBeTruthy();
   });
 
   it('supports Base UI Tabs keyboard navigation on desktop and mobile', async () => {

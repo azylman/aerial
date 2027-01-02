@@ -17,7 +17,16 @@ export function elapsedSeconds(startedAt: string, now: number): number {
 export const ElapsedTicker = memo(function ElapsedTicker({ startedAt }: { readonly startedAt: string }) {
   const now = useLiveNow();
   return (
-    <Text as="span" size="xs" tone="muted" mono tabular className="timer-text inline-flex items-center gap-1">
+    <Text
+      as="span"
+      role="timer"
+      aria-live="off"
+      size="xs"
+      tone="muted"
+      mono
+      tabular
+      className="timer-text inline-flex items-center gap-1"
+    >
       <Icon name="timer" size={12} /> {formatElapsedTicker(elapsedSeconds(startedAt, now))}
     </Text>
   );

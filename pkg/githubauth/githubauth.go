@@ -417,16 +417,6 @@ func (r *AppBotLoginResolver) Resolve(ctx context.Context) (string, error) {
 	return login, nil
 }
 
-// Cached returns the cached "<slug>[bot]" login, or "" if not yet resolved.
-func (r *AppBotLoginResolver) Cached() string {
-	if r == nil {
-		return ""
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.login
-}
-
 // signJWT builds the RS256 App JWT: iat backdated 60s for clock drift,
 // exp 5 minutes ahead (GitHub caps it at 10), iss the App id.
 func signJWT(key *rsa.PrivateKey, appID int64, now time.Time) (string, error) {
