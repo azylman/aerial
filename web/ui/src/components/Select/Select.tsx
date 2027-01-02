@@ -51,7 +51,7 @@ export interface SelectItemProps extends BaseSelect.Item.Props {
 const TRIGGER_BASE_CLASSES = cn(
   INPUT_SURFACE_CLASSES,
   INPUT_DISABLED_CLASSES,
-  'inline-flex w-full min-w-[8rem] cursor-pointer items-center justify-between gap-2 rounded-md select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:border-accent',
+  'inline-flex w-full min-w-32 cursor-pointer items-center justify-between gap-2 rounded-md select-none transition-[background-color,border-color,color,opacity] ease-out hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:border-accent [[data-motion=reduced]_&]:transition-none',
 );
 
 const TOUCH_TARGET_CLASSES = cn(
@@ -63,10 +63,14 @@ const POPUP_CLASSES = cn(
   POPUP_SURFACE_CLASSES,
   POPUP_OPEN_CLOSED_CLASSES,
   POPUP_ANIMATED_CLASSES,
-  'min-w-[var(--anchor-width)] overflow-y-auto p-1 overscroll-contain',
+  'min-w-[var(--anchor-width)] overflow-y-auto p-1 overscroll-contain [[data-motion=reduced]_&]:transition-none',
 );
 
-const ITEM_BASE_CLASSES = cn(POPUP_ITEM_BASE_CLASSES, POPUP_LIST_ITEM_CLASSES);
+const ITEM_BASE_CLASSES = cn(
+  POPUP_ITEM_BASE_CLASSES,
+  POPUP_LIST_ITEM_CLASSES,
+  '[[data-motion=reduced]_&]:transition-none',
+);
 
 function SelectRoot<Value = unknown, Multiple extends boolean | undefined = false>({
   size = 'md',

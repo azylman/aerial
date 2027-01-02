@@ -87,7 +87,7 @@ func TestOAuthHandler_InlineClientIDStartAndExchange(t *testing.T) {
 	// No client_id env var is set; only X_SECRET is provided.
 	broker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"X_SECRET": "csec"})),
-		WithTokenClient(tokenSrv.Client()),
+		withTokenClient(tokenSrv.Client()),
 	)
 	require.NoError(t, err)
 	handler := OAuthHandler(broker)
@@ -366,7 +366,7 @@ func TestOAuthHandler_MultiAccountSharedCallbackAndIsolation(t *testing.T) {
 	require.NoError(t, err)
 	broker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"G_ID": "gid", "G_SECRET": "gsec"})),
-		WithTokenClient(tokenSrv.Client()),
+		withTokenClient(tokenSrv.Client()),
 	)
 	require.NoError(t, err)
 	handler := OAuthHandler(broker)
@@ -494,9 +494,9 @@ func TestBroker_MultiAccountRefreshIsolation(t *testing.T) {
 	require.NoError(t, err)
 	broker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"G_ID": "gid", "G_SECRET": "gsec"})),
-		WithTokenClient(tokenSrv.Client()),
-		WithAlertClient(alertSrv.Client()),
-		WithClock(func() time.Time { return now }),
+		withTokenClient(tokenSrv.Client()),
+		withAlertClient(alertSrv.Client()),
+		withClock(func() time.Time { return now }),
 	)
 	require.NoError(t, err)
 

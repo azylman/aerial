@@ -366,25 +366,11 @@ func newProxyMuxWithOAuth(appCfg *config.Config, getenv func(string) string, oau
 	return mux
 }
 
-// NewProxyMux builds the HTTP mux for the secret-bearing egress proxy listener.
-func NewProxyMux(appCfg *config.Config, getenv func(string) string, broker *oauthbroker.Broker, tokenSrc githubauth.TokenSource) *http.ServeMux {
-	var oauthState *reloadableOAuth
-	if broker != nil {
-		oauthState = newReloadableOAuth(broker, nil, false, nil, nil)
-	}
-	return newProxyMuxWithOAuth(appCfg, getenv, oauthState, tokenSrc)
-}
-
 func newOAuthMuxWithState(oauthState *reloadableOAuth) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("/oauth/assets/", http.StripPrefix("/oauth/assets/", oauthpage.AssetHandler(os.Getenv("OAUTH_ASSETS_DIR"))))
 	mux.Handle("/oauth/", oauthState.OAuthHandler())
 	return mux
-}
-
-// NewOAuthMux builds the isolated HTTP mux for LAN-only OAuth2 browser routes on port 4032.
-func NewOAuthMux(broker *oauthbroker.Broker, initErr error) *http.ServeMux {
-	return newOAuthMuxWithState(newReloadableOAuth(broker, nil, false, nil, initErr))
 }
 
 // NewAdminMux builds the HTTP mux for health, metrics, coverage flush, and loopback-only reload.
