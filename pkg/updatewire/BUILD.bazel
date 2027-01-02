@@ -1,0 +1,16 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "updatewire",
+    srcs = ["updatewire.go"],
+    importpath = "github.com/azylman/aerial/pkg/updatewire",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "updatewire_test",
+    srcs = ["updatewire_test.go"],
+    embed = [":updatewire"],
+    deps = ["@com_github_stretchr_testify//assert:go_default_library"],
+)

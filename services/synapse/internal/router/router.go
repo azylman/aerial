@@ -539,12 +539,13 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 			InstallationID: cfg.GitHubAppInstallationID,
 			PrivateKeyPEM:  privateKeyPEM,
 		})),
-		WithTrustedBotLoginResolver(newTrustedBotLoginResolver(
+		WithTrustedBotLoginResolver(githubauth.NewTrustedBotLoginResolver(
 			ctx,
 			cfg.GitHubAppID,
 			privateKeyPEM,
 			cfg.GitHubAPIURL,
 			tracing.ExternalClient(&http.Client{Timeout: 5 * time.Second}),
+			slog.Default(),
 		)),
 	)
 	dispatcher := NewDefaultOutboundDispatcher(cfg.BrainURL, nil)

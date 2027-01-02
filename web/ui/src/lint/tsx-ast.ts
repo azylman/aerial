@@ -61,6 +61,7 @@ interface SyntaxKindMap {
   readonly JsxSpreadAttribute: number;
   readonly JsxExpression: number;
   readonly JsxElement: number;
+  readonly JsxFragment: number;
   readonly JsxOpeningElement: number;
   readonly JsxSelfClosingElement: number;
   readonly ImportDeclaration: number;
@@ -95,6 +96,8 @@ interface SyntaxKindMap {
   readonly NonNullExpression: number;
   readonly TypeAssertionExpression: number;
   readonly NumericLiteral: number;
+  readonly NullKeyword: number;
+  readonly TrueKeyword: number;
   readonly FalseKeyword: number;
   readonly Identifier: number;
   readonly Block: number;
@@ -272,6 +275,28 @@ const ARBITRARY_MOTION_RE = /^(?:duration|animate|ease)-\[[^\]]+\]$/;
 const MOTION_UTILITY_RE = /^(?:transition(?:-[a-z0-9-]+)?|animate-[a-z0-9-]+)$/;
 const UNICODE_UI_ICON_RE = /[←→↗↓✓✕⚠▾▲▼➔⏮⏸▶⏭🔉🔊]/u;
 const UNICODE_ICON_CONTAINER_COMPONENTS = new Set(['Button', 'Link', 'Banner']);
+const ICON_ONLY_LABEL_COMPONENTS = new Set(['Button', 'Toggle', 'Link']);
+const INPUT_LABEL_COMPONENTS = new Set(['Input', 'SearchInput', 'Textarea']);
+const INTERACTIVE_ROLES = new Set([
+  'button',
+  'link',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'option',
+  'tab',
+  'checkbox',
+  'radio',
+  'switch',
+  'treeitem',
+  'gridcell',
+  'row',
+  'combobox',
+  'listbox',
+  'textbox',
+  'slider',
+]);
+const VIEWPORT_VH_RE = /(?:^|[^0-9a-zA-Z_.])(100vh)(?=[^a-zA-Z0-9_-]|$)/gi;
 const DISALLOWED_RADIUS_RE =
   /^rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?-(?:xs|sm|xl|[2-9]xl)$/;
 const DISALLOWED_SHADOW_RE = /^shadow-(?:2xs|xs|xl|2xl)$/;
@@ -1472,6 +1497,16 @@ function checkTextValue(
   for (let li = 0; li < lines.length; li += 1) {
     for (const tok of lines[li]!.split(/\s+/)) {
       if (!tok) continue;
+      const { base: tokBase } = splitTailwindVariants(tok);
+      if (tokBase === 'h-screen' || tokBase === 'min-h-screen') {
+        const replacement = tokBase === 'h-screen' ? 'h-dvh' : 'min-h-dvh';
+        out.push({
+          file,
+          line: baseLine + li,
+          rule: 'tsx-layout-viewport-vh',
+          message: `viewport utility "${tok}" is forbidden (use "${replacement}" for mobile browser chrome safety)`,
+        });
+      }
       if (isUiLibraryInternal && isRawMediaRgbVarUtility(tok)) {
         out.push({
           file,
@@ -1694,6 +1729,17 @@ function checkTextValue(
       }
     }
   }
+
+  VIEWPORT_VH_RE.lastIndex = 0;
+  while ((match = VIEWPORT_VH_RE.exec(norm)) !== null) {
+    const startIdx = match.index + match[0].indexOf(match[1]!);
+    out.push({
+      file,
+      line: baseLine + countNewlines(norm.slice(0, startIdx)),
+      rule: 'tsx-layout-viewport-vh',
+      message: 'raw "100vh" is forbidden in TSX/TS (use "100dvh" for mobile browser chrome safety)',
+    });
+  }
 }
 
 function isStyleMemberAccess(node: AstNode, k: SyntaxKindMap): boolean {
@@ -1802,6 +1848,8 @@ export function lintTsxSource(
     const uiRenderRootNodes = new WeakSet<AstNode>();
     let unicodeIconDepth = 0;
     let buttonDepth = 0;
+    let labelContainerDepth = 0;
+    let toolbarGroupDepth = 0;
 
     const recordBinding = (
       scope: LexicalScope,
@@ -2185,6 +2233,21 @@ export function lintTsxSource(
           }
         }
       }
+    };
+
+    const resolveCanonicalUiTag = (tagNode: AstNode | undefined): string[] | null => {
+      if (!tagNode) return null;
+      const chain = resolveJsxTagChain(tagNode, k);
+      if (!chain) return null;
+      const rootName = chain[0]!;
+      if (uiNamespaces.has(rootName) && chain.length >= 2) {
+        return chain.slice(1);
+      }
+      const direct = uiComponents.get(rootName);
+      if (direct) {
+        return [direct.exportedName, ...chain.slice(1)];
+      }
+      return null;
     };
 
     const resolveUiComponent = (
@@ -3151,6 +3214,220 @@ export function lintTsxSource(
       }
     };
 
+    const hasNonEmptyAttr = (node: AstNode, attrName: string): boolean => {
+      const attr = getJsxAttr(node, attrName);
+      if (!attr?.initializer) return false;
+      const valNode =
+        attr.initializer.kind === k.JsxExpression
+          ? unwrapExpr(attr.initializer.expression, k)
+          : attr.initializer;
+      if (!valNode) return false;
+      if (valNode.kind === k.StringLiteral || valNode.kind === k.NoSubstitutionTemplateLiteral) {
+        return Boolean(valNode.text?.trim());
+      }
+      if (valNode.kind === k.Identifier && valNode.text === 'undefined') {
+        return false;
+      }
+      return true;
+    };
+
+    const hasSpreadAttr = (node: AstNode): boolean =>
+      Boolean(node.attributes?.properties?.some((attr) => attr.kind === k.JsxSpreadAttribute));
+
+    const classifyIconOnlyExpr = (rawExpr: AstNode | undefined): 'whitespace' | 'icon' | 'other' => {
+      const expr = unwrapExpr(rawExpr, k);
+      if (!expr) return 'whitespace';
+      if (
+        expr.kind === k.NullKeyword ||
+        expr.kind === k.FalseKeyword ||
+        expr.kind === k.TrueKeyword ||
+        (expr.kind === k.Identifier && expr.text === 'undefined')
+      ) {
+        return 'whitespace';
+      }
+      if (expr.kind === k.StringLiteral || expr.kind === k.NoSubstitutionTemplateLiteral) {
+        return (expr.text ?? '').trim() === '' ? 'whitespace' : 'other';
+      }
+      if (
+        expr.kind === k.JsxSelfClosingElement ||
+        expr.kind === k.JsxElement ||
+        expr.kind === k.JsxFragment
+      ) {
+        return classifyIconOnlyChild(expr);
+      }
+      if (expr.kind === k.ConditionalExpression) {
+        const left = classifyIconOnlyExpr(expr.whenTrue);
+        const right = classifyIconOnlyExpr(expr.whenFalse);
+        if (left === 'other' || right === 'other') return 'other';
+        return left === 'icon' || right === 'icon' ? 'icon' : 'whitespace';
+      }
+      if (expr.kind === k.BinaryExpression && expr.operatorToken?.kind === k.AmpersandAmpersandToken) {
+        return classifyIconOnlyExpr(expr.right);
+      }
+      return 'other';
+    };
+
+    const classifyIconOnlyChild = (child: AstNode): 'whitespace' | 'icon' | 'other' => {
+      if (child.kind === k.JsxText) {
+        return (child.text ?? '').trim() === '' ? 'whitespace' : 'other';
+      }
+      const el =
+        child.kind === k.JsxSelfClosingElement
+          ? child
+          : child.kind === k.JsxElement
+            ? child.openingElement
+            : undefined;
+      if (el) {
+        const chain = resolveCanonicalUiTag(el.tagName);
+        if (chain && chain.length === 1 && (chain[0] === 'Icon' || chain[0] === 'Spinner')) {
+          return 'icon';
+        }
+        return 'other';
+      }
+      if (child.kind === k.JsxFragment && child.children) {
+        let sawIcon = false;
+        for (const nested of child.children) {
+          const kind = classifyIconOnlyChild(nested);
+          if (kind === 'other') return 'other';
+          if (kind === 'icon') sawIcon = true;
+        }
+        return sawIcon ? 'icon' : 'whitespace';
+      }
+      if (child.kind === k.JsxExpression) {
+        if (!child.expression) return 'whitespace';
+        return classifyIconOnlyExpr(child.expression);
+      }
+      return 'other';
+    };
+
+    const isIconOnlyChildren = (children: readonly AstNode[]): boolean => {
+      let sawIcon = false;
+      for (const child of children) {
+        const kind = classifyIconOnlyChild(child);
+        if (kind === 'other') return false;
+        if (kind === 'icon') sawIcon = true;
+      }
+      return sawIcon;
+    };
+
+    const isLabelContainerElement = (tagNode: AstNode | undefined): boolean => {
+      if (!tagNode) return false;
+      if (tagNode.kind === k.Identifier && tagNode.text === 'label') return true;
+      const chain = resolveCanonicalUiTag(tagNode);
+      if (!chain) return false;
+      return (
+        (chain.length === 1 && chain[0] === 'Field') ||
+        (chain.length === 2 && chain[0] === 'Field' && chain[1] === 'Root')
+      );
+    };
+
+    const checkA11yElement = (
+      node: AstNode,
+      uiTarget: { displayName: string; exportedName: string; isSkeleton: boolean } | null,
+      canonicalChain: string[] | null,
+    ) => {
+      if (isUiLibraryInternal) return;
+      const line = nodeLine(sourceFile, node);
+
+      // tsx-a11y-clickable-non-interactive
+      if (node.tagName?.kind === k.Identifier && node.tagName.text) {
+        const htmlTag = node.tagName.text;
+        if (
+          (htmlTag === 'div' || htmlTag === 'span' || htmlTag === 'li') &&
+          getJsxAttr(node, 'onClick') &&
+          !hasSpreadAttr(node)
+        ) {
+          const hasKeyboard = Boolean(getJsxAttr(node, 'onKeyDown') || getJsxAttr(node, 'onKeyUp'));
+          const roleVal = getStaticStringAttr(getJsxAttr(node, 'role'))?.trim().toLowerCase();
+          const hasInteractiveRole = Boolean(roleVal && INTERACTIVE_ROLES.has(roleVal));
+          const hasTabIndex = Boolean(getJsxAttr(node, 'tabIndex'));
+          if (!hasKeyboard || !hasInteractiveRole || !hasTabIndex) {
+            out.push({
+              file,
+              line,
+              rule: 'tsx-a11y-clickable-non-interactive',
+              message: `<${htmlTag}> with onClick must include a keyboard handler (onKeyDown/onKeyUp), an interactive role, and tabIndex (or use <Button> / <Link>)`,
+            });
+          }
+        }
+      }
+
+      if (!canonicalChain || !uiTarget) return;
+
+      // tsx-a11y-input-label
+      const inputName =
+        canonicalChain.length === 1 && INPUT_LABEL_COMPONENTS.has(canonicalChain[0]!)
+          ? canonicalChain[0]!
+          : canonicalChain.length === 2 &&
+              canonicalChain[0] === 'Select' &&
+              canonicalChain[1] === 'Trigger'
+            ? 'Select.Trigger'
+            : null;
+      if (
+        inputName &&
+        labelContainerDepth === 0 &&
+        !hasNonEmptyAttr(node, 'aria-label') &&
+        !hasNonEmptyAttr(node, 'aria-labelledby') &&
+        !hasSpreadAttr(node)
+      ) {
+        out.push({
+          file,
+          line,
+          rule: 'tsx-a11y-input-label',
+          message: `<${inputName}> is missing an accessible label (add aria-label, aria-labelledby, or wrap in <Field.Root> / <label>)`,
+        });
+      }
+
+      // tsx-a11y-toolbar-direct-button
+      if (
+        toolbarGroupDepth > 0 &&
+        canonicalChain.length === 1 &&
+        canonicalChain[0] === 'Button'
+      ) {
+        out.push({
+          file,
+          line,
+          rule: 'tsx-a11y-toolbar-direct-button',
+          message: `direct <${uiTarget.displayName}> inside <Toolbar.Group> breaks Base UI roving focus (use <Toolbar.Button> or render={<Button />})`,
+        });
+      }
+
+      // tsx-a11y-modal-disabled
+      if (
+        canonicalChain.length === 2 &&
+        (canonicalChain[0] === 'Drawer' || canonicalChain[0] === 'Dialog') &&
+        canonicalChain[1] === 'Root'
+      ) {
+        const modalAttr = getJsxAttr(node, 'modal');
+        if (modalAttr?.initializer?.kind === k.JsxExpression) {
+          const modalExpr = unwrapExpr(modalAttr.initializer.expression, k);
+          if (modalExpr?.kind === k.FalseKeyword) {
+            out.push({
+              file,
+              line: nodeLine(sourceFile, modalAttr),
+              rule: 'tsx-a11y-modal-disabled',
+              message: `modal={false} on <${canonicalChain.join('.')}> disables modal focus trapping and background inertness`,
+            });
+          }
+        }
+        const disableDismissAttr = getJsxAttr(node, 'disablePointerDismissal');
+        if (disableDismissAttr) {
+          const expr =
+            disableDismissAttr.initializer?.kind === k.JsxExpression
+              ? unwrapExpr(disableDismissAttr.initializer.expression, k)
+              : undefined;
+          if (!disableDismissAttr.initializer || expr?.kind !== k.FalseKeyword) {
+            out.push({
+              file,
+              line: nodeLine(sourceFile, disableDismissAttr),
+              rule: 'tsx-a11y-modal-disabled',
+              message: `disablePointerDismissal on <${canonicalChain.join('.')}> disables expected modal pointer dismissal`,
+            });
+          }
+        }
+      }
+    };
+
     const walk = (node: AstNode) => {
       if (
         !isUiLibraryInternal &&
@@ -3158,19 +3435,84 @@ export function lintTsxSource(
         node.openingElement &&
         node.children
       ) {
+        const canonicalChain = resolveCanonicalUiTag(node.openingElement.tagName);
         const uiTarget = resolveUiComponent(node.openingElement.tagName);
-        if (uiTarget && UNICODE_ICON_CONTAINER_COMPONENTS.has(uiTarget.exportedName)) {
-          const isButton = uiTarget.exportedName === 'Button';
+        if (
+          canonicalChain &&
+          canonicalChain.length === 1 &&
+          ICON_ONLY_LABEL_COMPONENTS.has(canonicalChain[0]!) &&
+          isIconOnlyChildren(node.children) &&
+          !hasNonEmptyAttr(node.openingElement, 'aria-label') &&
+          !hasNonEmptyAttr(node.openingElement, 'aria-labelledby') &&
+          !hasSpreadAttr(node.openingElement)
+        ) {
+          out.push({
+            file,
+            line: nodeLine(sourceFile, node.openingElement),
+            rule: 'tsx-a11y-icon-button-label',
+            message: `icon-only <${uiTarget!.displayName}> must include aria-label or aria-labelledby`,
+          });
+        }
+
+        const entersUnicodeIcon = Boolean(
+          uiTarget && UNICODE_ICON_CONTAINER_COMPONENTS.has(uiTarget.exportedName),
+        );
+        const entersButton = uiTarget?.exportedName === 'Button';
+        const entersLabelContainer = isLabelContainerElement(node.openingElement.tagName);
+        const entersToolbarGroup = Boolean(
+          canonicalChain &&
+            canonicalChain.length === 2 &&
+            canonicalChain[0] === 'Toolbar' &&
+            canonicalChain[1] === 'Group',
+        );
+        const resetsToolbarGroup = Boolean(
+          canonicalChain &&
+            canonicalChain.length === 2 &&
+            (canonicalChain[0] === 'AlertDialog' ||
+              canonicalChain[0] === 'Dialog' ||
+              canonicalChain[0] === 'Drawer' ||
+              canonicalChain[0] === 'Popover' ||
+              canonicalChain[0] === 'Menu' ||
+              canonicalChain[0] === 'Tooltip') &&
+            canonicalChain[1] === 'Popup',
+        );
+
+        if (
+          entersUnicodeIcon ||
+          entersLabelContainer ||
+          entersToolbarGroup ||
+          resetsToolbarGroup
+        ) {
           walk(node.openingElement);
-          unicodeIconDepth += 1;
-          if (isButton) buttonDepth += 1;
+          if (entersUnicodeIcon) unicodeIconDepth += 1;
+          if (entersButton) buttonDepth += 1;
+          if (entersLabelContainer) labelContainerDepth += 1;
+          if (entersToolbarGroup) toolbarGroupDepth += 1;
+          const prevToolbarGroupDepth = toolbarGroupDepth;
+          if (resetsToolbarGroup) toolbarGroupDepth = 0;
           for (const child of node.children) {
             walk(child);
           }
-          if (isButton) buttonDepth -= 1;
-          unicodeIconDepth -= 1;
+          toolbarGroupDepth = prevToolbarGroupDepth;
+          if (entersToolbarGroup) toolbarGroupDepth -= 1;
+          if (entersLabelContainer) labelContainerDepth -= 1;
+          if (entersButton) buttonDepth -= 1;
+          if (entersUnicodeIcon) unicodeIconDepth -= 1;
           return;
         }
+      }
+
+      if (
+        node.kind === k.JsxAttribute &&
+        node.name?.kind === k.Identifier &&
+        node.name.text === 'render' &&
+        toolbarGroupDepth > 0
+      ) {
+        const prevToolbarGroupDepth = toolbarGroupDepth;
+        toolbarGroupDepth = 0;
+        session.forEachChild(node, walk);
+        toolbarGroupDepth = prevToolbarGroupDepth;
+        return;
       }
 
       if (!isUiLibraryInternal && !TEST_FIXTURE_FILE_RE.test(normFile)) {
@@ -3207,6 +3549,8 @@ export function lintTsxSource(
 
       if (node.kind === k.JsxOpeningElement || node.kind === k.JsxSelfClosingElement) {
         const uiTarget = !isUiLibraryInternal ? resolveUiComponent(node.tagName) : null;
+        const canonicalChain = !isUiLibraryInternal ? resolveCanonicalUiTag(node.tagName) : null;
+        checkA11yElement(node, uiTarget, canonicalChain);
         if (buttonDepth > 0 && uiTarget?.exportedName === 'Spinner') {
           out.push({
             file,

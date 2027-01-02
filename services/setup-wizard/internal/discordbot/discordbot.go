@@ -18,6 +18,7 @@ import (
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
 
@@ -27,8 +28,6 @@ const (
 	invitePermissions    = "377957239872"
 	maxResponseBytes     = 1 << 20
 	maxAssistantNameLen  = 64
-	minSnowflakeLen      = 17
-	maxSnowflakeLen      = 20
 	maxListGuilds        = 20
 	channelTypeText      = 0
 	channelTypeNews      = 5
@@ -209,15 +208,7 @@ func (c *Client) fetchApplicationMeta(ctx context.Context, token string) (messag
 
 // IsSnowflake reports whether s is a 17-20 ASCII digit Discord snowflake ID.
 func IsSnowflake(s string) bool {
-	if len(s) < minSnowflakeLen || len(s) > maxSnowflakeLen {
-		return false
-	}
-	for i := range len(s) {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
+	return discordutil.IsSnowflake(s)
 }
 
 // ResolveChannel resolves a Discord channel ID to its name and optional guild
