@@ -230,6 +230,8 @@ func releaseBazelSlot(cfg config, slot *bazelSlot) {
 	if slot == nil {
 		return
 	}
+	// Blaze runs in-process without a persistent daemon/server.pid.txt; keeping this guard
+	// ensures any legacy Java Bazel server holding the slot is still stopped before flock release.
 	pidFile := filepath.Join(slot.dir, "server", "server.pid.txt")
 	if _, err := os.Stat(pidFile); err == nil && isExecutable(cfg.bazelBin) {
 		ctx, cancel := context.WithTimeout(context.Background(), bazelShutdownTTL)

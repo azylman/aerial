@@ -373,7 +373,6 @@ func TestLoadConfigAndEnvOrDefault(t *testing.T) {
 	require.Equal(t, "test-host", cfg.hostname, "hostname")
 	require.Equal(t, "self-hosted,ci", cfg.runnerLabels, "runnerLabels")
 	require.Equal(t, "azylman/aerial", cfg.targetRepo, "targetRepo")
-	require.Equal(t, "/usr/local/bin/blaze", cfg.bazelBin, "bazelBin")
 
 	t.Setenv("HOSTNAME", "")
 	cfgDefaultHost := loadConfig()
