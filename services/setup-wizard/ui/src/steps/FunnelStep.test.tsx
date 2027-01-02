@@ -117,7 +117,7 @@ describe('FunnelStep', () => {
 
     render(<FunnelStep />);
 
-    expect(screen.getByText('Optional · Recommended')).toBeTruthy();
+    expect(screen.getByText('Optional — recommended')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Public Webhooks' })).toBeTruthy();
     expect(screen.getByText('Works without Funnel')).toBeTruthy();
     expect(screen.getByText('Unlocks with Funnel')).toBeTruthy();
@@ -127,7 +127,7 @@ describe('FunnelStep', () => {
       name: 'Need help getting a Tailscale auth key?',
     });
     expect(helpTrigger.getAttribute('aria-expanded')).toBe('false');
-    const advancedTrigger = screen.getByRole('button', { name: 'Advanced · aerial-edge' });
+    const advancedTrigger = screen.getByRole('button', { name: 'Advanced — aerial-edge' });
     expect(advancedTrigger.getAttribute('aria-expanded')).toBe('false');
     const keyInputEl = screen.getByLabelText('Tailscale Auth Key');
     expect(
@@ -268,7 +268,7 @@ describe('FunnelStep', () => {
     expect(screen.queryByText('Works without Funnel')).toBeNull();
     expect(screen.queryByLabelText('Tailscale Auth Key')).toBeNull();
     expect(screen.queryByText('Need help getting a Tailscale auth key?')).toBeNull();
-    expect(screen.queryByText('Optional · Recommended')).toBeNull();
+    expect(screen.queryByText('Optional — recommended')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(useWizardStore.getState().currentStep).toBe(6);
@@ -342,7 +342,7 @@ describe('FunnelStep', () => {
 
     // Loading state and success without PR URL
     fireEvent.click(screen.getByRole('button', { name: 'Enable Tailscale Funnel' }));
-    expect(screen.getByRole('button', { name: 'Enabling...' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Enabling…' })).toBeTruthy();
     resolveReq({
       addon: 'tailscale-funnel',
       mcp_servers: [],
@@ -534,7 +534,7 @@ describe('FunnelStep', () => {
     render(<FunnelStep />);
     const input = screen.getByLabelText('Funnel Hostname (optional)') as HTMLInputElement;
     expect(input.value).toBe('my-custom-edge');
-    expect(screen.getByText('Advanced · my-custom-edge')).toBeTruthy();
+    expect(screen.getByText('Advanced — my-custom-edge')).toBeTruthy();
 
     fireEvent.change(input, { target: { value: '   ' } });
     expect(window.localStorage.getItem('aerial-setup-funnel-hostname')).toBeNull();

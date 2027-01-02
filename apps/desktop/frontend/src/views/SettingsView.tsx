@@ -119,8 +119,8 @@ export default function SettingsView({
         shortCoreCommit ? `Core ${shortCoreCommit}` : null,
       ]
         .filter((part): part is string => part !== null)
-        .join(' · ')
-    : 'Checking version...';
+        .join(', ')
+    : 'Checking version…';
 
   const availableUpdates: string[] = [];
   if (allUpdates?.desktop.update_available) {
@@ -145,13 +145,13 @@ export default function SettingsView({
       const nextShort = allUpdates.core.next_commit?.trim().slice(0, 7) ?? '';
       availableUpdates.push(
         nextShort
-          ? `Aerial Core · Step 1 of ${totalSteps} (migration checkpoint ${nextShort})`
-          : `Aerial Core · Step 1 of ${totalSteps} (migration checkpoint)`,
+          ? `Aerial Core — Step 1 of ${totalSteps} (migration checkpoint ${nextShort})`
+          : `Aerial Core — Step 1 of ${totalSteps} (migration checkpoint)`,
       );
     } else {
       const svcCount = allUpdates.core.changed_services?.length ?? 0;
       const latestShort = allUpdates.core.latest_commit
-        ? ` · ${allUpdates.core.latest_commit.slice(0, 7)}`
+        ? ` — ${allUpdates.core.latest_commit.slice(0, 7)}`
         : '';
       availableUpdates.push(
         svcCount > 0
@@ -196,7 +196,7 @@ export default function SettingsView({
                 disabled={isBusy}
                 onClick={onUpdateDesktopApp}
               >
-                {busyAction === 'self_update' ? 'Updating...' : 'Retry Update'}
+                {busyAction === 'self_update' ? 'Updating…' : 'Retry Update'}
               </Button>
               {desktopReleaseURL ? (
                 <Button
@@ -396,7 +396,7 @@ export default function SettingsView({
                   </>
                 ) : (
                   <Text as="span" size="xs" weight="medium" tone="muted" className="shrink-0">
-                    {checkingUpdates ? 'Checking for updates...' : 'Up to date'}
+                    {checkingUpdates ? 'Checking for updates…' : 'Up to date'}
                   </Text>
                 )}
               </div>
@@ -408,7 +408,7 @@ export default function SettingsView({
                 disabled={isBusy || checkingUpdates}
                 onClick={onCheckUpdates}
               >
-                {checkingUpdates ? 'Checking...' : 'Check'}
+                {checkingUpdates ? 'Checking…' : 'Check'}
               </Button>
               {allUpdates?.any_cluster ? (
                 <Button
@@ -417,7 +417,7 @@ export default function SettingsView({
                   disabled={isBusy}
                   onClick={onApplyClusterUpdates}
                 >
-                  {busyAction === 'update' ? 'Updating...' : 'Update'}
+                  {busyAction === 'update' ? 'Updating…' : 'Update'}
                 </Button>
               ) : null}
               {allUpdates?.desktop.update_available ? (
@@ -429,7 +429,7 @@ export default function SettingsView({
                     onClick={onUpdateDesktopApp}
                   >
                     {busyAction === 'self_update'
-                      ? 'Updating...'
+                      ? 'Updating…'
                       : activeSelfUpdateError
                         ? 'Retry Update'
                         : 'Update & Relaunch'}
@@ -467,7 +467,7 @@ export default function SettingsView({
               disabled={isBusy}
               onClick={onRefreshRuntime}
             >
-              {busyAction === 'repull' ? 'Re-downloading...' : 'Re-download'}
+              {busyAction === 'repull' ? 'Re-downloading…' : 'Re-download'}
             </Button>
           </div>
 
@@ -497,7 +497,7 @@ export default function SettingsView({
       </section>
 
       {logsOpen ? (
-        <Suspense fallback={<Spinner size="sm" label="Loading log viewer..." srOnly={false} />}>
+        <Suspense fallback={<Spinner size="sm" label="Loading log viewer…" srOnly={false} />}>
           <LogDrawer
             onRefresh={onRefreshLogs}
             onClose={() => useDesktopStore.getState().setLogsOpen(false)}

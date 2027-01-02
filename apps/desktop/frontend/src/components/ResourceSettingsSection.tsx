@@ -270,7 +270,7 @@ export function ResourceSettingsSection({
                   </Text>
                   <Text as="span" size="xs" tone="muted" tabular>
                     {limits.host_cpus > 0 && limits.host_memory_gib > 0
-                      ? `Host: ${limits.host_cpus} cores · ${limits.host_memory_gib} GB`
+                      ? `Host: ${limits.host_cpus} cores, ${limits.host_memory_gib} GB`
                       : 'Choose how much CPU and memory Aerial uses on this machine.'}
                   </Text>
                 </div>
@@ -494,7 +494,7 @@ export function ResourceSettingsSection({
                         }}
                       </Slider.Value>
                     ) : concurrencyState.kind === 'loading' ? (
-                      <Spinner size="sm" label="Loading..." srOnly={false} />
+                      <Spinner size="sm" label="Loading…" srOnly={false} />
                     ) : (
                       <Text as="span" size="xs" weight="semibold" tabular className="shrink-0">
                         Unavailable
@@ -524,7 +524,7 @@ export function ResourceSettingsSection({
               <div className="inline-flex items-center gap-1.5" role="status">
                 <Spinner size="sm" />
                 <Text as="span" size="xs" tone="muted">
-                  Saving build concurrency...
+                  Saving build concurrency…
                 </Text>
               </div>
             ) : null}

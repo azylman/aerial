@@ -106,7 +106,7 @@ export function Day2HubView() {
   const botHandle = status?.discord_bot?.username ? `@${status.discord_bot.username}` : null;
   const channelLabel = discordChannelName ? `#${discordChannelName}` : null;
   const discordSummary = discordConfigured
-    ? [assistantName, botHandle, channelLabel].filter(Boolean).join(' · ')
+    ? [assistantName, botHandle, channelLabel].filter(Boolean).join(', ')
     : 'Connect your Discord bot and default channel';
 
   const repoConfigured = Boolean(
@@ -132,7 +132,7 @@ export function Day2HubView() {
       ? 'Cloudflare Tunnel enabled'
       : activeWebhookProvider === 'tailscale'
         ? status?.funnel_fqdn?.trim() || 'Tailscale Funnel enabled'
-        : 'Optional · Enable public webhooks via Tailscale';
+        : 'Optional — enable public webhooks via Tailscale';
 
   const connectedApps = deriveConnectedApps(status);
   const appsConfigured = connectedApps.length > 0;
