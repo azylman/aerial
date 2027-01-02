@@ -23,10 +23,8 @@ const GROUP_CLASSES = 'flex min-w-0 flex-col gap-2';
 const COARSE_TOUCH_TARGET_CLASSES =
   "pointer-coarse:relative pointer-coarse:overflow-visible pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']";
 
-const RADIO_ROOT_CLASSES = cn(
-  'inline-flex size-4.5 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-surface transition-[background-color,border-color,opacity] ease-out hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-accent data-[checked]:bg-accent-soft data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
-  COARSE_TOUCH_TARGET_CLASSES,
-);
+const RADIO_ROOT_CLASSES =
+  'inline-flex size-4.5 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-surface transition-[background-color,border-color,opacity] ease-out hover:border-accent-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-accent data-[checked]:bg-accent-soft data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
 
 const INDICATOR_DOT_CLASSES =
   'block size-2 rounded-full bg-accent transition-[opacity,transform] ease-out data-[starting-style]:scale-50 data-[starting-style]:opacity-0 data-[ending-style]:scale-50 data-[ending-style]:opacity-0 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
@@ -60,7 +58,7 @@ function RadioRoot<Value = unknown>({
   const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
   const baseClasses = cn(
     RADIO_ROOT_CLASSES,
-    resolvedTouchTarget && CONTROL_TOUCH_TARGET_CENTERED_CLASSES,
+    resolvedTouchTarget ? CONTROL_TOUCH_TARGET_CENTERED_CLASSES : COARSE_TOUCH_TARGET_CLASSES,
   );
   return (
     <BaseRadio.Root

@@ -1,8 +1,9 @@
-import type { ComponentPropsWithRef } from 'react';
+import { useEffect, useRef, useState, type ComponentPropsWithRef } from 'react';
 import { cn } from '../../lib/cn';
 
 export interface TableRootProps extends ComponentPropsWithRef<'table'> {
   containerClassName?: string;
+  containerProps?: Omit<ComponentPropsWithRef<'div'>, 'children'>;
 }
 export type TableHeaderProps = ComponentPropsWithRef<'thead'>;
 export type TableBodyProps = ComponentPropsWithRef<'tbody'>;
@@ -17,12 +18,73 @@ const CONTAINER_CLASSES =
 const TABLE_CLASSES =
   'w-full border-collapse text-left text-sm leading-normal text-ink tabular-nums [&_caption]:border-b [&_caption]:border-border [&_caption]:bg-surface-elevated [&_caption]:px-4 [&_caption]:py-2.5 [&_caption]:text-left [&_caption]:font-mono [&_caption]:text-xs [&_caption]:font-semibold [&_caption]:uppercase [&_caption]:tracking-wider [&_caption]:text-ink-muted [&_caption]:[caption-side:top]';
 
-function TableRoot({ className, containerClassName, ...props }: TableRootProps) {
+function TableRoot({ className, containerClassName, containerProps, ...props }: TableRootProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [scrollState, setScrollState] = useState<{
+    overflowing: boolean;
+    captionText: string | undefined;
+  }>({ overflowing: false, captionText: undefined });
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (el === null) return;
+    const update = () => {
+      const nextOverflowing = el.scrollWidth > el.clientWidth;
+      const nextCaptionText = el.querySelector('caption')?.textContent?.trim() || undefined;
+      setScrollState((prev) =>
+        prev.overflowing === nextOverflowing && prev.captionText === nextCaptionText
+          ? prev
+          : { overflowing: nextOverflowing, captionText: nextCaptionText },
+      );
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    const table = el.querySelector('table');
+    if (table !== null) {
+      observer.observe(table);
+    }
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  const hasExplicitTabIndex = containerProps?.tabIndex !== undefined;
+  const resolvedTabIndex = hasExplicitTabIndex
+    ? containerProps.tabIndex
+    : scrollState.overflowing
+      ? 0
+      : undefined;
+  const isFocusable = resolvedTabIndex !== undefined && resolvedTabIndex >= 0;
+  const resolvedRole = containerProps?.role ?? (isFocusable ? 'region' : undefined);
+  const hasExplicitName = Boolean(
+    containerProps?.['aria-label']?.trim() || containerProps?.['aria-labelledby']?.trim(),
+  );
+  const resolvedAriaLabel =
+    hasExplicitName || !isFocusable
+      ? containerProps?.['aria-label']
+      : (props['aria-label'] ?? scrollState.captionText ?? 'Scrollable table');
+
+  const { className: containerPropsClassName, ref: containerPropsRef, ...restContainerProps } =
+    containerProps ?? {};
+
   return (
     <div
       data-slot="table-container"
-      tabIndex={0}
-      className={cn(CONTAINER_CLASSES, containerClassName)}
+      {...restContainerProps}
+      ref={(node) => {
+        containerRef.current = node;
+        if (typeof containerPropsRef === 'function') {
+          containerPropsRef(node);
+        } else if (containerPropsRef && typeof containerPropsRef === 'object') {
+          containerPropsRef.current = node;
+        }
+      }}
+      tabIndex={resolvedTabIndex}
+      role={resolvedRole}
+      aria-label={resolvedAriaLabel}
+      className={cn(CONTAINER_CLASSES, containerClassName, containerPropsClassName)}
     >
       <table data-slot="table" className={cn(TABLE_CLASSES, className)} {...props} />
     </div>

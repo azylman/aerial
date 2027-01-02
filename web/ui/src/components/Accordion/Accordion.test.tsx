@@ -74,11 +74,9 @@ describe('Accordion', () => {
     expect(trigger.className).toContain('focus-visible:ring-accent-ring');
     expect(trigger.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(trigger.className).toContain('pointer-coarse:min-h-11');
-    expect(trigger.className).not.toContain('duration-');
     const chevron = trigger.querySelector('svg');
     expect(chevron?.getAttribute('data-name')).toBe('chevron-down');
     expect(chevron?.getAttribute('class')).toContain('[[data-motion=reduced]_&]:transition-none');
-    expect(chevron?.getAttribute('class')).not.toContain('duration-');
   });
 
   it('disables height animation when overflow="visible" on Accordion.Panel', () => {

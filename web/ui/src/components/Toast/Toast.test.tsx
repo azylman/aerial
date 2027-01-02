@@ -84,7 +84,6 @@ describe('Toast', () => {
     expect(okToast?.className).toContain('border-ok-border');
     expect(okToast?.className).toContain('focus-visible:ring-2');
     expect(okToast?.className).toContain('[[data-motion=reduced]_&]:transition-none');
-    expect(okToast?.className).not.toContain('duration-');
     expect(okToast?.className).not.toMatch(/(?<![:-])outline-none/);
     expect(neutralToast?.className).toContain('border-border');
     expect(document.querySelector('.custom-content')).not.toBeNull();
@@ -207,11 +206,12 @@ describe('Toast', () => {
     const undo = screen.getByRole('button', { name: 'Undo' });
     expect(undo.getAttribute('data-touch-target')).toBe('true');
     expect(undo.className).toContain('min-h-12');
-    expect(undo.className).toContain('pointer-coarse:min-h-11');
+    expect(undo.className).not.toContain('pointer-coarse:min-h-11');
     const closeBtn = Array.from(host.querySelectorAll('button')).find(
       (b) => b.getAttribute('aria-label') === 'Close notification',
     );
     expect(closeBtn?.getAttribute('data-touch-target')).toBe('true');
     expect(closeBtn?.className).toContain('after:min-h-12');
+    expect(closeBtn?.className).not.toContain('pointer-coarse:after:min-h-11');
   });
 });

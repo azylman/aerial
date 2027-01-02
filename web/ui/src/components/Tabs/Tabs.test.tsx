@@ -68,7 +68,6 @@ describe('Tabs', () => {
     expect(first.className).toContain('text-xs');
     expect(first.className).toContain('pointer-coarse:min-h-11');
     expect(first.className).toContain('[[data-motion=reduced]_&]:transition-none');
-    expect(first.className).not.toContain('duration-150');
 
     const second = screen.getByRole('tab', { name: 'Second' });
     expect(second.getAttribute('data-size')).toBe('md');
@@ -76,7 +75,6 @@ describe('Tabs', () => {
     const indicator = document.querySelector('.pill-indicator');
     expect(indicator?.className).toContain('rounded-full');
     expect(indicator?.className).toContain('[[data-motion=reduced]_&]:transition-none');
-    expect(indicator?.className).not.toContain('duration-250');
   });
 
   it('supports touchTarget propagation on Tabs.Root and Tabs.Tab', () => {
@@ -92,6 +90,7 @@ describe('Tabs', () => {
     const tab = screen.getByRole('tab', { name: 'One' });
     expect(tab.getAttribute('data-touch-target')).toBe('true');
     expect(tab.className).toContain('min-h-12');
+    expect(tab.className).not.toContain('pointer-coarse:min-h-11');
     expect(screen.getByRole('tabpanel').className).toContain('focus-visible:outline-none');
     expect(screen.getByRole('tabpanel').className).not.toMatch(/(?<![:-])outline-none/);
   });

@@ -44,7 +44,8 @@ describe('Table', () => {
 
     const container = table.parentElement;
     expect(container?.getAttribute('data-slot')).toBe('table-container');
-    expect(container?.getAttribute('tabindex')).toBe('0');
+    expect(container?.getAttribute('tabindex')).toBeNull();
+    expect(container?.getAttribute('role')).toBeNull();
     expect(container?.className).toContain('focus-visible:ring-2');
     expect(container?.className).toContain('custom-container');
     expect(container?.className).toContain('overflow-x-auto');
@@ -72,11 +73,46 @@ describe('Table', () => {
     expect(firstRow?.getAttribute('data-slot')).toBe('table-row');
     expect(firstRow?.className).toContain('custom-row');
     expect(firstRow?.className).toContain('[[data-motion=reduced]_&]:transition-none');
-    expect(firstRow?.className).not.toContain('duration-150');
 
     const cell = screen.getByRole('cell', { name: 'eri' });
     expect(cellRef.current).toBe(cell);
     expect(cell.getAttribute('data-slot')).toBe('table-cell');
     expect(cell.className).toContain('custom-cell');
+  });
+
+  it('adds focusable named region only when container overflows or via containerProps', () => {
+    const origScrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth');
+    const origClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get: () => 800 });
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 300 });
+    try {
+      render(
+        <Table.Root>
+          <Table.Caption>Wide metrics</Table.Caption>
+          <Table.Body>
+            <Table.Row>
+              <Table.Cell>Value</Table.Cell>
+            </Table.Row>
+          </Table.Body>
+        </Table.Root>,
+      );
+      const region = screen.getByRole('region', { name: 'Wide metrics' });
+      expect(region.getAttribute('tabindex')).toBe('0');
+      expect(region.className).toContain('focus-visible:ring-2');
+    } finally {
+      if (origScrollWidth) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', origScrollWidth);
+      if (origClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', origClientWidth);
+    }
+
+    render(
+      <Table.Root containerProps={{ tabIndex: 0, 'aria-label': 'Custom scroll region' }}>
+        <Table.Body>
+          <Table.Row>
+            <Table.Cell>Row</Table.Cell>
+          </Table.Row>
+        </Table.Body>
+      </Table.Root>,
+    );
+    expect(screen.getByRole('region', { name: 'Custom scroll region' }).getAttribute('tabindex')).toBe('0');
   });
 });

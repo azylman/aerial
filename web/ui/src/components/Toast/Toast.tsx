@@ -45,11 +45,16 @@ const TITLE_CLASSES = 'min-w-0 break-words text-sm font-semibold leading-5 text-
 
 const DESCRIPTION_CLASSES = 'min-w-0 break-words text-xs leading-5 text-ink-muted';
 
+const COARSE_ACTION_CLASSES = 'pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+
+const COARSE_CLOSE_ICON_TOUCH_TARGET_CLASSES =
+  "pointer-coarse:relative pointer-coarse:overflow-visible pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']";
+
 const ACTION_CLASSES =
-  'inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border bg-surface-elevated px-3 text-xs font-medium text-ink transition-[background-color,border-color,opacity] ease-out hover:border-accent-border hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
+  'inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border bg-surface-elevated px-3 text-xs font-medium text-ink transition-[background-color,border-color,opacity] ease-out hover:border-accent-border hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
 
 const CLOSE_ICON_CLASSES =
-  "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-transparent text-ink-muted transition-[background-color,color] ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 pointer-coarse:relative pointer-coarse:overflow-visible pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-[''] motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none";
+  'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-transparent text-ink-muted transition-[background-color,color] ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
 
 const VALID_TONES = new Set<string>(['neutral', 'info', 'ok', 'warn', 'danger']);
 
@@ -110,7 +115,12 @@ function ToastAction({ touchTarget = false, className, render, ...props }: Toast
   const baseClasses =
     render !== undefined
       ? ''
-      : cn(ACTION_CLASSES, touchTarget && cn('min-h-12 min-w-12', CONTROL_TOUCH_MANIPULATION_CLASSES));
+      : cn(
+          ACTION_CLASSES,
+          touchTarget
+            ? cn('min-h-12 min-w-12', CONTROL_TOUCH_MANIPULATION_CLASSES)
+            : COARSE_ACTION_CLASSES,
+        );
   return (
     <BaseToast.Action
       {...(touchTarget ? { 'data-touch-target': 'true' } : {})}
@@ -131,10 +141,18 @@ function ToastClose({
 }: ToastCloseProps) {
   const isIconOnly = children === undefined && render === undefined;
   const baseClasses = isIconOnly
-    ? cn(CLOSE_ICON_CLASSES, touchTarget && CONTROL_TOUCH_TARGET_CENTERED_CLASSES)
+    ? cn(
+        CLOSE_ICON_CLASSES,
+        touchTarget ? CONTROL_TOUCH_TARGET_CENTERED_CLASSES : COARSE_CLOSE_ICON_TOUCH_TARGET_CLASSES,
+      )
     : render !== undefined
       ? ''
-      : cn(ACTION_CLASSES, touchTarget && cn('min-h-12 min-w-12', CONTROL_TOUCH_MANIPULATION_CLASSES));
+      : cn(
+          ACTION_CLASSES,
+          touchTarget
+            ? cn('min-h-12 min-w-12', CONTROL_TOUCH_MANIPULATION_CLASSES)
+            : COARSE_ACTION_CLASSES,
+        );
   return (
     <BaseToast.Close
       {...(touchTarget ? { 'data-touch-target': 'true' } : {})}

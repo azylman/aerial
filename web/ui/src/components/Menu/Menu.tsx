@@ -54,14 +54,16 @@ const TOUCH_TARGET_ITEM_CLASSES = cn(
   'min-h-12 after:inset-x-0 after:top-1/2 after:min-h-12 after:-translate-y-1/2',
 );
 
+const COARSE_ITEM_CLASSES = 'pointer-coarse:min-h-11';
+
 const ITEM_CLASSES = cn(
   POPUP_ITEM_BASE_CLASSES,
-  'gap-2 px-2.5 py-1.5 text-sm transition-[background-color,color] ease-out pointer-coarse:min-h-11 [[data-motion=reduced]_&]:transition-none',
+  'gap-2 px-2.5 py-1.5 text-sm transition-[background-color,color] ease-out [[data-motion=reduced]_&]:transition-none',
 );
 
 const CHOICE_ITEM_CLASSES = cn(
   POPUP_ITEM_BASE_CLASSES,
-  'justify-between gap-3 px-2.5 py-1.5 text-sm transition-[background-color,color] ease-out data-[checked]:font-medium data-[checked]:text-accent pointer-coarse:min-h-11 [[data-motion=reduced]_&]:transition-none',
+  'justify-between gap-3 px-2.5 py-1.5 text-sm transition-[background-color,color] ease-out data-[checked]:font-medium data-[checked]:text-accent [[data-motion=reduced]_&]:transition-none',
 );
 
 const GROUP_LABEL_CLASSES = cn(
@@ -118,7 +120,10 @@ function MenuPopup({ className, ...props }: MenuPopupProps) {
 function MenuItem({ touchTarget, className, ...props }: MenuItemProps) {
   const ctx = useContext(MenuContext);
   const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
-  const baseClasses = cn(ITEM_CLASSES, resolvedTouchTarget && TOUCH_TARGET_ITEM_CLASSES);
+  const baseClasses = cn(
+    ITEM_CLASSES,
+    resolvedTouchTarget ? TOUCH_TARGET_ITEM_CLASSES : COARSE_ITEM_CLASSES,
+  );
   return (
     <BaseMenu.Item
       {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
@@ -151,7 +156,10 @@ function MenuRadioGroup<Value = unknown>(props: MenuRadioGroupProps<Value>) {
 function MenuRadioItem({ touchTarget, className, ...props }: MenuRadioItemProps) {
   const ctx = useContext(MenuContext);
   const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
-  const baseClasses = cn(CHOICE_ITEM_CLASSES, resolvedTouchTarget && TOUCH_TARGET_ITEM_CLASSES);
+  const baseClasses = cn(
+    CHOICE_ITEM_CLASSES,
+    resolvedTouchTarget ? TOUCH_TARGET_ITEM_CLASSES : COARSE_ITEM_CLASSES,
+  );
   return (
     <BaseMenu.RadioItem
       {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
@@ -183,7 +191,10 @@ function MenuRadioItemIndicator({
 function MenuCheckboxItem({ touchTarget, className, ...props }: MenuCheckboxItemProps) {
   const ctx = useContext(MenuContext);
   const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
-  const baseClasses = cn(CHOICE_ITEM_CLASSES, resolvedTouchTarget && TOUCH_TARGET_ITEM_CLASSES);
+  const baseClasses = cn(
+    CHOICE_ITEM_CLASSES,
+    resolvedTouchTarget ? TOUCH_TARGET_ITEM_CLASSES : COARSE_ITEM_CLASSES,
+  );
   return (
     <BaseMenu.CheckboxItem
       {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}

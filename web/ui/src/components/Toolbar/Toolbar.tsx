@@ -41,21 +41,25 @@ const GROUP_CLASSES =
 
 const TOUCH_TARGET_CONTROL_CLASSES = cn('min-h-12 min-w-12', CONTROL_TOUCH_MANIPULATION_CLASSES);
 
+const COARSE_CONTROL_CLASSES = 'pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+
+const COARSE_INPUT_CLASSES = 'pointer-coarse:min-h-11';
+
 const BUTTON_CLASSES = cn(
   CONTROL_INTERACTIVE_BASE_CLASSES,
   CONTROL_TOOLBAR_FOCUS_RING_CLASSES,
   CONTROL_SEGMENT_PRESSED_CLASSES,
-  'h-8 gap-1.5 rounded-full border border-transparent bg-transparent px-3 text-xs font-medium whitespace-nowrap text-ink-muted transition-[background-color,border-color,color,opacity] ease-out hover:bg-surface-muted hover:text-ink pointer-coarse:min-h-11 pointer-coarse:min-w-11 [[data-motion=reduced]_&]:transition-none',
+  'h-8 gap-1.5 rounded-full border border-transparent bg-transparent px-3 text-xs font-medium whitespace-nowrap text-ink-muted transition-[background-color,border-color,color,opacity] ease-out hover:bg-surface-muted hover:text-ink [[data-motion=reduced]_&]:transition-none',
 );
 
 const LINK_CLASSES = cn(
   CONTROL_INTERACTIVE_BASE_CLASSES,
   CONTROL_TOOLBAR_FOCUS_RING_CLASSES,
-  'h-8 gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium whitespace-nowrap text-ink-muted no-underline transition-[background-color,color,opacity] ease-out hover:bg-surface-muted hover:text-ink pointer-coarse:min-h-11 pointer-coarse:min-w-11 [[data-motion=reduced]_&]:transition-none',
+  'h-8 gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium whitespace-nowrap text-ink-muted no-underline transition-[background-color,color,opacity] ease-out hover:bg-surface-muted hover:text-ink [[data-motion=reduced]_&]:transition-none',
 );
 
 const INPUT_CLASSES =
-  'h-8 min-w-0 rounded-full border border-border bg-scrim px-3 text-xs text-ink placeholder:text-ink-muted transition-[border-color,background-color,opacity] ease-out hover:border-accent-border focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring data-[disabled]:pointer-events-none data-[disabled]:opacity-50 pointer-coarse:min-h-11 pointer-coarse:text-base motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
+  'h-8 min-w-0 rounded-full border border-border bg-scrim px-3 text-xs text-ink placeholder:text-ink-muted transition-[border-color,background-color,opacity] ease-out hover:border-accent-border focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring data-[disabled]:pointer-events-none data-[disabled]:opacity-50 pointer-coarse:text-base motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
 
 const SEPARATOR_CLASSES =
   'shrink-0 bg-border data-[orientation=vertical]:mx-1 data-[orientation=vertical]:h-5 data-[orientation=vertical]:w-px data-[orientation=horizontal]:my-1 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full';
@@ -90,7 +94,10 @@ function ToolbarGroup({ className, ...props }: ToolbarGroupProps) {
 function ToolbarButton({ touchTarget, className, ...props }: ToolbarButtonProps) {
   const ctx = useContext(ToolbarContext);
   const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
-  const baseClasses = cn(BUTTON_CLASSES, resolvedTouchTarget && TOUCH_TARGET_CONTROL_CLASSES);
+  const baseClasses = cn(
+    BUTTON_CLASSES,
+    resolvedTouchTarget ? TOUCH_TARGET_CONTROL_CLASSES : COARSE_CONTROL_CLASSES,
+  );
   return (
     <BaseToolbar.Button
       {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
@@ -103,7 +110,10 @@ function ToolbarButton({ touchTarget, className, ...props }: ToolbarButtonProps)
 function ToolbarLink({ touchTarget, className, ...props }: ToolbarLinkProps) {
   const ctx = useContext(ToolbarContext);
   const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
-  const baseClasses = cn(LINK_CLASSES, resolvedTouchTarget && TOUCH_TARGET_CONTROL_CLASSES);
+  const baseClasses = cn(
+    LINK_CLASSES,
+    resolvedTouchTarget ? TOUCH_TARGET_CONTROL_CLASSES : COARSE_CONTROL_CLASSES,
+  );
   return (
     <BaseToolbar.Link
       {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
@@ -118,7 +128,9 @@ function ToolbarInput({ touchTarget, className, ...props }: ToolbarInputProps) {
   const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
   const baseClasses = cn(
     INPUT_CLASSES,
-    resolvedTouchTarget && cn('min-h-12 text-base', CONTROL_TOUCH_MANIPULATION_CLASSES),
+    resolvedTouchTarget
+      ? cn('min-h-12 text-base', CONTROL_TOUCH_MANIPULATION_CLASSES)
+      : COARSE_INPUT_CLASSES,
   );
   return (
     <BaseToolbar.Input

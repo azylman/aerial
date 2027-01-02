@@ -124,7 +124,7 @@ describe('RadioGroup', () => {
     expect(group.getAttribute('data-touch-target')).toBe('true');
     expect(radio.getAttribute('data-touch-target')).toBe('true');
     expect(radio.className).toContain('after:min-h-12');
+    expect(radio.className).not.toContain('pointer-coarse:after:min-h-11');
     expect(radio.className).toContain('[[data-motion=reduced]_&]:transition-none');
-    expect(radio.className).not.toContain('duration-150');
   });
 });

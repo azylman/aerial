@@ -52,8 +52,10 @@ const GROUP_BASE_CLASSES = cn(
   INPUT_FOCUS_WITHIN_CLASSES,
   INPUT_GROUP_INVALID_CLASSES,
   INPUT_DISABLED_CLASSES,
-  'flex w-full items-center rounded-md pointer-coarse:min-h-11 [[data-motion=reduced]_&]:transition-none',
+  'flex w-full items-center rounded-md [[data-motion=reduced]_&]:transition-none',
 );
+
+const GROUP_COARSE_CLASSES = 'pointer-coarse:min-h-11';
 
 const INPUT_BASE_CLASSES = cn(INPUT_INNER_CLASSES, 'w-full flex-1 pointer-coarse:text-base');
 
@@ -64,8 +66,10 @@ const INPUT_SIZE_CLASSES: Record<PasswordFieldSize, string> = {
 
 const TOGGLE_BASE_CLASSES = cn(
   INPUT_ICON_BUTTON_CLASSES,
-  'rounded-r-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring focus-visible:ring-inset pointer-coarse:min-w-11 [[data-motion=reduced]_&]:transition-none',
+  'rounded-r-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring focus-visible:ring-inset [[data-motion=reduced]_&]:transition-none',
 );
+
+const TOGGLE_COARSE_CLASSES = 'pointer-coarse:min-w-11';
 
 const TOGGLE_SIZE_CLASSES: Record<PasswordFieldSize, string> = {
   sm: 'h-full w-8',
@@ -89,8 +93,8 @@ function PasswordFieldGroup({ size, touchTarget, className, ...props }: Password
   const baseClasses = cn(
     GROUP_BASE_CLASSES,
     resolvedTouchTarget
-      ? cn('min-h-12', CONTROL_TOUCH_MANIPULATION_CLASSES)
-      : INPUT_HEIGHT_SIZE_CLASSES[resolvedSize],
+      ? cn('h-12', CONTROL_TOUCH_MANIPULATION_CLASSES)
+      : cn(INPUT_HEIGHT_SIZE_CLASSES[resolvedSize], GROUP_COARSE_CLASSES),
   );
   return (
     <BasePasswordField.Group
@@ -140,8 +144,8 @@ function PasswordFieldToggle({
       : cn(
           TOGGLE_BASE_CLASSES,
           resolvedTouchTarget
-            ? cn('h-full min-w-12', CONTROL_TOUCH_MANIPULATION_CLASSES)
-            : TOGGLE_SIZE_CLASSES[resolvedSize],
+            ? cn('h-full self-stretch min-w-12', CONTROL_TOUCH_MANIPULATION_CLASSES)
+            : cn(TOGGLE_SIZE_CLASSES[resolvedSize], TOGGLE_COARSE_CLASSES),
         );
   return (
     <BasePasswordField.Toggle

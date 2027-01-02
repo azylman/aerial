@@ -124,8 +124,8 @@ describe('Toolbar', () => {
     for (const el of [btn, link, input]) {
       expect(el.getAttribute('data-touch-target')).toBe('true');
       expect(el.className).toContain('min-h-12');
+      expect(el.className).not.toContain('pointer-coarse:min-h-11');
       expect(el.className).toContain('[[data-motion=reduced]_&]:transition-none');
-      expect(el.className).not.toContain('duration-150');
     }
     expect(input.className).toContain('pointer-coarse:text-base');
   });

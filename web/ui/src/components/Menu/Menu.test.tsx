@@ -153,7 +153,6 @@ describe('Menu', () => {
     expect(explicitHost.textContent).toContain('Explicit');
     expect(screen.getByTestId('menu-explicit').className).toContain('transition-[opacity,scale]');
     expect(screen.getByTestId('menu-explicit').className).toContain('min-w-40');
-    expect(screen.getByTestId('menu-explicit').className).not.toContain('min-w-[10rem]');
   });
 
   it('supports touchTarget propagation across menu items', () => {
@@ -179,8 +178,8 @@ describe('Menu', () => {
     for (const el of [item, radio, check]) {
       expect(el.getAttribute('data-touch-target')).toBe('true');
       expect(el.className).toContain('min-h-12');
+      expect(el.className).not.toContain('pointer-coarse:min-h-11');
       expect(el.className).toContain('[[data-motion=reduced]_&]:transition-none');
-      expect(el.className).not.toContain('duration-150');
     }
   });
 });

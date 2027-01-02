@@ -225,7 +225,6 @@ describe('Combobox', () => {
     expect(defaultPopup.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(defaultPopup.className).toContain('data-[starting-style]:');
     expect(defaultPopup.className).toContain('data-[ending-style]:');
-    expect(defaultPopup.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(defaultPopup.classList.contains('transition-none')).toBe(false);
   });
 
@@ -254,16 +253,20 @@ describe('Combobox', () => {
     const input = screen.getByRole('combobox', { name: 'Touch combo' });
     expect(input.getAttribute('data-touch-target')).toBe('true');
     expect(input.className).toContain('h-12');
+    expect(input.className).not.toContain('pointer-coarse:min-h-11');
     const trigger = screen.getByRole('button', { name: 'Toggle options' });
     expect(trigger.getAttribute('data-touch-target')).toBe('true');
     expect(trigger.className).toContain('after:min-h-12');
+    expect(trigger.className).not.toContain('pointer-coarse:after:min-h-11');
     const clear = screen.getByRole('button', { name: 'Clear selection' });
     expect(clear.getAttribute('data-touch-target')).toBe('true');
     expect(clear.className).toContain('after:min-h-12');
+    expect(clear.className).not.toContain('pointer-coarse:after:min-h-11');
 
     fireEvent.click(trigger);
     const option = screen.getByRole('option', { name: 'Alpha' });
     expect(option.getAttribute('data-touch-target')).toBe('true');
     expect(option.className).toContain('min-h-12');
+    expect(option.className).not.toContain('pointer-coarse:min-h-11');
   });
 });
