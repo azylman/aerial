@@ -25,12 +25,6 @@ const (
 	buttonsPerRow    = 5
 )
 
-// RenderCard renders an Approval into a Discord Components V2 MessageSend payload with
-// redacted fields, status accent color, optional expiry timestamp, and up to 2 ActionRows.
-func RenderCard(a Approval) *discordgo.MessageSend {
-	return RenderCardWithEmojis(a, nil)
-}
-
 // RenderCardWithEmojis renders an Approval into a Discord Components V2 MessageSend payload
 // using resolved checklist Application Emojis (falling back to Unicode glyphs when emojis is nil).
 func RenderCardWithEmojis(a Approval, emojis *progresscard.EmojiSet) *discordgo.MessageSend {
@@ -41,15 +35,10 @@ func RenderCardWithEmojis(a Approval, emojis *progresscard.EmojiSet) *discordgo.
 	}
 }
 
-// RenderCardEdit renders an Approval into a Discord Components V2 MessageEdit payload for updating an existing card.
-// Setting Embeds to a pointer to a nil slice marshals "embeds":null so Discord clears legacy embeds when
-// converting pre-migration approval cards to Components V2.
-func RenderCardEdit(a Approval) *discordgo.MessageEdit {
-	return RenderCardEditWithEmojis(a, nil)
-}
-
 // RenderCardEditWithEmojis renders an Approval into a Discord Components V2 MessageEdit payload
 // using resolved checklist Application Emojis (falling back to Unicode glyphs when emojis is nil).
+// Setting Embeds to a pointer to a nil slice marshals "embeds":null so Discord clears legacy embeds when
+// converting pre-migration approval cards to Components V2.
 func RenderCardEditWithEmojis(a Approval, emojis *progresscard.EmojiSet) *discordgo.MessageEdit {
 	send := RenderCardWithEmojis(a, emojis)
 	var clearEmbeds []*discordgo.MessageEmbed

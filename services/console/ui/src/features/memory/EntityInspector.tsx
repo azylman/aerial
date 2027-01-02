@@ -98,7 +98,7 @@ export const EntityInspector = memo(function EntityInspector({
       {entity.aliases.length > 0 ? (
         <section className="flex min-w-0 flex-col gap-2" aria-labelledby={aliasesHeadingId}>
           <Heading id={aliasesHeadingId} level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
-            <Text as="span" size="xs" tone="muted" weight="bold" uppercase tabular>
+            <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
               Aliases ({entity.aliases.length})
             </Text>
           </Heading>
@@ -114,7 +114,7 @@ export const EntityInspector = memo(function EntityInspector({
 
       <section className="flex min-w-0 flex-col gap-2" aria-labelledby={outgoingHeadingId}>
         <Heading id={outgoingHeadingId} level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
-          <Text as="span" size="xs" tone="muted" weight="bold" uppercase tabular>
+          <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
             Outgoing Relations ({neighborhood.outgoing.length})
           </Text>
         </Heading>
@@ -151,7 +151,7 @@ export const EntityInspector = memo(function EntityInspector({
 
       <section className="flex min-w-0 flex-col gap-2" aria-labelledby={incomingHeadingId}>
         <Heading id={incomingHeadingId} level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
-          <Text as="span" size="xs" tone="muted" weight="bold" uppercase tabular>
+          <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
             Incoming Relations ({neighborhood.incoming.length})
           </Text>
         </Heading>
@@ -188,7 +188,7 @@ export const EntityInspector = memo(function EntityInspector({
 
       <section className="flex min-w-0 flex-col gap-2" aria-labelledby={factsHeadingId}>
         <Heading id={factsHeadingId} level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
-          <Text as="span" size="xs" tone="muted" weight="bold" uppercase tabular>
+          <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
             Linked Facts ({entity.facts.length})
           </Text>
         </Heading>

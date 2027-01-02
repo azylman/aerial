@@ -168,7 +168,7 @@ func TestStartUsagePoller_ResolvesHarnessBin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			resolvedInputs = nil
 			gotRunner = nil
-			startUsagePoller(context.Background(), tc.cur, t.TempDir(), t.TempDir(), nil)
+			startUsagePollerWithSync(context.Background(), tc.cur, t.TempDir(), t.TempDir(), nil, nil)
 			assert.Equal(t, []string{tc.wantInput}, resolvedInputs)
 			require.NotNil(t, gotRunner)
 			out, err := gotRunner(context.Background())

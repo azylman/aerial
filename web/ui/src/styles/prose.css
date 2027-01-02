@@ -7,6 +7,10 @@
     overflow-wrap: break-word;
   }
 
+  .docs-prose :is(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote) {
+    max-width: 72ch;
+  }
+
   .docs-prose > :first-child {
     margin-top: 0;
   }

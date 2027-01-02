@@ -162,7 +162,7 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
               ref={inputRef}
               autoFocus
               aria-label="Search docs"
-              placeholder="Search documentation..."
+              placeholder="Search documentation…"
               value={query}
               onValueChange={(value) => {
                 setQuery(value);
@@ -195,7 +195,7 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
               <div className="flex items-center justify-center gap-2 py-8" role="status">
                 <Spinner size="sm" />
                 <Text as="span" size="xs" tone="muted">
-                  Indexing documentation...
+                  Indexing documentation…
                 </Text>
               </div>
             ) : results.length === 0 ? (

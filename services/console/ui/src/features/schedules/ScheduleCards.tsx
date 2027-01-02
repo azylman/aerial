@@ -18,8 +18,8 @@ function PromptBox({ text }: { readonly text: string }) {
   return (
     <Card variant="recessed" className="gap-0">
       <div className="mb-1.5 flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <Text as="span" size="xs" tone="muted" weight="bold" uppercase>
-          PROMPT DIRECTIVE
+        <Text as="span" size="xs" tone="muted" weight="semibold">
+          Prompt directive
         </Text>
         <CopyButton
           value={text}
