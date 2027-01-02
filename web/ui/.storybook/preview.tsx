@@ -119,7 +119,7 @@ const preview: Preview = {
       if (isSideBySide) {
         const panePadding = isFullscreen ? '' : 'p-6 sm:p-8';
         return (
-          <div className="grid min-h-screen grid-cols-1 divide-y divide-border xl:grid-cols-2 xl:divide-x xl:divide-y-0">
+          <div className="grid min-h-dvh grid-cols-1 divide-y divide-border xl:grid-cols-2 xl:divide-x xl:divide-y-0">
             <ThemePane
               theme="dark"
               label="Dark"
@@ -146,7 +146,7 @@ const preview: Preview = {
 
       if (isCentered) {
         return (
-          <div className="flex min-h-screen items-center justify-center p-6 sm:p-8">
+          <div className="flex min-h-dvh items-center justify-center p-6 sm:p-8">
             <Story />
           </div>
         );

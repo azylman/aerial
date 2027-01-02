@@ -973,6 +973,26 @@ function stripTailwindModifiers(tok: string): string {
 }
 
 const CSS_VAR_REF_RE = /var\s*\(\s*(--[a-zA-Z0-9_-]+)(?=[^a-zA-Z0-9_-]|$)/g;
+const VIEWPORT_VH_RE = /(?:^|[^0-9a-zA-Z_.])(100vh)(?=[^a-zA-Z0-9_-]|$)/gi;
+
+function checkViewportVhCss(
+  file: string,
+  text: string,
+  baseLine: number,
+  out: LintViolation[],
+): void {
+  VIEWPORT_VH_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = VIEWPORT_VH_RE.exec(text)) !== null) {
+    const startIdx = match.index + match[0].indexOf(match[1]!);
+    out.push({
+      file,
+      line: baseLine + countNewlines(text.slice(0, startIdx)),
+      rule: 'css-layout-viewport-vh',
+      message: 'raw "100vh" is forbidden in CSS (use "100dvh" for mobile browser chrome safety)',
+    });
+  }
+}
 
 function checkUndefinedCssVars(
   file: string,
@@ -1033,6 +1053,7 @@ function checkApply(
     out,
   );
   checkColorLiterals(file, colorBody, bodyLine, 'css-color-literal', '@apply', false, false, out);
+  checkViewportVhCss(file, body, bodyLine, out);
   checkImportant(file, body, bodyLine, 'css-important', out);
 
   const tokenRe = /\S+/g;
@@ -1041,6 +1062,15 @@ function checkApply(
     const tok = match[0];
     const tokLine = bodyLine + countNewlines(body.slice(0, match.index));
     const baseTok = stripTailwindModifiers(tok);
+    if (baseTok === 'h-screen' || baseTok === 'min-h-screen') {
+      const replacement = baseTok === 'h-screen' ? 'h-dvh' : 'min-h-dvh';
+      out.push({
+        file,
+        line: tokLine,
+        rule: 'css-layout-viewport-vh',
+        message: `viewport utility "${tok}" in @apply is forbidden (use "${replacement}" for mobile browser chrome safety)`,
+      });
+    }
     if (baseTok === 'cyber-input' || baseTok === 'cat-pill' || baseTok === 'summary-card') {
       out.push({
         file,
@@ -1299,6 +1329,7 @@ export function lintSourceCss(
         const val = stmt.slice(colonIdx + 1);
         const valLine = line + countNewlines(stmt.slice(0, colonIdx + 1));
         checkColorLiterals(file, val, valLine, 'css-color-literal', prop, false, false, out);
+        checkViewportVhCss(file, val, valLine, out);
         checkDisallowedRadius(file, prop, val, valLine, out);
         checkDisallowedEasing(file, prop, val, valLine, out);
         if (!(isLibraryCss && prop === 'transition-duration' && CSS_DEFAULT_DURATION_VAR_RE.test(val.trim()))) {
