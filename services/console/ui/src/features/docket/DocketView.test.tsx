@@ -272,6 +272,18 @@ describe('DocketView interactions', () => {
     expect(text('.docket-pills [aria-pressed="true"]')).toBe('COMPLETED');
     expect(cards()).toEqual(['4']);
   });
+
+  it('announces concise docket results count instead of the whole list', async () => {
+    render(<DocketView />);
+    await settle();
+    expect(document.querySelector('.docket-list')?.hasAttribute('aria-live')).toBe(false);
+    const results = document.getElementById('docket-results-count');
+    expect(results?.getAttribute('role')).toBe('status');
+    expect(results?.getAttribute('aria-live')).toBe('polite');
+    expect(screen.getByRole('region', { name: 'Docket tasks' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sync Docket tasks' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Task status filter' }).getAttribute('data-touch-target')).toBe('true');
+  });
 });
 
 describe('TaskCard', () => {
@@ -355,5 +367,36 @@ describe('TaskDetailPanel', () => {
     await settle();
     expect(requests).toEqual(['/api/docket/tasks/5', '/api/docket/tasks/5', '/api/docket/tasks/6']);
     expect(text('.docket-detail-title')).toBe('Untitled task');
+  });
+
+  it('labels dependency graph region, detail sections, and neighbour buttons', async () => {
+    render(<TaskDetailPanel target={{ id: 5 }} />);
+    await settle();
+    const graph = screen.getByRole('region', { name: 'Task dependency graph' });
+    expect(graph).toBeTruthy();
+    const children = [...graph.children];
+    const centerIdx = children.findIndex((el) => el.classList.contains('docket-graph-center'));
+    const parentIdx = children.findIndex((el) => el.classList.contains('docket-graph-parent'));
+    const blockedByIdx = children.findIndex((el) => el.classList.contains('docket-graph-blocked_by'));
+    const blocksIdx = children.findIndex((el) => el.classList.contains('docket-graph-blocks'));
+    const subtasksIdx = children.findIndex((el) => el.classList.contains('docket-graph-subtasks'));
+    if (parentIdx !== -1) expect(parentIdx).toBeLessThan(centerIdx);
+    if (blockedByIdx !== -1) expect(blockedByIdx).toBeLessThan(centerIdx);
+    if (blocksIdx !== -1) expect(blocksIdx).toBeGreaterThan(centerIdx);
+    if (subtasksIdx !== -1) expect(subtasksIdx).toBeGreaterThan(centerIdx);
+    const orderClasses = [...graph.querySelectorAll('*')].flatMap((el) =>
+      [...el.classList].filter((cls) => cls.startsWith('order-') || cls.includes(':order-')),
+    );
+    expect(orderClasses).toHaveLength(0);
+    expect(screen.getByRole('region', { name: 'DESCRIPTION' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'DEPENDENCIES' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'COMMENTS (2)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open task #1: Task 1, status OPEN' })).toBeTruthy();
+  });
+
+  it('exposes role=status on missing task card', async () => {
+    render(<TaskDetailPanel target={{ id: 7 }} />);
+    await settle();
+    expect(document.querySelector('.docket-state')?.getAttribute('role')).toBe('status');
   });
 });
