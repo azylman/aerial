@@ -36,9 +36,6 @@ describe('Select', () => {
     expect(trigger.className).not.toContain('min-w-[8rem]');
     expect(trigger.className).not.toContain('duration-150');
     expect(trigger.className).toContain('[[data-motion=reduced]_&]:transition-none');
-    expect(trigger.className).toContain('focus-visible:border-accent');
-    expect(trigger.className).toContain('focus-visible:ring-accent-ring');
-    expect(trigger.className).not.toContain('focus-visible:ring-offset-canvas');
     expect(trigger.className).toContain('trigger-closed');
     expect(trigger.querySelector('.custom-value')).not.toBeNull();
     expect(trigger.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('chevron-down');

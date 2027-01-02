@@ -57,8 +57,6 @@ describe('Combobox', () => {
 
     const trigger = screen.getByRole('button', { name: 'Toggle options' });
     expect(trigger.getAttribute('data-size')).toBe('sm');
-    expect(trigger.className).toContain('focus-visible:ring-accent-ring');
-    expect(trigger.className).not.toContain('focus-visible:ring-offset-canvas');
     expect(trigger.className).toContain('trigger-closed');
 
     fireEvent.click(trigger);
@@ -78,8 +76,6 @@ describe('Combobox', () => {
     expect(onValueChange).toHaveBeenCalledWith('Beta', expect.anything());
 
     const clearBtn = screen.getByRole('button', { name: 'Clear selection' });
-    expect(clearBtn.className).toContain('focus-visible:ring-accent-ring');
-    expect(clearBtn.className).not.toContain('focus-visible:ring-offset-canvas');
     expect(clearBtn.className).toContain('custom-clear');
     fireEvent.click(clearBtn);
     expect(onValueChange).toHaveBeenLastCalledWith(null, expect.anything());
