@@ -96,20 +96,23 @@ export const EntityInspector = memo(function EntityInspector({
       <Separator />
 
       {entity.aliases.length > 0 ? (
-        <section className="flex min-w-0 flex-col gap-2" aria-labelledby={aliasesHeadingId}>
-          <Heading id={aliasesHeadingId} level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
-            <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
-              Aliases ({entity.aliases.length})
-            </Text>
-          </Heading>
-          <div className="flex flex-wrap gap-1.5">
-            {entity.aliases.map((alias) => (
-              <Badge key={alias} tone="neutral">
-                {alias}
-              </Badge>
-            ))}
-          </div>
-        </section>
+        <>
+          <section className="flex min-w-0 flex-col gap-2" aria-labelledby={aliasesHeadingId}>
+            <Heading id={aliasesHeadingId} level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
+              <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
+                Aliases ({entity.aliases.length})
+              </Text>
+            </Heading>
+            <div className="flex flex-wrap gap-1.5">
+              {entity.aliases.map((alias) => (
+                <Badge key={alias} tone="neutral">
+                  {alias}
+                </Badge>
+              ))}
+            </div>
+          </section>
+          <Separator />
+        </>
       ) : null}
 
       <section className="flex min-w-0 flex-col gap-2" aria-labelledby={outgoingHeadingId}>
@@ -121,33 +124,33 @@ export const EntityInspector = memo(function EntityInspector({
         {neighborhood.outgoing.length === 0 ? (
           <Text size="sm" tone="muted">No outgoing relations.</Text>
         ) : (
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
             {neighborhood.outgoing.map((edge) => (
-              <li key={edge.id} className="min-w-0">
-                <Card variant="recessed" className="gap-1">
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <Badge tone="info">
-                      {edge.relation}
-                    </Badge>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      touchTarget
-                      className="min-w-0 max-w-full"
-                      onClick={() => onNavigateEntity(edge.target_entity_id)}
-                    >
-                      <span className="truncate">{edge.target_name || `Entity #${edge.target_entity_id}`}</span>
-                    </Button>
-                  </div>
-                  {edge.notes !== '' ? (
-                    <Text size="xs" tone="muted" className="wrap-break-word">{edge.notes}</Text>
-                  ) : null}
-                </Card>
+              <li key={edge.id} className="min-w-0 flex flex-col gap-1 py-2.5 first:pt-1 last:pb-0">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <Badge tone="info">
+                    {edge.relation}
+                  </Badge>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    touchTarget
+                    className="min-w-0 max-w-full"
+                    onClick={() => onNavigateEntity(edge.target_entity_id)}
+                  >
+                    <span className="truncate">{edge.target_name || `Entity #${edge.target_entity_id}`}</span>
+                  </Button>
+                </div>
+                {edge.notes !== '' ? (
+                  <Text size="xs" tone="muted" className="wrap-break-word">{edge.notes}</Text>
+                ) : null}
               </li>
             ))}
           </ul>
         )}
       </section>
+
+      <Separator />
 
       <section className="flex min-w-0 flex-col gap-2" aria-labelledby={incomingHeadingId}>
         <Heading id={incomingHeadingId} level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
@@ -158,33 +161,33 @@ export const EntityInspector = memo(function EntityInspector({
         {neighborhood.incoming.length === 0 ? (
           <Text size="sm" tone="muted">No incoming relations.</Text>
         ) : (
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
             {neighborhood.incoming.map((edge) => (
-              <li key={edge.id} className="min-w-0">
-                <Card variant="recessed" className="gap-1">
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      touchTarget
-                      className="min-w-0 max-w-full"
-                      onClick={() => onNavigateEntity(edge.source_entity_id)}
-                    >
-                      <span className="truncate">{edge.source_name || `Entity #${edge.source_entity_id}`}</span>
-                    </Button>
-                    <Badge tone="info">
-                      {edge.relation}
-                    </Badge>
-                  </div>
-                  {edge.notes !== '' ? (
-                    <Text size="xs" tone="muted" className="wrap-break-word">{edge.notes}</Text>
-                  ) : null}
-                </Card>
+              <li key={edge.id} className="min-w-0 flex flex-col gap-1 py-2.5 first:pt-1 last:pb-0">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    touchTarget
+                    className="min-w-0 max-w-full"
+                    onClick={() => onNavigateEntity(edge.source_entity_id)}
+                  >
+                    <span className="truncate">{edge.source_name || `Entity #${edge.source_entity_id}`}</span>
+                  </Button>
+                  <Badge tone="info">
+                    {edge.relation}
+                  </Badge>
+                </div>
+                {edge.notes !== '' ? (
+                  <Text size="xs" tone="muted" className="wrap-break-word">{edge.notes}</Text>
+                ) : null}
               </li>
             ))}
           </ul>
         )}
       </section>
+
+      <Separator />
 
       <section className="flex min-w-0 flex-col gap-2" aria-labelledby={factsHeadingId}>
         <Heading id={factsHeadingId} level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
@@ -195,17 +198,15 @@ export const EntityInspector = memo(function EntityInspector({
         {entity.facts.length === 0 ? (
           <Text size="sm" tone="muted">No linked facts.</Text>
         ) : (
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
             {entity.facts.map((fact) => (
-              <li key={fact.id} className="min-w-0">
-                <Card variant="recessed" className="gap-1">
-                  <Text as="span" size="xs" tone="muted" weight="bold" tabular>
-                    #{fact.fact_id}
-                  </Text>
-                  <Text as="span" size="sm" className="min-w-0 wrap-break-word">
-                    {fact.fact_text}
-                  </Text>
-                </Card>
+              <li key={fact.id} className="min-w-0 flex items-baseline gap-2.5 py-2.5 first:pt-1 last:pb-0">
+                <Text as="span" size="xs" tone="muted" weight="bold" tabular className="shrink-0">
+                  #{fact.fact_id}
+                </Text>
+                <Text as="span" size="sm" className="min-w-0 wrap-break-word">
+                  {fact.fact_text}
+                </Text>
               </li>
             ))}
           </ul>
