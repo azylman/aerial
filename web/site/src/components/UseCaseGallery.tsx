@@ -436,11 +436,11 @@ export function UseCaseGallery() {
                 </Badge>
               </div>
 
-              <div className="flex flex-col gap-4 px-4 py-4.5 sm:gap-5 sm:px-5 sm:py-6">
+              <div className="flex flex-col divide-y divide-border px-4 py-4 sm:px-5 sm:py-5">
                 {/* (b) Opening message: Aerial proactive alert with options OR user prompt */}
                 {scenario.proactive ? (
                   <>
-                    <div className="flex items-start gap-3.5">
+                    <div className="flex items-start gap-3.5 py-4 first:pt-0 last:pb-0 sm:py-5 sm:first:pt-0 sm:last:pb-0">
                       <IconBadge
                         tone="accent"
                         size="sm"
@@ -460,9 +460,8 @@ export function UseCaseGallery() {
                           </Badge>
                           <Text as="span" size="xs" tone="muted">{scenario.proactive.meta}</Text>
                         </div>
-                        <Card
-                          variant="recessed"
-                          selected
+                        <div
+                          className="flex min-w-0 flex-col gap-3 border-l-2 border-accent bg-canvas px-4 py-3"
                           data-testid="usecase-prompt"
                         >
                           <Text size="base" className="m-0">{scenario.prompt}</Text>
@@ -487,11 +486,11 @@ export function UseCaseGallery() {
                               </Badge>
                             ))}
                           </div>
-                        </Card>
+                        </div>
                       </div>
                     </div>
 
-                    <div className="flex items-start gap-3.5">
+                    <div className="flex items-start gap-3.5 py-4 first:pt-0 last:pb-0 sm:py-5 sm:first:pt-0 sm:last:pb-0">
                       <IconBadge
                         tone="neutral"
                         size="sm"
@@ -505,19 +504,19 @@ export function UseCaseGallery() {
                           <Text as="span" size="sm" weight="bold">You</Text>
                           <Text as="span" size="xs" tone="muted">Selected Option</Text>
                         </div>
-                        <Card
-                          variant="recessed"
+                        <div
+                          className="flex min-w-0 flex-col gap-2 bg-canvas px-4 py-3"
                           data-testid="usecase-user-choice"
                         >
                           <Text size="base" className="m-0">
                             {scenario.proactive.userChoice}
                           </Text>
-                        </Card>
+                        </div>
                       </div>
                     </div>
                   </>
                 ) : (
-                  <div className="flex items-start gap-3.5">
+                  <div className="flex items-start gap-3.5 py-4 first:pt-0 last:pb-0 sm:py-5 sm:first:pt-0 sm:last:pb-0">
                     <IconBadge
                       tone="neutral"
                       size="sm"
@@ -531,20 +530,20 @@ export function UseCaseGallery() {
                         <Text as="span" size="sm" weight="bold">You</Text>
                         <Text as="span" size="xs" tone="muted">Discord</Text>
                       </div>
-                      <Card
-                        variant="recessed"
+                      <div
+                        className="flex min-w-0 flex-col gap-2 bg-canvas px-4 py-3"
                         data-testid="usecase-prompt"
                       >
                         <Text size="base" className="m-0">
                           {scenario.prompt}
                         </Text>
-                      </Card>
+                      </div>
                     </div>
                   </div>
                 )}
 
                 {/* (c) Aerial progress-checklist embed row */}
-                <div className="flex items-start gap-3.5">
+                <div className="flex items-start gap-3.5 py-4 first:pt-0 last:pb-0 sm:py-5 sm:first:pt-0 sm:last:pb-0">
                   <IconBadge
                     tone="accent"
                     size="sm"
@@ -560,10 +559,7 @@ export function UseCaseGallery() {
                         Agent
                       </Badge>
                     </div>
-                    <Card
-                      variant="recessed"
-                      className="w-full gap-3.5"
-                    >
+                    <div className="flex w-full min-w-0 flex-col gap-3.5 border-l-2 border-accent bg-canvas px-4 py-3.5">
                       <div className="flex flex-col gap-1 border-b border-border pb-2.5">
                         <div className="flex items-center gap-2">
                           <CircleCheckIcon />
@@ -630,12 +626,12 @@ export function UseCaseGallery() {
                           ))}
                         </div>
                       </div>
-                    </Card>
+                    </div>
                   </div>
                 </div>
 
                 {/* (d) Aerial separate final reply row */}
-                <div className="flex items-start gap-3.5">
+                <div className="flex items-start gap-3.5 py-4 first:pt-0 last:pb-0 sm:py-5 sm:first:pt-0 sm:last:pb-0">
                   <IconBadge
                     tone="accent"
                     size="sm"
