@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Badge, Banner, Button, Card, Heading, Icon, IconBadge, Text } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Heading, Icon, IconBadge, Text, cn } from '@aerial/ui';
 
 export interface FactoryStage {
   id: number;
@@ -216,150 +216,150 @@ export function FactoryStepper() {
         </Banner>
       ) : null}
 
-      {/* Stepper Progress Bar & Details */}
-      <div
-        ref={stepperScrollRef}
-        className="w-full overflow-x-auto pb-1"
-        data-testid="factory-stepper-scroll"
-      >
-        <nav aria-label="Software Factory Stages" className="min-w-2xl">
-          <ol className="m-0 flex w-full list-none items-stretch gap-2 p-0">
-            {FACTORY_STAGES.map((stage) => {
-              const isActive = stage.id === activeStageId;
-              const isDone = stage.id < activeStageId;
-              const status = isActive ? 'active' : isDone ? 'done' : 'pending';
-              return (
-                <li
-                  key={stage.id}
-                  data-step-id={stage.id}
-                  data-status={status}
-                  className="flex min-w-0 flex-1"
-                >
-                  <Card
-                    interactive
-                    selected={isActive}
-                    className="w-full gap-1.5 text-left"
-                    render={
-                      <button
-                        type="button"
-                        aria-current={isActive ? 'step' : undefined}
-                        onClick={() => setActiveStageId(stage.id)}
-                      />
-                    }
+      {/* Single Outer Stepper & Stage Panel */}
+      <Card padding="none">
+        <div
+          ref={stepperScrollRef}
+          className="w-full overflow-x-auto border-b border-border"
+          data-testid="factory-stepper-scroll"
+        >
+          <nav aria-label="Software Factory Stages" className="min-w-2xl">
+            <ol className="m-0 flex w-full list-none items-stretch divide-x divide-border p-0">
+              {FACTORY_STAGES.map((stage) => {
+                const isActive = stage.id === activeStageId;
+                const isDone = stage.id < activeStageId;
+                const status = isActive ? 'active' : isDone ? 'done' : 'pending';
+                return (
+                  <li
+                    key={stage.id}
+                    data-step-id={stage.id}
+                    data-status={status}
+                    className={cn(
+                      'flex min-w-0 flex-1',
+                      isActive && 'border-b-2 border-accent bg-canvas',
+                    )}
                   >
-                    <div className="flex w-full items-center gap-2">
-                      <IconBadge
-                        tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'}
-                        size="sm"
-                        aria-hidden="true"
-                      >
-                        {isDone ? (
-                          <Icon name="check" size={14} />
-                        ) : (
-                          <Text
-                            as="span"
-                            size="xs"
-                            weight="semibold"
-                            tone={isActive ? 'accent' : 'muted'}
-                            mono
-                            tabular
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      aria-current={isActive ? 'step' : undefined}
+                      onClick={() => setActiveStageId(stage.id)}
+                      className="h-full min-h-0 w-full flex-col items-start justify-start whitespace-normal text-left"
+                    >
+                      <span className="flex w-full flex-col items-start gap-1.5 py-3">
+                        <span className="flex w-full items-center gap-2">
+                          <IconBadge
+                            tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'}
+                            size="sm"
+                            aria-hidden="true"
                           >
-                            {stage.id}
-                          </Text>
-                        )}
-                      </IconBadge>
-                      <Text as="span" size="xs" tone="muted" weight="medium">Stage {stage.id}</Text>
-                      {isDone ? <span className="sr-only"> (completed)</span> : null}
-                      {!isDone && !isActive ? <span className="sr-only"> (pending)</span> : null}
-                    </div>
-                    <Text as="span" size="xs" weight={isActive ? 'semibold' : 'medium'}>
-                      {stage.title}
-                    </Text>
-                  </Card>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
-      </div>
+                            {isDone ? (
+                              <Icon name="check" size={14} />
+                            ) : (
+                              <Text
+                                as="span"
+                                size="xs"
+                                weight="semibold"
+                                tone={isActive ? 'accent' : 'muted'}
+                                mono
+                                tabular
+                              >
+                                {stage.id}
+                              </Text>
+                            )}
+                          </IconBadge>
+                          <Text as="span" size="xs" tone="muted" weight="medium">Stage {stage.id}</Text>
+                          {isDone ? <span className="sr-only"> (completed)</span> : null}
+                          {!isDone && !isActive ? <span className="sr-only"> (pending)</span> : null}
+                        </span>
+                        <Text
+                          as="span"
+                          size="xs"
+                          weight={isActive ? 'semibold' : 'medium'}
+                          tone={isActive ? 'default' : 'muted'}
+                        >
+                          {stage.title}
+                        </Text>
+                      </span>
+                    </Button>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+        </div>
 
-      {/* Stage Inspection Details Card */}
-      <Card
-        className="gap-7"
-        data-testid="stage-detail-content"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-6">
-          <div className="flex items-center gap-4">
-            <IconBadge tone="accent" size="md" aria-hidden="true">
-              {STAGE_ICONS[currentStage.id]}
-            </IconBadge>
-            <div>
-              <Text as="span" size="xs" tone="accent" weight="semibold">{currentStage.component}</Text>
-              <Heading level={3} size="xl" className="mt-1">
-                Stage {currentStage.id}: {currentStage.title}
-              </Heading>
-              <Text size="sm" tone="muted">{currentStage.subtitle}</Text>
+        {/* Stage Inspection Details */}
+        <div className="flex flex-col" data-testid="stage-detail-content">
+          <div className="flex flex-wrap items-start justify-between gap-6 p-5 sm:p-6">
+            <div className="flex items-center gap-4">
+              <IconBadge tone="accent" size="md" aria-hidden="true">
+                {STAGE_ICONS[currentStage.id]}
+              </IconBadge>
+              <div>
+                <Text as="span" size="xs" tone="accent" weight="semibold">{currentStage.component}</Text>
+                <Heading level={3} size="xl" className="mt-1">
+                  Stage {currentStage.id}: {currentStage.title}
+                </Heading>
+                <Text size="sm" tone="muted">{currentStage.subtitle}</Text>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={handlePrev}
+                disabled={activeStageId === 1}
+                aria-label="Previous Stage"
+                data-testid="prev-stage-btn"
+              >
+                <Icon name="arrow-left" size={15} />
+                <span>Previous</span>
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                onClick={handleNext}
+                disabled={activeStageId === FACTORY_STAGES.length}
+                aria-label="Next Stage"
+                data-testid="next-stage-btn"
+              >
+                <span>Next</span>
+                <Icon name="arrow-right" size={15} />
+              </Button>
             </div>
           </div>
 
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="md"
-              onClick={handlePrev}
-              disabled={activeStageId === 1}
-              aria-label="Previous Stage"
-              data-testid="prev-stage-btn"
-            >
-              <Icon name="arrow-left" size={15} />
-              <span>Previous</span>
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              size="md"
-              onClick={handleNext}
-              disabled={activeStageId === FACTORY_STAGES.length}
-              aria-label="Next Stage"
-              data-testid="next-stage-btn"
-            >
-              <span>Next</span>
-              <Icon name="arrow-right" size={15} />
-            </Button>
-          </div>
-        </div>
+          <div className="grid grid-cols-1 divide-y divide-border border-t border-border md:grid-cols-2 md:divide-x md:divide-y-0">
+            <div className="flex min-w-0 flex-col gap-3 p-5 sm:p-6" data-testid="stage-what-happens">
+              <Heading level={4} size="sm" tone="muted">
+                What happens
+              </Heading>
+              <ul className="flex list-none flex-col gap-2 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                {currentStage.whatHappens.map((item) => (
+                  <li key={item}>
+                    <Text as="span" size="sm">{item}</Text>
+                  </li>
+                ))}
+              </ul>
+            </div>
 
-        <div className="grid grid-cols-1 gap-6 border-t border-border pt-6 md:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-3" data-testid="stage-what-happens">
-            <Heading level={4} size="sm" tone="muted">
-              What happens
-            </Heading>
-            <ul className="flex list-none flex-col gap-2 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
-              {currentStage.whatHappens.map((item) => (
-                <li key={item}>
-                  <Text as="span" size="sm">{item}</Text>
-                </li>
-              ))}
-            </ul>
+            <div className="flex min-w-0 flex-col gap-3 bg-canvas p-5 sm:p-6" data-testid="stage-guardrails">
+              <Heading level={4} size="sm" tone="muted">
+                Guardrails
+              </Heading>
+              <ul className="flex list-none flex-col gap-2 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                {currentStage.guardrails.map((item) => (
+                  <li key={item}>
+                    <Text as="span" size="sm">{item}</Text>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
-
-          <Card
-            variant="recessed"
-            className="min-w-0"
-            data-testid="stage-guardrails"
-          >
-            <Heading level={4} size="sm" tone="muted">
-              Guardrails
-            </Heading>
-            <ul className="flex list-none flex-col gap-2 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
-              {currentStage.guardrails.map((item) => (
-                <li key={item}>
-                  <Text as="span" size="sm">{item}</Text>
-                </li>
-              ))}
-            </ul>
-          </Card>
         </div>
       </Card>
     </div>
