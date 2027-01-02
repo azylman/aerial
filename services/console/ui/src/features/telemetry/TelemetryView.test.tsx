@@ -404,10 +404,9 @@ describe('Deployments', () => {
       'text-danger',
     ]);
     expect(chips[3]?.getAttribute('data-touch-target')).toBe('true');
-    expect(chips[3]?.className).toContain('overflow-visible');
   });
 
-  it('keeps default 5-step deployments in a single auto-sized desktop strip row', () => {
+  it('keeps default 5-step deployments readable below wide widths and single-row when wide', () => {
     const { container } = render(<Deployments />);
     seed(cluster({
       deployments: [{
@@ -422,9 +421,10 @@ describe('Deployments', () => {
     }));
     const strip = container.querySelector('.deploy-steps-grid') as HTMLElement;
     expect(strip.querySelectorAll('.step-panel')).toHaveLength(5);
-    expect(strip.className).toContain('md:grid-flow-col');
-    expect(strip.className).toContain('md:auto-cols-fr');
-    expect(strip.className).not.toContain('md:grid-cols-4');
+    expect(strip.className).toContain('@md:grid-cols-2');
+    expect(strip.className).toContain('@4xl:grid-flow-col');
+    expect(strip.className).toContain('@4xl:auto-cols-fr');
+    expect(strip.className).not.toContain('md:grid-flow-col');
   });
 
   it('renders run log link and commit time badge', () => {

@@ -100,7 +100,7 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
 function StepPanel({ step }: { readonly step: StepModel }) {
   const statusKey = suffixToken(step.className);
   return (
-    <div className={cn(step.className, 'flex min-w-0 flex-col gap-1.5 px-3.5 py-3')}>
+    <div className={cn(step.className, 'flex min-w-0 flex-col gap-1.5 bg-canvas px-3.5 py-3 @md:last:odd:col-span-2 @4xl:last:odd:col-span-1')}>
       <div className="step-header flex items-center justify-between gap-2">
         <Text as="span" size="lg" aria-hidden="true" className="step-icon shrink-0">{step.icon}</Text>
         {statusKey === 'step-failed' ? (
@@ -145,7 +145,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
   const badgeKey = suffixToken(m.badgeClass);
   return (
     <div
-      className={cn(m.className, 'flex flex-col gap-3.5 border-t border-border pt-3.5 first:border-t-0 first:pt-0')}
+      className={cn(m.className, '@container flex flex-col gap-3.5 border-t border-border pt-3.5 first:border-t-0 first:pt-0')}
     >
       <div className="deploy-card-header flex flex-wrap items-center justify-between gap-2">
         <div className="deploy-target flex min-w-0 flex-wrap items-center gap-2.5">
@@ -243,7 +243,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           </Badge>
         </div>
       </div>
-      <div className="deploy-steps-grid grid grid-cols-1 divide-y divide-border overflow-hidden rounded-md border border-border bg-canvas md:auto-cols-fr md:grid-flow-col md:divide-x md:divide-y-0">
+      <div className="deploy-steps-grid grid grid-cols-1 gap-px overflow-hidden rounded-md border border-border bg-border @md:grid-cols-2 @4xl:auto-cols-fr @4xl:grid-flow-col">
         {deploySteps(dep).map((step) => (
           <StepPanel key={step.key} step={step} />
         ))}
