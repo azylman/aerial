@@ -49,7 +49,7 @@ func HasAerialPRMetadata(body string) bool {
 		return true
 	}
 	target := normalizeDiscordTargetID(trailer.TargetID)
-	return IsValidDiscordSnowflake(target) || isHeadlessSessionKey(target)
+	return discordutil.IsSnowflake(target) || isHeadlessSessionKey(target)
 }
 
 // lastCutPrefix returns body from its last metadata prefix on, so the last

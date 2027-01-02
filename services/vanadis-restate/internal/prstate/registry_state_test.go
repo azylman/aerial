@@ -23,27 +23,6 @@ func meta(kind string, runNumber int64, runAttempt int, runID int64, source stri
 	return &BuildMetadata{Version: version, Kind: kind, Repository: "azylman/aerial", WorkflowPath: "wf.yml", RunID: runID, RunNumber: runNumber, RunAttempt: runAttempt, Event: "push", SourceSHA: source, ExecutionSHA: source, Selected: []BuildSelection{{Service: "eri", ImageName: "aerial-eri"}}}
 }
 
-func TestIsValidDiscordSnowflake(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		id   string
-		want bool
-	}{
-		{name: "18 digits", id: snowA, want: true},
-		{name: "padded 17 digits", id: " 12345678901234567 ", want: true},
-		{name: "16 digits", id: "1234567890123456", want: false},
-		{name: "21 digits", id: "123456789012345678901", want: false},
-		{name: "headless key", id: "headless:abc", want: false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tc.want, IsValidDiscordSnowflake(tc.id))
-		})
-	}
-}
-
 func TestPRState_ResolveRegister(t *testing.T) {
 	t.Parallel()
 	owned := func(agent, target string) *PRState {

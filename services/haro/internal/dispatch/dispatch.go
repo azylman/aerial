@@ -17,20 +17,11 @@ import (
 
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
 const errDomain = "haro.dispatch"
-
-// ThreadSessionServiceName returns the Restate service name for ThreadSession Virtual Objects.
-func ThreadSessionServiceName(name string) string {
-	return eriwire.ThreadSessionServiceName(name)
-}
-
-// DispatchSessionServiceName returns the Restate service name for DispatchSession Virtual Objects.
-func DispatchSessionServiceName(name string) string {
-	return eriwire.DispatchSessionServiceName(name)
-}
 
 type PromptDispatchRequest struct {
 	Agent         string `json:"agent,omitempty"`
@@ -173,7 +164,7 @@ func (d *HTTPPromptDispatcher) dispatchPromptRestate(ctx context.Context, req Pr
 	if strings.TrimSpace(agentName) == "" {
 		agentName = agent.Default
 	}
-	svc := ThreadSessionServiceName(agentName)
+	svc := eriwire.ThreadSessionServiceName(agentName)
 	idempotencyKey := "prompt:" + channelID + ":" + msgID
 
 	payload := req
@@ -183,16 +174,9 @@ func (d *HTTPPromptDispatcher) dispatchPromptRestate(ctx context.Context, req Pr
 		payload.Traceparent = tracing.TraceparentFromContext(ctx)
 	}
 
-	var opts []ingress.RequestOption
-	if key := strings.TrimSpace(idempotencyKey); key != "" {
-		opts = append(opts, restate.WithIdempotencyKey(key))
-	}
-	env, err := ingress.Object[PromptDispatchRequest, eriwire.RestateEnqueueEnvelope](
-		d.ingressClient,
-		url.PathEscape(svc),
-		url.PathEscape(channelID),
-		"Enqueue",
-	).Request(ctx, payload, opts...)
+	env, err := restatekit.CallObject[PromptDispatchRequest, eriwire.RestateEnqueueEnvelope](
+		ctx, d.ingressClient, svc, channelID, "Enqueue", idempotencyKey, payload,
+	)
 	if err != nil {
 		return PromptDispatchResponse{}, restateRequestError("prompt dispatch", err)
 	}
@@ -235,7 +219,7 @@ func (d *HTTPPromptDispatcher) dispatchRestate(ctx context.Context, req eriwire.
 	if strings.TrimSpace(agentName) == "" {
 		agentName = agent.Default
 	}
-	svc := DispatchSessionServiceName(agentName)
+	svc := eriwire.DispatchSessionServiceName(agentName)
 
 	payload := req
 	payload.ID = dispatchID
@@ -244,16 +228,9 @@ func (d *HTTPPromptDispatcher) dispatchRestate(ctx context.Context, req eriwire.
 		payload.Traceparent = tracing.TraceparentFromContext(ctx)
 	}
 
-	var opts []ingress.RequestOption
-	if key := strings.TrimSpace(dispatchID); key != "" {
-		opts = append(opts, restate.WithIdempotencyKey(key))
-	}
-	env, err := ingress.Object[eriwire.BrainDispatchRequest, eriwire.RestateEnqueueEnvelope](
-		d.ingressClient,
-		url.PathEscape(svc),
-		url.PathEscape(sessionKey),
-		"Enqueue",
-	).Request(ctx, payload, opts...)
+	env, err := restatekit.CallObject[eriwire.BrainDispatchRequest, eriwire.RestateEnqueueEnvelope](
+		ctx, d.ingressClient, svc, sessionKey, "Enqueue", dispatchID, payload,
+	)
 	if err != nil {
 		return eriwire.DispatchEnqueueResponse{}, restateRequestError("dispatch", err)
 	}
