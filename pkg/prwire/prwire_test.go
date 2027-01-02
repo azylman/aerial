@@ -345,3 +345,121 @@ func TestDeployAndWorkflowWireJSONRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestBranchParsersAndChunkID(t *testing.T) {
+	t.Parallel()
+	t.Run("IsValidChunkID", func(t *testing.T) {
+		t.Parallel()
+		assert.True(t, IsValidChunkID("chunk-1_a"))
+		assert.True(t, IsValidChunkID("  c1  "))
+		assert.False(t, IsValidChunkID(""))
+		assert.False(t, IsValidChunkID("c1!"))
+		assert.False(t, IsValidChunkID(strings.Repeat("a", 121)))
+	})
+
+	t.Run("ExtractChunkIDFromBranch", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name, repo, branch, want string
+		}{
+			{name: "empty repo", repo: "", branch: "feat/aerial-pr-vanadis-c1-012345", want: ""},
+			{name: "empty branch", repo: "aerial", branch: "", want: ""},
+			{name: "standalone branch without vanadis", repo: "aerial", branch: "feat/aerial-pr-20261116-123456", want: ""},
+			{name: "valid with refs/heads", repo: "azylman/aerial", branch: "refs/heads/feat/aerial-pr-vanadis-chunk-1-router-a1b2c3", want: "chunk-1-router"},
+			{name: "valid bare branch", repo: "aerial", branch: "feat/aerial-pr-vanadis-c1-012345", want: "c1"},
+			{name: "valid uppercase hex", repo: "aerial", branch: "feat/aerial-pr-vanadis-c1-ABCDEF", want: "c1"},
+			{name: "git suffix repo", repo: "aerial.git", branch: "feat/aerial-pr-vanadis-c1-012345", want: "c1"},
+			{name: "repo containing delimiter and chunk containing delimiter", repo: "owner/demo-pr-vanadis-tools", branch: "feat/demo-pr-vanadis-tools-pr-vanadis-c1-pr-vanadis-2-a1b2c3", want: "c1-pr-vanadis-2"},
+			{name: "invalid suffix too short", repo: "aerial", branch: "feat/aerial-pr-vanadis-c1-12345", want: ""},
+			{name: "invalid suffix too long", repo: "aerial", branch: "feat/aerial-pr-vanadis-c1-1234567", want: ""},
+			{name: "invalid suffix non-hex", repo: "aerial", branch: "feat/aerial-pr-vanadis-c1-12345g", want: ""},
+			{name: "no separator after vanadis", repo: "aerial", branch: "feat/aerial-pr-vanadis-c1", want: ""},
+			{name: "empty chunk id", repo: "aerial", branch: "feat/aerial-pr-vanadis--123456", want: ""},
+			{name: "invalid chunk characters", repo: "aerial", branch: "feat/aerial-pr-vanadis-c1!-012345", want: ""},
+			{name: "valid with 17 digit target id", repo: "aerial", branch: "feat/aerial-pr-vanadis-c1-t12345678901234567-012345", want: "c1"},
+			{name: "valid with 18 digit target id and refs heads", repo: "azylman/aerial", branch: "refs/heads/feat/aerial-pr-vanadis-chunk-1-router-t123456789012345678-a1b2c3", want: "chunk-1-router"},
+			{name: "valid with 20 digit target id", repo: "aerial", branch: "feat/aerial-pr-vanadis-c1-t12345678901234567890-012345", want: "c1"},
+			{name: "non snowflake target id segment kept as chunk id", repo: "aerial", branch: "feat/aerial-pr-vanadis-c1-t12345-012345", want: "c1-t12345"},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				assert.Equal(t, tc.want, ExtractChunkIDFromBranch(tc.repo, tc.branch))
+			})
+		}
+	})
+
+	t.Run("ExtractTargetIDFromBranch", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name, repo, branch, want string
+		}{
+			{name: "empty repo", repo: "", branch: "feat/aerial-pr-t123456789012345678-012345", want: ""},
+			{name: "empty branch", repo: "aerial", branch: "", want: ""},
+			{name: "standalone branch without target", repo: "aerial", branch: "feat/aerial-pr-20261116-123456", want: ""},
+			{name: "standalone with 17 digit target", repo: "aerial", branch: "feat/aerial-pr-t12345678901234567-012345", want: "12345678901234567"},
+			{name: "standalone with 18 digit target", repo: "aerial", branch: "feat/aerial-pr-t123456789012345678-012345", want: "123456789012345678"},
+			{name: "standalone with 20 digit target", repo: "aerial", branch: "feat/aerial-pr-t12345678901234567890-012345", want: "12345678901234567890"},
+			{name: "standalone branch with timestamp before target id", repo: "aerial", branch: "feat/aerial-pr-20261124203346-t1574989632892829757-8bb0f1", want: "1574989632892829757"},
+			{name: "legacy timestamp branch rejected", repo: "aerial", branch: "feat/aerial-pr-t1574989632892829757-20261124203346-8bb0f1", want: ""},
+			{name: "standalone with refs heads", repo: "azylman/aerial", branch: "refs/heads/feat/aerial-pr-t123456789012345678-012345", want: "123456789012345678"},
+			{name: "vanadis branch with 18 digit target", repo: "aerial", branch: "feat/aerial-pr-vanadis-c1-t123456789012345678-012345", want: "123456789012345678"},
+			{name: "vanadis branch without target", repo: "aerial", branch: "feat/aerial-pr-vanadis-c1-012345", want: ""},
+			{name: "target too short 16 digits", repo: "aerial", branch: "feat/aerial-pr-t1234567890123456-012345", want: ""},
+			{name: "target too long 21 digits", repo: "aerial", branch: "feat/aerial-pr-t123456789012345678901-012345", want: ""},
+			{name: "non numeric target", repo: "aerial", branch: "feat/aerial-pr-t12345678901234567a-012345", want: ""},
+			{name: "invalid suffix non-hex", repo: "aerial", branch: "feat/aerial-pr-t123456789012345678-12345g", want: ""},
+			{name: "invalid suffix too short", repo: "aerial", branch: "feat/aerial-pr-t123456789012345678-12345", want: ""},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				assert.Equal(t, tc.want, ExtractTargetIDFromBranch(tc.repo, tc.branch))
+			})
+		}
+	})
+}
+
+func TestCleanRevisionSHA(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "branch@sha1", raw: "main@sha1:1234abcd", want: "1234abcd"},
+		{name: "sha1 prefix", raw: "sha1:1234abcd", want: "1234abcd"},
+		{name: "branch@sha", raw: "main@1234abcd", want: "1234abcd"},
+		{name: "tag colon", raw: "tag:v1.0.0", want: "v1.0.0"},
+		{name: "bare sha", raw: "  1234abcd  ", want: "1234abcd"},
+		{name: "empty", raw: "", want: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, CleanRevisionSHA(tc.raw))
+		})
+	}
+}
+
+func TestFormatCollaboratorPRTarget(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		repo    string
+		prTitle string
+		branch  string
+		headSHA string
+		want    string
+	}{
+		{name: "full pr target formatted with markdown link and metadata", repo: "acme/widgets", prTitle: "feat: add feature", branch: "refs/heads/feat/something", headSHA: "abcdef1234567890", want: `[acme/widgets#42](https://github.com/acme/widgets/pull/42) ("feat: add feature", branch: feat/something, commit: abcdef1)`},
+		{name: "missing repo falls back to plain pr format", want: "PR #42"},
+		{name: "repo without extra metadata formats plain link", repo: "acme/widgets", want: "[acme/widgets#42](https://github.com/acme/widgets/pull/42)"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, FormatCollaboratorPRTarget(tc.repo, 42, tc.prTitle, tc.branch, tc.headSHA))
+		})
+	}
+}

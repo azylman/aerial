@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+
+	"github.com/azylman/aerial/pkg/prwire"
 )
 
 var ErrInvalidTargetID = errors.New("target_id must be a valid Discord snowflake (17-20 digits)")
@@ -70,119 +72,40 @@ type FluxAlertEvent struct {
 }
 
 // FluxKustomizationRef identifies a Flux Kustomization object.
-type FluxKustomizationRef struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-}
+type FluxKustomizationRef = prwire.FluxKustomizationRef
 
 // FluxSourceRef is a Kustomization spec.sourceRef.
-type FluxSourceRef struct {
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Namespace string `json:"namespace"`
-}
+type FluxSourceRef = prwire.FluxSourceRef
 
 // FluxCondition represents a condition status in Flux and Kubernetes resources.
-type FluxCondition struct {
-	Type    string `json:"type"`
-	Status  string `json:"status"`
-	Reason  string `json:"reason,omitempty"`
-	Message string `json:"message,omitempty"`
-}
+type FluxCondition = prwire.FluxCondition
 
 // KustomizationObservation is the live state of one Flux Kustomization as seen by a LIST or WATCH.
-type KustomizationObservation struct {
-	Ref                    FluxKustomizationRef
-	Suspended              bool
-	RequestedAt            string
-	LastHandledReconcileAt string
-	LastAppliedRevision    string
-	SourceRef              FluxSourceRef
-	Conditions             []FluxCondition
-}
+type KustomizationObservation = prwire.KustomizationObservation
 
 // WorkloadRollout is the rollout state of one Deployment, StatefulSet, DaemonSet, RestateDeployment or RestateCluster.
-type WorkloadRollout struct {
-	UID                                                             string
-	Selector                                                        *KubeLabelSelector
-	Kind, Namespace, Name                                           string
-	Images                                                          []string
-	ChangedAt                                                       time.Time
-	Annotations                                                     map[string]string
-	ConfigMapRefs                                                   []string
-	Generation, ObservedGeneration                                  int64
-	Replicas, UpdatedReplicas, AvailableReplicas, StatusReplicas    int32
-	UpdateRevision, CurrentRevision                                 string
-	DesiredNumberScheduled, UpdatedNumberScheduled, NumberAvailable int32
-	ProgressDeadlineExceeded                                        bool
-	ReadyReplicas                                                   int32
-	DeploymentID                                                    string
-	ReadyConditionTrue                                              bool
-	ManagedWorkloads                                                []WorkloadRollout
-	Env                                                             map[string]string
-	Resources                                                       KubeResourceRequirements
-	DeletionTimestamp                                               string
-	Finalizers                                                      []string
-}
+type WorkloadRollout = prwire.WorkloadRollout
 
 // ConfigMapChange records when a Flux-managed ConfigMap was last written.
-type ConfigMapChange struct {
-	Namespace string    `json:"namespace"`
-	Name      string    `json:"name"`
-	ChangedAt time.Time `json:"changed_at"`
-}
+type ConfigMapChange = prwire.ConfigMapChange
 
 // WorkloadImageRef is the subset of a workload needed to map images to their owning Kustomization.
-type WorkloadImageRef struct {
-	Labels            map[string]string `json:"labels"`
-	Images            []string          `json:"images"`
-	DeletionTimestamp string            `json:"deletion_timestamp,omitempty"`
-}
+type WorkloadImageRef = prwire.WorkloadImageRef
 
 // KubeLabelSelector defines Kubernetes label match requirements.
-type KubeLabelSelector struct {
-	MatchLabels      map[string]string `json:"matchLabels"`
-	MatchExpressions []struct {
-		Key      string   `json:"key"`
-		Operator string   `json:"operator"`
-		Values   []string `json:"values"`
-	} `json:"matchExpressions"`
-}
+type KubeLabelSelector = prwire.KubeLabelSelector
 
 // KubeOwnerReference represents a Kubernetes metadata.ownerReferences item.
-type KubeOwnerReference struct {
-	APIVersion string `json:"apiVersion"`
-	Kind       string `json:"kind"`
-	Name       string `json:"name"`
-	UID        string `json:"uid"`
-	Controller bool   `json:"controller"`
-}
+type KubeOwnerReference = prwire.KubeOwnerReference
 
 // KubeManagedField is one metadata.managedFields entry.
-type KubeManagedField struct {
-	Time        time.Time `json:"time"`
-	Subresource string    `json:"subresource"`
-}
+type KubeManagedField = prwire.KubeManagedField
 
 // KubeObjectMeta is the object metadata read from Kubernetes workloads and ConfigMaps.
-type KubeObjectMeta struct {
-	UID               string               `json:"uid"`
-	Labels            map[string]string    `json:"labels"`
-	OwnerReferences   []KubeOwnerReference `json:"ownerReferences"`
-	Name              string               `json:"name"`
-	Namespace         string               `json:"namespace"`
-	Generation        int64                `json:"generation"`
-	Annotations       map[string]string    `json:"annotations"`
-	ManagedFields     []KubeManagedField   `json:"managedFields"`
-	DeletionTimestamp string               `json:"deletionTimestamp,omitempty"`
-	Finalizers        []string             `json:"finalizers,omitempty"`
-}
+type KubeObjectMeta = prwire.KubeObjectMeta
 
 // KubeResourceRequirements defines CPU and memory limits and requests.
-type KubeResourceRequirements struct {
-	Limits   map[string]string `json:"limits,omitempty"`
-	Requests map[string]string `json:"requests,omitempty"`
-}
+type KubeResourceRequirements = prwire.KubeResourceRequirements
 
 // GitHubWebhookArgs contains payload data for durable background processing of GitHub webhooks.
 type GitHubWebhookArgs struct {
