@@ -275,6 +275,20 @@ const ARBITRARY_MOTION_RE = /^(?:duration|animate|ease)-\[[^\]]+\]$/;
 const MOTION_UTILITY_RE = /^(?:transition(?:-[a-z0-9-]+)?|animate-[a-z0-9-]+)$/;
 const UNICODE_UI_ICON_RE = /[←→↗↓✓✕⚠▾▲▼➔⏮⏸▶⏭🔉🔊]/u;
 const UNICODE_ICON_CONTAINER_COMPONENTS = new Set(['Button', 'Link', 'Banner']);
+const TRACKING_UTILITY_RE = /^tracking-.+/;
+const CODE_CONTAINER_COMPONENTS = new Set(['CodeBlock', 'InlineCode']);
+const CODE_CONTAINER_HTML_TAGS = new Set(['code', 'pre']);
+const UI_COPY_ATTRS = new Set([
+  'placeholder',
+  'label',
+  'title',
+  'description',
+  'aria-label',
+  'emptyText',
+  'loadingText',
+]);
+const ELLIPSIS_TEST_FILE_RE =
+  /(?:^|\/)(?:test|__tests__|e2e)\/|\.test\.[tj]sx?$|\.stories\.[tj]sx?$/;
 const ICON_ONLY_LABEL_COMPONENTS = new Set(['Button', 'Toggle', 'Link']);
 const INPUT_LABEL_COMPONENTS = new Set(['Input', 'SearchInput', 'Textarea']);
 const INTERACTIVE_ROLES = new Set([
@@ -1847,9 +1861,11 @@ export function lintTsxSource(
     const fragmentNodes = new WeakSet<AstNode>();
     const uiRenderRootNodes = new WeakSet<AstNode>();
     let unicodeIconDepth = 0;
+    let codeContainerDepth = 0;
     let buttonDepth = 0;
     let labelContainerDepth = 0;
     let toolbarGroupDepth = 0;
+    const isEllipsisTestFile = ELLIPSIS_TEST_FILE_RE.test(normFile);
 
     const recordBinding = (
       scope: LexicalScope,
@@ -2807,6 +2823,134 @@ export function lintTsxSource(
       }
     };
 
+    const checkTrackedUppercaseEyebrow = (
+      node: AstNode,
+      uiTarget: { displayName: string; exportedName: string; isSkeleton: boolean } | null,
+      branches: string[][],
+    ) => {
+      if (isUiLibraryInternal) return;
+      if (uiTarget?.exportedName === 'Text') {
+        const uppercaseAttr = getJsxAttr(node, 'uppercase');
+        if (uppercaseAttr) {
+          const valNode =
+            uppercaseAttr.initializer?.kind === k.JsxExpression
+              ? unwrapExpr(uppercaseAttr.initializer.expression, k)
+              : undefined;
+          const isExplicitlyFalse =
+            valNode &&
+            (valNode.kind === k.FalseKeyword ||
+              valNode.kind === k.NullKeyword ||
+              (valNode.kind === k.Identifier && valNode.text === 'undefined'));
+          if (!isExplicitlyFalse) {
+            out.push({
+              file,
+              line: nodeLine(sourceFile, uppercaseAttr),
+              rule: 'tsx-tracked-uppercase-eyebrow',
+              message: `<${uiTarget.displayName} uppercase> is forbidden (use sentence-case labels instead of tracked ALL-CAPS eyebrows)`,
+            });
+            return;
+          }
+        }
+      }
+      if (branches.length === 0) return;
+      const line = nodeLine(sourceFile, node);
+      for (const tokens of branches) {
+        let hasUppercase = false;
+        let trackingTok: string | undefined;
+        for (const tok of tokens) {
+          const { variants, base } = splitTailwindVariants(tok);
+          if (isInteractiveStateOrPseudoVariant(variants)) continue;
+          if (base === 'uppercase') {
+            hasUppercase = true;
+          } else if (!trackingTok && TRACKING_UTILITY_RE.test(base)) {
+            trackingTok = tok;
+          }
+        }
+        if (hasUppercase && trackingTok) {
+          out.push({
+            file,
+            line,
+            rule: 'tsx-tracked-uppercase-eyebrow',
+            message: `combining "uppercase" with "${trackingTok}" creates a tracked ALL-CAPS eyebrow (use sentence-case labels instead)`,
+          });
+          return;
+        }
+      }
+    };
+
+    const isCodeContainerElement = (
+      tagNode: AstNode | undefined,
+      uiTarget: { exportedName: string } | null,
+    ): boolean => {
+      if (uiTarget && CODE_CONTAINER_COMPONENTS.has(uiTarget.exportedName)) return true;
+      if (tagNode?.kind === k.Identifier && tagNode.text) {
+        return (
+          CODE_CONTAINER_COMPONENTS.has(tagNode.text) ||
+          CODE_CONTAINER_HTML_TAGS.has(tagNode.text)
+        );
+      }
+      return false;
+    };
+
+    const checkAsciiEllipsis = (text: string, line: number, context: string) => {
+      if (!text.includes('...')) return;
+      out.push({
+        file,
+        line,
+        rule: 'tsx-ascii-ellipsis',
+        message: `ASCII ellipsis "..." in ${context} should use the typographic ellipsis "…"`,
+      });
+    };
+
+    const checkUiCopyExpr = (rawNode: AstNode | undefined, attrName: string) => {
+      const node = unwrapExpr(rawNode, k);
+      if (!node) return;
+      if (node.kind === k.StringLiteral || node.kind === k.NoSubstitutionTemplateLiteral) {
+        if (node.text) {
+          checkAsciiEllipsis(node.text, nodeLine(sourceFile, node), `attribute "${attrName}"`);
+        }
+        return;
+      }
+      if (node.kind === k.TemplateExpression) {
+        if (node.head?.text) {
+          checkAsciiEllipsis(
+            node.head.text,
+            nodeLine(sourceFile, node.head),
+            `attribute "${attrName}"`,
+          );
+        }
+        for (const span of node.templateSpans ?? []) {
+          if (span.literal?.text) {
+            checkAsciiEllipsis(
+              span.literal.text,
+              nodeLine(sourceFile, span.literal),
+              `attribute "${attrName}"`,
+            );
+          }
+        }
+        return;
+      }
+      if (node.kind === k.ConditionalExpression) {
+        checkUiCopyExpr(node.whenTrue, attrName);
+        checkUiCopyExpr(node.whenFalse, attrName);
+        return;
+      }
+      if (node.kind === k.BinaryExpression) {
+        const op = node.operatorToken?.kind;
+        if (
+          op === k.BarBarToken ||
+          op === k.QuestionQuestionToken ||
+          op === k.PlusToken ||
+          op === k.AmpersandAmpersandToken
+        ) {
+          if (op !== k.AmpersandAmpersandToken) {
+            checkUiCopyExpr(node.left, attrName);
+          }
+          checkUiCopyExpr(node.right, attrName);
+        }
+      }
+    };
+
     const checkCardInteractiveSemantics = (node: AstNode) => {
       if (isUiLibraryInternal) return;
       const uiTarget = resolveUiComponent(node.tagName);
@@ -3429,15 +3573,15 @@ export function lintTsxSource(
     };
 
     const walk = (node: AstNode) => {
-      if (
-        !isUiLibraryInternal &&
-        node.kind === k.JsxElement &&
-        node.openingElement &&
-        node.children
-      ) {
-        const canonicalChain = resolveCanonicalUiTag(node.openingElement.tagName);
-        const uiTarget = resolveUiComponent(node.openingElement.tagName);
+      if (node.kind === k.JsxElement && node.openingElement && node.children) {
+        const uiTarget = !isUiLibraryInternal
+          ? resolveUiComponent(node.openingElement.tagName)
+          : null;
+        const canonicalChain = !isUiLibraryInternal
+          ? resolveCanonicalUiTag(node.openingElement.tagName)
+          : null;
         if (
+          !isUiLibraryInternal &&
           canonicalChain &&
           canonicalChain.length === 1 &&
           ICON_ONLY_LABEL_COMPONENTS.has(canonicalChain[0]!) &&
@@ -3454,19 +3598,28 @@ export function lintTsxSource(
           });
         }
 
-        const entersUnicodeIcon = Boolean(
-          uiTarget && UNICODE_ICON_CONTAINER_COMPONENTS.has(uiTarget.exportedName),
+        const entersCodeContainer = isCodeContainerElement(
+          node.openingElement.tagName,
+          uiTarget,
         );
-        const entersButton = uiTarget?.exportedName === 'Button';
-        const entersLabelContainer = isLabelContainerElement(node.openingElement.tagName);
+        const entersUnicodeIcon = Boolean(
+          !isUiLibraryInternal &&
+            uiTarget &&
+            UNICODE_ICON_CONTAINER_COMPONENTS.has(uiTarget.exportedName),
+        );
+        const entersButton = !isUiLibraryInternal && uiTarget?.exportedName === 'Button';
+        const entersLabelContainer =
+          !isUiLibraryInternal && isLabelContainerElement(node.openingElement.tagName);
         const entersToolbarGroup = Boolean(
-          canonicalChain &&
+          !isUiLibraryInternal &&
+            canonicalChain &&
             canonicalChain.length === 2 &&
             canonicalChain[0] === 'Toolbar' &&
             canonicalChain[1] === 'Group',
         );
         const resetsToolbarGroup = Boolean(
-          canonicalChain &&
+          !isUiLibraryInternal &&
+            canonicalChain &&
             canonicalChain.length === 2 &&
             (canonicalChain[0] === 'AlertDialog' ||
               canonicalChain[0] === 'Dialog' ||
@@ -3478,12 +3631,14 @@ export function lintTsxSource(
         );
 
         if (
+          entersCodeContainer ||
           entersUnicodeIcon ||
           entersLabelContainer ||
           entersToolbarGroup ||
           resetsToolbarGroup
         ) {
           walk(node.openingElement);
+          if (entersCodeContainer) codeContainerDepth += 1;
           if (entersUnicodeIcon) unicodeIconDepth += 1;
           if (entersButton) buttonDepth += 1;
           if (entersLabelContainer) labelContainerDepth += 1;
@@ -3498,6 +3653,7 @@ export function lintTsxSource(
           if (entersLabelContainer) labelContainerDepth -= 1;
           if (entersButton) buttonDepth -= 1;
           if (entersUnicodeIcon) unicodeIconDepth -= 1;
+          if (entersCodeContainer) codeContainerDepth -= 1;
           return;
         }
       }
@@ -3593,6 +3749,7 @@ export function lintTsxSource(
         }
         const elementBranches = getElementClassBranches(node);
         checkUiComponentClassName(node);
+        checkTrackedUppercaseEyebrow(node, uiTarget, elementBranches);
         checkMotionReduce(node, elementBranches);
         checkCardInteractiveSemantics(node);
         checkOpaqueBackdropBlur(node, elementBranches);
@@ -3629,11 +3786,26 @@ export function lintTsxSource(
               });
             }
           }
+          if (node.kind === k.JsxText && !isEllipsisTestFile && codeContainerDepth === 0) {
+            checkAsciiEllipsis(node.text, nodeLine(sourceFile, node), 'JSX text');
+          }
         }
       }
 
       if (node.kind === k.JsxAttribute && node.name?.kind === k.Identifier) {
         const attrName = node.name.text!;
+        if (
+          !isEllipsisTestFile &&
+          codeContainerDepth === 0 &&
+          UI_COPY_ATTRS.has(attrName) &&
+          node.initializer
+        ) {
+          const valNode =
+            node.initializer.kind === k.JsxExpression
+              ? node.initializer.expression
+              : node.initializer;
+          checkUiCopyExpr(valNode, attrName);
+        }
         if (
           attrName === 'style' &&
           !checkedStyleAttrs.has(node) &&
