@@ -133,8 +133,8 @@ describe('EnginesStep', () => {
 
     const claudeRadio = screen.getByRole('radio', { name: /Claude Code/i });
     const agyRadio = screen.getByRole('radio', { name: /Antigravity/i });
-    const claudeCard = claudeRadio.closest('[data-variant]');
-    const agyCard = agyRadio.closest('[data-variant]');
+    const claudeCard = claudeRadio.closest('label');
+    const agyCard = agyRadio.closest('label');
     expect(claudeRadio.getAttribute('aria-checked')).toBe('true');
     expect(claudeCard?.getAttribute('data-selected')).toBe('true');
     expect(agyRadio.getAttribute('aria-checked')).toBe('false');
