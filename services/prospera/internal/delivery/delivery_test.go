@@ -1123,7 +1123,8 @@ func TestReporter_PublishCallTranscript(t *testing.T) {
 	t.Run("publishes batch with expected metadata and subject", func(t *testing.T) {
 		t.Parallel()
 		bus := &recordingBus{}
-		r := NewReporter(fakes.StaticConfig{Cfg: &config.Config{}}, nil, &fakes.FakeTwilio{}, WithReporterEventBus(bus))
+		r := NewReporter(fakes.StaticConfig{Cfg: &config.Config{}}, nil, &fakes.FakeTwilio{})
+		r.SetEventBus(bus)
 		require.NoError(t, r.PublishCallTranscript(context.Background(), call), "PublishCallTranscript()")
 		require.Len(t, bus.calls, 1)
 		rec := bus.calls[0]
@@ -1167,7 +1168,8 @@ func TestReporter_PublishCallTranscript_Fallbacks(t *testing.T) {
 		},
 	}
 	bus := &recordingBus{}
-	r := NewReporter(fakes.StaticConfig{Cfg: &config.Config{}}, nil, &fakes.FakeTwilio{}, WithReporterEventBus(bus))
+	r := NewReporter(fakes.StaticConfig{Cfg: &config.Config{}}, nil, &fakes.FakeTwilio{})
+	r.SetEventBus(bus)
 	require.NoError(t, r.PublishCallTranscript(context.Background(), inboundCall), "PublishCallTranscript()")
 	require.Len(t, bus.calls, 1, "inbound batches")
 	require.True(t, bus.calls[0].batch.FileMtime.Equal(updated), "inbound batch FileMtime = %v, want %v", bus.calls[0].batch.FileMtime, updated)
@@ -1206,8 +1208,8 @@ func TestReporter_PublishCallTranscript_NumberInstructions(t *testing.T) {
 				fakes.StaticConfig{Cfg: &config.Config{NumberInstructionsDir: instrDir}},
 				nil,
 				&fakes.FakeTwilio{},
-				WithReporterEventBus(bus),
 			)
+			r.SetEventBus(bus)
 			call := &model.VoiceCall{
 				CallID:     "call-instr-" + tc.direction,
 				Direction:  tc.direction,

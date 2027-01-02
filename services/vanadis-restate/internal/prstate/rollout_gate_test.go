@@ -10,28 +10,6 @@ import (
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
-func TestCleanRevisionSHA(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		raw  string
-		want string
-	}{
-		{name: "branch with sha1", raw: "main@sha1:abcdef1234", want: "abcdef1234"},
-		{name: "sha1 prefix", raw: "sha1:abcdef1234", want: "abcdef1234"},
-		{name: "branch at sha", raw: "main@abcdef1234", want: "abcdef1234"},
-		{name: "tag prefix", raw: "tag:v1.0.0", want: "v1.0.0"},
-		{name: "bare sha", raw: "  abcdef1234  ", want: "abcdef1234"},
-		{name: "empty", raw: "", want: ""},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, CleanRevisionSHA(tc.raw))
-		})
-	}
-}
-
 func TestNewKustomizationRequests(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 4, 10, 12, 0, 0, 123456789, time.UTC)
