@@ -355,7 +355,7 @@ describe('Deployments', () => {
         started_at: '2026-11-08T11:57:00Z',
       }],
     }));
-    const runLink = within(container).getByRole('link', { name: 'RUN LOGS' });
+    const runLink = within(container).getByRole('link', { name: 'Run logs' });
     expect(runLink.getAttribute('href')).toBe('https://github.com/acme/aerial/actions/runs/42');
     expect(container.querySelector('.deploy-commit-time')?.textContent?.trim()).toBe(expectedCommitTime);
   });
@@ -476,7 +476,7 @@ const seedSchedules = (data: SchedulesAPIResponse): void => act(() => useConsole
 
 describe('OverviewBuildsSection', () => {
   it.each([
-    { name: 'before the first poll shows loading', data: null, error: null, wantText: 'Loading builds...', wantRows: 0, wantAlert: null },
+    { name: 'before the first poll shows loading', data: null, error: null, wantText: 'Loading builds…', wantRows: 0, wantAlert: null },
     { name: 'an empty healthy queue is idle', data: sampleBuilds({ builds: [], running_count: 0, queued_count: 0, total: 0 }), error: null, wantText: 'No active or queued builds', wantRows: 0, wantAlert: null },
     { name: 'a failed first poll is an error, never idle', data: null, error: 'Upstream vanadis error occurred', wantText: null, wantRows: 0, wantAlert: 'Unable to reach Vanadis: Upstream vanadis error occurred' },
     { name: 'an in-band error payload is an error, never idle', data: sampleBuilds({ status: 'error', error: 'Upstream vanadis error occurred', builds: [], running_count: 0, queued_count: 0, total: 0 }), error: null, wantText: null, wantRows: 0, wantAlert: 'Unable to reach Vanadis: Upstream vanadis error occurred' },
@@ -516,7 +516,7 @@ describe('OverviewBuildsSection', () => {
     expect(rows).toHaveLength(3);
     expect(within(rows[0] as HTMLElement).getByText('Console Bento View')).toBeTruthy();
     expect(within(rows[0] as HTMLElement).getByText('RUNNING')).toBeTruthy();
-    expect(within(rows[0] as HTMLElement).getByText('1/3 done · 1 active')).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText('1/3 done, 1 active')).toBeTruthy();
     expect(within(rows[2] as HTMLElement).getByText('Recent Completed Build')).toBeTruthy();
     expect(within(rows[2] as HTMLElement).getByText('2/2 done')).toBeTruthy();
 
@@ -564,7 +564,7 @@ describe('OverviewBuildsSection', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/builds/build-02');
 
     // Loading state is displayed while in flight
-    expect(within(rows[1] as HTMLElement).getByText('Loading build chunks...')).toBeTruthy();
+    expect(within(rows[1] as HTMLElement).getByText('Loading build chunks…')).toBeTruthy();
 
     // Collapse while still in flight -> aborts the controller signal
     act(() => header2.click());
@@ -636,7 +636,7 @@ describe('OverviewBuildsSection', () => {
   // A chunk-less list entry (build-02) and one with an empty chunks array both fetch their detail:
   // in flight it shows loading, a failure shows the error (never the empty state) and only a detail
   // with zero chunks shows the empty state.
-  const DETAIL_STATES = ['Loading build chunks...', 'Failed to load build chunks: vanadis unavailable', 'No chunks registered'];
+  const DETAIL_STATES = ['Loading build chunks…', 'Failed to load build chunks: vanadis unavailable', 'No chunks registered'];
   const DETAIL_OUTCOMES = {
     pending: () => pending(),
     rejected: () => Promise.reject(new Error('vanadis unavailable')),
@@ -644,10 +644,10 @@ describe('OverviewBuildsSection', () => {
       json(200, { status: 'ok', build: build(url.slice('/api/builds/'.length), 'queued', 'Detail', undefined, UTC_TIMES), chunks: [] }),
   } as const;
   it.each([
-    { name: 'chunk-less build in flight', chunks: undefined, outcome: 'pending', want: 'Loading build chunks...' },
+    { name: 'chunk-less build in flight', chunks: undefined, outcome: 'pending', want: 'Loading build chunks…' },
     { name: 'chunk-less build fetch failure', chunks: undefined, outcome: 'rejected', want: 'Failed to load build chunks: vanadis unavailable' },
     { name: 'chunk-less build with zero chunks', chunks: undefined, outcome: 'zeroChunks', want: 'No chunks registered' },
-    { name: 'empty chunks array in flight', chunks: [], outcome: 'pending', want: 'Loading build chunks...' },
+    { name: 'empty chunks array in flight', chunks: [], outcome: 'pending', want: 'Loading build chunks…' },
     { name: 'empty chunks array fetch failure', chunks: [], outcome: 'rejected', want: 'Failed to load build chunks: vanadis unavailable' },
     { name: 'empty chunks array with zero chunks', chunks: [], outcome: 'zeroChunks', want: 'No chunks registered' },
   ] as const)('$name shows "$want"', async ({ chunks, outcome, want }) => {
@@ -678,7 +678,7 @@ describe('OverviewBuildsSection', () => {
 
     // Expand build-02: must render LOADING, never build-01's error
     act(() => header2.click());
-    expect(within(rows[1] as HTMLElement).getByText('Loading build chunks...')).toBeTruthy();
+    expect(within(rows[1] as HTMLElement).getByText('Loading build chunks…')).toBeTruthy();
     expect(within(rows[1] as HTMLElement).queryByText(/Build-01 network failure/)).toBeNull();
   });
 });
@@ -705,7 +705,7 @@ describe('OverviewSchedulesSection', () => {
     const trigger = rows[0]?.querySelector('.overview-schedule-header') as HTMLElement;
     expect(within(rows[0] as HTMLElement).queryByText('Standup')).toBeNull();
     act(() => trigger.click());
-    expect(within(rows[0] as HTMLElement).getByText('PROMPT DIRECTIVE')).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText('Prompt directive')).toBeTruthy();
     const promptBody = within(rows[0] as HTMLElement).getByText('Standup');
     // Clicking inside the expanded prompt panel must not collapse the row.
     act(() => promptBody.click());
@@ -788,9 +788,9 @@ describe('TelemetryView', () => {
     ]);
     expect(cardsBefore.map((el) => el.querySelector('.overview-kpi-sub')?.textContent)).toEqual([
       'Awaiting status',
-      'Loading...',
-      'Loading...',
-      'Loading...',
+      'Loading…',
+      'Loading…',
+      'Loading…',
     ]);
 
     // Seed all slices and verify live KPI derivations
