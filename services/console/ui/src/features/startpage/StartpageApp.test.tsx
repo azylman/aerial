@@ -103,6 +103,7 @@ describe('StartpageApp', () => {
     expect(container.firstElementChild?.className).toContain('safe-pb');
     const header = screen.getByRole('banner');
     expect(header.getAttribute('data-slot')).toBe('app-header');
+    expect(header.parentElement?.className ?? '').not.toMatch(/(?:^|\s)(?:max-md:)?pt-/);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aerial');
     expect(document.title).toBe('Aerial');
     expect(document.querySelector('svg[data-variant="gradient"][data-size="sm"]')).not.toBeNull();

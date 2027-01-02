@@ -62,7 +62,7 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconTone }: KpiCardProps
       className="overview-kpi-card gap-2.5"
     >
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <Text as="span" size="xs" tone="muted" weight="semibold" mono uppercase truncate className="min-w-0">
+        <Text as="span" size="xs" tone="muted" weight="semibold" truncate className="min-w-0">
           {label}
         </Text>
         <IconBadge tone={iconTone} size="sm">
@@ -72,7 +72,7 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconTone }: KpiCardProps
       <Heading as="div" size="2xl" mono className="overview-kpi-value tabular-nums">
         {value}
       </Heading>
-      <Text as="div" size="xs" tone="muted" mono tabular truncate className="overview-kpi-sub">
+      <Text as="div" size="xs" tone="muted" tabular truncate className="overview-kpi-sub">
         {sublabel}
       </Text>
     </Card>
@@ -304,7 +304,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                             {badge.label}
                           </Badge>
                           <Text as="span" size="xs" tone="muted" mono tabular className="overview-chunk-progress whitespace-nowrap">
-                            {stats.completed}/{stats.total} done{stats.running > 0 ? ` · ${stats.running} active` : ''}
+                            {stats.completed}/{stats.total} done{stats.running > 0 ? `, ${stats.running} active` : ''}
                           </Text>
                         </div>
                       </div>
@@ -464,10 +464,10 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                   </Accordion.Header>
                   <Accordion.Panel overflow="visible">
                     <Card variant="recessed" className="overview-schedule-prompt gap-1.5">
-                      <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="overview-schedule-prompt-label">
-                        PROMPT DIRECTIVE
+                      <Text as="span" size="xs" tone="muted" weight="semibold" className="overview-schedule-prompt-label">
+                        Prompt directive
                       </Text>
-                      <Text as="div" size="sm" mono className="overview-schedule-prompt-body break-words whitespace-pre-wrap">
+                      <Text as="div" size="sm" className="overview-schedule-prompt-body break-words whitespace-pre-wrap">
                         {item.prompt}
                       </Text>
                     </Card>

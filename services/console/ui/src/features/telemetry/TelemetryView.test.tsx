@@ -412,7 +412,7 @@ describe('Deployments', () => {
         started_at: '2026-11-08T11:57:00Z',
       }],
     }));
-    const runLink = within(container).getByRole('link', { name: 'RUN LOGS' });
+    const runLink = within(container).getByRole('link', { name: 'Run logs' });
     expect(runLink.getAttribute('href')).toBe('https://github.com/acme/aerial/actions/runs/42');
     expect(container.querySelector('.deploy-commit-time')?.textContent?.trim()).toBe(expectedCommitTime);
     expect(container.querySelector('.deploy-commit-time')?.parentElement?.getAttribute('tabindex')).toBe('0');
@@ -574,7 +574,7 @@ describe('OverviewBuildsSection', () => {
     expect(rows).toHaveLength(3);
     expect(within(rows[0] as HTMLElement).getByText('Console Bento View')).toBeTruthy();
     expect(within(rows[0] as HTMLElement).getByText('RUNNING')).toBeTruthy();
-    expect(within(rows[0] as HTMLElement).getByText('1/3 done · 1 active')).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText('1/3 done, 1 active')).toBeTruthy();
     expect(within(rows[2] as HTMLElement).getByText('Recent Completed Build')).toBeTruthy();
     expect(within(rows[2] as HTMLElement).getByText('2/2 done')).toBeTruthy();
 
@@ -763,7 +763,7 @@ describe('OverviewSchedulesSection', () => {
     const trigger = rows[0]?.querySelector('.overview-schedule-header') as HTMLElement;
     expect(within(rows[0] as HTMLElement).queryByText('Standup')).toBeNull();
     act(() => trigger.click());
-    expect(within(rows[0] as HTMLElement).getByText('PROMPT DIRECTIVE')).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText('Prompt directive')).toBeTruthy();
     const promptBody = within(rows[0] as HTMLElement).getByText('Standup');
     // Clicking inside the expanded prompt panel must not collapse the row.
     act(() => promptBody.click());

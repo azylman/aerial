@@ -166,6 +166,15 @@
     body {
         letter-spacing: var(--ae-tracking);
     }
+    ::selection {
+        background-color: var(--ae-accent-soft);
+        color: var(--ae-ink);
+    }
+    input,
+    textarea,
+    [contenteditable="true"] {
+        caret-color: var(--ae-accent);
+    }
     body:not([data-ambient="none"]) {
         background-image: var(--ae-ambient-backdrop);
         background-attachment: fixed;

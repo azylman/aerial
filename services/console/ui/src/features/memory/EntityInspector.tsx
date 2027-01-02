@@ -90,7 +90,7 @@ export const EntityInspector = memo(function EntityInspector({
       {entity.aliases.length > 0 ? (
         <section className="flex flex-col gap-2">
           <Heading level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
-            <Text as="span" size="xs" tone="muted" weight="bold" uppercase tabular>
+            <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
               Aliases ({entity.aliases.length})
             </Text>
           </Heading>
@@ -106,7 +106,7 @@ export const EntityInspector = memo(function EntityInspector({
 
       <section className="flex flex-col gap-2">
         <Heading level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
-          <Text as="span" size="xs" tone="muted" weight="bold" uppercase tabular>
+          <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
             Outgoing Relations ({neighborhood.outgoing.length})
           </Text>
         </Heading>
@@ -141,7 +141,7 @@ export const EntityInspector = memo(function EntityInspector({
 
       <section className="flex flex-col gap-2">
         <Heading level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
-          <Text as="span" size="xs" tone="muted" weight="bold" uppercase tabular>
+          <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
             Incoming Relations ({neighborhood.incoming.length})
           </Text>
         </Heading>
@@ -176,7 +176,7 @@ export const EntityInspector = memo(function EntityInspector({
 
       <section className="flex flex-col gap-2">
         <Heading level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
-          <Text as="span" size="xs" tone="muted" weight="bold" uppercase tabular>
+          <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
             Linked Facts ({entity.facts.length})
           </Text>
         </Heading>

@@ -226,12 +226,12 @@ func TestRegister(t *testing.T) {
 
 // mountProxyRoutes mounts the handlers the way egress-proxy's server does.
 func mountProxyRoutes(mux *http.ServeMux, cfg *config.Config) {
-	mux.Handle(APIPrefix, APIHandler(cfg))
-	mux.Handle(GitPrefix, GitHandler(cfg))
+	mux.Handle(APIPrefix, APIHandlerWithTokenSource(cfg, nil))
+	mux.Handle(GitPrefix, GitHandlerWithTokenSource(cfg, nil))
 	mux.Handle(GHCRTokenPrefix, GHCRTokenHandler(cfg))
 	mux.Handle(GHCRTokenPrefix+"/", GHCRTokenHandler(cfg))
-	mux.Handle(MCPPrefix, MCPHandler(cfg))
-	mux.Handle(MCPPrefix+"/", MCPHandler(cfg))
+	mux.Handle(MCPPrefix, MCPHandlerWithTokenSource(cfg, nil))
+	mux.Handle(MCPPrefix+"/", MCPHandlerWithTokenSource(cfg, nil))
 }
 
 func checkProxyResponse(t *testing.T, handler http.Handler, method, target, remoteAddr, body string, headers map[string]string, wantStatus int, wantSubstr string, wantEcho *upstreamEcho) {
@@ -258,7 +258,9 @@ func checkProxyResponse(t *testing.T, handler http.Handler, method, target, remo
 }
 
 func TestAPIHandler(t *testing.T) {
-	runProxyHandlerErrors(t, "GITHUB_API_URL", "/internal/github-api/user", APIHandler)
+	runProxyHandlerErrors(t, "GITHUB_API_URL", "/internal/github-api/user", func(cfg *config.Config) http.HandlerFunc {
+		return APIHandlerWithTokenSource(cfg, nil)
+	})
 }
 
 func TestGHCRTokenHandler(t *testing.T) {
@@ -266,7 +268,9 @@ func TestGHCRTokenHandler(t *testing.T) {
 }
 
 func TestMCPHandler(t *testing.T) {
-	runProxyHandlerErrors(t, "AERIAL_GITHUB_MCP_UPSTREAM", "/internal/github-mcp", MCPHandler)
+	runProxyHandlerErrors(t, "AERIAL_GITHUB_MCP_UPSTREAM", "/internal/github-mcp", func(cfg *config.Config) http.HandlerFunc {
+		return MCPHandlerWithTokenSource(cfg, nil)
+	})
 
 	t.Run("streams SSE chunks", func(t *testing.T) {
 		sseUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -285,7 +289,7 @@ func TestMCPHandler(t *testing.T) {
 
 		req := httptest.NewRequest(http.MethodPost, MCPPrefix, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 		rec := httptest.NewRecorder()
-		MCPHandler(cfgWithPAT("dummy-proxy-pat"))(rec, req)
+		MCPHandlerWithTokenSource(cfgWithPAT("dummy-proxy-pat"), nil)(rec, req)
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, "text/event-stream", rec.Header().Get("Content-Type"))

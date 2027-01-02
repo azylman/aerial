@@ -343,10 +343,6 @@ func clampRetryAfter(d time.Duration) time.Duration {
 	return d
 }
 
-func (e *ApprovalExecutor) newMCPHTTPClient() *http.Client {
-	return e.newMCPHTTPClientWithHooks(nil, nil)
-}
-
 func (e *ApprovalExecutor) newMCPHTTPClientWithHooks(onToolCallSent func(), onToolCallStatus func(int)) *http.Client {
 	cloned := *e.baseHTTPClient
 	base := cloned.Transport
