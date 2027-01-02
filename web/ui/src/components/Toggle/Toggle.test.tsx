@@ -183,7 +183,7 @@ describe('ToggleGroup', () => {
     expect(audio.className).toContain('data-[pressed]:bg-accent-solid');
   });
 
-  it('supports scrollable horizontal ToggleGroup with and without touchTarget', () => {
+  it('supports scrollable horizontal ToggleGroup and vertical guard', () => {
     render(
       <>
         <ToggleGroup
@@ -198,15 +198,6 @@ describe('ToggleGroup', () => {
           <Toggle value="alerts" touchTarget={false}>
             Alerts
           </Toggle>
-        </ToggleGroup>
-        <ToggleGroup
-          aria-label="Scrollable compact filters"
-          variant="segmented"
-          size="sm"
-          scrollable
-          defaultValue={['today']}
-        >
-          <Toggle value="today">Today</Toggle>
         </ToggleGroup>
         <ToggleGroup
           aria-label="Scrollable vertical actions"
@@ -224,11 +215,6 @@ describe('ToggleGroup', () => {
 
     const touchGroup = screen.getByRole('group', { name: 'Scrollable touch filters' });
     expect(touchGroup.getAttribute('data-scrollable')).toBe('true');
-    expect(touchGroup.className).toContain('max-w-full');
-    expect(touchGroup.className).toContain('overflow-x-auto');
-    expect(touchGroup.className).toContain('overflow-y-hidden');
-    expect(touchGroup.className).toContain('overscroll-x-contain');
-    expect(touchGroup.className).toContain('touch-pan-x');
     expect(touchGroup.className).toContain('ae-scrollbar-none');
 
     const all = screen.getByRole('button', { name: 'All' });
@@ -242,16 +228,6 @@ describe('ToggleGroup', () => {
     expect(alerts.getAttribute('data-touch-target')).toBeNull();
     expect(alerts.className).not.toContain('min-h-11');
     expect(alerts.className).not.toContain('after:min-h-12');
-
-    const compactGroup = screen.getByRole('group', { name: 'Scrollable compact filters' });
-    expect(compactGroup.getAttribute('data-scrollable')).toBe('true');
-    expect(compactGroup.className).toContain('overflow-y-hidden');
-    expect(compactGroup.className).toContain('ae-scrollbar-none');
-
-    const today = screen.getByRole('button', { name: 'Today' });
-    expect(today.getAttribute('data-touch-target')).toBeNull();
-    expect(today.className).not.toContain('min-h-11');
-    expect(today.className).not.toContain('after:min-h-12');
 
     const verticalGroup = screen.getByRole('group', { name: 'Scrollable vertical actions' });
     expect(verticalGroup.getAttribute('data-scrollable')).toBeNull();

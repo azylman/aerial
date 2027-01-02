@@ -70,7 +70,7 @@ const TOGGLE_SIZE_CLASSES: Record<ToggleSize, string> = {
 };
 
 const SCROLLABLE_HORIZONTAL_GROUP_CLASSES =
-  'max-w-full overflow-x-auto overflow-y-hidden overscroll-x-contain touch-pan-x ae-scrollbar-none';
+  'max-w-full overflow-x-auto overflow-y-hidden overscroll-x-contain ae-scrollbar-none';
 
 const TOUCH_TARGET_HORIZONTAL_GROUP_CLASSES = cn(
   CONTROL_TOUCH_TARGET_BASE_CLASSES,
