@@ -32,6 +32,10 @@ describe('Select', () => {
 
     const trigger = screen.getByRole('combobox', { name: 'Theme' });
     expect(trigger.getAttribute('data-size')).toBe('sm');
+    expect(trigger.className).toContain('min-w-32');
+    expect(trigger.className).not.toContain('min-w-[8rem]');
+    expect(trigger.className).not.toContain('duration-150');
+    expect(trigger.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(trigger.className).toContain('trigger-closed');
     expect(trigger.querySelector('.custom-value')).not.toBeNull();
     expect(trigger.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('chevron-down');
@@ -130,8 +134,12 @@ describe('Select', () => {
     expect(defaultPopup.className).toContain('transition-[opacity,scale]');
     expect(defaultPopup.className).toContain('duration-150');
     expect(defaultPopup.className).toContain('ease-out');
+    expect(defaultPopup.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(defaultPopup.className).toContain('data-[starting-style]:');
     expect(defaultPopup.className).toContain('data-[ending-style]:');
     expect(defaultPopup.classList.contains('transition-none')).toBe(false);
+    expect(screen.getByRole('option', { name: 'One' }).className).toContain(
+      '[[data-motion=reduced]_&]:transition-none',
+    );
   });
 });
