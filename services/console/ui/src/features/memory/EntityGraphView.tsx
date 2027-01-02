@@ -125,7 +125,7 @@ export default function EntityGraphView() {
       >
         <SearchInput
           size="md"
-          placeholder="Search entities, aliases, or linked facts..."
+          placeholder="Search entities, aliases, or linked facts…"
           aria-label="Search entity graph"
           clearLabel="Clear entity search"
           autoComplete="off"
@@ -170,11 +170,11 @@ export default function EntityGraphView() {
       </ToggleGroup>
 
       <div className="mb-3 flex items-center justify-between px-1 max-lg:flex-wrap max-lg:gap-x-3 max-lg:gap-y-1.5">
-        <Text as="span" size="xs" tone="muted" mono tabular aria-live="polite">
-          SHOWING {filtered.entities.length} / {allEntities.length} ENTITIES · {filtered.edges.length} EDGES
+        <Text as="span" size="xs" tone="muted" tabular aria-live="polite">
+          Showing {filtered.entities.length} / {allEntities.length} entities, {filtered.edges.length} edges
         </Text>
-        <Text as="span" size="xs" tone="subtle" mono tabular>
-          Drag canvas to pan · Scroll to zoom
+        <Text as="span" size="xs" tone="subtle">
+          Drag canvas to pan, scroll to zoom
         </Text>
       </div>
 
