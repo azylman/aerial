@@ -156,16 +156,6 @@ func NormalizeTTLSeconds(ttl int) int {
 	return ttl
 }
 
-// IsTerminalStatus reports whether status is a terminal approval lifecycle state.
-func IsTerminalStatus(status string) bool {
-	switch status {
-	case StatusCompleted, StatusFailed, StatusCancelled, StatusExpired:
-		return true
-	default:
-		return false
-	}
-}
-
 // IsValidStyle reports whether style is one of the allowed Discord button styles.
 func IsValidStyle(style string) bool {
 	switch style {
@@ -343,17 +333,6 @@ func ApprovalIDFromKey(agentName, idempotencyKey string) string {
 func CardNonce(approvalID string) string {
 	sum := sha256.Sum256([]byte(approvalID))
 	return hex.EncodeToString(sum[:12])
-}
-
-// FormatCustomID formats the Discord button custom_id for an approval option.
-func FormatCustomID(approvalID, optionID string) (string, error) {
-	if err := ValidateApprovalID(approvalID); err != nil {
-		return "", err
-	}
-	if err := ValidateOptionID(optionID); err != nil {
-		return "", err
-	}
-	return customIDPrefix + approvalID + ":" + optionID, nil
 }
 
 // ParseCustomID parses a Discord button custom_id of the form act:choose:<approval_id>:<option_id>.

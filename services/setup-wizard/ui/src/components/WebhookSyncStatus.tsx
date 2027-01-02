@@ -25,9 +25,9 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <Text className="min-w-0">
             {state.funnelReady
-              ? 'Tailscale Funnel is online — wiring GitHub App webhooks...'
+              ? 'Tailscale Funnel is online — wiring GitHub App webhooks…'
               : (state.funnelStageMessage ??
-                'Waiting for Tailscale Funnel to come online and wire GitHub webhooks...')}
+                'Waiting for Tailscale Funnel to come online and wire GitHub webhooks…')}
           </Text>
         </div>
       </Banner>
@@ -159,7 +159,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
                       Enable Tailscale Funnel for this node
                       <Icon name="arrow-up-right" size={14} />
                     </Link>
-                    {' · '}
+                    {', '}
                   </>
                 ) : null}
                 <Link href="https://login.tailscale.com/admin/acls/file" external className="inline-flex items-center gap-1">

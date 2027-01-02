@@ -374,7 +374,7 @@
         pointer-events: none;
         opacity: 0;
         transition-property: opacity;
-        transition-duration: 250ms;
+        transition-duration: var(--default-transition-duration);
         transition-timing-function: var(--ease-out);
         background: radial-gradient(
             110px circle at var(--ae-mx, 50%) var(--ae-my, 50%),
@@ -405,7 +405,13 @@
 :root[data-glass="off"],
 [data-glass="off"],
 [data-glass="off"][data-theme="dark"],
-[data-glass="off"][data-theme="light"] {
+[data-glass="off"][data-theme="light"],
+[data-glass="off"].dark,
+[data-glass="off"].light,
+[data-glass="off"] [data-theme="dark"],
+[data-glass="off"] [data-theme="light"],
+[data-glass="off"] .dark,
+[data-glass="off"] .light {
     --ae-glass-card: var(--ae-surface);
     --ae-glass-hairline: var(--ae-border);
     --ae-glass-toolbar-bg: linear-gradient(var(--ae-surface-elevated), var(--ae-surface-elevated));

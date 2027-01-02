@@ -383,8 +383,8 @@ export function App() {
               onClick={() => handleLandingNavClick()}
             >
               <BrandMark variant="gradient" size="md" />
-              <Text as="span" size="base" weight="bold" mono className="hidden sm:inline">
-                AERIAL
+              <Text as="span" size="base" weight="bold" className="hidden sm:inline">
+                Aerial
               </Text>
               <Badge tone="neutral" className="hidden sm:inline-flex">
                 v2.0
@@ -441,7 +441,7 @@ export function App() {
                 data-testid="navbar-search-btn"
               >
                 <Icon name="search" size={15} />
-                <span>Search docs...</span>
+                <span>Search docs…</span>
                 <Kbd className="ml-auto inline-flex" aria-hidden="true">
                   {isMac ? '⌘K' : 'Ctrl K'}
                 </Kbd>
@@ -598,7 +598,7 @@ export function App() {
         role="contentinfo"
       >
         <div className="mx-auto flex max-w-7xl flex-col items-center gap-3">
-          <Text tone="muted">AERIAL // Self-Hosted Personal AI Agent in Discord — Apache-2.0</Text>
+          <Text tone="muted">Aerial — Self-Hosted Personal AI Agent in Discord (Apache-2.0)</Text>
           <div className="flex gap-6">
             <Link variant="subtle" href="#/" onClick={() => handleLandingNavClick()}>
               Overview
