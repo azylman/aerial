@@ -110,30 +110,6 @@ type ServiceSettings struct {
 	GitHubAppInstallationID string
 }
 
-// ReadServiceSettings reads the vanadis_restate startup settings from the
-// service config at path. A read or parse failure, or an unset or blank
-// github_owner, is an error: there is no code default, so vanadis-restate
-// refuses to start without it. The App IDs are optional.
-func ReadServiceSettings(path string, readFile func(string) ([]byte, error)) (ServiceSettings, error) {
-	data, err := readFile(path)
-	if err != nil {
-		return ServiceSettings{}, oops.In(errDomain).Wrapf(err, "read service config %s", path)
-	}
-	var cfg serviceYAML
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return ServiceSettings{}, oops.In(errDomain).Wrapf(err, "parse service config %s", path)
-	}
-	owner := strings.Trim(strings.TrimSpace(cfg.VanadisRestate.GitHubOwner), "/")
-	if owner == "" {
-		return ServiceSettings{}, oops.In(errDomain).Errorf("vanadis_restate.github_owner is not set in %s", path)
-	}
-	return ServiceSettings{
-		GitHubOwner:             owner,
-		GitHubAppID:             strings.TrimSpace(cfg.VanadisRestate.GitHubAppID),
-		GitHubAppInstallationID: strings.TrimSpace(cfg.VanadisRestate.GitHubAppInstallationID),
-	}, nil
-}
-
 // ReadServiceSettingsWithFallback resolves the owner and App IDs through
 // pkg/configrepo: config.yaml's config_repo block wins, then the legacy
 // vanadis.yaml values, then AERIAL_CONFIG_REPO_URL / GITHUB_APP_ID /

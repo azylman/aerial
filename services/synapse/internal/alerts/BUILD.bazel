@@ -27,7 +27,6 @@ go_test(
     embed = [":alerts"],
     deps = [
         "//pkg/pubsub",
-        "//services/synapse/internal/model",
         "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

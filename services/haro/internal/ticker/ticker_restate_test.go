@@ -50,7 +50,7 @@ func seedSchedule(ctx context.Context, t *testing.T, db *sql.DB, seedType, sched
 	}
 	switch seedType {
 	case "cron":
-		require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+		_, _, err := store.InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 			ID:        scheduleID,
 			TargetID:  "100000000000000001",
 			CronExpr:  cronExpr,
@@ -58,7 +58,8 @@ func seedSchedule(ctx context.Context, t *testing.T, db *sql.DB, seedType, sched
 			Timezone:  "UTC",
 			NextRunAt: runAt,
 			Enabled:   enabled,
-		}), "InsertCronSchedule failed")
+		})
+		require.NoError(t, err, "InsertOrGetCronSchedule failed")
 	case "oneshot":
 		require.NoError(t, store.InsertOneShotSchedule(ctx, db, model.OneShotSchedule{
 			ID:       scheduleID,
@@ -70,7 +71,7 @@ func seedSchedule(ctx context.Context, t *testing.T, db *sql.DB, seedType, sched
 		if !invalidCron {
 			cronExpr = "*/5 * * * *"
 		}
-		require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+		_, _, err := store.InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 			ID:        scheduleID,
 			TargetID:  "100000000000000003",
 			CronExpr:  cronExpr,
@@ -79,9 +80,10 @@ func seedSchedule(ctx context.Context, t *testing.T, db *sql.DB, seedType, sched
 			NextRunAt: runAt,
 			Enabled:   enabled,
 			Silent:    true,
-		}), "InsertCronSchedule failed")
+		})
+		require.NoError(t, err, "InsertOrGetCronSchedule failed")
 		if hasActiveHB {
-			require.NoError(t, store.CreateScheduleRun(ctx, db, model.ScheduleRun{
+			_, _, err = store.RecordScheduleRunAndOutcome(ctx, db, model.ScheduleRun{
 				ID:           "run-active-" + scheduleID,
 				ScheduleID:   scheduleID,
 				ScheduleType: model.ScheduleTypeHeartbeat,
@@ -89,7 +91,8 @@ func seedSchedule(ctx context.Context, t *testing.T, db *sql.DB, seedType, sched
 				ThreadID:     "thread-active",
 				Status:       "running",
 				StartedAt:    runAt.Add(-2 * time.Minute),
-			}), "CreateScheduleRun failed")
+			}, false)
+			require.NoError(t, err, "RecordScheduleRunAndOutcome failed")
 		}
 	}
 }
@@ -223,7 +226,7 @@ func TestHaroSchedule_Arm_Idempotent(t *testing.T) {
 	scheduleID := "arm-idempotent"
 	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
 
-	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+	_, _, err := store.InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 		ID:        scheduleID,
 		TargetID:  "100000000000000001",
 		CronExpr:  "0 * * * *",
@@ -231,7 +234,8 @@ func TestHaroSchedule_Arm_Idempotent(t *testing.T) {
 		Timezone:  "UTC",
 		NextRunAt: now.Add(time.Hour),
 		Enabled:   true,
-	}), "InsertCronSchedule failed")
+	})
+	require.NoError(t, err, "InsertOrGetCronSchedule failed")
 
 	h := restatetest.NewObjectHarness(t, scheduleID)
 
@@ -328,7 +332,8 @@ func TestHaroSchedule_CancelThenFire(t *testing.T) {
 			t.Parallel()
 			db := openTickerTestDB(t)
 			if tc.seed != "" {
-				require.NoError(t, store.InsertCronSchedule(context.Background(), db, model.CronSchedule{ID: tc.id, TargetID: "100000000000000001", CronExpr: "0 * * * *", Prompt: "Hourly check", Timezone: "UTC", NextRunAt: tick, Enabled: tc.seed == "enabled"}), "InsertCronSchedule failed")
+				_, _, err := store.InsertOrGetCronSchedule(context.Background(), db, model.CronSchedule{ID: tc.id, TargetID: "100000000000000001", CronExpr: "0 * * * *", Prompt: "Hourly check", Timezone: "UTC", NextRunAt: tick, Enabled: tc.seed == "enabled"})
+				require.NoError(t, err, "InsertOrGetCronSchedule failed")
 			}
 			h := restatetest.NewObjectHarness(t, tc.id, restatetest.WithInitialState("gen", tc.initialGen))
 			restate.Set(h.ObjCtx, "armed_due_at", tc.fireDue.Format(time.RFC3339Nano))
@@ -891,14 +896,16 @@ func TestBackfillActiveSchedules(t *testing.T) {
 		{ID: "c-backfill-1", TargetID: "100000000000000001", CronExpr: "0 * * * *", Prompt: "Cron prompt", NextRunAt: now.Add(time.Hour), Enabled: true},
 		{ID: "c-backfill-disabled", TargetID: "100000000000000001", CronExpr: "0 * * * *", Prompt: "Cron prompt disabled", NextRunAt: now.Add(time.Hour), Enabled: false},
 	} {
-		require.NoError(t, store.InsertCronSchedule(ctx, db, c), "InsertCronSchedule failed")
+		_, _, err := store.InsertOrGetCronSchedule(ctx, db, c)
+		require.NoError(t, err, "InsertOrGetCronSchedule failed")
 	}
 	require.NoError(t, store.InsertOneShotSchedule(ctx, db, model.OneShotSchedule{ID: "o-backfill-1", ThreadID: "100000000000000002", Prompt: "OneShot prompt", RunAt: now.Add(time.Hour)}), "InsertOneShotSchedule failed")
 	for _, hb := range []model.CronSchedule{
 		{ID: "hb-backfill-1", TargetID: "100000000000000003", CronExpr: "*/5 * * * *", Prompt: "Heartbeat prompt", NextRunAt: now.Add(time.Hour), Enabled: true, Silent: true},
 		{ID: "hb-backfill-disabled", TargetID: "100000000000000003", CronExpr: "*/5 * * * *", Prompt: "Heartbeat disabled", NextRunAt: now.Add(time.Hour), Enabled: false, Silent: true},
 	} {
-		require.NoError(t, store.InsertCronSchedule(ctx, db, hb), "InsertCronSchedule failed")
+		_, _, err := store.InsertOrGetCronSchedule(ctx, db, hb)
+		require.NoError(t, err, "InsertOrGetCronSchedule failed")
 	}
 
 	called := 0
@@ -1125,12 +1132,14 @@ func seedStartupRows(ctx context.Context, t *testing.T, db *sql.DB, now time.Tim
 		_, err := db.ExecContext(ctx, sabotageSQL)
 		require.NoError(t, err, "sabotage SQL")
 	}()
-	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{ID: "c-startup", TargetID: "100000000000000001", CronExpr: "0 * * * *", Prompt: "Prompt", Timezone: "UTC", NextRunAt: now.Add(time.Hour), Enabled: true}), "InsertCronSchedule failed")
+	_, _, err := store.InsertOrGetCronSchedule(ctx, db, model.CronSchedule{ID: "c-startup", TargetID: "100000000000000001", CronExpr: "0 * * * *", Prompt: "Prompt", Timezone: "UTC", NextRunAt: now.Add(time.Hour), Enabled: true})
+	require.NoError(t, err, "InsertOrGetCronSchedule failed")
 	for _, run := range []model.ScheduleRun{
 		{ID: "run-old", ScheduleID: "c-startup", ScheduleType: model.ScheduleTypeCron, MessageID: "msg-old", Status: model.StatusCompleted, StartedAt: now.Add(-40 * 24 * time.Hour)},
 		{ID: "run-new", ScheduleID: "c-startup", ScheduleType: model.ScheduleTypeCron, MessageID: "msg-new", Status: model.StatusCompleted, StartedAt: now.Add(-time.Hour)},
 	} {
-		require.NoError(t, store.CreateScheduleRun(ctx, db, run), "CreateScheduleRun failed")
+		_, _, err = store.RecordScheduleRunAndOutcome(ctx, db, run, false)
+		require.NoError(t, err, "RecordScheduleRunAndOutcome failed")
 	}
 }
 

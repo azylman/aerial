@@ -78,22 +78,6 @@ func EvaluateEventTriggers(ctx context.Context, bus pubsub.Bus, source, eventTyp
 	return bus.Publish(ctx, subject, msgID, ev)
 }
 
-// EvaluateFluxEventTriggers evaluates incoming Flux deployment events for event triggers.
-func EvaluateFluxEventTriggers(ctx context.Context, bus pubsub.Bus, evt model.DeployEvent) {
-	if evt.Event != "sync_success" && evt.Event != "sync_failed" {
-		return
-	}
-	repo := strings.TrimSpace(evt.Repo)
-	if repo == "" {
-		return
-	}
-	contextHeader := fmt.Sprintf("Flux git sync %s for %s", evt.Event, repo)
-	if strings.TrimSpace(evt.Details) != "" {
-		contextHeader = fmt.Sprintf("Flux git sync %s for %s: %s", evt.Event, repo, strings.TrimSpace(evt.Details))
-	}
-	FireEventTriggers(ctx, bus, "flux", []string{repo}, evt.Event, contextHeader)
-}
-
 // ExtractCheckRunHeadBranch parses a check_run JSON payload to extract check_suite.head_branch.
 func ExtractCheckRunHeadBranch(body []byte) string {
 	if len(body) == 0 {
