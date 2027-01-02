@@ -151,11 +151,6 @@ type RoundRunner struct {
 	now       func() time.Time
 }
 
-// NewRoundRunner constructs a RoundRunner with explicit EvaluatorClient and Proposer dependencies.
-func NewRoundRunner(evaluator *EvaluatorClient, proposer Proposer) *RoundRunner {
-	return NewRoundRunnerWithCritic(evaluator, proposer, nil)
-}
-
 // NewRoundRunnerWithCritic constructs a RoundRunner with an optional pre-eval semantic Critic.
 func NewRoundRunnerWithCritic(evaluator *EvaluatorClient, proposer Proposer, critic Critic) *RoundRunner {
 	return &RoundRunner{
