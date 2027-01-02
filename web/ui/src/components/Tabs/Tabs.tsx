@@ -29,14 +29,19 @@ const ROOT_CLASSES = 'flex min-w-0 flex-col gap-3 data-[orientation=vertical]:fl
 const LIST_CLASSES =
   'relative inline-flex w-fit max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-full border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-1 backdrop-blur-sm ae-scrollbar-none data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:overflow-x-visible data-[orientation=vertical]:overflow-y-visible data-[orientation=vertical]:rounded-lg';
 
+const LIST_SIZE_CLASSES: Record<TabsSize, string> = {
+  sm: 'h-8 data-[orientation=vertical]:h-auto',
+  md: 'h-9 data-[orientation=vertical]:h-auto',
+};
+
 const TAB_BASE_CLASSES =
   'relative z-1 inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full whitespace-nowrap font-medium text-ink-muted select-none transition-colors ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset data-[active]:text-ink data-[selected]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
 
 const TAB_COARSE_CLASSES = 'pointer-coarse:min-h-11';
 
 const TAB_SIZE_CLASSES: Record<TabsSize, string> = {
-  sm: 'h-8 px-2.5 text-xs',
-  md: 'h-9 px-3.5 text-sm',
+  sm: 'h-full px-2.5 text-xs data-[orientation=vertical]:h-8',
+  md: 'h-full px-3.5 text-sm data-[orientation=vertical]:h-9',
 };
 
 const INDICATOR_CLASSES =
@@ -59,7 +64,9 @@ function TabsRoot({ size = 'md', touchTarget = false, className, ...props }: Tab
 }
 
 function TabsList({ className, ...props }: TabsListProps) {
-  return <BaseTabs.List className={mergeClassName(LIST_CLASSES, className)} {...props} />;
+  const ctx = useContext(TabsContext);
+  const baseClasses = cn(LIST_CLASSES, LIST_SIZE_CLASSES[ctx.size]);
+  return <BaseTabs.List className={mergeClassName(baseClasses, className)} {...props} />;
 }
 
 function TabsTab({ size, touchTarget, className, ...props }: TabsTabProps) {

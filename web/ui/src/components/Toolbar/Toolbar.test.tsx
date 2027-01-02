@@ -141,4 +141,51 @@ describe('Toolbar', () => {
 
     expect(screen.getByRole('button', { name: 'Zoom in' }).getAttribute('data-touch-target')).toBe('true');
   });
+
+  it('defaults Toolbar controls to sm (h-8 text-xs) and propagates md size with per-control overrides', () => {
+    render(
+      <>
+        <Toolbar.Root aria-label="Default actions">
+          <Toolbar.Button>Cut</Toolbar.Button>
+          <Toolbar.Link href="#copy">Copy</Toolbar.Link>
+          <Toolbar.Input aria-label="Default query" />
+        </Toolbar.Root>
+        <Toolbar.Root size="md" aria-label="Medium actions">
+          <Toolbar.Button>Paste</Toolbar.Button>
+          <Toolbar.Button size="sm">Compact</Toolbar.Button>
+          <Toolbar.Link href="#share">Share</Toolbar.Link>
+          <Toolbar.Input aria-label="Medium query" />
+        </Toolbar.Root>
+      </>,
+    );
+
+    const defaultToolbar = screen.getByRole('toolbar', { name: 'Default actions' });
+    expect(defaultToolbar.getAttribute('data-size')).toBe('sm');
+    for (const el of [
+      screen.getByRole('button', { name: 'Cut' }),
+      screen.getByRole('link', { name: 'Copy' }),
+      screen.getByRole('textbox', { name: 'Default query' }),
+    ]) {
+      expect(el.getAttribute('data-size')).toBe('sm');
+      expect(el.className).toContain('h-8');
+      expect(el.className).toContain('text-xs');
+    }
+
+    const mediumToolbar = screen.getByRole('toolbar', { name: 'Medium actions' });
+    expect(mediumToolbar.getAttribute('data-size')).toBe('md');
+    for (const el of [
+      screen.getByRole('button', { name: 'Paste' }),
+      screen.getByRole('link', { name: 'Share' }),
+      screen.getByRole('textbox', { name: 'Medium query' }),
+    ]) {
+      expect(el.getAttribute('data-size')).toBe('md');
+      expect(el.className).toContain('h-9');
+      expect(el.className).toContain('text-sm');
+    }
+
+    const compactOverride = screen.getByRole('button', { name: 'Compact' });
+    expect(compactOverride.getAttribute('data-size')).toBe('sm');
+    expect(compactOverride.className).toContain('h-8');
+    expect(compactOverride.className).toContain('text-xs');
+  });
 });
