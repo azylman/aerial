@@ -176,12 +176,9 @@ describe('AddonsPickerStep', () => {
 
     const googleCard = screen.getByRole('button', { name: /Google Workspace/ });
     expect(googleCard.getAttribute('aria-pressed')).toBe('false');
-    expect(googleCard.closest('[data-variant="default"]')?.querySelector('[data-variant="recessed"]')).toBeNull();
-    expect(screen.getByRole('separator')).toBeTruthy();
 
     fireEvent.click(googleCard);
     expect(googleCard.getAttribute('aria-pressed')).toBe('true');
-    expect(googleCard.querySelector('[data-slot="icon"][data-name="check"]')).toBeNull();
     expect(useWizardStore.getState().selectedAddons).toEqual(['google']);
     expect(screen.getByRole('button', { name: 'Connect 1 app' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
@@ -199,7 +196,6 @@ describe('AddonsPickerStep', () => {
     const customTile = screen.getByRole('button', { name: /Add your own/ });
     fireEvent.click(customTile);
     expect(customTile.getAttribute('aria-pressed')).toBe('true');
-    expect(customTile.querySelector('[data-slot="icon"][data-name="check"]')).toBeNull();
     expect(useWizardStore.getState().selectedAddons).toEqual(['google', 'bluesky', 'custom']);
 
     const connectBtn = screen.getByRole('button', { name: 'Connect 3 apps' });

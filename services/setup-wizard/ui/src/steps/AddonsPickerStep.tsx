@@ -187,71 +187,55 @@ export default function AddonsPickerStep() {
                 const icon = ADDON_LOGOS[addon.name] ?? DEFAULT_ADDON_LOGO;
 
                 return (
-                  <div
+                  <Toggle
                     key={addon.name}
-                    data-selected={selected ? 'true' : undefined}
-                    className={
-                      selected
-                        ? 'flex min-w-0 flex-col border-t-2 border-accent bg-accent-soft p-2'
-                        : 'flex min-w-0 flex-col border-t-2 border-transparent p-2 hover:bg-canvas'
-                    }
+                    variant="tile"
+                    pressed={selected}
+                    onPressedChange={() => handleToggle(addon.name)}
+                    touchTarget
+                    className="h-full w-full min-w-0 flex-col items-center justify-center gap-1.5 text-center"
                   >
-                    <Toggle
-                      pressed={selected}
-                      onPressedChange={() => handleToggle(addon.name)}
-                      touchTarget
-                      className="h-full w-full min-w-0 flex-col items-center gap-1.5 whitespace-normal text-center"
+                    <span
+                      className="mb-0.5 grid size-11 shrink-0 place-items-center text-accent"
+                      aria-hidden="true"
                     >
-                      <span
-                        className="mb-0.5 grid size-11 shrink-0 place-items-center text-accent"
-                        aria-hidden="true"
-                      >
-                        {icon}
-                      </span>
-                      <Text as="span" weight="semibold" className="min-w-0 break-words">
-                        {addon.display_name}
-                      </Text>
-                      <Text as="span" size="xs" tone="muted" className="min-w-0 break-words">{sub}</Text>
-                      {configured ? (
-                        <Badge tone="ok" dot>
-                          Configured
-                        </Badge>
-                      ) : null}
-                    </Toggle>
-                  </div>
+                      {icon}
+                    </span>
+                    <Text as="span" weight="semibold" className="min-w-0 break-words">
+                      {addon.display_name}
+                    </Text>
+                    <Text as="span" size="xs" tone="muted" className="min-w-0 break-words">{sub}</Text>
+                    {configured ? (
+                      <Badge tone="ok" dot>
+                        Configured
+                      </Badge>
+                    ) : null}
+                  </Toggle>
                 );
               })}
             </div>
-            <div
-              data-selected={customSelected ? 'true' : undefined}
-              className={
-                customSelected
-                  ? 'border-l-2 border-accent bg-accent-soft p-2'
-                  : 'border-l-2 border-transparent p-2 hover:bg-canvas'
-              }
+            <Toggle
+              variant="tile"
+              pressed={customSelected}
+              onPressedChange={() => handleToggle('custom')}
+              touchTarget
+              className="h-full w-full min-w-0 flex-row items-center justify-start gap-3 text-left"
             >
-              <Toggle
-                pressed={customSelected}
-                onPressedChange={() => handleToggle('custom')}
-                touchTarget
-                className="h-full w-full min-w-0 flex-row items-center justify-start gap-3 whitespace-normal text-left"
+              <span
+                className="grid size-11 shrink-0 place-items-center text-accent"
+                aria-hidden="true"
               >
-                <span
-                  className="grid size-11 shrink-0 place-items-center text-accent"
-                  aria-hidden="true"
-                >
-                  {ADDON_LOGOS['custom']}
-                </span>
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <Text as="span" weight="semibold" className="break-words">
-                    Add your own
-                  </Text>
-                  <Text as="span" size="xs" tone="muted" className="break-words">
-                    Custom app or integration
-                  </Text>
-                </span>
-              </Toggle>
-            </div>
+                {ADDON_LOGOS['custom']}
+              </span>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <Text as="span" weight="semibold" className="break-words">
+                  Add your own
+                </Text>
+                <Text as="span" size="xs" tone="muted" className="break-words">
+                  Custom app or integration
+                </Text>
+              </span>
+            </Toggle>
           </div>
         ) : null}
 

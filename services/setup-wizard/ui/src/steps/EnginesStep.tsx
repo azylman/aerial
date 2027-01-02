@@ -591,49 +591,40 @@ export default function EnginesStep() {
                 const isSelected = selectedEngine?.id === engine.id;
 
                 return (
-                  <div
-                    key={engine.id}
-                    className={
-                      isSelected
-                        ? 'border-l-2 border-accent bg-accent-soft px-3 py-3'
-                        : 'border-l-2 border-transparent px-3 py-3 hover:bg-canvas'
-                    }
-                  >
-                    <Field.Root className="gap-0">
-                      <Field.Label
-                        data-selected={isSelected ? 'true' : undefined}
-                        className="flex w-full min-w-0 cursor-pointer flex-row items-center justify-between gap-3"
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <IconBadge tone="accent" size="md" aria-hidden="true">
-                            {ENGINE_LOGOS[engine.id] ?? (
-                              <Text as="span" size="sm" weight="semibold" tone="accent">
-                                {engine.display_name.slice(0, 1).toUpperCase()}
-                              </Text>
-                            )}
-                          </IconBadge>
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Text as="span" size="base" weight="semibold" className="min-w-0 break-words">
-                                {engine.display_name}
-                              </Text>
-                              {configured ? (
-                                <Badge tone="ok">
-                                  Configured
-                                </Badge>
-                              ) : null}
-                            </div>
-                            <Text as="div" size="xs" tone="muted" className="break-words">
-                              {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
+                  <Field.Root key={engine.id} className="gap-0">
+                    <Field.Label
+                      variant="option"
+                      data-selected={isSelected ? 'true' : undefined}
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <IconBadge tone="accent" size="md" aria-hidden="true">
+                          {ENGINE_LOGOS[engine.id] ?? (
+                            <Text as="span" size="sm" weight="semibold" tone="accent">
+                              {engine.display_name.slice(0, 1).toUpperCase()}
                             </Text>
+                          )}
+                        </IconBadge>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Text as="span" size="base" weight="semibold" className="min-w-0 break-words">
+                              {engine.display_name}
+                            </Text>
+                            {configured ? (
+                              <Badge tone="ok">
+                                Configured
+                              </Badge>
+                            ) : null}
                           </div>
+                          <Text as="div" size="xs" tone="muted" className="break-words">
+                            {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
+                          </Text>
                         </div>
-                        <Radio.Root value={engine.id} className="shrink-0">
-                          <Radio.Indicator />
-                        </Radio.Root>
-                      </Field.Label>
-                    </Field.Root>
-                  </div>
+                      </div>
+                      <Radio.Root value={engine.id} className="shrink-0">
+                        <Radio.Indicator />
+                      </Radio.Root>
+                    </Field.Label>
+                  </Field.Root>
                 );
               })}
               </div>

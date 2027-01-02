@@ -76,4 +76,23 @@ describe('Field', () => {
     expect(defaultTextarea.className).toContain('min-h-24');
     expect(defaultTextarea.className).toContain('custom-textarea');
   });
+
+  it('supports option variant on Field.Label for full-row selectable labels', () => {
+    render(
+      <Field.Root>
+        <Field.Label variant="option" data-selected="true">
+          Option A
+          <input type="radio" name="opt" defaultChecked />
+        </Field.Label>
+      </Field.Root>,
+    );
+
+    const label = screen.getByText('Option A');
+    expect(label.getAttribute('data-variant')).toBe('option');
+    expect(label.className).toContain('cursor-pointer');
+    expect(label.className).toContain('px-3');
+    expect(label.className).toContain('py-3');
+    expect(label.className).toContain('data-[selected]:border-accent');
+    expect(label.className).toContain('data-[selected]:bg-accent-soft');
+  });
 });

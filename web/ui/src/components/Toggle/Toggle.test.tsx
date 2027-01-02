@@ -39,6 +39,27 @@ describe('Toggle', () => {
     fireEvent.click(button);
     expect(button.className).toContain('is-idle');
   });
+
+  it('supports flat tile variant for multi-line selectable cards', () => {
+    render(
+      <Toggle variant="tile" touchTarget>
+        Google Workspace
+      </Toggle>,
+    );
+    const button = screen.getByRole('button', { name: 'Google Workspace' });
+    expect(button.getAttribute('data-variant')).toBe('tile');
+    expect(button.className).toContain('rounded-md');
+    expect(button.className).not.toContain('rounded-full');
+    expect(button.className).toContain('whitespace-normal');
+    expect(button.className).toContain('p-3.5');
+    expect(button.className).toContain('data-[pressed]:border-accent');
+    expect(button.className).toContain('data-[pressed]:bg-accent-soft');
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.hasAttribute('data-pressed')).toBe(true);
+  });
 });
 
 describe('ToggleGroup', () => {
