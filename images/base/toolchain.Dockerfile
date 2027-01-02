@@ -141,6 +141,84 @@ RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://lookaside.f
     echo "${MUSE_SHA256}  /out-muse/usr/local/bin/muse" | sha256sum -c - && \
     chmod 0755 /out-muse/usr/local/bin/muse
 
+# --- Blaze builder stage (linux/amd64 only; arm64 falls back to bazelisk) -
+FROM ubuntu:26.04 AS blaze-builder
+
+ARG TARGETARCH
+ARG BLAZE_COMMIT=8d18997abb1ab8b3c05de1ed343484e0853a23e8
+ARG BLAZE_ORACLE_BAZEL_VERSION=9.3.2
+ARG BLAZE_ORACLE_BAZEL_SHA256=2e14c55c298752d71e8a0bbd762665ffce5966c9ad00ec5d1a8b82a58e7bfa06
+
+WORKDIR /tmp
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    GIT_TERMINAL_PROMPT=0 \
+    RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    RUSTUP_TOOLCHAIN=1.97.0 \
+    PATH=/usr/local/cargo/bin:${PATH}
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    if [ "${TARGETARCH}" = "amd64" ]; then \
+        rm -f /etc/apt/apt.conf.d/docker-clean && \
+        apt-get update && apt-get install -y --no-install-recommends \
+            ca-certificates \
+            curl \
+            git \
+            gcc \
+            g++ \
+            make \
+            pkg-config \
+            zlib1g-dev; \
+    fi
+
+RUN if [ "${TARGETARCH}" = "amd64" ]; then \
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
+            --default-toolchain 1.97.0 \
+            --profile minimal; \
+    fi
+
+# crates/blaze/build.rs and crates/blaze_runtime/build.rs require an extracted
+# Bazel 9.3.2 install base (install_base_key + A-server.jar) via BLAZE_ORACLE_INSTALL_BASE.
+RUN if [ "${TARGETARCH}" = "amd64" ]; then \
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 \
+            "https://github.com/bazelbuild/bazel/releases/download/${BLAZE_ORACLE_BAZEL_VERSION}/bazel-${BLAZE_ORACLE_BAZEL_VERSION}-linux-x86_64" \
+            -o /tmp/bazel-oracle && \
+        echo "${BLAZE_ORACLE_BAZEL_SHA256}  /tmp/bazel-oracle" | sha256sum -c - && \
+        chmod 0755 /tmp/bazel-oracle && \
+        mkdir -p /tmp/blaze-oracle-ws /tmp/blaze-oracle-ur /tmp/blaze-oracle-out && \
+        touch /tmp/blaze-oracle-ws/MODULE.bazel && \
+        (cd /tmp/blaze-oracle-ws && \
+            HOME=/tmp /tmp/bazel-oracle --nosystem_rc --output_user_root=/tmp/blaze-oracle-ur --output_base=/tmp/blaze-oracle-out info release) && \
+        (cd /tmp/blaze-oracle-ws && \
+            HOME=/tmp /tmp/bazel-oracle --nosystem_rc --output_user_root=/tmp/blaze-oracle-ur --output_base=/tmp/blaze-oracle-out shutdown) && \
+        set -- /tmp/blaze-oracle-ur/install/*/ && \
+        test "$#" -eq 1 && test -d "$1" && test -f "$1/install_base_key" && test -f "$1/A-server.jar" && \
+        rm -rf /tmp/bazel-oracle /tmp/blaze-oracle-ws /tmp/blaze-oracle-out; \
+    fi
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/tmp/blaze-target \
+    mkdir -p /out/usr/local/bin && \
+    if [ "${TARGETARCH}" = "amd64" ]; then \
+        set -- /tmp/blaze-oracle-ur/install/*/ && \
+        test "$#" -eq 1 && test -d "$1" && test -f "$1/install_base_key" && test -f "$1/A-server.jar" && \
+        ORACLE_INSTALL_BASE="${1%/}" && \
+        git init /tmp/blaze-src && \
+        git -C /tmp/blaze-src remote add origin https://github.com/liamwarfield/blaze.git && \
+        git -C /tmp/blaze-src fetch --depth 1 origin "${BLAZE_COMMIT}" && \
+        git -C /tmp/blaze-src checkout --detach FETCH_HEAD && \
+        (cd /tmp/blaze-src && \
+            CARGO_TARGET_DIR=/tmp/blaze-target \
+            BLAZE_ORACLE_INSTALL_BASE="${ORACLE_INSTALL_BASE}" \
+            cargo build --release --bin blaze) && \
+        strip /tmp/blaze-target/release/blaze && \
+        install -m 0755 /tmp/blaze-target/release/blaze /out/usr/local/bin/blaze && \
+        HOME=/tmp /out/usr/local/bin/blaze --nosystem_rc --output_user_root=/tmp/blaze-smoke version && \
+        rm -rf /tmp/blaze-src /tmp/blaze-oracle-ur /tmp/blaze-smoke; \
+    fi
+
 # --- Shared base toolchain stage (eri-restate-* and github-runner) --------
 FROM ubuntu:26.04 AS base-toolchain
 
@@ -215,6 +293,7 @@ COPY --link --from=go-tools-builder /out/shared/bin/ /usr/local/bin/
 COPY --link --from=registry.k8s.io/kubectl:v1.37.4 /bin/kubectl /usr/local/bin/kubectl
 COPY --link --from=gcr.io/go-containerregistry/crane:v0.22.1 /ko-app/crane /usr/local/bin/crane
 COPY --link --from=cli-tools /out-shared/usr/local/bin/ /usr/local/bin/
+COPY --link --from=blaze-builder /out/usr/local/bin/ /usr/local/bin/
 COPY --link --from=npm-aerial-ui-lint /opt/aerial-ui-lint /opt/aerial-ui-lint
 RUN ln -s /opt/aerial-ui-lint/node_modules/.bin/aerial-ui-lint /usr/local/bin/aerial-ui-lint && \
     /usr/local/bin/aerial-ui-lint --help
