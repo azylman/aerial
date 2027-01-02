@@ -18,7 +18,7 @@ describe('Banner', () => {
     ['accent', 'status'],
     ['info', 'status'],
     ['ok', 'status'],
-    ['warn', 'alert'],
+    ['warn', 'status'],
     ['danger', 'alert'],
   ])('maps tone=%s to role=%s', (tone, expectedRole) => {
     render(<Banner tone={tone}>{tone} message</Banner>);

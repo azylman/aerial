@@ -32,8 +32,13 @@ export {
 } from './components/Banner/Banner';
 export {
   Card,
+  type CardBodyProps,
+  type CardDescriptionProps,
+  type CardFooterProps,
+  type CardHeaderProps,
   type CardPadding,
   type CardProps,
+  type CardTitleProps,
   type CardVariant,
 } from './components/Card/Card';
 export {
