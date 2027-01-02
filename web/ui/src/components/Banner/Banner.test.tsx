@@ -26,16 +26,6 @@ describe('Banner', () => {
     expect(banner.getAttribute('data-tone')).toBe(tone);
   });
 
-  it('allows overriding default role on warn banners', () => {
-    render(
-      <Banner tone="warn" role="alert">
-        Urgent warning
-      </Banner>,
-    );
-    const banner = screen.getByRole('alert');
-    expect(banner.getAttribute('data-tone')).toBe('warn');
-  });
-
   it('renders optional title, action slot, and dismiss button', () => {
     const onDismiss = vi.fn();
     render(

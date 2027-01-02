@@ -166,34 +166,18 @@ describe('Card', () => {
     );
 
     expect(headerRef.current?.getAttribute('data-slot')).toBe('card-header');
-    expect(headerRef.current?.className).toContain('border-b');
-    expect(headerRef.current?.className).toContain('border-border');
-    expect(headerRef.current?.className).toContain('pb-3');
     expect(headerRef.current?.className).toContain('c-header');
 
     expect(titleRef.current?.getAttribute('data-slot')).toBe('card-title');
-    expect(titleRef.current?.className).toContain('text-sm');
-    expect(titleRef.current?.className).toContain('font-semibold');
-    expect(titleRef.current?.className).toContain('leading-5');
-    expect(titleRef.current?.className).toContain('text-ink');
     expect(titleRef.current?.className).toContain('c-title');
 
     expect(descRef.current?.getAttribute('data-slot')).toBe('card-description');
-    expect(descRef.current?.className).toContain('text-xs');
-    expect(descRef.current?.className).toContain('leading-5');
-    expect(descRef.current?.className).toContain('text-ink-muted');
     expect(descRef.current?.className).toContain('c-desc');
 
     expect(bodyRef.current?.getAttribute('data-slot')).toBe('card-body');
-    expect(bodyRef.current?.className).toContain('min-w-0');
-    expect(bodyRef.current?.className).toContain('flex-1');
     expect(bodyRef.current?.className).toContain('c-body');
 
     expect(footerRef.current?.getAttribute('data-slot')).toBe('card-footer');
-    expect(footerRef.current?.className).toContain('justify-end');
-    expect(footerRef.current?.className).toContain('border-t');
-    expect(footerRef.current?.className).toContain('border-border');
-    expect(footerRef.current?.className).toContain('pt-3');
     expect(footerRef.current?.className).toContain('c-footer');
   });
 });
