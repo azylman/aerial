@@ -84,12 +84,13 @@ const StatusPills = memo(function StatusPills({
       variant="segmented"
       size="md"
       touchTarget
+      wrap
       value={groupValue}
       onValueChange={(next) => {
         const value = next[0] as DocketStatusFilter | undefined;
         if (value !== undefined) onSelect(value);
       }}
-      className="docket-pills mb-2.5 flex flex-wrap gap-2"
+      className="docket-pills mb-2.5 flex gap-2"
       aria-label="Task status filter"
     >
       {STATUS_PILLS.map((pill) => (

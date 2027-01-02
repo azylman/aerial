@@ -159,6 +159,7 @@ export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }
             <Tabs.List
               activateOnFocus
               aria-label="Command Center Views (Mobile)"
+              style={{ height: 'auto' }}
               className="grid w-full grid-cols-6"
             >
               {TABS.map((tab) => (

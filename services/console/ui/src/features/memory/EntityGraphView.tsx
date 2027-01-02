@@ -146,12 +146,13 @@ export default function EntityGraphView() {
         variant="segmented"
         size="sm"
         touchTarget
+        wrap
         value={kindGroupValue}
         onValueChange={(next) => {
           const value = next[0] as EntityKindFilter | undefined;
           if (value !== undefined) setKindFilter(value);
         }}
-        className="mb-2.5 flex max-w-full flex-wrap gap-2"
+        className="mb-2.5 flex max-w-full gap-2"
         aria-label="Entity kind filters"
       >
         {ENTITY_KINDS.map((kind) => (

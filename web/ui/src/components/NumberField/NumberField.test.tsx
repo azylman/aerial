@@ -116,7 +116,7 @@ describe('NumberField', () => {
     }
   });
 
-  it('adds coarse-pointer 44px hit areas by default and supports touchTarget propagation with overrides', () => {
+  it('gates 48px touch sizing strictly on explicit touchTarget with per-control overrides', () => {
     render(
       <>
         <NumberField.Root defaultValue={1}>
@@ -137,15 +137,16 @@ describe('NumberField', () => {
     );
 
     const defaultGroup = screen.getByTestId('default-group');
-    expect(defaultGroup.className).toContain('pointer-coarse:h-11');
+    expect(defaultGroup.className).toContain('h-9');
+    expect(defaultGroup.className).not.toContain('pointer-coarse:h-11');
     expect(defaultGroup.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(screen.getByRole('textbox', { name: 'Default count' }).className).toContain('pointer-coarse:text-base');
     const defaultDec = screen.getByRole('button', { name: 'Default decrease' });
     const defaultInc = screen.getByRole('button', { name: 'Default increase' });
-    expect(defaultDec.className).toContain('pointer-coarse:min-h-11');
-    expect(defaultDec.className).toContain('pointer-coarse:min-w-11');
-    expect(defaultInc.className).toContain('pointer-coarse:min-h-11');
-    expect(defaultInc.className).toContain('pointer-coarse:min-w-11');
+    expect(defaultDec.className).not.toContain('pointer-coarse:min-h-11');
+    expect(defaultDec.className).not.toContain('pointer-coarse:min-w-11');
+    expect(defaultInc.className).not.toContain('pointer-coarse:min-h-11');
+    expect(defaultInc.className).not.toContain('pointer-coarse:min-w-11');
     expect(defaultInc.className).toContain('[[data-motion=reduced]_&]:transition-none');
 
     const touchRoot = screen.getByTestId('touch-root');
@@ -162,6 +163,6 @@ describe('NumberField', () => {
     expect(touchDec.className).toContain('min-h-12');
     expect(touchDec.className).toContain('min-w-12');
     expect(overrideInc.getAttribute('data-touch-target')).toBeNull();
-    expect(overrideInc.className).toContain('pointer-coarse:min-h-11');
+    expect(overrideInc.className).not.toContain('min-h-12');
   });
 });

@@ -50,6 +50,7 @@ describe('TabBar', () => {
     expect(desktopMem?.getAttribute('aria-controls')).toBe(tabPanelId('memory'));
     expect(mobileMem?.getAttribute('aria-controls')).toBe(tabPanelId('memory'));
     expect(mobileMem?.style.minHeight).toBe('44px');
+    expect(screen.getByRole('tablist', { name: 'Command Center Views (Mobile)' }).style.height).toBe('auto');
     expect(desktopMem?.querySelector('[data-tone]')?.textContent).toBe('27842');
     expect(mobileMem?.querySelector('[data-tone]')?.textContent).toBe('27.8k');
     expect(mobileMem?.querySelector('[data-tone]')?.getAttribute('title')).toBe('27842');
