@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/azylman/aerial/pkg/discordutil"
 )
 
 func cloneWizardSummary(in *WizardSummary) *WizardSummary {
@@ -42,18 +44,6 @@ func wizardSummaryEqual(a, b *WizardSummary) bool {
 	return true
 }
 
-func isDiscordSnowflake(s string) bool {
-	if len(s) < 17 || len(s) > 20 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 func isValidDiscordChannelURL(rawURL, expectedScheme string) bool {
 	trimmed := strings.TrimSpace(rawURL)
 	parsed, err := url.Parse(trimmed)
@@ -67,7 +57,7 @@ func isValidDiscordChannelURL(rawURL, expectedScheme string) bool {
 	if len(parts) != 3 || parts[0] != "channels" {
 		return false
 	}
-	return isDiscordSnowflake(parts[1]) && isDiscordSnowflake(parts[2])
+	return discordutil.IsSnowflake(parts[1]) && discordutil.IsSnowflake(parts[2])
 }
 
 type wizardStatusResponse struct {
@@ -164,7 +154,7 @@ func buildWizardSummary(payload wizardStatusResponse) *WizardSummary {
 	if payload.DiscordChannel != nil {
 		guildID := strings.TrimSpace(payload.DiscordChannel.GuildID)
 		channelID := strings.TrimSpace(payload.DiscordChannel.ID)
-		if isDiscordSnowflake(guildID) && isDiscordSnowflake(channelID) {
+		if discordutil.IsSnowflake(guildID) && discordutil.IsSnowflake(channelID) {
 			summary.DiscordChannelURL = fmt.Sprintf("discord://discord.com/channels/%s/%s", guildID, channelID)
 			summary.DiscordWebURL = fmt.Sprintf("https://discord.com/channels/%s/%s", guildID, channelID)
 		}

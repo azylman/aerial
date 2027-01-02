@@ -118,7 +118,7 @@ func newRecordedQueueServer(t *testing.T) *recordedQueueServer {
 				_, _ = w.Write([]byte(`{"error":"report rejected"}`))
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]string{"id": report.ID, "status": report.Status})
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": report.ID, "status": string(report.Status)})
 
 		case "/api/updates/core-pin":
 			if r.Method == http.MethodGet {
@@ -513,13 +513,13 @@ func TestUpdateQueue_UpdateAll_StrictOrderAndLaunchPersistsPending(t *testing.T)
 
 	reports := qs.snapshotReports()
 	require.Len(t, reports, 3)
-	assert.Equal(t, "running", reports[0].Status)
+	assert.Equal(t, systemUpdateStatusRunning, reports[0].Status)
 	assert.Contains(t, reports[0].Summary, "Step 1/3 complete")
-	assert.Equal(t, "running", reports[1].Status)
+	assert.Equal(t, systemUpdateStatusRunning, reports[1].Status)
 	assert.Contains(t, reports[1].Summary, "Step 2/3 complete")
 	require.NotNil(t, reports[1].CorePinResult)
 	assert.Equal(t, 1, reports[1].PendingCheckpoints)
-	assert.Equal(t, "running", reports[2].Status)
+	assert.Equal(t, systemUpdateStatusRunning, reports[2].Status)
 	assert.Contains(t, reports[2].Summary, "Step 3/3 launched")
 
 	// PendingDesktopUpdate remains persisted for the relaunched instance.
@@ -574,7 +574,7 @@ func TestUpdateQueue_UpdateAll_StopsOnEarlierFailure(t *testing.T) {
 		assert.Empty(t, updater.order)
 		reports := qs.snapshotReports()
 		require.Len(t, reports, 1)
-		assert.Equal(t, "failed", reports[0].Status)
+		assert.Equal(t, systemUpdateStatusFailed, reports[0].Status)
 		assert.Contains(t, reports[0].Error, "vm download failed")
 	})
 
@@ -615,8 +615,8 @@ func TestUpdateQueue_UpdateAll_StopsOnEarlierFailure(t *testing.T) {
 		assert.Empty(t, updater.order)
 		reports := qs.snapshotReports()
 		require.Len(t, reports, 2)
-		assert.Equal(t, "running", reports[0].Status)
-		assert.Equal(t, "failed", reports[1].Status)
+		assert.Equal(t, systemUpdateStatusRunning, reports[0].Status)
+		assert.Equal(t, systemUpdateStatusFailed, reports[1].Status)
 		assert.Contains(t, reports[1].Error, "core update failed")
 	})
 }
@@ -660,7 +660,7 @@ func TestUpdateQueue_UpdateDesktop_ClearsPendingWhenNotLaunched(t *testing.T) {
 
 		reports := qs.snapshotReports()
 		require.Len(t, reports, 1)
-		assert.Equal(t, "completed", reports[0].Status)
+		assert.Equal(t, systemUpdateStatusCompleted, reports[0].Status)
 		assert.Equal(t, "Desktop app is already up to date", reports[0].Summary)
 	})
 
@@ -703,7 +703,7 @@ func TestUpdateQueue_UpdateDesktop_ClearsPendingWhenNotLaunched(t *testing.T) {
 
 		reports := qs.snapshotReports()
 		require.Len(t, reports, 1)
-		assert.Equal(t, "failed", reports[0].Status)
+		assert.Equal(t, systemUpdateStatusFailed, reports[0].Status)
 		assert.Contains(t, reports[0].Error, "codesign boom")
 	})
 
@@ -737,7 +737,7 @@ func TestUpdateQueue_UpdateDesktop_ClearsPendingWhenNotLaunched(t *testing.T) {
 		assert.Empty(t, updater.order)
 		reports := qs.snapshotReports()
 		require.Len(t, reports, 1)
-		assert.Equal(t, "failed", reports[0].Status)
+		assert.Equal(t, systemUpdateStatusFailed, reports[0].Status)
 		assert.Contains(t, reports[0].Error, "disk full")
 	})
 }
@@ -775,7 +775,7 @@ func TestUpdateQueue_PostRelaunchReconciliation(t *testing.T) {
 		reports := qs.snapshotReports()
 		require.Len(t, reports, 1)
 		assert.Equal(t, "upd-relaunch-fail", reports[0].ID)
-		assert.Equal(t, "failed", reports[0].Status)
+		assert.Equal(t, systemUpdateStatusFailed, reports[0].Status)
 		assert.Equal(t, "signature mismatch after swap", reports[0].Error)
 		assert.Nil(t, svc.GetPreferences().PendingDesktopUpdate)
 		// Error file remains readable for UI display.
@@ -809,7 +809,7 @@ func TestUpdateQueue_PostRelaunchReconciliation(t *testing.T) {
 		reports := qs.snapshotReports()
 		require.Len(t, reports, 1)
 		assert.Equal(t, "upd-relaunch-ok", reports[0].ID)
-		assert.Equal(t, "completed", reports[0].Status)
+		assert.Equal(t, systemUpdateStatusCompleted, reports[0].Status)
 		assert.Contains(t, reports[0].Summary, "desktop/v0.2.0")
 		assert.Nil(t, svc.GetPreferences().PendingDesktopUpdate)
 	})
@@ -922,7 +922,7 @@ func TestUpdateQueue_StartPollingReconcilesAndStopsCleanly(t *testing.T) {
 	select {
 	case rep := <-reported:
 		assert.Equal(t, "upd-poller-start", rep.ID)
-		assert.Equal(t, "completed", rep.Status)
+		assert.Equal(t, systemUpdateStatusCompleted, rep.Status)
 	case <-time.After(2 * time.Second):
 		require.Fail(t, "timed out waiting for poller reconciliation report")
 	}
@@ -948,7 +948,7 @@ func TestUpdateQueue_CoreOnlyAndHelpers(t *testing.T) {
 	svc.pollUpdateQueueOnce(t.Context())
 	reports := qs.snapshotReports()
 	require.Len(t, reports, 1)
-	assert.Equal(t, "completed", reports[0].Status)
+	assert.Equal(t, systemUpdateStatusCompleted, reports[0].Status)
 	require.NotNil(t, reports[0].CorePinResult)
 	assert.Equal(t, 1, reports[0].PendingCheckpoints)
 	assert.Contains(t, reports[0].Summary, "ccc3333")
@@ -996,7 +996,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		svc.pollUpdateQueueOnce(t.Context())
 		reports := qs.snapshotReports()
 		require.Len(t, reports, 1)
-		assert.Equal(t, "completed", reports[0].Status)
+		assert.Equal(t, systemUpdateStatusCompleted, reports[0].Status)
 		assert.Equal(t, "VM runtime is already up to date", reports[0].Summary)
 
 		qs.mu.Lock()
@@ -1006,7 +1006,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		svc.pollUpdateQueueOnce(t.Context())
 		reports = qs.snapshotReports()
 		require.Len(t, reports, 2)
-		assert.Equal(t, "failed", reports[1].Status)
+		assert.Equal(t, systemUpdateStatusFailed, reports[1].Status)
 		assert.Contains(t, reports[1].Error, "vm feed offline")
 	})
 
@@ -1025,7 +1025,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		svc.pollUpdateQueueOnce(t.Context())
 		reports := qs.snapshotReports()
 		require.Len(t, reports, 1)
-		assert.Equal(t, "completed", reports[0].Status)
+		assert.Equal(t, systemUpdateStatusCompleted, reports[0].Status)
 		assert.Equal(t, "Aerial Core is already up to date at aaa1111", reports[0].Summary)
 
 		qs.mu.Lock()
@@ -1035,7 +1035,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		svc.pollUpdateQueueOnce(t.Context())
 		reports = qs.snapshotReports()
 		require.Len(t, reports, 2)
-		assert.Equal(t, "failed", reports[1].Status)
+		assert.Equal(t, systemUpdateStatusFailed, reports[1].Status)
 		assert.Contains(t, reports[1].Error, "unavailable")
 
 		qs.mu.Lock()
@@ -1046,7 +1046,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		svc.pollUpdateQueueOnce(t.Context())
 		reports = qs.snapshotReports()
 		require.Len(t, reports, 3)
-		assert.Equal(t, "failed", reports[2].Status)
+		assert.Equal(t, systemUpdateStatusFailed, reports[2].Status)
 		assert.Contains(t, reports[2].Error, "core update failed")
 	})
 
@@ -1089,7 +1089,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		svc.pollUpdateQueueOnce(t.Context())
 		reports := qs.snapshotReports()
 		require.Len(t, reports, 1)
-		assert.Equal(t, "running", reports[0].Status)
+		assert.Equal(t, systemUpdateStatusRunning, reports[0].Status)
 		assert.Contains(t, reports[0].Summary, "desktop/v0.2.0")
 		require.NotNil(t, svc.GetPreferences().PendingDesktopUpdate)
 	})
@@ -1120,7 +1120,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		svc.pollUpdateQueueOnce(t.Context())
 		reports := qs.snapshotReports()
 		require.Len(t, reports, 3)
-		assert.Equal(t, "completed", reports[2].Status)
+		assert.Equal(t, systemUpdateStatusCompleted, reports[2].Status)
 		assert.Contains(t, reports[2].Summary, "VM runtime is already up to date")
 		assert.Contains(t, reports[2].Summary, "Desktop app is already up to date")
 	})
@@ -1149,7 +1149,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		svcSkip.pollUpdateQueueOnce(t.Context())
 		reportsSkip := qsSkip.snapshotReports()
 		require.Len(t, reportsSkip, 3)
-		assert.Equal(t, "completed", reportsSkip[2].Status)
+		assert.Equal(t, systemUpdateStatusCompleted, reportsSkip[2].Status)
 		assert.Contains(t, reportsSkip[2].Summary, "skipped (not supported")
 
 		// Real desktop update failure inside update_all still reports failed.
@@ -1177,7 +1177,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		svcRealErr.pollUpdateQueueOnce(t.Context())
 		reportsRealErr := qsRealErr.snapshotReports()
 		require.Len(t, reportsRealErr, 3)
-		assert.Equal(t, "failed", reportsRealErr[2].Status)
+		assert.Equal(t, systemUpdateStatusFailed, reportsRealErr[2].Status)
 		assert.Contains(t, reportsRealErr[2].Error, "codesign failed")
 
 		// Standalone update_desktop still fails when self-update is unsupported.
@@ -1193,7 +1193,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		svcDesk.pollUpdateQueueOnce(t.Context())
 		reportsDesk := qsDesk.snapshotReports()
 		require.Len(t, reportsDesk, 1)
-		assert.Equal(t, "failed", reportsDesk[0].Status)
+		assert.Equal(t, systemUpdateStatusFailed, reportsDesk[0].Status)
 		assert.Contains(t, reportsDesk[0].Error, "not supported")
 	})
 
@@ -1239,7 +1239,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		qs.mu.Unlock()
 		reports := qs.snapshotReports()
 		require.Len(t, reports, 3)
-		assert.Equal(t, "completed", reports[2].Status)
+		assert.Equal(t, systemUpdateStatusCompleted, reports[2].Status)
 		require.NotNil(t, reports[2].CorePinResult)
 		assert.Equal(t, 1, reports[2].PendingCheckpoints)
 	})
@@ -1304,7 +1304,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 
 		reports := qs.snapshotReports()
 		require.NotEmpty(t, reports)
-		assert.Equal(t, "completed", reports[len(reports)-1].Status)
+		assert.Equal(t, systemUpdateStatusCompleted, reports[len(reports)-1].Status)
 	})
 
 	t.Run("defends against disallowed claimed action, empty request ID, and 409 conflict", func(t *testing.T) {
@@ -1324,7 +1324,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		svc.pollUpdateQueueOnce(t.Context())
 		reports := qs.snapshotReports()
 		require.Len(t, reports, 1)
-		assert.Equal(t, "failed", reports[0].Status)
+		assert.Equal(t, systemUpdateStatusFailed, reports[0].Status)
 		assert.Contains(t, reports[0].Error, "disallowed update action")
 
 		// Empty RequestID in PendingDesktopUpdate is cleared cleanly without reporting.

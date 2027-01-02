@@ -17,6 +17,7 @@ import (
 
 	"github.com/azylman/aerial/apps/desktop/internal/installer"
 	"github.com/azylman/aerial/apps/desktop/internal/vm"
+	"github.com/azylman/aerial/pkg/updatewire"
 	"github.com/samber/oops"
 )
 
@@ -33,23 +34,10 @@ type CorePinUpdateInfo struct {
 }
 
 // CorePinPRResult describes the Pull Request created or updated by a Core pin bump.
-type CorePinPRResult struct {
-	Number       int    `json:"number"`
-	HTMLURL      string `json:"html_url"`
-	Branch       string `json:"branch"`
-	DirectCommit bool   `json:"direct_commit,omitempty"`
-}
+type CorePinPRResult = updatewire.CorePinPRResult
 
 // CorePinUpdateResult describes the outcome of POST /api/updates/core-pin.
-type CorePinUpdateResult struct {
-	Updated            bool             `json:"updated"`
-	CurrentCommit      string           `json:"current_commit"`
-	LatestCommit       string           `json:"latest_commit"`
-	NextCommit         string           `json:"next_commit,omitempty"`
-	PendingCheckpoints int              `json:"pending_checkpoints,omitempty"`
-	ChangedServices    []string         `json:"changed_services,omitempty"`
-	PR                 *CorePinPRResult `json:"pr,omitempty"`
-}
+type CorePinUpdateResult = updatewire.CorePinUpdateResult
 
 // AllUpdatesStatus aggregates update status across Desktop App, VM Runtime, and Aerial Core.
 type AllUpdatesStatus struct {

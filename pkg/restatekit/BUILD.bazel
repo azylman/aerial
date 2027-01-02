@@ -4,14 +4,18 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "restatekit",
     srcs = [
+        "client.go",
         "restatekit.go",
+        "store_error.go",
         "tracing.go",
     ],
     importpath = "github.com/azylman/aerial/pkg/restatekit",
     visibility = ["//visibility:public"],
     deps = [
         "//pkg/tracing",
+        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
         "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go//ingress:go_default_library",
         "@com_github_samber_oops//:go_default_library",
         "@io_opentelemetry_go_otel//:go_default_library",
         "@io_opentelemetry_go_otel//codes:go_default_library",
@@ -30,7 +34,9 @@ go_test(
     deps = [
         "//pkg/restateingresstest",
         "//pkg/restatetest",
+        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
         "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go//ingress:go_default_library",
         "@com_github_restatedev_sdk_go_x_mocks//:go_default_library",
         "@com_github_stretchr_testify//assert:go_default_library",
         "@com_github_stretchr_testify//mock:go_default_library",

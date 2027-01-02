@@ -7,16 +7,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	restate "github.com/restatedev/sdk-go"
 	ingress "github.com/restatedev/sdk-go/ingress"
 	"github.com/samber/oops"
@@ -273,29 +270,21 @@ func reportIdempotencyKey(callID string) string {
 }
 
 // classifyStoreError makes deterministic store failures terminal and leaves
-// transient ones (connection, timeout, serialization, deadlock) retryable.
+// transient ones (connection, timeout, serialization, deadlock, and rolling
+// migration SQLSTATEs 42703/42P01) retryable.
 func classifyStoreError(err error) error {
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, store.ErrCallNotFound) {
-		return restate.ToTerminalError(err, restate.WithErrorCode(http.StatusNotFound))
-	}
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && len(pgErr.Code) >= 2 {
-		switch strings.ToUpper(pgErr.Code[:2]) {
-		case "22", "23", "42", "0A", "2B", "2D", "25":
-			return restate.ToTerminalError(err, restate.WithErrorCode(http.StatusBadRequest))
-		}
-	}
-	return err
+	return restatekit.ClassifyStoreError(err,
+		restatekit.WithTerminalCode(http.StatusBadRequest),
+		restatekit.WithNotFoundErrors(store.ErrCallNotFound),
+	)
 }
 
 // withStoreTimeout runs fn under storeStepTimeout and classifies its error.
 func withStoreTimeout[T any](ctx context.Context, fn func(context.Context) (T, error)) (T, error) {
-	tctx, cancel := context.WithTimeout(ctx, storeStepTimeout)
-	defer cancel()
-	out, err := fn(tctx)
-	return out, classifyStoreError(err)
+	return restatekit.WithStoreTimeout(ctx, storeStepTimeout, fn,
+		restatekit.WithTerminalCode(http.StatusBadRequest),
+		restatekit.WithNotFoundErrors(store.ErrCallNotFound),
+	)
 }
 
 // TriggerReport asks Restate to deliver callID's report. It is safe to call
@@ -312,7 +301,7 @@ func (r *Reporter) TriggerReport(ctx context.Context, callID string) error {
 	}
 	cleanIngress := strings.TrimRight(strings.TrimSpace(cfg.RestateIngressURL), "/")
 	ic := ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(r.internalClient)))
-	if _, err := ingress.ObjectSend[DeliverReportRequest](ic, "ProsperaReport", url.PathEscape(cleanID), "DeliverReport").Send(ctx, DeliverReportRequest{CallID: cleanID}, restate.WithIdempotencyKey(reportIdempotencyKey(cleanID))); err != nil {
+	if _, err := restatekit.SendObject(ctx, ic, "ProsperaReport", cleanID, "DeliverReport", reportIdempotencyKey(cleanID), DeliverReportRequest{CallID: cleanID}); err != nil {
 		return oops.In(errDomain).With("call_id", cleanID).Wrapf(err, "reporter: enqueue report for %s", cleanID)
 	}
 	return nil
