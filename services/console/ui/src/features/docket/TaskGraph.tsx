@@ -54,7 +54,7 @@ function GraphGroupSection({ group }: { readonly group: GraphGroup }) {
       )}
       aria-label={group.label}
     >
-      <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="docket-graph-label">
+      <Text as="span" size="xs" tone="muted" weight="bold" className="docket-graph-label">
         {group.label}
       </Text>
       {group.nodes.map((node) => (
