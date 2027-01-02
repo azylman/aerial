@@ -6,11 +6,18 @@ import { Badge, type BadgeTone } from './Badge';
 afterEach(cleanup);
 
 describe('Badge', () => {
-  it('renders defaults with neutral tone', () => {
+  it('renders defaults with neutral tone and proportional sans-serif', () => {
     render(<Badge>Idle</Badge>);
     const badge = screen.getByText('Idle');
     expect(badge.tagName).toBe('SPAN');
     expect(badge.getAttribute('data-tone')).toBe('neutral');
+    expect(badge.classList.contains('font-mono')).toBe(false);
+  });
+
+  it('applies font-mono only when mono prop is true', () => {
+    render(<Badge mono>v1.2.3</Badge>);
+    const badge = screen.getByText('v1.2.3');
+    expect(badge.classList.contains('font-mono')).toBe(true);
   });
 
   it('forwards ref, className, and arbitrary span attributes', () => {
@@ -54,7 +61,7 @@ describe('Badge', () => {
     ['ok', ['bg-ok-soft', 'text-ok']],
     ['info', ['bg-info-soft', 'text-info']],
     ['warn', ['bg-warn-soft', 'text-warn']],
-    ['danger', ['border-transparent', 'bg-danger', 'text-accent-fg']],
+    ['danger', ['border-danger-border', 'bg-danger-soft', 'text-danger']],
     ['media', ['bg-[var(--ae-media-scrim-strong)]']],
   ])('supports tone=%s', (tone, expectedClasses) => {
     render(<Badge tone={tone}>{tone}</Badge>);

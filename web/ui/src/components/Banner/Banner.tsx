@@ -52,7 +52,7 @@ export function Banner({
   children,
   ...props
 }: BannerProps) {
-  const computedRole = role ?? (tone === 'danger' || tone === 'warn' ? 'alert' : 'status');
+  const computedRole = role ?? (tone === 'danger' ? 'alert' : 'status');
 
   return (
     <div

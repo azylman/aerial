@@ -322,6 +322,7 @@ func TestBuildStatusWidgetChunk(t *testing.T) {
 		{"DeployFailedWithActiveStep", model.VanadisChunk{ID: "c11-step", Mode: "pr", Repo: "aerial", Status: "deploy_failed", Banner: "Deployment failed", ActiveStep: "Patching deployment", DeployRemediationCount: 1}, "pr", "aerial", "Patching deployment", true, 1},
 		{"FailedIsTerminal", model.VanadisChunk{ID: "c9", Mode: "pr", Repo: "aerial", Status: "failed"}, "pr", "aerial", "", false, 0},
 		{"ActiveStepOnLiveChunk", model.VanadisChunk{ID: "c10", Mode: "action", Status: "running", ActiveStep: "Compiling binary..."}, "action", "", "Compiling binary...", true, 0},
+		{"ActiveStepOnPendingChunk", model.VanadisChunk{ID: "c12", Mode: "pr", Repo: "aerial", Status: "pending", ActiveStep: "Waiting for worker slot (6/6 busy)"}, "pr", "aerial", "Waiting for worker slot (6/6 busy)", true, 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -446,6 +447,29 @@ func TestBuildUpsertCardRequest(t *testing.T) {
 	deployBuild.Status = "deploying"
 	deployReq := BuildUpsertCardRequest("azylman", deployBuild, chunks, "", now)
 	assert.Equal(t, progresscard.ColorDeploying, deployReq.AccentColor)
+}
+
+func TestBuildUpsertCardRequest_PendingWorkerSlotWait(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	build := model.VanadisBuild{
+		ID:        "b-wait",
+		Agent:     "aerial",
+		ThreadID:  "th-1",
+		Title:     "Queued Build",
+		Status:    "running",
+		CreatedAt: now,
+	}
+	chunks := []model.VanadisChunk{
+		{ID: "c-ready", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "Ready", Status: "pending", ActiveStep: "Waiting for worker slot (6/6 busy)"},
+		{ID: "c-blocked", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Title: "Blocked", Status: "pending"},
+	}
+	req := BuildUpsertCardRequest("azylman", build, chunks, "", now)
+	require.Len(t, req.Steps, 2)
+	assert.Equal(t, "Waiting for worker slot (6/6 busy)", req.Steps[0].ProseLine)
+	assert.False(t, req.Steps[0].ClearLines)
+	assert.Empty(t, req.Steps[1].ProseLine)
+	assert.True(t, req.Steps[1].ClearLines)
 }
 
 func TestBuildUpsertCardRequest_CancelledBuild(t *testing.T) {

@@ -5,7 +5,7 @@ import { Progress } from './Progress';
 afterEach(cleanup);
 
 describe('Progress', () => {
-  it('renders determinate progress with default md size and accent tone', () => {
+  it('renders static determinate progress by default with md size and accent tone', () => {
     render(
       <Progress.Root value={65} className="prog-root">
         <div className="flex items-center justify-between">
@@ -30,6 +30,24 @@ describe('Progress', () => {
     expect(track?.getAttribute('data-size')).toBe('md');
     expect(indicator?.getAttribute('data-tone')).toBe('accent');
     expect(indicator?.hasAttribute('data-indeterminate')).toBe(false);
+    expect(indicator?.hasAttribute('data-active')).toBe(false);
+    expect(indicator?.className).not.toContain('ae-progress-active-pulse');
+    expect(indicator?.querySelector('.ae-progress-pulse-halo')).toBeNull();
+    expect(indicator?.querySelector('.ae-progress-pulse-sheen')).toBeNull();
+    expect(indicator?.querySelector('.ae-progress-shimmer-beam')).toBeNull();
+  });
+
+  it('enables active pulse and shimmer when active is true on a determinate bar', () => {
+    render(
+      <Progress.Root value={65} active>
+        <Progress.Label>Active build</Progress.Label>
+        <Progress.Track>
+          <Progress.Indicator className="prog-active" />
+        </Progress.Track>
+      </Progress.Root>,
+    );
+
+    const indicator = document.querySelector('.prog-active');
     expect(indicator?.hasAttribute('data-active')).toBe(true);
     expect(indicator?.className).toContain('ae-progress-active-pulse');
     expect(indicator?.querySelector('.ae-progress-pulse-halo')).not.toBeNull();
@@ -37,9 +55,9 @@ describe('Progress', () => {
     expect(indicator?.querySelector('.ae-progress-shimmer-beam')).not.toBeNull();
   });
 
-  it('stops active pulse and shimmer at 0% and 100%', () => {
+  it('stops active pulse and shimmer at 0% and 100% even when active is true', () => {
     const { rerender } = render(
-      <Progress.Root value={0}>
+      <Progress.Root value={0} active>
         <Progress.Label>Queued</Progress.Label>
         <Progress.Track>
           <Progress.Indicator className="prog-rest" />
@@ -53,7 +71,7 @@ describe('Progress', () => {
     expect(indicator?.querySelector('.ae-progress-shimmer-beam')).toBeNull();
 
     rerender(
-      <Progress.Root value={100}>
+      <Progress.Root value={100} active>
         <Progress.Label>Done</Progress.Label>
         <Progress.Track>
           <Progress.Indicator className="prog-rest" />
@@ -133,7 +151,7 @@ describe('Progress', () => {
 
   it('supports sm size and info tone across all progress class maps', () => {
     render(
-      <Progress.Root value={50} size="sm" tone="info">
+      <Progress.Root value={50} size="sm" tone="info" active>
         <Progress.Label className="sm-label">Indexing</Progress.Label>
         <Progress.Value className="sm-value" />
         <Progress.Track className="sm-track">

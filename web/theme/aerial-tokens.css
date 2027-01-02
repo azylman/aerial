@@ -206,9 +206,10 @@ html.dark,
     --ae-control-segment-border: rgb(255 255 255 / 0.18);
     --ae-control-switch-bg: rgb(255 255 255 / 0.10);
     --ae-control-switch-border: rgb(255 255 255 / 0.14);
-    --ae-control-switch-checked-bg: rgb(148 104 224 / 0.92);
+    --ae-control-switch-checked-bg: rgb(var(--ae-accent-solid-rgb) / 0.92);
     --ae-control-switch-checked-border: rgb(255 255 255 / 0.28);
     --ae-control-thumb-bg: #ffffff;
+    --ae-control-thumb-checked-bg: var(--ae-accent-fg);
     --ae-control-slider-thumb-bg: rgb(255 255 255 / 0.34);
     --ae-control-slider-thumb-bg-drag: rgb(255 255 255 / 0.20);
     --ae-control-slider-thumb-border: rgb(255 255 255 / 0.58);
@@ -306,6 +307,7 @@ html.light,
     --ae-control-switch-checked-bg: rgb(var(--ae-accent-solid-rgb) / 0.92);
     --ae-control-switch-checked-border: rgb(255 255 255 / 0.24);
     --ae-control-thumb-bg: #ffffff;
+    --ae-control-thumb-checked-bg: var(--ae-accent-fg);
     --ae-control-slider-thumb-bg: rgb(var(--ae-surface-rgb) / 0.76);
     --ae-control-slider-thumb-bg-drag: rgb(var(--ae-surface-rgb) / 0.58);
     --ae-control-slider-thumb-border: rgb(var(--ae-ink-rgb) / 0.68);
