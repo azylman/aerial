@@ -152,7 +152,7 @@ export default function ReadyStep() {
           safeLocalStorageSet(READY_ACTIVATED_CHANNEL_KEY, channel);
         }
       } else {
-        setRoutinesState({ kind: 'error', message: routineErrors.join(' · ') });
+        setRoutinesState({ kind: 'error', message: routineErrors.join(', ') });
       }
     },
     [apiClient, assistantName, tz],
@@ -279,7 +279,7 @@ export default function ReadyStep() {
   if (routinesState.kind === 'error') {
     errorParts.push(routinesState.message);
   }
-  const combinedError = errorParts.join(' · ');
+  const combinedError = errorParts.join(', ');
   const hasActivationError = introState.kind === 'error' || routinesState.kind === 'error';
   const summaryBadgeTone = isServicesStarting
     ? 'info'
@@ -294,13 +294,13 @@ export default function ReadyStep() {
 
   const discordStatusCopy =
     introState.kind === 'sent'
-      ? `${channelLabel || 'Connected'} · Intro sent`
+      ? `${channelLabel || 'Connected'} — intro sent`
       : introState.kind === 'error'
-        ? `${channelLabel || 'Connected'} · Intro failed`
+        ? `${channelLabel || 'Connected'} — intro failed`
         : isServicesStarting
-          ? `${channelLabel || 'Connected'} · Waiting for services…`
+          ? `${channelLabel || 'Connected'} — waiting for services…`
           : targetChannel
-            ? `${channelLabel || 'Connected'} · Sending intro...`
+            ? `${channelLabel || 'Connected'} — sending intro…`
             : 'Connected';
 
   const routinesStatusCopy =
@@ -310,7 +310,7 @@ export default function ReadyStep() {
         ? 'Activation failed'
         : isServicesStarting
           ? 'Waiting for services…'
-          : 'Activating...';
+          : 'Activating…';
 
   const targetChannelLabel = channelLabel || 'your default Discord channel';
   const subtitleCopy =
@@ -485,7 +485,7 @@ export default function ReadyStep() {
                   Connected Apps
                 </Text>
                 <Text as="span" size="xs" tone="muted" className="break-words">
-                  {connectedApps.length > 0 ? connectedApps.join(', ') : 'Optional · Add anytime'}
+                  {connectedApps.length > 0 ? connectedApps.join(', ') : 'Optional — add anytime'}
                 </Text>
               </div>
             </li>
@@ -503,7 +503,7 @@ export default function ReadyStep() {
                   {publicWebhookLabel}
                 </Text>
                 <Text as="span" size="xs" tone="muted" className="break-words">
-                  {isFunnelActive ? 'HTTPS webhooks active' : 'Optional · Not configured'}
+                  {isFunnelActive ? 'HTTPS webhooks active' : 'Optional — not configured'}
                 </Text>
               </div>
             </li>
@@ -542,15 +542,9 @@ export default function ReadyStep() {
           >
             Resend intro
           </Button>
-          <Text as="span" size="sm" tone="subtle" aria-hidden="true">
-            ·
-          </Text>
           <Button variant="ghost" size="sm" onClick={() => setStep(6)}>
             Connect more apps
           </Button>
-          <Text as="span" size="sm" tone="subtle" aria-hidden="true">
-            ·
-          </Text>
           <Button variant="ghost" size="sm" onClick={() => setStep(1)}>
             Re-run setup
           </Button>

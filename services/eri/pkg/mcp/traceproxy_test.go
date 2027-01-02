@@ -769,7 +769,8 @@ func TestIsBlockedToolCall(t *testing.T) {
 	for _, tc := range blockedToolTestCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			blocked, reqID, tool := mcp.IsBlockedToolCall([]byte(tc.rawReq), tc.policy)
+			reason, reqID, tool := mcp.BlockedToolCallReason([]byte(tc.rawReq), tc.policy)
+			blocked := reason != mcp.ToolBlockNone
 			require.Equal(t, tc.wantBlocked, blocked, "blocked")
 			if tc.wantBlocked {
 				assert.Equal(t, tc.wantReqID, reqID, "reqID")

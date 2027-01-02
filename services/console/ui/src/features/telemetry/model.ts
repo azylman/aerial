@@ -199,7 +199,7 @@ export function deployCardModel(dep: DeploymentStatus): DeployCardModel {
   const trimmedCommit = (dep.commit || '').trim();
   const timeStr = dep.commit_time || dep.started_at;
   const timeMs = parseValidTimestampMs(timeStr);
-  const progress = Number(dep.progress) || 0;
+  const progress = Math.min(100, Math.max(0, Number(dep.progress) || 0));
   const startedMs = dep.started_at ? Date.parse(dep.started_at) : Number.NaN;
   return {
     className: `deploy-card ${

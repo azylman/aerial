@@ -178,8 +178,7 @@ func TestApprovalsCrossBoundaryIntegration(t *testing.T) {
 		Config:                  appCfg,
 		ApprovalChooserProvider: func() interactions.ApprovalChooser { return ingressClient },
 	})
-	customID, err := approvals.FormatCustomID(approvalID, "approve")
-	require.NoError(t, err)
+	customID := "act:choose:" + approvalID + ":approve"
 
 	router.Handle(t.Context(), dg, &discordgo.InteractionCreate{
 		Interaction: &discordgo.Interaction{

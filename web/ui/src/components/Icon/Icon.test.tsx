@@ -47,6 +47,24 @@ describe('Icon', () => {
     expect(svg.getAttribute('aria-label')).toBeNull();
   });
 
+  it('detects aria-label and aria-labelledby and removes aria-hidden', () => {
+    render(
+      <>
+        <Icon name="info" aria-label="More information" />
+        <span id="icon-heading">System warning</span>
+        <Icon name="warning" aria-labelledby="icon-heading" />
+      </>,
+    );
+
+    const byLabel = screen.getByRole('img', { name: 'More information' });
+    expect(byLabel.getAttribute('aria-hidden')).toBeNull();
+    expect(byLabel.getAttribute('aria-label')).toBe('More information');
+
+    const byLabelledBy = screen.getByRole('img', { name: 'System warning' });
+    expect(byLabelledBy.getAttribute('aria-hidden')).toBeNull();
+    expect(byLabelledBy.getAttribute('aria-labelledby')).toBe('icon-heading');
+  });
+
   it('fills solid glyphs instead of stroking', () => {
     render(<Icon name="dot" size={10} data-testid="dot-icon" />);
 

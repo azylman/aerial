@@ -44,7 +44,7 @@ export function Card({
     isNativeButton && 'disabled:cursor-not-allowed disabled:opacity-50',
     interactive &&
       cn(
-        'transition-[border-color,box-shadow] duration-150 ease-out motion-reduce:transition-none',
+        'transition-[border-color,box-shadow] duration-150 ease-out motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
         isNativeButton ? 'enabled:hover:border-accent-border' : 'hover:border-accent-border',
       ),
     selected && 'border-accent ring-1 ring-accent',

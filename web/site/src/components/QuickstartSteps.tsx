@@ -219,7 +219,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
   return (
     <div className="flex flex-col gap-6" data-testid="quickstart-steps">
       <div>
-        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
+        <Text as="div" size="sm" tone="accent" weight="semibold" className="mb-2">
           Local & Cloud Deployment
         </Text>
         <Heading level={2} size="3xl" className="mb-3">
@@ -344,7 +344,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                       )}
 
                       <div className="flex flex-col gap-1.5 border-t border-border pt-4">
-                        <Text as="span" size="xs" tone="muted" weight="bold" uppercase>What It Automates:</Text>
+                        <Text as="span" size="xs" tone="muted" weight="semibold">What it automates:</Text>
                         <ul className="m-0 flex list-none flex-col gap-1 p-0">
                           {platform.automates.map((item, idx) => (
                             <li key={idx} className="flex items-start gap-2">
@@ -356,7 +356,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                       </div>
 
                       <div className="flex flex-col gap-1.5 border-t border-border pt-4">
-                        <Text as="span" size="xs" tone="muted" weight="bold" uppercase>Next Steps:</Text>
+                        <Text as="span" size="xs" tone="muted" weight="semibold">Next steps:</Text>
                         <ul className="m-0 flex list-none flex-col gap-1 p-0">
                           {platform.nextSteps.map((item, idx) => (
                             <li key={idx} className="flex items-start gap-2">
@@ -373,8 +373,8 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
             )}
 
             <div className="flex flex-col gap-1.5 border-t border-border pt-4">
-              <Text as="span" size="xs" tone="muted" weight="bold" uppercase>
-                {step.hasPlatformSelector ? 'After the Setup Wizard Opens:' : 'Notes:'}
+              <Text as="span" size="xs" tone="muted" weight="semibold">
+                {step.hasPlatformSelector ? 'After the Setup Wizard opens:' : 'Notes:'}
               </Text>
               <ul className="m-0 flex list-none flex-col gap-1 p-0">
                 {step.notes.map((note, idx) => (
@@ -388,7 +388,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
 
             {step.verify && (
               <div className="flex flex-col gap-1.5 border-t border-border pt-4">
-                <Text as="span" size="xs" tone="muted" weight="bold" uppercase>Verify:</Text>
+                <Text as="span" size="xs" tone="muted" weight="semibold">Verify:</Text>
                 <ul className="m-0 flex list-none flex-col gap-1 p-0">
                   <li className="flex items-start gap-2">
                     <Text as="span" size="sm" tone="accent" weight="bold" aria-hidden="true">•</Text>
