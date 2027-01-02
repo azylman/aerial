@@ -29,7 +29,7 @@ describe('LogDrawer', () => {
 
     expect(screen.queryByRole('log', { name: 'Log output' })).toBeNull();
     expect(
-      screen.getAllByRole('status').some((el) => el.textContent?.includes('Loading logs...')),
+      screen.getAllByRole('status').some((el) => el.textContent?.includes('Loading logs…')),
     ).toBe(true);
 
     act(() => {
@@ -40,6 +40,7 @@ describe('LogDrawer', () => {
     });
 
     const pre = screen.getByRole('log', { name: 'Log output' });
+    expect(pre.getAttribute('tabindex')).toBe('0');
     expect(pre.scrollTop).toBe(420);
 
     fakeScrollHeight = 860;
@@ -98,6 +99,9 @@ describe('LogDrawer', () => {
 
     expect(writeText).toHaveBeenCalledWith('k3s ready\naerial-eri healthy');
     expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+    expect(
+      screen.getAllByRole('status').some((el) => el.textContent === 'Logs copied'),
+    ).toBe(true);
 
     act(() => {
       vi.advanceTimersByTime(1499);
@@ -142,6 +146,9 @@ describe('LogDrawer', () => {
     expect(writeText).toHaveBeenCalledWith('first line');
     expect(screen.getByRole('button', { name: 'Copy Logs' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull();
+    expect(
+      screen.getAllByRole('status').some((el) => el.textContent === 'Failed to copy logs'),
+    ).toBe(true);
   });
 
   it('copies diagnostics with brief Copied feedback and invokes onOpenLogFolder', async () => {
@@ -222,26 +229,39 @@ describe('LogDrawer', () => {
     expect(pre.scrollTop).toBe(620);
   });
 
-  it('stays open when interacting with outside controls and closes on Done or Escape', () => {
+  it('renders a modal backdrop, marks background content inert, and closes on Close or Escape', () => {
     const onClose = vi.fn();
     useDesktopStore.getState().setLogsState({ kind: 'ready', lines: ['line 1'] });
 
-    render(
+    const { container } = render(
       <>
         <button type="button">Outside Control</button>
         <LogDrawer onRefresh={vi.fn()} onClose={onClose} />
       </>,
     );
 
-    const outsideButton = screen.getByRole('button', { name: 'Outside Control' });
-    fireEvent.pointerDown(outsideButton);
-    fireEvent.click(outsideButton);
-    expect(onClose).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: 'Activity Logs' });
+    const backdrop = document.body.querySelector('[data-open].fixed.inset-0');
+    expect(backdrop).not.toBeNull();
+    expect(
+      Boolean(backdrop && (backdrop.compareDocumentPosition(dialog) & Node.DOCUMENT_POSITION_FOLLOWING)),
+    ).toBe(true);
 
-    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Activity Logs' }), { key: 'Escape' });
+    const outsideButton = container.querySelector('button');
+    expect(outsideButton?.textContent).toBe('Outside Control');
+    expect(
+      outsideButton?.hasAttribute('inert') ||
+        Boolean(outsideButton?.closest('[aria-hidden="true"], [data-base-ui-inert], [inert]')),
+    ).toBe(true);
+
+    const closeButton = screen.getByRole('button', { name: 'Close logs' });
+    expect(closeButton.textContent).toBe('Close');
+    expect(closeButton.getAttribute('data-touch-target')).toBe('true');
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close logs' }));
+    fireEvent.click(closeButton);
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 

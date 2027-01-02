@@ -283,42 +283,6 @@ func TestHandleFluxWebhook(t *testing.T) {
 	}
 }
 
-func TestOwnedDeployViewFailureClassification(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name         string
-		noURL        bool
-		callCode     int
-		callBody     string
-		wantFailed   bool
-		wantTerminal bool
-		wantErrSub   string
-	}{
-		{name: "server error is retryable", callCode: http.StatusServiceUnavailable, callBody: "unavailable", wantFailed: true, wantErrSub: "restate deploy view azylman/aerial#42:"},
-		{name: "no restate url is retryable", noURL: true, wantFailed: true},
-		{name: "client error is terminal", callCode: http.StatusNotFound, callBody: `{"message":"not found"}`, wantFailed: true, wantTerminal: true, wantErrSub: "restate deploy view azylman/aerial#42:"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ingress := &ownedIngress{sendCode: http.StatusAccepted, callCode: tc.callCode, callBody: tc.callBody}
-			cfg := Config{}
-			if !tc.noURL {
-				cfg.RestateURL = ingress.serve(t)
-			}
-			srv := NewRouterServer(fixedConfig(cfg), nil)
-			_, err := srv.ownedDeployView(ownedCtx(), "azylman/aerial", 42)
-			require.Error(t, err)
-			failed, terminal := restateSendFailure(err)
-			assert.Equal(t, tc.wantFailed, failed)
-			assert.Equal(t, tc.wantTerminal, terminal)
-			if tc.wantErrSub != "" {
-				assert.ErrorContains(t, err, tc.wantErrSub)
-			}
-		})
-	}
-}
-
 func TestHandleDeployJobRestateReadClassification(t *testing.T) {
 	t.Parallel()
 	payload, err := json.Marshal(DeployWebhookArgs{

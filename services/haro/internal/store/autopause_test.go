@@ -63,7 +63,7 @@ func TestRecordCronRunOutcome(t *testing.T) {
 			ctx := context.Background()
 			db := openStoreTestDB(t)
 			schedID := "cron-outcome-" + tc.name
-			err := InsertCronSchedule(ctx, db, model.CronSchedule{
+			_, _, err := InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 				ID:                     schedID,
 				TargetID:               "100000000000000001",
 				TitlePrefix:            "Outcome Test",
@@ -129,7 +129,7 @@ func TestUpdateCronSchedule_ReEnableResetsConsecutiveFailures(t *testing.T) {
 	db := openStoreTestDB(t)
 
 	schedID := "cron-reenable-reset"
-	require.NoError(t, InsertCronSchedule(ctx, db, model.CronSchedule{
+	mustInsertCron(ctx, t, db, model.CronSchedule{
 		ID:                     schedID,
 		TargetID:               "100000000000000001",
 		TitlePrefix:            "Re-enable Test",
@@ -139,7 +139,7 @@ func TestUpdateCronSchedule_ReEnableResetsConsecutiveFailures(t *testing.T) {
 		NextRunAt:              time.Now().UTC().Add(time.Hour),
 		Enabled:                true,
 		MaxConsecutiveFailures: 2,
-	}))
+	})
 
 	_, _, err := RecordCronRunOutcome(ctx, db, schedID, false)
 	require.NoError(t, err)
@@ -168,7 +168,7 @@ func TestRecordScheduleRunAndOutcome_IdempotentOnRetry(t *testing.T) {
 	db := openStoreTestDB(t)
 
 	schedID := "cron-idempotent-retry"
-	require.NoError(t, InsertCronSchedule(ctx, db, model.CronSchedule{
+	mustInsertCron(ctx, t, db, model.CronSchedule{
 		ID:                     schedID,
 		TargetID:               "100000000000000001",
 		TitlePrefix:            "Idempotent Test",
@@ -178,7 +178,7 @@ func TestRecordScheduleRunAndOutcome_IdempotentOnRetry(t *testing.T) {
 		NextRunAt:              time.Now().UTC().Add(time.Hour),
 		Enabled:                true,
 		MaxConsecutiveFailures: 2,
-	}))
+	})
 
 	run := model.ScheduleRun{
 		ID:           "run-idempotent-1",

@@ -65,14 +65,6 @@ type Reporter struct {
 // ReporterOption configures Reporter.
 type ReporterOption func(*Reporter)
 
-// WithReporterEventBus configures an optional NATS event bus for publishing
-// completed call transcripts to AERIAL_TRANSCRIPTS.
-func WithReporterEventBus(bus pubsub.Bus) ReporterOption {
-	return func(r *Reporter) {
-		r.bus = bus
-	}
-}
-
 // SetEventBus attaches or replaces the NATS event bus used for transcript export.
 func (r *Reporter) SetEventBus(bus pubsub.Bus) {
 	r.bus = bus

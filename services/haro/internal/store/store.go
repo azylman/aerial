@@ -142,28 +142,6 @@ func defaultMaxConsecutiveFailures(n int) int {
 	return n
 }
 
-// InsertCronSchedule persists a new cron schedule row.
-func InsertCronSchedule(ctx context.Context, database *sql.DB, c model.CronSchedule) error {
-	ctx, err := normCtxAndDB(ctx, database)
-	if err != nil {
-		return err
-	}
-	if c.CreatedAt.IsZero() {
-		c.CreatedAt = time.Now().UTC()
-	}
-	if c.Timezone == "" {
-		c.Timezone = config.DefaultTimezone
-	}
-	c.Agent = model.NormalizeAgent(c.Agent)
-	watchStateArg, err := normalizeWatchStateArg(c.WatchState)
-	if err != nil {
-		return err
-	}
-	query := `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort, silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`
-	_, err = database.ExecContext(ctx, query, c.ID, c.Agent, c.TargetID, c.TitlePrefix, c.CronExpr, c.Prompt, c.Timezone, c.NextRunAt, c.Enabled, c.CreatedAt, NormalizeScheduleEffort(c.Effort), c.Silent, c.LastCompletedAt, watchStateArg, c.ConsecutiveFailures, defaultMaxConsecutiveFailures(c.MaxConsecutiveFailures))
-	return err
-}
-
 // InsertOrGetCronSchedule atomically inserts a new enabled cron schedule row or
 // returns the oldest existing enabled schedule matching the same logical
 // identity enforced by partial unique indexes uq_cron_schedules_active_titled
@@ -701,53 +679,6 @@ func deleteByID(ctx context.Context, database *sql.DB, query, emptyErrMsg, errPr
 // DeleteOneShotSchedule removes a one-shot schedule by id.
 func DeleteOneShotSchedule(ctx context.Context, database *sql.DB, id string) (bool, error) {
 	return deleteByID(ctx, database, "DELETE FROM one_shot_schedules WHERE id = $1", "schedule_id cannot be empty", "failed to delete one-shot schedule", id)
-}
-
-// CreateScheduleRun records a new schedule execution attempt.
-func CreateScheduleRun(ctx context.Context, database *sql.DB, r model.ScheduleRun) error {
-	ctx, err := normCtxAndDB(ctx, database)
-	if err != nil {
-		return err
-	}
-	if strings.TrimSpace(r.ID) == "" {
-		return oops.In(errDomain).Errorf("run id cannot be empty")
-	}
-	if r.StartedAt.IsZero() {
-		r.StartedAt = time.Now().UTC()
-	}
-	query := `INSERT INTO schedule_runs (id, agent, schedule_id, schedule_type, message_id, target_id, thread_id, title, prompt, status, started_at, completed_at, duration_ms, error, effort) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) ON CONFLICT (id) DO UPDATE SET
-		agent = EXCLUDED.agent,
-		schedule_id = EXCLUDED.schedule_id,
-		schedule_type = EXCLUDED.schedule_type,
-		message_id = EXCLUDED.message_id,
-		target_id = EXCLUDED.target_id,
-		thread_id = EXCLUDED.thread_id,
-		title = EXCLUDED.title,
-		prompt = EXCLUDED.prompt,
-		status = EXCLUDED.status,
-		started_at = EXCLUDED.started_at,
-		completed_at = EXCLUDED.completed_at,
-		duration_ms = EXCLUDED.duration_ms,
-		error = EXCLUDED.error,
-		effort = EXCLUDED.effort`
-	_, err = database.ExecContext(ctx, query,
-		r.ID,
-		model.NormalizeAgent(r.Agent),
-		r.ScheduleID,
-		r.ScheduleType,
-		r.MessageID,
-		r.TargetID,
-		r.ThreadID,
-		r.Title,
-		r.Prompt,
-		r.Status,
-		r.StartedAt,
-		r.CompletedAt,
-		r.DurationMs,
-		r.Error,
-		NormalizeScheduleEffort(r.Effort),
-	)
-	return err
 }
 
 // HasRunningHeartbeatRun reports whether a heartbeat has a running run since a cutoff.

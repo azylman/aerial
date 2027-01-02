@@ -1,4 +1,4 @@
-import { AppHeader, Badge, type BadgeTone, BrandMark, Button, cn, Heading, Icon, Sidebar, Text, Toggle, ToggleGroup } from '@aerial/ui';
+import { AppHeader, Badge, type BadgeTone, BrandMark, Button, cn, Heading, Icon, Separator, Sidebar, Text, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { getAgentPaletteIndex } from '../lib/formatters';
 import { type PermetTone, permetScore } from '../store/selectors';
@@ -62,6 +62,8 @@ export const PermetGauge = memo(function PermetGauge({ compact = false, classNam
   const score = useMemo(() => permetScore(services), [services]);
   return (
     <Badge
+      role="status"
+      aria-live="polite"
       tone={TONE_BADGE_TONE[score.tone]}
       dot={score.tone === 'warning' ? 'pulse' : true}
       title={score.label}
@@ -79,7 +81,11 @@ export const PermetGauge = memo(function PermetGauge({ compact = false, classNam
 
 const DEFAULT_AGENTS = ['all', 'aerial'] as const;
 
-export const AgentSelector = memo(function AgentSelector() {
+export interface AgentSelectorProps {
+  readonly mobile?: boolean;
+}
+
+export const AgentSelector = memo(function AgentSelector({ mobile = false }: AgentSelectorProps) {
   const selectedAgent = useConsoleStore((s) => s.selectedAgent);
   const setSelectedAgent = useConsoleStore((s) => s.setSelectedAgent);
   const configured = useConsoleStore((s) => s.status.cluster.data?.configured_agents);
@@ -98,6 +104,7 @@ export const AgentSelector = memo(function AgentSelector() {
     <ToggleGroup
       variant="segmented"
       size="sm"
+      touchTarget={mobile}
       value={groupValue}
       onValueChange={(next) => {
         const value = next[0];
@@ -152,7 +159,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
     >
       <div
         className={cn(
-          'flex shrink-0 border-0 border-b border-solid border-b-border',
+          'flex shrink-0',
           collapsed ? 'flex-col items-center gap-2 px-2 py-3' : 'h-14 items-center justify-between gap-2 px-3.5',
         )}
       >
@@ -173,6 +180,7 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
         </div>
         <Button
           iconOnly
+          touchTarget
           id="command-rail-toggle"
           variant="ghost"
           size="sm"
@@ -186,13 +194,17 @@ export const CommandRail = memo(function CommandRail({ collapsed, onToggle }: Co
         </Button>
       </div>
 
+      <Separator />
+
       <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain', collapsed ? 'px-2 py-2.5' : 'px-2.5 py-2.5')}>
         <TabBar collapsed={collapsed} />
       </div>
 
+      <Separator />
+
       <div
         className={cn(
-          'flex shrink-0 flex-col gap-2 border-0 border-t border-solid border-t-border',
+          'flex shrink-0 flex-col gap-2',
           collapsed ? 'items-center px-2 py-3' : 'p-3',
         )}
       >
@@ -214,15 +226,15 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ mobile = false }:
   if (mobile) {
     return (
       <AppHeader sticky maxWidth="full">
-        <div className="flex w-full flex-wrap items-center justify-between gap-2 py-2">
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 py-2">
           <div className="flex min-w-0 items-center gap-2.5">
             <BrandMark size="sm" />
-            <Heading level={1} size="sm" className="whitespace-nowrap">
+            <Heading level={1} size="sm" truncate className="min-w-0 whitespace-nowrap">
               Aerial Console
             </Heading>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <AgentSelector />
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <AgentSelector mobile />
             <PermetGauge />
             <ThemeToggle />
           </div>

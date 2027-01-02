@@ -54,15 +54,16 @@ func TestServer_Metrics_Table(t *testing.T) {
 	defer ts.Close()
 
 	ctx := context.Background()
-	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{
+	_, _, err := store.InsertOrGetCronSchedule(ctx, server.handler.DB, model.CronSchedule{
 		ID:        "m-cron-1",
 		TargetID:  "chan-1",
 		CronExpr:  "0 0 * * *",
 		Prompt:    "daily",
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
-	}), "InsertCronSchedule failed")
-	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{
+	})
+	require.NoError(t, err, "InsertOrGetCronSchedule failed")
+	_, _, err = store.InsertOrGetCronSchedule(ctx, server.handler.DB, model.CronSchedule{
 		ID:        "m-hb-1",
 		TargetID:  "chan-2",
 		CronExpr:  "0 0 * * *",
@@ -70,7 +71,8 @@ func TestServer_Metrics_Table(t *testing.T) {
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
 		Silent:    true,
-	}), "InsertCronSchedule failed")
+	})
+	require.NoError(t, err, "InsertOrGetCronSchedule failed")
 	require.NoError(t, store.InsertOneShotSchedule(ctx, server.handler.DB, model.OneShotSchedule{
 		ID:       "m-once-1",
 		ThreadID: "chan-3",

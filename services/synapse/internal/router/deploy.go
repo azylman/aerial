@@ -5,26 +5,11 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/samber/oops"
-
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 	"github.com/azylman/aerial/services/synapse/internal/restateclient"
 )
-
-// ownedDeployView reads PRObject's deploy read model for one PR.
-func (s *RouterServer) ownedDeployView(ctx context.Context, repo string, prNumber int) (prwire.DeployView, error) {
-	c, err := s.restateClient()
-	if err != nil {
-		return prwire.DeployView{}, restateFailure(ctx, prwire.PRHandlerGetDeployView, err)
-	}
-	view, err := c.GetDeployView(ctx, repo, prNumber)
-	if err != nil {
-		return prwire.DeployView{}, restateFailure(ctx, prwire.PRHandlerGetDeployView, oops.In(errDomain).With("repo", strings.TrimSpace(repo), "pr", prNumber).Wrapf(err, "restate deploy view %s#%d", strings.TrimSpace(repo), prNumber))
-	}
-	return view, nil
-}
 
 // resolveOwnedSHAPR resolves a commit to its PR: the RepoObject durable SHA
 // index first, then the stateless GitHub commits-API lookup. A GitHub
