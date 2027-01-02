@@ -536,4 +536,43 @@ describe('runLint', () => {
     ]);
     expect(res.violations[0]?.message).toContain('--event-colr');
   });
+
+  it('enforces a11y and viewport-vh rules end-to-end via CLI', async () => {
+    const repo = makeRepo();
+    mkdirSync(join(repo, 'app/src'), { recursive: true });
+    writeFileSync(
+      join(repo, 'app/index.html'),
+      '<!doctype html><html><head><meta name="color-scheme" content="dark light"></head><body></body></html>\n',
+    );
+    writeFileSync(
+      join(repo, 'app/src/index.css'),
+      '@import "tailwindcss";\n@layer components { .shell { height: 100vh; } }\n',
+    );
+    writeFileSync(
+      join(repo, 'app/src/App.tsx'),
+      [
+        "import { Button, Dialog, Icon, Input, Toolbar } from '@azylman/aerial-ui';",
+        'export const App = ({ onClick }: { onClick: () => void }) => (',
+        '  <div className="min-h-screen">',
+        '    <Button><Icon name="plus" /></Button>',
+        '    <Input />',
+        '    <li onClick={onClick}>item</li>',
+        '    <Toolbar.Group aria-label="Ops"><Button aria-label="Go">Go</Button></Toolbar.Group>',
+        '    <Dialog.Root modal={false} />',
+        '  </div>',
+        ');',
+      ].join('\n'),
+    );
+    const res = await runLint(['--root', repo, '--skip-go'], { stderr: () => {} });
+    expect(res.exitCode).toBe(1);
+    expect(res.violations.map((v) => `${v.file}:${v.rule}`).sort()).toEqual([
+      'app/src/App.tsx:tsx-a11y-clickable-non-interactive',
+      'app/src/App.tsx:tsx-a11y-icon-button-label',
+      'app/src/App.tsx:tsx-a11y-input-label',
+      'app/src/App.tsx:tsx-a11y-modal-disabled',
+      'app/src/App.tsx:tsx-a11y-toolbar-direct-button',
+      'app/src/App.tsx:tsx-layout-viewport-vh',
+      'app/src/index.css:css-layout-viewport-vh',
+    ]);
+  });
 });

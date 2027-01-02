@@ -1316,8 +1316,10 @@ describe('lintTsxSource', () => {
       );
     `;
 
-    // Inactive when strictPrimitives is false
-    expect(lintTsxSource(session, 'app/src/Bad.tsx', bad)).toEqual([]);
+    // strictPrimitives rules remain inactive when strictPrimitives is false (always-on a11y rules still fire)
+    const nonStrictHits = lintTsxSource(session, 'app/src/Bad.tsx', bad);
+    expect(nonStrictHits.filter((v) => v.rule !== 'tsx-a11y-clickable-non-interactive')).toEqual([]);
+    expect(nonStrictHits.filter((v) => v.rule === 'tsx-a11y-clickable-non-interactive')).toHaveLength(4);
 
     const hits = lintTsxSource(session, 'app/src/Bad.tsx', bad, { strictPrimitives: true });
     const count = (rule: string) => hits.filter((v) => v.rule === rule).length;
@@ -2286,5 +2288,175 @@ describe('lintTsxSource', () => {
         builtIns,
       ),
     ).toEqual([]);
+  });
+
+  it('enforces tsx-a11y-icon-button-label on icon-only Button, Toggle, and Link', () => {
+    const src = `
+      import { Button, Icon, Link, Spinner, Toggle } from '@azylman/aerial-ui';
+      import * as UI from '@azylman/aerial-ui';
+      export const IconActions = ({ loading, label, props }: { loading: boolean; label: string; props: Record<string, unknown> }) => (
+        <div>
+          <Button><Icon name="plus" /></Button>
+          <Toggle> <Icon name="star" /> </Toggle>
+          <Link href="/home"><Spinner size="sm" /></Link>
+          <Button>{loading ? <Spinner size="sm" /> : <Icon name="refresh" />}</Button>
+          <Button>{loading && <Icon name="check" />}</Button>
+          <Button><>{loading ? <Spinner /> : <Icon name="x" />}</></Button>
+          <UI.Button aria-label="  "><UI.Icon name="x" /></UI.Button>
+          <Button aria-label={undefined}><Icon name="plus" /></Button>
+          <Button aria-label><Icon name="plus" /></Button>
+          <Button><Icon name="plus"></Icon>{null}{false}{true}{undefined}{''}{/* empty */}</Button>
+          <Button>{<><Icon name="plus" /></>}</Button>
+          <Button aria-label={label}><Icon name="plus" /></Button>
+          <Button aria-label={'Add'}><Icon name="plus" /></Button>
+          <Toggle aria-labelledby="fav-label"><Icon name="star" /></Toggle>
+          <Link href="/home" aria-label="Home"><Icon name="home" /></Link>
+          <Button {...props}><Icon name="plus" /></Button>
+          <Button><Icon name="plus" /> Add</Button>
+          <Button><Icon name="plus" /><span className="sr-only">Add</span></Button>
+          <Button><>{<Icon name="plus" />}<span>Add</span></></Button>
+          <Button><></></Button>
+          <Button>{loading ? <Spinner /> : 'Save'}</Button>
+          <Button>{loading ? 'Save' : <Icon name="plus" />}</Button>
+          <Button>{loading ? null : false}</Button>
+          <Button>   </Button>
+          <Button>{label}</Button>
+        </div>
+      );
+    `;
+    const hits = lintTsxSource(session, 'app/src/IconActions.tsx', src).filter(
+      (v) => v.rule === 'tsx-a11y-icon-button-label',
+    );
+    expect(hits.map((v) => v.line)).toEqual([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  });
+
+  it('enforces tsx-a11y-input-label on Input, SearchInput, Textarea, and Select.Trigger', () => {
+    const src = `
+      import { Field, Input, SearchInput, Select, Textarea } from '@azylman/aerial-ui';
+      import * as UI from '@azylman/aerial-ui';
+      const CustomWrap = ({ children }: { children: unknown }) => <div>{children as any}</div>;
+      export const Forms = ({ props }: { props: Record<string, unknown> }) => (
+        <div>
+          <Input />
+          <SearchInput placeholder="Search" />
+          <Textarea />
+          <Select.Trigger />
+          <UI.Select.Trigger aria-label="" />
+          <CustomWrap><Input /></CustomWrap>
+          <Input aria-label="Name" />
+          <SearchInput aria-labelledby="search-lbl" />
+          <Textarea {...props} />
+          <Field.Root>
+            <Field.Label>Email</Field.Label>
+            <Input />
+            <Select.Trigger />
+          </Field.Root>
+          <Field>
+            <Textarea />
+          </Field>
+          <label>
+            Search
+            <SearchInput />
+          </label>
+        </div>
+      );
+    `;
+    const hits = lintTsxSource(session, 'app/src/Forms.tsx', src).filter(
+      (v) => v.rule === 'tsx-a11y-input-label',
+    );
+    expect(hits.map((v) => v.line)).toEqual([7, 8, 9, 10, 11, 12]);
+  });
+
+  it('enforces tsx-a11y-clickable-non-interactive on div, span, and li with onClick', () => {
+    const src = `
+      export const Clickable = ({ onClick, onKeyDown }: { onClick: () => void; onKeyDown: () => void }) => (
+        <div>
+          <div onClick={onClick}>bare div</div>
+          <span onClick={onClick} role="button">missing kb and tabIndex</span>
+          <li onClick={onClick} onKeyDown={onKeyDown}>missing role and tabIndex</li>
+          <div onClick={onClick} onKeyDown={onKeyDown} role="region" tabIndex={0}>non-interactive role</div>
+          <div onClick={onClick} onKeyDown={onKeyDown} role="button">missing tabIndex</div>
+          <div onClick={onClick} onKeyDown={onKeyDown} role="button" tabIndex={0}>ok button</div>
+          <li onClick={onClick} onKeyUp={onKeyDown} role="option" tabIndex={-1}>ok option</li>
+          <button type="button" onClick={onClick}>native button</button>
+        </div>
+      );
+    `;
+    const hits = lintTsxSource(session, 'app/src/Clickable.tsx', src).filter(
+      (v) => v.rule === 'tsx-a11y-clickable-non-interactive',
+    );
+    expect(hits.map((v) => v.line)).toEqual([4, 5, 6, 7, 8]);
+  });
+
+  it('enforces tsx-a11y-toolbar-direct-button inside Toolbar.Group while allowing Toolbar.Button and render props', () => {
+    const src = `
+      import { Button, Popover, Toolbar } from '@azylman/aerial-ui';
+      import * as UI from '@azylman/aerial-ui';
+      export const Actions = ({ cond }: { cond: boolean }) => (
+        <Toolbar.Root aria-label="Tools">
+          <Toolbar.Group aria-label="Main">
+            <Button>Bad</Button>
+            {cond && <UI.Button>Bad nested</UI.Button>}
+            <Toolbar.Button>Good</Toolbar.Button>
+            <Toolbar.Button render={<Button>Good render</Button>} />
+            <Popover.Root>
+              <Popover.Popup>
+                <Button>Allowed in popup</Button>
+              </Popover.Popup>
+            </Popover.Root>
+          </Toolbar.Group>
+          <Button>Outside group</Button>
+        </Toolbar.Root>
+      );
+    `;
+    const hits = lintTsxSource(session, 'app/src/Actions.tsx', src).filter(
+      (v) => v.rule === 'tsx-a11y-toolbar-direct-button',
+    );
+    expect(hits.map((v) => v.line)).toEqual([7, 8]);
+  });
+
+  it('enforces tsx-a11y-modal-disabled on Drawer.Root and Dialog.Root in consumer TSX', () => {
+    const src = `
+      import { Dialog, Drawer } from '@azylman/aerial-ui';
+      import * as UI from '@azylman/aerial-ui';
+      export const Modals = ({ flag }: { flag: boolean }) => (
+        <div>
+          <Drawer.Root modal={false} />
+          <Dialog.Root modal={false} />
+          <Drawer.Root disablePointerDismissal />
+          <UI.Dialog.Root disablePointerDismissal={true} />
+          <Drawer.Root disablePointerDismissal={flag} />
+          <Dialog.Root modal={true} disablePointerDismissal={false} />
+          <Drawer.Root modal />
+          <Drawer.Root />
+        </div>
+      );
+    `;
+    const hits = lintTsxSource(session, 'app/src/Modals.tsx', src).filter(
+      (v) => v.rule === 'tsx-a11y-modal-disabled',
+    );
+    expect(hits.map((v) => v.line)).toEqual([6, 7, 8, 9, 10]);
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Dialog/Dialog.tsx', src, {
+        isUiLibraryFile: true,
+      }).filter((v) => v.rule === 'tsx-a11y-modal-disabled'),
+    ).toEqual([]);
+  });
+
+  it('enforces tsx-layout-viewport-vh for h-screen, min-h-screen, and raw 100vh', () => {
+    const src = `
+      export const Shell = () => (
+        <div className="h-screen md:min-h-screen">
+          <div className="h-[100vh]" />
+          <div style={{ minHeight: 'calc(100vh - 4rem)' }} />
+          <div className="h-dvh min-h-dvh max-h-[100dvh]" />
+          <div style={{ height: '100dvh' }} />
+        </div>
+      );
+    `;
+    const hits = lintTsxSource(session, 'app/src/Shell.tsx', src).filter(
+      (v) => v.rule === 'tsx-layout-viewport-vh',
+    );
+    expect(hits.map((v) => v.line)).toEqual([3, 3, 4, 5]);
   });
 });
