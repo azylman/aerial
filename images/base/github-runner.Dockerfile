@@ -86,7 +86,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list && \
     apt-get update && apt-get install -y --no-install-recommends gh
 
-# Cut over default bazel entrypoint to blaze (keep bazelisk/bazel-real intact as fallback)
+# Cut over default bazel entrypoint to blaze (liamwarfield/blaze is intentionally a Bazel 9.3.2 port;
+# keep bazelisk/bazel-real intact for fallback and .bazelversion-pinned hosted/arm64 runners via setup-toolchain).
 RUN if [ -x /usr/local/bin/blaze ]; then ln -sfn /usr/local/bin/blaze /usr/local/bin/bazel; fi
 
 # Runner-specific toolchain & CLIs: Rust stable + cargo-llvm-cov, roborev, Docker CLI + plugins, claude, agy, muse, target-determinator, actions-runner

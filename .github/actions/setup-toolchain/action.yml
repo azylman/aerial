@@ -48,10 +48,12 @@ runs:
         sudo docker cp "$CID:/usr/local/go" /usr/local/go
 
         sudo mkdir -p /usr/local/bin
-        for bin in bazel bazelisk gazelle buildifier crane deadcode golangci-lint atlas; do
+        for bin in bazelisk gazelle buildifier crane deadcode golangci-lint atlas; do
           sudo docker cp -L "$CID:/usr/local/bin/$bin" "/usr/local/bin/$bin"
           sudo chmod 0755 "/usr/local/bin/$bin"
         done
+        # Keep hosted runners on bazelisk (honoring .bazelversion) rather than copying the runner image's blaze symlink target.
+        sudo ln -sfn /usr/local/bin/bazelisk /usr/local/bin/bazel
 
         sudo rm -rf /opt/bazel-cache
         sudo docker cp "$CID:/opt/bazel-cache" /opt/bazel-cache
