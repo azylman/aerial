@@ -91,6 +91,22 @@ func (s *Store) ReserveChunkForLaunch(ctx context.Context, chunkID string) error
 	return nil
 }
 
+// CountGlobalActiveWorkers counts chunks actively consuming a worker turn
+// across all running builds for agentName, excluding PRs already open or
+// deploying on CI. COALESCE handles nullable pr_number on newly launched PR chunks.
+func (s *Store) CountGlobalActiveWorkers(ctx context.Context, agentName string) (int, error) {
+	if s == nil || s.db == nil {
+		return 0, oops.In(errDomain).New("database connection is nil")
+	}
+	cleanAgent := NormalizeRunnerAgent(agentName)
+	const q = `SELECT COUNT(*) FROM vanadis_chunks c JOIN vanadis_builds b ON b.id = c.build_id WHERE b.status = 'running' AND COALESCE(NULLIF(b.agent, ''), 'aerial') = COALESCE(NULLIF($1, ''), 'aerial') AND c.status IN ('running', 'coding') AND (c.mode = 'action' OR COALESCE(c.pr_number, 0) = 0);`
+	var count int
+	if err := s.db.QueryRow(ctx, q, cleanAgent).Scan(&count); err != nil {
+		return 0, oops.In(errDomain).With("agent", cleanAgent).Wrapf(err, "failed to count global active workers")
+	}
+	return count, nil
+}
+
 // maxActionResumes caps the automatic resumes of an action chunk whose turns
 // end without a complete_chunk verdict.
 const maxActionResumes = 12
