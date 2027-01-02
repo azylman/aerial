@@ -908,6 +908,22 @@ describe('lintSourceCss', () => {
       ),
     ).toEqual(['bar-baz', 'foo', 'qux']);
   });
+
+  it('enforces css-layout-viewport-vh for raw 100vh and h-screen/min-h-screen in @apply', () => {
+    const css = [
+      '@import "tailwindcss";',
+      '@layer components {',
+      '  .ok { height: 100dvh; min-height: calc(100dvh - 2rem); @apply h-dvh min-h-dvh; }',
+      '  .bad-raw { height: 100vh; }',
+      '  .bad-calc { min-height: calc(100vh - 4rem); }',
+      '  .bad-apply { @apply h-screen md:min-h-screen max-h-[100vh]; }',
+      '}',
+    ].join('\n');
+    const hits = lintSourceCss('app/src/index.css', css).filter(
+      (v) => v.rule === 'css-layout-viewport-vh',
+    );
+    expect(hits.map((v) => v.line)).toEqual([4, 5, 6, 6, 6]);
+  });
 });
 
 describe('lintCompiledCss', () => {
