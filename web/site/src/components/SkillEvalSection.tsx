@@ -121,7 +121,7 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
   {
     id: 'sterile-sandbox',
     title: 'Clean-Room A/B Trials',
-    badge: 'Evaluator · Control vs. Treatment',
+    badge: 'Evaluator — Control vs. Treatment',
     summary: 'The Evaluator runs every baseline and candidate skill trial in an isolated sandbox on operator-configured OCI images.',
     bullets: [
       'Fresh isolated workspaces, disposable dependencies, and isolated trial runners spin up for every run.',
@@ -132,7 +132,7 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
   {
     id: 'chaos-grading',
     title: 'Black-Box Behavioral Grading',
-    badge: 'Evaluator · Behavioral Verification',
+    badge: 'Evaluator — Behavioral Verification',
     summary: 'Pluggable domain verifiers test outputs against real end-to-end checks, grading whether the work holds up.',
     bullets: [
       'External domain suites verify runtime behavior, edge cases, and failure resilience instead of string-matching code.',
@@ -143,7 +143,7 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
   {
     id: 'targeted-revision',
     title: 'Regularized Skill Proposals',
-    badge: 'Proposer & Critic · Non-Overfitting Edits',
+    badge: 'Proposer & Critic — Non-Overfitting Edits',
     summary: 'The Proposer drafts tight, bounded skill edits from clustered failures while the Critic blocks domain leakage.',
     bullets: [
       'Missing invariants, edge-case traps, and ordering bugs turn directly into clearer guidance.',
@@ -154,7 +154,7 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
   {
     id: 'pareto-promotion',
     title: 'Cross-Engine Promotion Gate',
-    badge: 'Selector · Claude · Codex · Antigravity · Muse',
+    badge: 'Selector — Claude, Codex, Antigravity, Muse',
     summary: 'The Selector only promotes a skill update when it advances the Pareto frontier without regressing another engine.',
     bullets: [
       'Benchmarks every candidate across Claude Code, OpenAI Codex, Google Antigravity, and Muse Code.',
@@ -177,7 +177,7 @@ export function SkillEvalSection() {
   return (
     <div className="flex flex-col gap-7" data-testid="skill-eval-section">
       <div>
-        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
+        <Text as="div" size="sm" tone="accent" weight="semibold" className="mb-2">
           Engineering Skills &amp; RRSI
         </Text>
         <Heading level={2} size="3xl" className="mb-3">
@@ -211,8 +211,8 @@ export function SkillEvalSection() {
         >
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="flex min-w-0 max-w-xl flex-col gap-1.5">
-              <Text as="span" size="xs" tone="accent" weight="bold" mono uppercase>
-                Built-in Skills · 31 Active Benchmark Suites in{' '}
+              <Text as="span" size="xs" tone="accent" weight="semibold">
+                Built-in skills — 31 active benchmark suites in{' '}
                 <Link
                   href="https://github.com/azylman/aerial-rrsi-domains"
                   external
@@ -278,7 +278,7 @@ export function SkillEvalSection() {
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 flex-col gap-0.5">
-                        <Text as="span" size="xs" tone="accent" weight="bold" mono uppercase>
+                        <Text as="span" size="xs" tone="accent" weight="semibold">
                           {skill.categoryLabel}
                         </Text>
                         <Heading level={3} size="md">{skill.name}</Heading>
@@ -299,7 +299,7 @@ export function SkillEvalSection() {
                         data-testid={`skill-doc-link-${skill.id}`}
                       >
                         <span className="inline-flex items-center gap-1">
-                          <Text as="span" size="xs" tone="accent" mono>Read SKILL.md</Text>
+                          <Text as="span" size="xs" tone="accent">Read SKILL.md</Text>
                           <Icon name="arrow-up-right" size={13} />
                         </span>
                       </Link>
@@ -309,7 +309,7 @@ export function SkillEvalSection() {
                         data-testid={`skill-bench-link-${skill.id}`}
                       >
                         <span className="inline-flex items-center gap-1">
-                          <Text as="span" size="xs" tone="accent" mono>Benchmark suites</Text>
+                          <Text as="span" size="xs" tone="accent">Benchmark suites</Text>
                           <Icon name="arrow-up-right" size={13} />
                         </span>
                       </Link>
@@ -325,8 +325,8 @@ export function SkillEvalSection() {
       {/* How the RRSI Refinement Loop Works */}
       <div className="flex flex-col gap-3.5">
         <div className="flex max-w-3xl flex-col gap-1.5">
-          <Text as="span" size="xs" tone="accent" weight="bold" mono uppercase>
-            How RRSI Hardens Every Skill
+          <Text as="span" size="xs" tone="accent" weight="semibold">
+            How RRSI hardens every skill
           </Text>
           <Text size="sm" tone="muted">
             Aerial also ships a built-in{' '}
@@ -358,7 +358,7 @@ export function SkillEvalSection() {
                   {SKILL_EVAL_ICONS[stage.id]}
                 </IconBadge>
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <Text as="span" size="xs" tone="accent" weight="bold" mono>{stage.badge}</Text>
+                  <Text as="span" size="xs" tone="accent" weight="semibold">{stage.badge}</Text>
                   <Heading level={3} size="md">{stage.title}</Heading>
                 </div>
               </div>

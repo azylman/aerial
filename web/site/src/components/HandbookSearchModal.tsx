@@ -110,7 +110,7 @@ export function HandbookSearchModal({
                 <Combobox.Input
                   ref={inputRef}
                   autoFocus
-                  placeholder="Search Docs pages, commands, or concepts..."
+                  placeholder="Search Docs pages, commands, or concepts…"
                   aria-label="Search docs query"
                   data-testid="handbook-search-palette-input"
                   className="min-w-0 flex-1"
