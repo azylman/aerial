@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, Heading, Icon, IconBadge, SearchInput, Skeleton, Text, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Heading, Icon, IconBadge, SearchInput, Separator, Skeleton, Text, Toggle, ToggleGroup, Tooltip } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, ScheduleRun, ScheduleSummaryMetrics } from '../../api/types';
 import { useFirstPassLimit } from '../../hooks/useFirstPassLimit';
@@ -84,7 +84,7 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
   return (
     <section
       aria-label="Schedule metrics"
-      className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2"
+      className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1"
     >
       <Card data-slot="metric-card" className={SUMMARY_CARD_CLASS}>
         <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>ACTIVE CRONS</Text>{' '}
@@ -163,12 +163,13 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
     <ToggleGroup
       variant="segmented"
       size="sm"
+      touchTarget
       value={groupValue}
       onValueChange={(next) => {
         const value = next[0] as ScheduleFilter | undefined;
         if (value !== undefined) onSelect(value);
       }}
-      className="mb-2.5 flex flex-wrap gap-2"
+      className="mb-2.5 flex max-w-full flex-wrap gap-2"
       aria-label="Schedule Category Filters"
     >
       {SCHEDULE_FILTERS.map((pill) => (
@@ -213,7 +214,6 @@ function SchedulesSkeleton() {
     <Card
       key={i}
       variant="recessed"
-      aria-busy="true"
       className="fact-card-skeleton"
     >
       <div className="flex h-44 flex-col justify-between">
@@ -233,7 +233,7 @@ function SchedulesError({ message, onRetry }: { readonly message: string; readon
       icon={<Icon name="bolt" size={16} />}
       title="Unable to reach scheduler"
       action={
-        <Button variant="secondary" size="sm" onClick={onRetry}>
+        <Button variant="secondary" size="sm" touchTarget onClick={onRetry}>
           <Icon name="bolt" size={14} /> Retry
         </Button>
       }
@@ -298,10 +298,12 @@ const ScheduleGrid = memo(function ScheduleGrid({ phase, crons, oneShots, onRetr
   }
   return (
     <div
-      className="schedules-grid grid grid-cols-[repeat(auto-fill,minmax(350px,1fr))] gap-5 max-lg:grid-cols-[repeat(auto-fill,minmax(280px,1fr))] max-md:grid-cols-1"
+      className="schedules-grid grid grid-cols-[repeat(auto-fill,minmax(min(350px,100%),1fr))] gap-5 max-lg:grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] max-md:grid-cols-1"
       id="schedules-grid"
       aria-live="polite"
+      aria-busy={phase === 'loading' ? true : undefined}
     >
+      {phase === 'loading' ? <span className="sr-only">Loading schedules…</span> : null}
       {body}
     </div>
   );
@@ -311,7 +313,7 @@ const RunsList = memo(function RunsList({ runs }: { readonly runs: readonly Sche
   const loaded = useConsoleStore(selectRunsLoaded);
   const shown = useFirstPassLimit(loaded ? runs.length : 0, FIRST_PASS_RUNS);
   return (
-    <div className="runs-feed-container flex flex-col gap-3.5" id="runs-feed-container" aria-live="polite">
+    <div className="runs-feed-container flex min-w-0 flex-col gap-3.5" id="runs-feed-container" aria-live="polite">
       {!loaded ? null : runs.length === 0 ? (
         <Card
           variant="recessed"
@@ -371,7 +373,7 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
         <Tooltip.Root>
           <Tooltip.Trigger
             render={
-              <Button variant="secondary" size="sm" onClick={onRefresh}>
+              <Button variant="secondary" size="sm" touchTarget onClick={onRefresh}>
                 <Icon name="refresh" size={14} /> Sync
               </Button>
             }
@@ -389,16 +391,18 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
 
 /** Static section heading; memoized so a re-render of the view leaves it alone. */
 const SectionTitle = memo(function SectionTitle({
+  id,
   icon,
   title,
 }: {
+  readonly id: string;
   readonly icon: 'alarm' | 'clipboard';
   readonly title: string;
 }) {
   return (
-    <div className="flex items-center gap-2.5">
-      <Icon name={icon} size={16} />
-      <Heading level={2} size="lg">
+    <div className="flex min-w-0 items-center gap-2.5">
+      <Icon name={icon} size={16} className="shrink-0" />
+      <Heading id={id} level={2} size="lg" className="min-w-0 wrap-break-word">
         {title}
       </Heading>
     </div>
@@ -452,7 +456,7 @@ export default function SchedulesView() {
 
       <SchedulePills filter={filter} onSelect={setFilter} />
 
-      <div className="mb-3 flex items-center justify-between px-1">
+      <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
         <Text as="span" size="xs" tone="muted" mono>
           {resultsLabel(
             phase === 'ready' || phase === 'stale',
@@ -460,27 +464,29 @@ export default function SchedulesView() {
             crons.length + oneShots.length,
           )}
         </Text>
-        <Text as="span" size="xs" tone="subtle" mono>Press Esc to clear search</Text>
+        <Text as="span" size="xs" tone="muted" mono>Press Esc to clear search</Text>
       </div>
 
       {showsGrid(filter) ? (
-        <section className="schedules-grid-section mb-10">
-          <div className="mb-4 flex items-center justify-between border-b border-border pb-2">
-            <SectionTitle icon="alarm" title="Active Scheduled Routines" />
+        <section className="schedules-grid-section mb-10" aria-labelledby="schedules-routines-heading">
+          <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <SectionTitle id="schedules-routines-heading" icon="alarm" title="Active Scheduled Routines" />
             <ActiveBadge />
           </div>
+          <Separator className="mb-4" />
           <ScheduleGrid phase={phase} crons={visibleCrons} oneShots={visibleOneShots} onRetry={refresh} />
         </section>
       ) : null}
 
       {showsRuns(filter) ? (
-        <section className="runs-feed-section mb-10">
-          <div className="mb-4 flex items-center justify-between border-b border-border pb-2">
-            <SectionTitle icon="clipboard" title="Execution Run Audit Log" />
+        <section className="runs-feed-section mb-10" aria-labelledby="schedules-runs-heading">
+          <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <SectionTitle id="schedules-runs-heading" icon="clipboard" title="Execution Run Audit Log" />
             <Badge tone="neutral" data-slot="count-badge">
               {visibleRuns.length} RUNS
             </Badge>
           </div>
+          <Separator className="mb-4" />
           <RunsList runs={visibleRuns} />
         </section>
       ) : null}

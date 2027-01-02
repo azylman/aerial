@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, Icon, SearchInput, Skeleton, Text, Toggle, ToggleGroup } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Heading, Icon, SearchInput, Skeleton, Text, Toggle, ToggleGroup } from '@aerial/ui';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { EntityGraphAPIResponse, EntityGraphEdge, EntityGraphNode } from '../../api/types';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
@@ -136,7 +136,7 @@ export default function EntityGraphView() {
           className="min-w-[min(280px,100%)] flex-1"
         />
         <div className="toolbar-actions flex items-center gap-2">
-          <Button variant="secondary" size="sm" title="Sync entity graph" onClick={refresh}>
+          <Button variant="secondary" size="sm" touchTarget title="Sync entity graph" onClick={refresh}>
             <Icon name="refresh" size={14} /> Sync
           </Button>
         </div>
@@ -145,12 +145,13 @@ export default function EntityGraphView() {
       <ToggleGroup
         variant="segmented"
         size="sm"
+        touchTarget
         value={kindGroupValue}
         onValueChange={(next) => {
           const value = next[0] as EntityKindFilter | undefined;
           if (value !== undefined) setKindFilter(value);
         }}
-        className="mb-2.5 flex flex-wrap gap-2"
+        className="mb-2.5 flex max-w-full flex-wrap gap-2"
         aria-label="Entity kind filters"
       >
         {ENTITY_KINDS.map((kind) => (
@@ -169,11 +170,11 @@ export default function EntityGraphView() {
         ))}
       </ToggleGroup>
 
-      <div className="mb-3 flex items-center justify-between px-1 max-lg:flex-wrap max-lg:gap-x-3 max-lg:gap-y-1.5">
+      <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-1">
         <Text as="span" size="xs" tone="muted" mono tabular aria-live="polite">
           SHOWING {filtered.entities.length} / {allEntities.length} ENTITIES · {filtered.edges.length} EDGES
         </Text>
-        <Text as="span" size="xs" tone="subtle" mono tabular>
+        <Text as="span" size="xs" tone="muted" mono tabular>
           Drag canvas to pan · Scroll to zoom
         </Text>
       </div>
@@ -181,9 +182,9 @@ export default function EntityGraphView() {
       {error !== null && data !== null ? (
         <Banner
           tone="danger"
-          className="items-center"
+          className="mb-3 items-center"
           action={
-            <Button variant="secondary" size="sm" onClick={refresh}>
+            <Button variant="secondary" size="sm" touchTarget onClick={refresh}>
               Retry
             </Button>
           }
@@ -193,9 +194,15 @@ export default function EntityGraphView() {
       ) : null}
 
       {phase === 'loading' ? (
-        <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-lg:grid-cols-1" role="status" aria-busy="true">
-          <Skeleton variant="block" className="min-h-100 lg:min-h-135" />
-          <Skeleton variant="block" className="min-h-100 lg:min-h-135" />
+        <div
+          className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-lg:grid-cols-1"
+          role="status"
+          aria-busy="true"
+          aria-label="Loading entity graph"
+        >
+          <span className="sr-only">Loading entity graph…</span>
+          <Skeleton variant="block" className="min-h-80 lg:min-h-135" />
+          <Skeleton variant="block" className="min-h-80 lg:min-h-135" />
         </div>
       ) : null}
 
@@ -205,7 +212,7 @@ export default function EntityGraphView() {
           role="alert"
           title="Unable to reach entity graph"
           action={
-            <Button variant="secondary" size="sm" onClick={refresh}>
+            <Button variant="secondary" size="sm" touchTarget onClick={refresh}>
               Retry
             </Button>
           }
@@ -216,11 +223,11 @@ export default function EntityGraphView() {
       ) : null}
 
       {phase === 'empty' ? (
-        <Card variant="recessed" className="col-span-full items-center justify-center gap-3">
+        <Card variant="recessed" data-empty-state="true" className="col-span-full items-center justify-center gap-3">
           <div className="max-w-md min-w-0 space-y-1">
-            <Text as="div" size="sm" weight="bold" align="center">
+            <Heading level={3} size="sm" align="center">
               {allEntities.length === 0 ? 'No entities in memory graph yet' : 'No entities match your filters'}
-            </Text>
+            </Heading>
             <Text size="xs" tone="muted" align="center" className="mt-1.5">
               {allEntities.length === 0
                 ? 'Entities and relationships will appear here as memory extracts them.'
@@ -231,7 +238,7 @@ export default function EntityGraphView() {
       ) : null}
 
       {phase === 'ready' ? (
-        <div className="entity-graph-workspace mb-8 grid min-h-135 grid-cols-[minmax(0,1fr)_340px] items-stretch gap-4 max-lg:grid-cols-1">
+        <div className="entity-graph-workspace mb-8 grid min-w-0 grid-cols-[minmax(0,1fr)_340px] items-stretch gap-4 max-lg:grid-cols-1 lg:min-h-135">
           <EntityGraphCanvas
             layout={layout}
             selectedId={activeSelectedId}
