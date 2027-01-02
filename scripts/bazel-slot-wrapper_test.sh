@@ -28,9 +28,7 @@ run_wrap() { local ws="$1" home="$2" root="$3" max="$4" log="$5"; shift 5; (cd "
 # (a) Auto-inject --output_base=$root/slot-0, record .last-ws, close FD 9, forward exit code.
 ROOT_A="$TMP/slots-a" WS_A="$TMP/ws-a" LOG_A="$TMP/log-a"; mkdir -p "$WS_A"
 rc=0; (FAKE_BAZEL_EXIT=42 run_wrap "$WS_A" "$TEST_HOME" "$ROOT_A" 1 "$LOG_A" test //scripts:all) || rc=$?
-assert_eq "42" "$rc" "exit code forwarding"
-assert_eq "--output_base=$ROOT_A/slot-0 test //scripts:all" "$(cat "$LOG_A")" "auto inject slot-0"
-assert_eq "$WS_A" "$(cat "$ROOT_A/slot-0.last-ws")" "last-ws recorded"
+assert_eq "42" "$rc" "exit code forwarding"; assert_eq "--output_base=$ROOT_A/slot-0 test //scripts:all" "$(cat "$LOG_A")" "auto inject slot-0"; assert_eq "$WS_A" "$(cat "$ROOT_A/slot-0.last-ws")" "last-ws recorded"
 
 # (b) Workspace-affinity slot reuse with BAZEL_SLOTS_MAX=2.
 ROOT_B="$TMP/slots-b" WS_B1="$TMP/ws-b1" WS_B2="$TMP/ws-b2" LOG_B="$TMP/log-b"; mkdir -p "$ROOT_B" "$WS_B1" "$WS_B2"
@@ -95,4 +93,8 @@ BAZEL_REAL_BIN="$FO" run_sel "$FB"; assert_eq "override:--output_base=$ROOT_K/sl
 (unset BAZEL_REAL_BIN && run_sel "$FB"); assert_eq "blaze:--output_base=$ROOT_K/slot-0 version" "$(cat "$LOG_K")" "default prefers blaze"
 BAZEL_REAL_BIN="" run_sel "$FB"; assert_eq "blaze:--output_base=$ROOT_K/slot-0 version" "$(cat "$LOG_K")" "empty override prefers blaze"
 for m in "$TMP/missing" "$NB" "$DB"; do (unset BAZEL_REAL_BIN && run_sel "$m"); assert_eq "bazelisk:--output_base=$ROOT_K/slot-0 version" "$(cat "$LOG_K")" "fallback for $m"; done
+# (l) Default BLAZE_SERVER_MODE to daemon when unset, preserve explicit override.
+ROOT_L="$TMP/slots-l" LOG_L="$TMP/log-l" MODE_BIN="$TMP/mode-blaze.sh"; mkdir -p "$ROOT_L"; printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${BLAZE_SERVER_MODE:-}" > "$FAKE_BAZEL_LOG"\n' > "$MODE_BIN"; chmod +x "$MODE_BIN"
+(unset BLAZE_SERVER_MODE && cd "$WS_A" && HOME="$TEST_HOME" BAZEL_REAL_BIN="$MODE_BIN" BAZEL_SLOTS_ROOT="$ROOT_L" BAZEL_SLOTS_MAX=1 FAKE_BAZEL_LOG="$LOG_L" "$SCRIPT" version); assert_eq "daemon" "$(cat "$LOG_L")" "default BLAZE_SERVER_MODE=daemon"
+(cd "$WS_A" && BLAZE_SERVER_MODE=inprocess HOME="$TEST_HOME" BAZEL_REAL_BIN="$MODE_BIN" BAZEL_SLOTS_ROOT="$ROOT_L" BAZEL_SLOTS_MAX=1 FAKE_BAZEL_LOG="$LOG_L" "$SCRIPT" version); assert_eq "inprocess" "$(cat "$LOG_L")" "preserve explicit BLAZE_SERVER_MODE=inprocess"
 echo "PASS"

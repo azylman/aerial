@@ -344,15 +344,8 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
   const selectedAgent = useConsoleStore((s) => s.selectedAgent);
   const rawCrons = useConsoleStore((s) => s.schedules.list.data?.crons ?? EMPTY_CRONS);
   const rawOneShots = useConsoleStore((s) => s.schedules.list.data?.one_shots ?? EMPTY_ONE_SHOTS);
-  const summary = useConsoleStore((s) => s.schedules.list.data?.summary ?? null);
   const crons = useMemo(() => filterByAgent(rawCrons, selectedAgent), [rawCrons, selectedAgent]);
   const oneShots = useMemo(() => filterByAgent(rawOneShots, selectedAgent), [rawOneShots, selectedAgent]);
-  const activeCount = useMemo(() => {
-    if (selectedAgent === 'all') {
-      return summary ? summary.total_active : crons.length + oneShots.length;
-    }
-    return crons.filter((c) => c.enabled).length + oneShots.length;
-  }, [selectedAgent, summary, crons, oneShots]);
 
   const upcoming = useMemo<readonly UpcomingScheduleItem[]>(() => {
     const items: UpcomingScheduleItem[] = [];
@@ -398,9 +391,6 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
           <Heading level={2} size="lg" truncate className="min-w-0">Upcoming Schedules</Heading>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
-          <Badge tone="neutral" id="overview-schedules-badge">
-            {activeCount} ACTIVE
-          </Badge>
           <Button variant="secondary" size="sm" touchTarget onClick={viewSchedules}>
             <span className="inline-flex items-center gap-1">
               Schedules <Icon name="arrow-up-right" size={12} />

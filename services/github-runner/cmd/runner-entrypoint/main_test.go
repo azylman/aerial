@@ -271,9 +271,10 @@ func TestReleaseBazelSlot(t *testing.T) {
 		tmp := t.TempDir()
 		slotsRoot := filepath.Join(tmp, "bazel-slots")
 		marker := filepath.Join(tmp, "shutdown-args.txt")
+		modeMarker := filepath.Join(tmp, "shutdown-mode.txt")
 
 		fakeBazel := filepath.Join(tmp, "fake-bazel")
-		script := "#!/bin/sh\necho \"$@\" > " + marker + "\n"
+		script := "#!/bin/sh\necho \"$@\" > " + marker + "\nprintf '%s' \"${BLAZE_SERVER_MODE:-}\" > " + modeMarker + "\n"
 		require.NoError(t, os.WriteFile(fakeBazel, []byte(script), 0o755), "write fake bazel")
 
 		var out bytes.Buffer
@@ -286,7 +287,7 @@ func TestReleaseBazelSlot(t *testing.T) {
 			slotCount:    1,
 			ubuntuHome:   filepath.Join(tmp, "home"),
 			bazelBin:     fakeBazel,
-			baseEnv:      os.Environ(),
+			baseEnv:      filterEnv(os.Environ(), "BLAZE_SERVER_MODE"),
 			stdout:       &out,
 			stderr:       &out,
 		}
@@ -305,6 +306,10 @@ func TestReleaseBazelSlot(t *testing.T) {
 		require.NoError(t, err, "expected fake bazel to be invoked")
 		wantArgs := "--output_base=" + slot.dir + " shutdown\n"
 		require.Equal(t, wantArgs, string(gotArgs), "bazel args")
+
+		gotMode, err := os.ReadFile(modeMarker)
+		require.NoError(t, err, "read shutdown mode")
+		require.Equal(t, "daemon", string(gotMode), "BLAZE_SERVER_MODE default on shutdown")
 
 		// Verify flock was released.
 		lockPath := filepath.Join(slotsRoot, "azylman-aerial", "slot-0.lock")
@@ -362,6 +367,21 @@ func TestBuildCommandAndExecutable(t *testing.T) {
 	nonExec := filepath.Join(tmp, "plain.txt")
 	require.NoError(t, os.WriteFile(nonExec, []byte("x"), 0o644), "write plain file")
 	require.False(t, isExecutable(nonExec), "0644 file should not be executable")
+}
+
+func TestResolveBazelBin(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	blaze := filepath.Join(tmp, "blaze")
+	fallback := filepath.Join(tmp, "bazel-real")
+	require.NoError(t, os.WriteFile(blaze, []byte("#!/bin/sh\n"), 0o755))
+	nonExecBlaze := filepath.Join(tmp, "blaze-nonexec")
+	require.NoError(t, os.WriteFile(nonExecBlaze, []byte("#!/bin/sh\n"), 0o644))
+
+	require.Equal(t, blaze, resolveBazelBin(blaze, fallback), "executable blaze preferred")
+	require.Equal(t, fallback, resolveBazelBin(nonExecBlaze, fallback), "non-exec blaze falls back")
+	require.Equal(t, fallback, resolveBazelBin(filepath.Join(tmp, "missing"), fallback), "missing blaze falls back")
 }
 
 func TestLoadConfigAndEnvOrDefault(t *testing.T) {
