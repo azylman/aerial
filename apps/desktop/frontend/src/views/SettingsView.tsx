@@ -162,8 +162,8 @@ export default function SettingsView({
   }
 
   return (
-    <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 pb-6">
-      <div className="sticky top-0 z-[var(--ae-z-header)] -mx-5 [-webkit-app-region:drag] [--wails-draggable:drag]">
+    <main className="mx-auto flex w-full min-w-0 max-w-[560px] flex-col overscroll-contain safe-pb">
+      <div className="sticky top-0 z-[var(--ae-z-header)] safe-pt [-webkit-app-region:drag] [--wails-draggable:drag]">
         <AppHeader sticky={false} maxWidth="full">
           <div className="flex w-full min-w-0 select-none items-center justify-center px-16">
             <Heading level={1} size="sm" truncate>
@@ -172,6 +172,7 @@ export default function SettingsView({
           </div>
         </AppHeader>
       </div>
+      <div className="flex min-w-0 flex-col gap-4 px-5 pt-4 pb-6">
 
       {activeSelfUpdateError ? (
         <Banner
@@ -235,9 +236,9 @@ export default function SettingsView({
         onSetBuildConcurrency={onSetBuildConcurrency}
       />
 
-      <section className="flex flex-col gap-1.5" aria-label="Preferences">
+      <section className="flex min-w-0 flex-col gap-1.5" aria-labelledby="settings-general-heading">
         <div className="px-1">
-          <Heading level={2} size="xs" tone="muted">
+          <Heading id="settings-general-heading" level={2} size="xs" tone="muted">
             General
           </Heading>
         </div>
@@ -248,17 +249,19 @@ export default function SettingsView({
                 {SETTINGS_ICONS.launch}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <Text as="span" size="sm" weight="medium" id="pref-launch-label">
+                <Text as="span" size="sm" weight="medium" id="pref-launch-label" className="break-words">
                   Launch at Login
                 </Text>
-                <Text as="span" size="xs" tone="muted">
+                <Text as="span" size="xs" tone="muted" id="pref-launch-desc" className="break-words">
                   Open Aerial in the menu bar when you sign in.
                 </Text>
               </div>
             </div>
             <Switch
               size="sm"
+              touchTarget
               aria-labelledby="pref-launch-label"
+              aria-describedby="pref-launch-desc"
               checked={prefs.launch_at_login}
               disabled={isBusy}
               onCheckedChange={(checked) =>
@@ -276,17 +279,19 @@ export default function SettingsView({
                 {SETTINGS_ICONS.autostart}
               </IconBadge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <Text as="span" size="sm" weight="medium" id="pref-autostart-label">
+                <Text as="span" size="sm" weight="medium" id="pref-autostart-label" className="break-words">
                   Start automatically
                 </Text>
-                <Text as="span" size="xs" tone="muted">
+                <Text as="span" size="xs" tone="muted" id="pref-autostart-desc" className="break-words">
                   Start Aerial services automatically when the app opens.
                 </Text>
               </div>
             </div>
             <Switch
               size="sm"
+              touchTarget
               aria-labelledby="pref-autostart-label"
+              aria-describedby="pref-autostart-desc"
               checked={prefs.auto_start_vm}
               disabled={isBusy}
               onCheckedChange={(checked) =>
@@ -305,17 +310,19 @@ export default function SettingsView({
                   {SETTINGS_ICONS.keepAwake}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <Text as="span" size="sm" weight="medium" id="pref-keep-awake-label">
+                  <Text as="span" size="sm" weight="medium" id="pref-keep-awake-label" className="break-words">
                     Keep Aerial awake on power
                   </Text>
-                  <Text as="span" size="xs" tone="muted">
+                  <Text as="span" size="xs" tone="muted" id="pref-keep-awake-desc" className="break-words">
                     Prevents your Mac from sleeping on AC power while Aerial is running. Your display still sleeps normally.
                   </Text>
                 </div>
               </div>
               <Switch
                 size="sm"
+                touchTarget
                 aria-labelledby="pref-keep-awake-label"
+                aria-describedby="pref-keep-awake-desc"
                 checked={prefs.keep_awake_on_power}
                 disabled={isBusy}
                 onCheckedChange={(checked) =>
@@ -329,16 +336,16 @@ export default function SettingsView({
           ) : null}
 
           {configRepoURL ? (
-            <div className={DIVIDED_ROW_CLASSES}>
+            <div className={`${DIVIDED_ROW_CLASSES} flex-wrap`}>
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <IconBadge tone="info" size="sm" aria-hidden="true">
                   {SETTINGS_ICONS.repo}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <Text as="span" size="sm" weight="medium">
+                  <Text as="span" size="sm" weight="medium" className="break-words">
                     Configuration Repository
                   </Text>
-                  <Text as="span" size="xs" tone="muted">
+                  <Text as="span" size="xs" tone="muted" className="break-words">
                     {formatRepoLabel(configRepoURL)}
                   </Text>
                 </div>
@@ -346,6 +353,7 @@ export default function SettingsView({
               <Button
                 variant="secondary"
                 size="sm"
+                touchTarget
                 onClick={() => onOpenURL(configRepoURL)}
               >
                 Open
@@ -355,14 +363,14 @@ export default function SettingsView({
         </Card>
       </section>
 
-      <section className="flex flex-col gap-1.5" aria-label="Updates and maintenance">
+      <section className="flex min-w-0 flex-col gap-1.5" aria-labelledby="settings-updates-heading">
         <div className="px-1">
-          <Heading level={2} size="xs" tone="muted">
+          <Heading id="settings-updates-heading" level={2} size="xs" tone="muted">
             Updates &amp; Maintenance
           </Heading>
         </div>
         <Card padding="none">
-          <div className="flex min-w-0 items-start justify-between gap-3 px-3.5 py-2.5">
+          <div className="flex min-w-0 flex-wrap items-start justify-between gap-3 px-3.5 py-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <IconBadge tone="info" size="sm" aria-hidden="true">
                 {SETTINGS_ICONS.version}
@@ -371,7 +379,7 @@ export default function SettingsView({
                 <Text as="span" size="sm" weight="medium">
                   Updates
                 </Text>
-                <Text as="span" size="xs" tone="muted" tabular>
+                <Text as="span" size="xs" tone="muted" tabular className="break-words">
                   {versionSummary}
                 </Text>
                 {allUpdates?.any_update ? (
@@ -381,7 +389,7 @@ export default function SettingsView({
                       aria-label="Available updates"
                     >
                       {availableUpdates.map((item) => (
-                        <li key={item}>
+                        <li key={item} className="break-words">
                           <Text as="span" size="xs">
                             {item}
                           </Text>
@@ -389,7 +397,7 @@ export default function SettingsView({
                       ))}
                     </ul>
                     {hasCoreCheckpoint ? (
-                      <Text as="span" size="xs" weight="medium" tone="muted" className="shrink-0">
+                      <Text as="span" size="xs" weight="medium" tone="muted" className="shrink-0 break-words">
                         Run Update again once this rollout finishes to continue to the next step.
                       </Text>
                     ) : null}
@@ -447,7 +455,7 @@ export default function SettingsView({
             </div>
           </div>
 
-          <div className={DIVIDED_ROW_CLASSES}>
+          <div className={`${DIVIDED_ROW_CLASSES} flex-wrap`}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <IconBadge tone="neutral" size="sm" aria-hidden="true">
                 {SETTINGS_ICONS.refresh}
@@ -456,7 +464,7 @@ export default function SettingsView({
                 <Text as="span" size="sm" weight="medium">
                   Re-download VM Runtime
                 </Text>
-                <Text as="span" size="xs" tone="muted">
+                <Text as="span" size="xs" tone="muted" className="break-words">
                   Troubleshooting: re-download the local runtime image without erasing your data.
                 </Text>
               </div>
@@ -464,6 +472,7 @@ export default function SettingsView({
             <Button
               variant="secondary"
               size="sm"
+              touchTarget
               disabled={isBusy}
               onClick={onRefreshRuntime}
             >
@@ -471,7 +480,7 @@ export default function SettingsView({
             </Button>
           </div>
 
-          <div className={DIVIDED_ROW_CLASSES}>
+          <div className={`${DIVIDED_ROW_CLASSES} flex-wrap`}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <IconBadge tone="neutral" size="sm" aria-hidden="true">
                 {SETTINGS_ICONS.logs}
@@ -480,7 +489,7 @@ export default function SettingsView({
                 <Text as="span" size="sm" weight="medium">
                   Activity Logs
                 </Text>
-                <Text as="span" size="xs" tone="muted">
+                <Text as="span" size="xs" tone="muted" className="break-words">
                   Inspect recent logs or copy diagnostics for troubleshooting.
                 </Text>
               </div>
@@ -488,6 +497,9 @@ export default function SettingsView({
             <Button
               variant="secondary"
               size="sm"
+              touchTarget
+              aria-expanded={logsOpen}
+              aria-haspopup="dialog"
               onClick={onToggleLogs}
             >
               {logsOpen ? 'Hide Logs' : 'View Logs'}
@@ -507,14 +519,14 @@ export default function SettingsView({
         </Suspense>
       ) : null}
 
-      <section className="flex flex-col gap-1.5" aria-label="Reset">
+      <section className="flex min-w-0 flex-col gap-1.5" aria-labelledby="settings-reset-heading">
         <div className="px-1">
-          <Heading level={2} size="xs" tone="muted">
+          <Heading id="settings-reset-heading" level={2} size="xs" tone="muted">
             Reset
           </Heading>
         </div>
         <Card padding="none">
-          <div className={ROW_CLASSES}>
+          <div className={`${ROW_CLASSES} flex-wrap`}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <IconBadge tone="danger" size="sm" aria-hidden="true">
                 {SETTINGS_ICONS.reset}
@@ -523,7 +535,7 @@ export default function SettingsView({
                 <Text as="span" size="sm" weight="medium">
                   Reset Aerial
                 </Text>
-                <Text as="span" size="xs" tone="muted">
+                <Text as="span" size="xs" tone="muted" className="break-words">
                   Erase local runtime state and start fresh from onboarding.
                 </Text>
               </div>
@@ -534,6 +546,7 @@ export default function SettingsView({
                   <Button
                     variant="danger"
                     size="sm"
+                    touchTarget
                     disabled={isBusy}
                   >
                     Reset…
@@ -579,6 +592,7 @@ export default function SettingsView({
           </div>
         </Card>
       </section>
+      </div>
     </main>
   );
 }

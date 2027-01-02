@@ -181,11 +181,12 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
       <Progress.Root
         size="sm"
         tone="accent"
+        active={documentVisible}
         value={isDeterminate ? pct : null}
         aria-valuetext={isDeterminate ? `${pct}%` : labelText}
         className="gap-2.5"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center justify-between gap-2">
           <Progress.Label className="min-w-0 truncate">
             {labelText}
           </Progress.Label>
@@ -198,6 +199,7 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
               <Button
                 variant="ghost"
                 size="sm"
+                touchTarget
                 disabled={cancelling === true}
                 onClick={onCancel}
               >
@@ -220,8 +222,17 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
       {detailText ? (
         <Tooltip.Provider>
           <Tooltip.Root>
-            <Tooltip.Trigger render={<Text as="div" size="xs" tone="muted" truncate className="min-w-0" />}>
-              {detailText}
+            <Tooltip.Trigger
+              render={
+                <span
+                  tabIndex={0}
+                  className="block min-w-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                />
+              }
+            >
+              <Text as="div" size="xs" tone="muted" truncate className="min-w-0">
+                {detailText}
+              </Text>
             </Tooltip.Trigger>
             <Tooltip.Portal>
               <Tooltip.Positioner>
