@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -205,17 +204,13 @@ func HandleExternalEvent(ctx context.Context, db *sql.DB, restateIngressURL stri
 	var errs []error
 	for _, trig := range triggers {
 		idempotencyKey := fmt.Sprintf("haro:event:%s:%s", trig.ID, ev.EventID)
-		var opts []ingress.SendOption
-		if key := strings.TrimSpace(idempotencyKey); key != "" {
-			opts = append(opts, restate.WithIdempotencyKey(key))
-		}
 		payload := EventWatchFireRequest{
 			TriggerID:     trig.ID,
 			Title:         ev.Title,
 			ContextHeader: ev.ContextHeader,
 			EventID:       ev.EventID,
 		}
-		if _, postErr := ingress.ObjectSend[EventWatchFireRequest](ic, "HaroEventWatch", url.PathEscape(trig.ID), "Fire").Send(ctx, payload, opts...); postErr != nil {
+		if _, postErr := restatekit.SendObject(ctx, ic, "HaroEventWatch", trig.ID, "Fire", idempotencyKey, payload); postErr != nil {
 			log.Printf("[Haro] error firing event watch %s (%s): %v", trig.ID, trig.Source, postErr)
 			errs = append(errs, postErr)
 		}

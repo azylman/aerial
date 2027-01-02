@@ -467,14 +467,46 @@ func (s *Server) registerEventTools() {
 	})
 }
 
+func cleanOptionalPreferenceAgent(raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+	return model.ValidateAgent(raw)
+}
+
+func (s *Server) authorizePreferenceAgent(ctx context.Context, verb, raw string) (string, error) {
+	validated, err := cleanOptionalPreferenceAgent(raw)
+	if err != nil {
+		return "", err
+	}
+	if err := s.authorizeScheduleVerb(ctx, verb, validated); err != nil {
+		return "", err
+	}
+	return validated, nil
+}
+
+func (s *Server) authorizePreferenceTarget(ctx context.Context, raw string) (string, error) {
+	validated, err := cleanOptionalPreferenceAgent(raw)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := s.authorizeScheduleTarget(ctx, validated)
+	if err != nil {
+		return "", err
+	}
+	return cleanOptionalPreferenceAgent(resolved)
+}
+
 func (s *Server) registerPreferenceTools() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "list_proactive_preferences",
 		Description: "List active proactive behavior preferences for an agent, optionally filtered by scope ('global' or schedule ID/title).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.ListProactivePreferencesArgs) (*mcp.CallToolResult, tools.ListProactivePreferencesOutput, error) {
-		if err := s.authorizeScheduleVerb(ctx, "list", args.Agent); err != nil {
+		validated, err := s.authorizePreferenceAgent(ctx, "list", args.Agent)
+		if err != nil {
 			return nil, tools.ListProactivePreferencesOutput{}, err
 		}
+		args.Agent = validated
 		out, err := s.handler.ListProactivePreferences(ctx, args)
 		return nil, out, err
 	})
@@ -483,11 +515,11 @@ func (s *Server) registerPreferenceTools() {
 		Name:        "upsert_proactive_preference",
 		Description: "Create or update a proactive behavior preference rule. dream_inferred rules never overwrite or deactivate existing user_explicit rules.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.UpsertProactivePreferenceArgs) (*mcp.CallToolResult, tools.UpsertProactivePreferenceOutput, error) {
-		resolved, err := s.authorizeScheduleTarget(ctx, args.Agent)
+		validated, err := s.authorizePreferenceTarget(ctx, args.Agent)
 		if err != nil {
 			return nil, tools.UpsertProactivePreferenceOutput{}, err
 		}
-		args.Agent = resolved
+		args.Agent = validated
 		out, err := s.handler.UpsertProactivePreference(ctx, args)
 		return nil, out, err
 	})
@@ -496,9 +528,11 @@ func (s *Server) registerPreferenceTools() {
 		Name:        "delete_proactive_preference",
 		Description: "Delete a proactive behavior preference by ID.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.DeleteProactivePreferenceArgs) (*mcp.CallToolResult, tools.DeleteProactivePreferenceOutput, error) {
-		if err := s.authorizeScheduleVerb(ctx, "delete", args.Agent); err != nil {
+		validated, err := s.authorizePreferenceAgent(ctx, "delete", args.Agent)
+		if err != nil {
 			return nil, tools.DeleteProactivePreferenceOutput{}, err
 		}
+		args.Agent = validated
 		out, err := s.handler.DeleteProactivePreference(ctx, args)
 		return nil, out, err
 	})
@@ -741,7 +775,11 @@ func (s *Server) handlePreferences(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListPreferences(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	agentFilter := strings.TrimSpace(q.Get("agent"))
+	agentFilter, valErr := cleanOptionalPreferenceAgent(q.Get("agent"))
+	if valErr != nil {
+		httpkit.WriteJSON(w, http.StatusBadRequest, map[string]string{model.FieldError: valErr.Error()})
+		return
+	}
 	if s.authEnabled() {
 		caller, _ := k8sauth.CallerFromContext(r.Context())
 		if err := s.auth.Authorize(r.Context(), caller, "schedules", "list", agentFilter); err != nil {
@@ -780,14 +818,22 @@ func (s *Server) handleUpsertPreference(w http.ResponseWriter, r *http.Request) 
 		httpkit.WriteJSON(w, http.StatusBadRequest, map[string]string{model.FieldError: err.Error()})
 		return
 	}
-	targetAgent := req.Agent
+	targetAgent, valErr := cleanOptionalPreferenceAgent(req.Agent)
+	if valErr != nil {
+		httpkit.WriteJSON(w, http.StatusBadRequest, map[string]string{model.FieldError: valErr.Error()})
+		return
+	}
 	if s.authEnabled() {
 		resolved, authErr := s.authorizeScheduleTarget(r.Context(), targetAgent)
 		if authErr != nil {
 			k8sauth.WriteError(w, authErr)
 			return
 		}
-		targetAgent = resolved
+		targetAgent, valErr = cleanOptionalPreferenceAgent(resolved)
+		if valErr != nil {
+			httpkit.WriteJSON(w, http.StatusBadRequest, map[string]string{model.FieldError: valErr.Error()})
+			return
+		}
 	}
 	active := true
 	if req.Active != nil {

@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -23,11 +22,11 @@ import (
 	_ "time/tzdata"
 
 	"github.com/google/uuid"
-	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/discordutil"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/haro/internal/config"
 	"github.com/azylman/aerial/services/haro/internal/model"
@@ -160,11 +159,7 @@ func (h *ToolHandler) ArmScheduleTick(ctx context.Context, scheduleType, id stri
 		hc = http.DefaultClient
 	}
 	ic := ingress.NewClient(ingressURL, ingress.WithHttpClient(tracing.Client(hc)))
-	var opts []ingress.SendOption
-	if key := strings.TrimSpace(model.ArmIdempotencyKey(scheduleType, id, dueAt)); key != "" {
-		opts = append(opts, restate.WithIdempotencyKey(key))
-	}
-	_, err := ingress.ObjectSend[map[string]any](ic, "HaroSchedule", url.PathEscape(id), "Arm").Send(ctx, map[string]any{model.FieldScheduleType: scheduleType}, opts...)
+	_, err := restatekit.SendObject(ctx, ic, "HaroSchedule", id, "Arm", model.ArmIdempotencyKey(scheduleType, id, dueAt), map[string]any{model.FieldScheduleType: scheduleType})
 	return err
 }
 
@@ -181,11 +176,7 @@ func (h *ToolHandler) cancelSchedule(ctx context.Context, id string, dueAt time.
 		hc = http.DefaultClient
 	}
 	ic := ingress.NewClient(ingressURL, ingress.WithHttpClient(tracing.Client(hc)))
-	var opts []ingress.SendOption
-	if key := strings.TrimSpace(model.CancelIdempotencyKey(id, dueAt)); key != "" {
-		opts = append(opts, restate.WithIdempotencyKey(key))
-	}
-	if _, postErr := ingress.ObjectSend[struct{}](ic, "HaroSchedule", url.PathEscape(id), "Cancel").Send(ctx, struct{}{}, opts...); postErr != nil {
+	if _, postErr := restatekit.SendObject(ctx, ic, "HaroSchedule", id, "Cancel", model.CancelIdempotencyKey(id, dueAt), struct{}{}); postErr != nil {
 		log.Printf("[Haro Tools] warning: restate cancel schedule %s failed: %v", id, postErr)
 	}
 }

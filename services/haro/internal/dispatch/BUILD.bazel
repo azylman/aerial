@@ -9,6 +9,7 @@ go_library(
     deps = [
         "//pkg/agent",
         "//pkg/eriwire",
+        "//pkg/restatekit",
         "//pkg/tracing",
         "@com_github_restatedev_sdk_go//:go_default_library",
         "@com_github_restatedev_sdk_go//ingress:go_default_library",

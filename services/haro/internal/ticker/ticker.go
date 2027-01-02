@@ -15,7 +15,6 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -814,11 +813,7 @@ func (t *Ticker) BackfillActiveSchedules(ctx context.Context) error {
 	ic := ingress.NewClient(strings.TrimRight(strings.TrimSpace(t.ingressURL), "/"), ingress.WithHttpClient(tracing.Client(hc)))
 	var errs []error
 	for _, a := range arms {
-		var opts []ingress.SendOption
-		if key := strings.TrimSpace(model.ArmIdempotencyKey(a.scheduleType, a.id, a.dueAt)); key != "" {
-			opts = append(opts, restate.WithIdempotencyKey(key))
-		}
-		if _, postErr := ingress.ObjectSend[ArmRequest](ic, "HaroSchedule", url.PathEscape(a.id), "Arm").Send(ctx, ArmRequest{ScheduleType: a.scheduleType}, opts...); postErr != nil {
+		if _, postErr := restatekit.SendObject(ctx, ic, "HaroSchedule", a.id, "Arm", model.ArmIdempotencyKey(a.scheduleType, a.id, a.dueAt), ArmRequest{ScheduleType: a.scheduleType}); postErr != nil {
 			log.Printf("[Haro Ticker] warning: failed to backfill %s %s: %v", a.scheduleType, a.id, postErr)
 			errs = append(errs, postErr)
 		}
