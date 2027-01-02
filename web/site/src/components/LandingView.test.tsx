@@ -175,6 +175,14 @@ describe('FactoryStepper Component', () => {
     // Jump directly to Stage 2
     fireEvent.click(screen.getByRole('button', { name: /Isolated Branch & Pre-PR Review/i }));
     expect(detail.textContent).toContain('Stage 2: Isolated Branch & Pre-PR Review');
+
+    // Verify single outer Card with zero nested Cards
+    const root = screen.getByTestId('factory-stepper');
+    expect(root.querySelectorAll('[data-padding]')).toHaveLength(1);
+    expect(root.querySelectorAll('[data-padding] [data-padding]')).toHaveLength(0);
+    expect(whatHappensCol.getAttribute('data-padding')).toBeNull();
+    expect(guardrailsCol.getAttribute('data-padding')).toBeNull();
+    expect(screen.getByTestId('factory-stepper-scroll').querySelectorAll('[data-padding]')).toHaveLength(0);
   });
 
   it('toggles self-healing remediation flow callout banner', () => {
@@ -773,6 +781,27 @@ describe('UseCaseGallery Component', () => {
     expect(okBadges[0]!.classList.contains('text-warn')).toBe(false);
     expect(warnBadges[0]!.classList.contains('text-warn')).toBe(true);
     expect(warnBadges[0]!.classList.contains('text-ok')).toBe(false);
+  });
+
+  it('keeps a single outer Card with flat message containers and an accented progress rail', () => {
+    render(<UseCaseGallery />);
+
+    for (const scenarioId of ['portal-watch-phone', 'proactive-email-restock']) {
+      fireEvent.click(screen.getByTestId(`usecase-tab-${scenarioId}`));
+      const panel = screen.getByTestId('usecase-active-panel');
+      expect(panel.querySelectorAll('[data-padding]')).toHaveLength(1);
+      expect(panel.querySelectorAll('[data-padding] [data-padding]')).toHaveLength(0);
+
+      const promptEl = screen.getByTestId('usecase-prompt');
+      expect(promptEl.getAttribute('data-padding')).toBeNull();
+      expect(promptEl.classList.contains('bg-canvas')).toBe(true);
+
+      const stepList = panel.querySelector('ul')!;
+      const embedContainer = stepList.parentElement!;
+      expect(embedContainer.classList.contains('border-l-2')).toBe(true);
+      expect(embedContainer.classList.contains('border-accent')).toBe(true);
+      expect(embedContainer.classList.contains('bg-canvas')).toBe(true);
+    }
   });
 });
 
