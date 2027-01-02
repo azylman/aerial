@@ -70,4 +70,24 @@ printf 'module example.com/test\n\ngo 1.24\n' > "$T/go.mod"
 printf 'package demo\nconst h = `<div style="color:red"></div>`\n' > "$T/services/demo/bad.go"
 fail_all "go inline attr" "inline HTML style attribute"
 
+# Global aerial-ui-lint stub used when lint sources are clean, bypassed on local lint changes
+new_repo
+mkdir -p "$T/web/ui/src/lint" "$T/bin"
+printf '#!/usr/bin/env bash\necho "STUB_GLOBAL_LINT $*"\n' > "$T/bin/aerial-ui-lint"
+chmod +x "$T/bin/aerial-ui-lint"
+git -C "$T" init -q
+git -C "$T" config user.email "test@example.com"
+git -C "$T" config user.name "Test"
+printf 'export const rule = true;\n' > "$T/web/ui/src/lint/rule.ts"
+git -C "$T" add -A
+git -C "$T" commit -qm "init"
+CLEAN_OUT=$(env -u AERIAL_UI_LINT_BIN PATH="$T/bin:/usr/bin:/bin" "$T/scripts/check-legacy-css.sh" 2>&1) || { echo "FAIL [global stub clean]: $CLEAN_OUT" >&2; exit 1; }
+grep -q "STUB_GLOBAL_LINT" <<<"$CLEAN_OUT" || { echo "FAIL [global stub clean]: expected STUB_GLOBAL_LINT, got: $CLEAN_OUT" >&2; exit 1; }
+printf 'export const rule = false;\n' > "$T/web/ui/src/lint/rule.ts"
+if DIRTY_OUT=$(env -u AERIAL_UI_LINT_BIN PATH="$T/bin:/usr/bin:/bin" "$T/scripts/check-legacy-css.sh" 2>&1); then
+    echo "FAIL [global stub dirty]: unexpectedly passed with: $DIRTY_OUT" >&2
+    exit 1
+fi
+grep -q "aerial-ui-lint is not available" <<<"$DIRTY_OUT" || { echo "FAIL [global stub dirty]: expected bypass error, got: $DIRTY_OUT" >&2; exit 1; }
+
 echo PASS
