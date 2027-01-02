@@ -174,11 +174,19 @@ describe('Aerial Desktop Popover View', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(bridge.stop).not.toHaveBeenCalled();
     const serviceToolbar = screen.getByRole('toolbar', { name: 'Service controls' });
-    const confirmButtons = Array.from(serviceToolbar.querySelectorAll('button')).map((b) => b.textContent);
-    expect(confirmButtons).toEqual(['Confirm Stop', 'Cancel']);
+    const confirmButtonEls = Array.from(serviceToolbar.querySelectorAll('button'));
+    expect(confirmButtonEls.map((b) => b.textContent)).toEqual(['Confirm Stop', 'Cancel']);
+    expect(confirmButtonEls[0]?.getAttribute('data-variant')).toBe('danger');
+    expect(confirmButtonEls[1]?.hasAttribute('data-variant')).toBe(false);
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
 
+    // Escape disarms Stop confirmation without hiding the popover.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    expect(bridge.hide).toHaveBeenCalledTimes(1);
+
     // Blur disarms the confirmation so reopening shows Restart / Stop.
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     fireEvent(window, new Event('blur'));
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
 
@@ -193,13 +201,17 @@ describe('Aerial Desktop Popover View', () => {
       expect(bridge.restart).toHaveBeenCalledTimes(1);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Settings/i }));
+    const settingsBtn = screen.getByRole('button', { name: /Settings/i });
+    expect(settingsBtn.getAttribute('aria-keyshortcuts')).toBe('Meta+, Control+,');
+    fireEvent.click(settingsBtn);
     await waitFor(() => {
       expect(bridge.showSettings).toHaveBeenCalledTimes(1);
       expect(bridge.hide).toHaveBeenCalledTimes(2);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Quit Aerial/i }));
+    const quitBtn = screen.getByRole('button', { name: /Quit Aerial/i });
+    expect(quitBtn.getAttribute('aria-keyshortcuts')).toBe('Meta+Q Control+Q');
+    fireEvent.click(quitBtn);
     await waitFor(() => {
       expect(bridge.quit).toHaveBeenCalledTimes(1);
       expect(bridge.stopAndQuit).not.toHaveBeenCalled();
@@ -584,6 +596,11 @@ describe('Aerial Desktop Settings View', () => {
       expect(screen.getByText(/aerial ready/)).toBeTruthy();
     });
     expect(screen.getByRole('toolbar', { name: 'Log actions' })).toBeTruthy();
+    // Dismiss the modal log drawer so background Settings controls are interactive again.
+    fireEvent.click(screen.getByRole('button', { name: 'Close logs' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Activity Logs' })).toBeNull();
+    });
 
     // Verify AlertDialog opens, closes on Escape without resetting, and confirms destructively.
     fireEvent.click(screen.getByRole('button', { name: 'Reset…' }));
@@ -1652,5 +1669,61 @@ describe('Unified Updates UI', () => {
       expect(screen.queryByRole('list', { name: 'Startup steps' })).toBeNull();
       unmount();
     }
+  });
+
+  it('exposes accessible switch descriptions, drawer trigger state, slider descriptions, and touch targets in SettingsView', async () => {
+    const { bridge } = createMockBridge({ state: 'running' });
+    render(<App bridge={bridge} view="settings" />);
+
+    expect(await screen.findByRole('heading', { name: 'Aerial Settings' }, { timeout: 3000 })).toBeTruthy();
+
+    for (const name of ['Launch at Login', 'Start automatically', 'Keep Aerial awake on power']) {
+      const sw = screen.getByRole('switch', { name });
+      const descId = sw.getAttribute('aria-describedby');
+      expect(descId).toBeTruthy();
+      expect(descId ? document.getElementById(descId)?.textContent : '').toBeTruthy();
+      expect(sw.getAttribute('data-touch-target')).toBe('true');
+    }
+
+    const presets = screen.getByRole('group', { name: 'Resource presets' });
+    expect(presets.getAttribute('data-touch-target')).toBe('true');
+
+    const concurrencyThumb = screen.getByRole('slider', { name: 'Max parallel chunks per build' });
+    expect(concurrencyThumb.getAttribute('aria-describedby')).toBe('build-concurrency-desc');
+    expect(document.getElementById('build-concurrency-desc')?.textContent).toBeTruthy();
+
+    const logsBtn = screen.getByRole('button', { name: 'View Logs' });
+    expect(logsBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(logsBtn.getAttribute('aria-haspopup')).toBe('dialog');
+    fireEvent.click(logsBtn);
+    expect(await screen.findByRole('dialog', { name: 'Activity Logs' })).toBeTruthy();
+    expect(useDesktopStore.getState().logsOpen).toBe(true);
+  });
+
+  it('uses min-h-dvh in OnboardingView and makes ProgressBanner detail tooltip keyboard-focusable', async () => {
+    const { bridge } = createMockBridge({ state: 'not_installed' });
+    const { unmount } = render(<App bridge={bridge} view="onboarding" />);
+    await screen.findByRole('heading', { name: 'Welcome to Aerial' });
+    const main = document.querySelector('main');
+    expect(main?.className).toContain('min-h-dvh');
+    expect(main?.className).not.toContain('min-h-screen');
+    unmount();
+
+    act(() => {
+      useDesktopStore.getState().setProgress({
+        stage: 'downloading',
+        percent: 42,
+        downloaded: 420,
+        total: 1000,
+        message: 'Downloading runtime…',
+        detail: 'Fetching container archive from mirror',
+      });
+    });
+    render(<ProgressBanner onCancel={vi.fn()} />);
+    const detail = screen.getByText('Fetching container archive from mirror');
+    expect(detail.closest('[tabindex="0"]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' }).getAttribute('data-touch-target')).toBe(
+      'true',
+    );
   });
 });

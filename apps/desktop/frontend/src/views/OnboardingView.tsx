@@ -33,12 +33,12 @@ export default function OnboardingView({
   ] as const;
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overscroll-contain px-6 pt-14 pb-6">
+    <main className="relative flex min-h-dvh items-center justify-center overscroll-contain safe-pb">
       <div
         className="fixed inset-x-0 top-0 z-[var(--ae-z-header)] h-14 [-webkit-app-region:drag] [--wails-draggable:drag]"
         aria-hidden="true"
       />
-      <div className="flex w-full max-w-[400px] flex-col items-center gap-3 text-center">
+      <div className="flex w-full min-w-0 max-w-[400px] flex-col items-center gap-3 px-6 pt-14 pb-6 text-center">
         <div className="flex items-center justify-center">{ONBOARDING_LOGO}</div>
         <Heading level={1} size="xl">
           {isRunning ? 'Aerial is Ready' : 'Welcome to Aerial'}
@@ -61,7 +61,7 @@ export default function OnboardingView({
                   <li key={step.id} data-step-id={step.id} data-status={step.status}>
                     <div
                       aria-current={isActive ? 'step' : undefined}
-                      className="flex items-center gap-2.5"
+                      className="flex min-w-0 items-center gap-2.5"
                     >
                       <IconBadge
                         tone={isDone ? 'ok' : isActive ? 'accent' : 'neutral'}
@@ -88,6 +88,7 @@ export default function OnboardingView({
                         size="sm"
                         weight={isActive ? 'semibold' : 'normal'}
                         tone={isActive ? 'default' : 'muted'}
+                        className="min-w-0 break-words"
                       >
                         {step.label}
                       </Text>
@@ -125,7 +126,8 @@ export default function OnboardingView({
               <Button
                 variant="primary"
                 size="md"
-                className="min-w-[200px]"
+                touchTarget
+                className="w-full max-w-[240px]"
                 onClick={onOpenSetupWizard}
               >
                 Open Setup in Browser
@@ -138,11 +140,12 @@ export default function OnboardingView({
             <Button
               variant="primary"
               size="md"
-              className="min-w-[200px]"
+              touchTarget
+              className="w-full max-w-[240px]"
               disabled={isBusy}
               onClick={onInstall}
             >
-              {isBusy ? 'Setting Up Aerial...' : 'Get Started'}
+              {isBusy ? 'Setting Up Aerial…' : 'Get Started'}
             </Button>
           )}
         </div>
