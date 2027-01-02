@@ -140,11 +140,12 @@ export function CodeBlock({
         </div>
       ) : null}
       <pre
+        tabIndex={0}
         {...preProps}
         {...(preRef !== undefined ? { ref: preRef } : {})}
         style={preStyle}
         className={cn(
-          'm-0 overflow-x-auto overscroll-contain p-3.5 font-mono text-sm leading-6 text-ink',
+          'm-0 overflow-x-auto overscroll-contain p-3.5 font-mono text-sm leading-6 text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset',
           maxHeight !== undefined && 'overflow-y-auto',
         )}
       >

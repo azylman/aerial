@@ -42,7 +42,7 @@ describe('RichInlineText', () => {
       <RichInlineText text="Read-Only Mount: keeps `config.yaml` immutable." boldLeadIn />
     );
 
-    expect(container.querySelector('strong[data-slot="text"]')?.textContent).toBe(
+    expect(container.querySelector('strong')?.textContent).toBe(
       'Read-Only Mount:'
     );
     expect(container.querySelector('code[data-slot="inline-code"]')?.textContent).toBe('config.yaml');
@@ -59,7 +59,7 @@ describe('RichInlineText', () => {
 
     for (const text of cases) {
       const { container, unmount } = render(<RichInlineText text={text} boldLeadIn />);
-      expect(container.querySelector('strong[data-slot="text"]')).toBeNull();
+      expect(container.querySelector('strong')).toBeNull();
       unmount();
     }
   });

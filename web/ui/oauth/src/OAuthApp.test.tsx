@@ -187,7 +187,7 @@ describe('OAuthApp start screen', () => {
       form?.dispatchEvent(submitEvent);
     });
     expect(submitEvent.defaultPrevented).toBe(false);
-    expect(screen.getByRole('button', { name: 'Redirecting...' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Redirecting…' })).toBeTruthy();
 
     const secondSubmit = new Event('submit', { bubbles: true, cancelable: true });
     act(() => {
@@ -325,7 +325,7 @@ describe('OAuthApp success screen', () => {
       account: 'personal',
     });
     expect(close).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Closing this window automatically...')).toBeTruthy();
+    expect(screen.getByText('Closing this window automatically…')).toBeTruthy();
 
     act(() => {
       vi.advanceTimersByTime(1200);

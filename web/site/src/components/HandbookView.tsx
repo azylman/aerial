@@ -10,10 +10,12 @@ import {
   Icon,
   IconBadge,
   Link,
+  Separator,
   Sidebar,
   Table,
   Text,
 } from '@aerial/ui';
+import { getScrollBehavior } from '../scrollBehavior';
 import {
   type ChapterCallout,
   type CodeSnippet,
@@ -97,7 +99,7 @@ export function HandbookView({
     setActiveSectionId(sectionId);
     const target = document.getElementById(`section-${sectionId}`);
     if (target && typeof target.scrollIntoView === 'function') {
-      target.scrollIntoView({ behavior: 'smooth' });
+      target.scrollIntoView({ behavior: getScrollBehavior() });
     }
   };
 
@@ -149,7 +151,7 @@ export function HandbookView({
     <section data-testid="handbook-view">
       <div className="flex flex-col items-start gap-8 lg:flex-row lg:gap-10 xl:justify-center">
         {/* Sticky 2-Level Sidebar Navigation */}
-        <div className="w-full shrink-0 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-7rem)] lg:w-64 lg:overflow-y-auto">
+        <div className="w-full shrink-0 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-7rem)] lg:w-64 lg:overflow-y-auto lg:overscroll-y-contain">
           <Sidebar
             side="left"
             width="md"
@@ -158,10 +160,11 @@ export function HandbookView({
             className="w-full"
           >
           <div className="py-1 lg:pr-3">
-          <div className="mb-4 border-b border-border pb-2.5">
+          <div className="mb-4 flex flex-col gap-2.5">
             <Text as="div" size="xs" tone="muted" weight="semibold">
               Deep-dive docs
             </Text>
+            <Separator />
           </div>
 
           <div className="flex flex-col gap-5" data-testid="handbook-nav-list">
@@ -186,8 +189,9 @@ export function HandbookView({
                         <Link
                           variant={isActive ? 'default' : 'subtle'}
                           active={isActive}
+                          aria-current={isActive ? 'page' : undefined}
                           href={`#/docs/${cat.id}/${page.id}`}
-                          className="w-full"
+                          className="w-full break-words"
                           data-testid={`handbook-nav-link-${cat.id}-${page.id}`}
                         >
                           {page.title}
@@ -243,15 +247,9 @@ export function HandbookView({
                           aria-current={isActive ? 'location' : undefined}
                           href={`#/docs/${displayCategory.id}/${displayPage.id}#section-${sec.id}`}
                           onClick={(e) => handleTocClick(e, sec.id)}
+                          className="break-words"
                         >
-                          <Text
-                            as="span"
-                            size="sm"
-                            weight={isActive ? 'semibold' : 'normal'}
-                            tone={isActive ? 'accent' : 'muted'}
-                          >
-                            {sec.title}
-                          </Text>
+                          {sec.title}
                         </Link>
                       </li>
                     );
@@ -262,14 +260,18 @@ export function HandbookView({
 
             {/* Render Page Subsections */}
             <div>
-              {displayPage.sections.map((sec) => (
+              {displayPage.sections.map((sec, secIdx) => (
                 <section
                   key={sec.id}
                   id={`section-${sec.id}`}
-                  className="mt-10 scroll-mt-28 border-t border-border pt-8 first-of-type:mt-8 first-of-type:border-t-0 first-of-type:pt-0"
+                  className={cn(
+                    'scroll-mt-28',
+                    secIdx === 0 ? 'mt-8' : 'mt-10',
+                  )}
                   aria-labelledby={`heading-${sec.id}`}
                   data-testid={`section-${sec.id}`}
                 >
+                  {secIdx > 0 && <Separator className="mb-8" />}
                   <Heading
                     level={2}
                     size="2xl"
@@ -379,6 +381,11 @@ export function HandbookView({
                     <div className="my-5 flex flex-col gap-5">
                       {sec.codeSnippets.map((snippet, idx) => {
                         const snippetKey = `${sec.id}-${idx}`;
+                        const copyAriaLabel = snippet.caption
+                          ? `Copy code for ${snippet.caption}`
+                          : sec.codeSnippets!.length > 1
+                            ? `Copy code for ${sec.title} (${idx + 1} of ${sec.codeSnippets!.length})`
+                            : `Copy code for ${sec.title}`;
 
                         return (
                           <CodeBlock
@@ -387,7 +394,7 @@ export function HandbookView({
                             language={snippet.language || 'bash'}
                             copyText={snippet.code}
                             copyLabel="Copy Code"
-                            copyAriaLabel={`Copy code for ${sec.title}`}
+                            copyAriaLabel={copyAriaLabel}
                             copiedLabel="Copied to Clipboard!"
                             copyFailedLabel="Copy failed, select manually"
                             copyTestId={`copy-btn-${snippetKey}`}
@@ -464,8 +471,9 @@ export function HandbookView({
           )}
 
           {/* Linear Prev/Next Page Pagination */}
+          <Separator className="mt-12" />
           <nav
-            className="mt-12 flex flex-col justify-between gap-4 border-t border-border pt-6 sm:flex-row"
+            className="flex flex-col justify-between gap-4 pt-6 sm:flex-row"
             aria-label="Page pagination"
           >
             {prevEntry ? (
@@ -474,15 +482,17 @@ export function HandbookView({
                 render={
                   <a
                     href={`#/docs/${prevEntry.category.id}/${prevEntry.page.id}`}
-                    aria-label="Previous page"
+                    aria-label={`Previous page: ${prevEntry.page.title}`}
                     data-testid="prev-page-btn"
                     className="no-underline"
                   />
                 }
-                className="flex-row items-center gap-2"
+                className="min-w-0 flex-row items-center gap-2"
               >
                 <Icon name="arrow-left" size={15} />
-                <Text as="span" size="sm" weight="semibold">{prevEntry.page.title}</Text>
+                <Text as="span" size="sm" weight="semibold" className="min-w-0 break-words">
+                  {prevEntry.page.title}
+                </Text>
               </Card>
             ) : (
               <div className="hidden sm:block" />
@@ -493,14 +503,16 @@ export function HandbookView({
                 render={
                   <a
                     href={`#/docs/${nextEntry.category.id}/${nextEntry.page.id}`}
-                    aria-label="Next page"
+                    aria-label={`Next page: ${nextEntry.page.title}`}
                     data-testid="next-page-btn"
                     className="no-underline"
                   />
                 }
-                className="flex-row items-center gap-2"
+                className="min-w-0 flex-row items-center gap-2"
               >
-                <Text as="span" size="sm" weight="semibold">{nextEntry.page.title}</Text>
+                <Text as="span" size="sm" weight="semibold" className="min-w-0 break-words">
+                  {nextEntry.page.title}
+                </Text>
                 <Icon name="arrow-right" size={15} />
               </Card>
             ) : (
@@ -511,7 +523,7 @@ export function HandbookView({
 
         {/* Sticky Right-Hand On This Page Rail (desktop >= 1280px) */}
         {showToc && (
-          <div className="hidden w-56 shrink-0 xl:sticky xl:top-28 xl:block xl:max-h-[calc(100dvh-7rem)] xl:overflow-y-auto">
+          <div className="hidden w-56 shrink-0 xl:sticky xl:top-28 xl:block xl:max-h-[calc(100dvh-7rem)] xl:overflow-y-auto xl:overscroll-y-contain">
             <Sidebar
               side="right"
               width="sm"
@@ -532,7 +544,7 @@ export function HandbookView({
                       variant={isActive ? 'default' : 'subtle'}
                       active={isActive}
                       href={`#/docs/${displayCategory.id}/${displayPage.id}#section-${sec.id}`}
-                      className="w-full"
+                      className="w-full break-words"
                       aria-current={isActive ? 'location' : undefined}
                       onClick={(e) => handleTocClick(e, sec.id)}
                     >

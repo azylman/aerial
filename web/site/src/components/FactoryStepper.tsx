@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Badge, Banner, Button, Card, Heading, Icon, IconBadge, Text, cn } from '@aerial/ui';
+import { Badge, Banner, Button, Card, Heading, Icon, IconBadge, Separator, Text, cn } from '@aerial/ui';
 
 export interface FactoryStage {
   id: number;
@@ -132,12 +132,12 @@ export function FactoryStepper() {
   };
 
   return (
-    <div className="flex flex-col gap-6" data-testid="factory-stepper">
+    <div className="flex min-w-0 flex-col gap-6" data-testid="factory-stepper">
       <div>
         <Text as="div" size="sm" tone="accent" weight="semibold" className="mb-2">
           Continuous CI/CD Pipeline
         </Text>
-        <Heading level={2} size="3xl" className="mb-3">
+        <Heading level={2} id="heading-software-factory" size="3xl" className="mb-3">
           Autonomous Software Factory
         </Heading>
         <Text size="base" tone="muted" className="mb-8 max-w-3xl">
@@ -152,10 +152,11 @@ export function FactoryStepper() {
             size="md"
             onClick={() => setRemediationMode(!remediationMode)}
             data-testid="toggle-remediation"
-            aria-pressed={remediationMode}
+            aria-expanded={remediationMode}
+            aria-controls="remediation-banner"
           >
             {LOOP_ICON}
-            <span>{remediationMode ? 'Hide Self-Healing Loop' : 'Show Self-Healing Loop'}</span>
+            <span>Self-Healing Loop</span>
           </Button>
           <Button
             nativeButton={false}
@@ -173,7 +174,10 @@ export function FactoryStepper() {
       {/* Remediation Flow Callout Banner */}
       {remediationMode ? (
         <Banner
+          id="remediation-banner"
           tone="accent"
+          role="region"
+          aria-label="Autonomous Self-Healing Loop"
           icon={<Icon name="sync" size={16} />}
           title={
             <Heading level={3} size="md">Autonomous Self-Healing Loop</Heading>
@@ -220,7 +224,7 @@ export function FactoryStepper() {
       <Card padding="none">
         <div
           ref={stepperScrollRef}
-          className="w-full overflow-x-auto border-b border-border"
+          className="w-full overflow-x-auto overscroll-x-contain"
           data-testid="factory-stepper-scroll"
         >
           <nav aria-label="Software Factory Stages" className="min-w-2xl">
@@ -289,16 +293,17 @@ export function FactoryStepper() {
           </nav>
         </div>
 
+        <Separator />
         {/* Stage Inspection Details */}
         <div className="flex flex-col" data-testid="stage-detail-content">
           <div className="flex flex-wrap items-start justify-between gap-6 p-5 sm:p-6">
-            <div className="flex items-center gap-4">
+            <div className="flex min-w-0 items-center gap-4">
               <IconBadge tone="accent" size="md" aria-hidden="true">
                 {STAGE_ICONS[currentStage.id]}
               </IconBadge>
-              <div>
+              <div className="min-w-0">
                 <Text as="span" size="xs" tone="accent" weight="semibold">{currentStage.component}</Text>
-                <Heading level={3} size="xl" className="mt-1">
+                <Heading level={3} size="xl" className="mt-1 break-words">
                   Stage {currentStage.id}: {currentStage.title}
                 </Heading>
                 <Text size="sm" tone="muted">{currentStage.subtitle}</Text>
@@ -333,14 +338,15 @@ export function FactoryStepper() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 divide-y divide-border border-t border-border md:grid-cols-2 md:divide-x md:divide-y-0">
+          <Separator />
+          <div className="grid grid-cols-1 divide-y divide-border md:grid-cols-2 md:divide-x md:divide-y-0">
             <div className="flex min-w-0 flex-col gap-3 p-5 sm:p-6" data-testid="stage-what-happens">
               <Heading level={4} size="sm" tone="muted">
                 What happens
               </Heading>
-              <ul className="flex list-none flex-col gap-2 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+              <ul className="m-0 flex list-disc flex-col gap-2 pl-5 marker:text-accent">
                 {currentStage.whatHappens.map((item) => (
-                  <li key={item}>
+                  <li key={item} className="min-w-0 break-words">
                     <Text as="span" size="sm">{item}</Text>
                   </li>
                 ))}
@@ -351,9 +357,9 @@ export function FactoryStepper() {
               <Heading level={4} size="sm" tone="muted">
                 Guardrails
               </Heading>
-              <ul className="flex list-none flex-col gap-2 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+              <ul className="m-0 flex list-disc flex-col gap-2 pl-5 marker:text-accent">
                 {currentStage.guardrails.map((item) => (
-                  <li key={item}>
+                  <li key={item} className="min-w-0 break-words">
                     <Text as="span" size="sm">{item}</Text>
                   </li>
                 ))}

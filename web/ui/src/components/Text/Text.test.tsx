@@ -136,6 +136,7 @@ describe('Text', () => {
     const label = screen.getByText('metrics-label');
     expect(label.className).toContain('font-mono');
     expect(label.className).toContain('tabular-nums');
+    expect(label.className).toContain('min-w-0');
     expect(label.className).toContain('truncate');
     expect(label.className).toContain('uppercase');
     expect(label.className).toContain('tracking-wider');

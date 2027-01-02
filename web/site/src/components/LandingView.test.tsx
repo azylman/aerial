@@ -82,6 +82,24 @@ describe('LandingView Component', () => {
     expect(within(screen.getByTestId('section-tech-stack')).getByTestId('tech-stack-section')).toBeTruthy();
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
     expect(within(screen.getByTestId('section-faq')).getByTestId('faq-section')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Other tools stop halfway. Aerial closes the loop.' })).toBe(
+      screen.getByTestId('section-comparison'),
+    );
+    expect(screen.getByRole('region', { name: 'What Aerial Does in Practice' })).toBe(
+      screen.getByTestId('section-use-cases'),
+    );
+    expect(screen.getByRole('region', { name: 'Autonomous Software Factory' })).toBe(
+      screen.getByTestId('section-factory'),
+    );
+    expect(screen.getByRole('region', { name: 'Engineering Skills, Refined via RRSI' })).toBe(
+      screen.getByTestId('section-skill-refinement'),
+    );
+    expect(screen.getByRole('region', { name: 'Setup Guide' })).toBe(
+      screen.getByTestId('section-quickstart'),
+    );
+    expect(screen.getByRole('region', { name: 'Frequently Asked Questions' })).toBe(
+      screen.getByTestId('section-faq'),
+    );
     const sectionOrder = Array.from(
       document.querySelectorAll('[data-testid="landing-view"] > section'),
     ).map((el) => el.id);
@@ -191,13 +209,18 @@ describe('FactoryStepper Component', () => {
     expect(screen.queryByTestId('remediation-banner')).toBeNull();
 
     const toggleBtn = screen.getByTestId('toggle-remediation');
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(toggleBtn.getAttribute('aria-controls')).toBe('remediation-banner');
     fireEvent.click(toggleBtn);
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
 
     const banner = screen.getByTestId('remediation-banner');
     expect(banner).toBeTruthy();
+    expect(banner.id).toBe('remediation-banner');
     expect(within(banner).getByRole('heading', { level: 3, name: 'Autonomous Self-Healing Loop' })).toBeTruthy();
 
     fireEvent.click(toggleBtn);
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByTestId('remediation-banner')).toBeNull();
 
     const skillsLink = screen.getByRole('link', { name: /Explore 8 Engineering Skills/ });
@@ -291,12 +314,14 @@ describe('SkillEvalSection Component', () => {
         `https://github.com/azylman/aerial/blob/main/.agents/skills/discord/${skill.id}/SKILL.md`,
       );
       expect(docLink.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(docLink.getAttribute('aria-label')).toBe(`Read SKILL.md for ${skill.name}`);
 
       const benchLink = within(card).getByTestId(`skill-bench-link-${skill.id}`);
       expect(benchLink.getAttribute('href')).toBe(
         `https://github.com/azylman/aerial-rrsi-domains/tree/main/domains/${skill.id}`,
       );
       expect(benchLink.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(benchLink.getAttribute('aria-label')).toBe(`Benchmark suites for ${skill.name}`);
     }
 
     // Category filter tabs narrow visible skills cleanly
@@ -719,9 +744,14 @@ describe('UseCaseGallery Component', () => {
         expect(panel.textContent).toContain(scenario.proactive.meta);
         expect(screen.getByTestId('usecase-prompt').textContent).toContain(scenario.prompt);
         const optionsBox = screen.getByTestId('usecase-approval-options');
+        expect(optionsBox.getAttribute('role')).toBe('group');
+        expect(optionsBox.getAttribute('aria-label')).toBe('Action options');
         for (const opt of scenario.proactive.options) {
           const optEl = within(optionsBox).getByTestId(`usecase-option-${opt.id}`);
           expect(optEl.textContent).toContain(opt.label);
+          if (opt.selected) {
+            expect(optEl.textContent).toContain('Selected: ');
+          }
         }
         expect(screen.getByTestId('usecase-user-choice').textContent).toBe(scenario.proactive.userChoice);
       } else {
@@ -757,6 +787,7 @@ describe('UseCaseGallery Component', () => {
       }
 
       expect(screen.getByTestId('usecase-outcome').textContent).toBe(scenario.reply);
+      expect(screen.getByTestId('usecase-outcome').getAttribute('role')).toBe('note');
     }
   });
 

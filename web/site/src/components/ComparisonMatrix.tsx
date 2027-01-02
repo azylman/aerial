@@ -1,4 +1,4 @@
-import { Badge, Banner, Card, Heading, Icon, IconBadge, Text } from '@aerial/ui';
+import { Badge, Banner, Card, Heading, Icon, IconBadge, Separator, Text } from '@aerial/ui';
 
 export interface CategoryBoundary {
   id: string;
@@ -67,12 +67,12 @@ export const AERIAL_LOOP_STAGES: readonly AerialLoopStage[] = [
 
 export function ComparisonMatrix() {
   return (
-    <div className="flex flex-col gap-0" data-testid="comparison-matrix">
+    <div className="flex min-w-0 flex-col gap-0" data-testid="comparison-matrix">
       <div className="mb-6">
         <Text as="div" size="sm" tone="accent" weight="semibold" className="mb-2">
           Closing the Loop
         </Text>
-        <Heading level={2} size="3xl" className="mb-3">
+        <Heading level={2} id="heading-comparison" size="3xl" className="mb-3">
           Other tools stop halfway. Aerial closes the loop.
         </Heading>
         <Text size="base" tone="muted" className="mb-8 max-w-3xl">
@@ -85,32 +85,35 @@ export function ComparisonMatrix() {
           <Card
             key={cat.id}
             padding="none"
-            role="article"
+            render={<article />}
             data-testid={`comparison-category-${cat.id}`}
           >
-            <div className="border-b border-border bg-surface-elevated px-5 pt-5 pb-4 text-center">
+            <div className="bg-surface-elevated px-5 pt-5 pb-4 text-center">
               <Heading level={3} size="md" className="m-0">{cat.name}</Heading>
               <Text size="xs" tone="muted" className="mt-1.5 mb-0">{cat.examples}</Text>
             </div>
+            <Separator />
 
             <div className="flex flex-1 flex-col">
-              <div className="flex min-w-0 items-start gap-2.5 border-b border-border px-5 py-3.5">
-                <span className="mt-0.5 inline-flex shrink-0 text-ok">
+              <div className="flex min-w-0 items-start gap-2.5 px-5 py-3.5">
+                <span className="mt-0.5 inline-flex shrink-0 text-ok" aria-hidden="true">
                   <Icon name="check-circle" size={18} />
                 </span>
                 <Text size="sm" className="m-0 min-w-0">
                   <Text as="strong" size="sm" weight="semibold">Great at:</Text> {cat.greatAt}
                 </Text>
               </div>
+              <Separator />
 
-              <div className="flex min-w-0 items-start gap-2.5 border-b border-border px-5 py-3.5">
-                <span className="mt-0.5 inline-flex shrink-0 text-warn">
+              <div className="flex min-w-0 items-start gap-2.5 px-5 py-3.5">
+                <span className="mt-0.5 inline-flex shrink-0 text-warn" aria-hidden="true">
                   <Icon name="ban" size={18} />
                 </span>
                 <Text size="sm" className="m-0 min-w-0">
                   <Text as="strong" size="sm" weight="semibold">Stops at:</Text> {cat.stopsAt}
                 </Text>
               </div>
+              <Separator />
 
               <div className="mt-auto flex min-w-0 items-center gap-2.5 bg-surface-elevated px-5 py-3.5">
                 <Badge tone="neutral" className="shrink-0">
@@ -123,13 +126,15 @@ export function ComparisonMatrix() {
         ))}
       </div>
 
-      <div className="flex items-center justify-center leading-none text-accent" aria-hidden="true">
-        <svg className="hidden h-11 w-full lg:block" viewBox="0 0 900 44" preserveAspectRatio="none">
-          <path d="M 150 0 V 18 Q 150 24 156 24 H 444 Q 450 24 450 30 V 40" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M 450 0 V 40" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M 750 0 V 18 Q 750 24 744 24 H 456 Q 450 24 450 30 V 40" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M 444 34 L 450 41 L 456 34" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+      <div className="relative flex items-center justify-center leading-none text-accent" aria-hidden="true">
+        <svg className="hidden h-11 w-full lg:block" viewBox="0 0 900 44" preserveAspectRatio="none" focusable="false">
+          <path d="M 150 0 V 18 Q 150 24 156 24 H 444 Q 450 24 450 30 V 40" fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+          <path d="M 450 0 V 40" fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+          <path d="M 750 0 V 18 Q 750 24 744 24 H 456 Q 450 24 450 30 V 40" fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
         </svg>
+        <span className="pointer-events-none absolute bottom-0 hidden lg:inline-flex">
+          <Icon name="chevron-down" size={16} />
+        </span>
         <span className="block lg:hidden">
           <Icon name="arrow-down" size={24} />
         </span>
@@ -140,7 +145,7 @@ export function ComparisonMatrix() {
         selected
         data-testid="comparison-aerial-loop"
       >
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border bg-accent-soft p-4 sm:px-6">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 bg-surface-elevated p-4 sm:px-6">
           <Badge
             tone="accent"
           >
@@ -150,15 +155,16 @@ export function ComparisonMatrix() {
             One self-hosted agent for everyday tasks and your own apps, covering the full software-development lifecycle
           </Heading>
         </div>
+        <Separator />
 
-        <ol className="m-0 grid list-none grid-cols-1 gap-3 p-4 sm:grid-cols-2 sm:px-6 sm:py-6 lg:grid-cols-4">
+        <ol role="list" className="m-0 grid list-none grid-cols-1 gap-3 p-4 sm:grid-cols-2 sm:px-6 sm:py-6 lg:grid-cols-4 lg:gap-7">
           {AERIAL_LOOP_STAGES.map((stage, idx) => (
-            <li key={stage.step} className="flex min-w-0 items-center gap-2" data-testid={`comparison-loop-stage-${stage.step}`}>
+            <li key={stage.step} className="relative flex min-w-0 items-stretch" data-testid={`comparison-loop-stage-${stage.step}`}>
               <Card
                 variant="recessed"
                 className="h-full min-w-0 flex-1 flex-row items-start gap-3"
               >
-                <IconBadge tone="accent" size="sm" aria-hidden="true">
+                <IconBadge tone="accent" size="sm">
                   <Text as="span" size="xs" tone="accent" weight="bold" mono>{stage.step}</Text>
                 </IconBadge>
                 <div className="flex min-w-0 flex-col gap-1">
@@ -167,8 +173,11 @@ export function ComparisonMatrix() {
                 </div>
               </Card>
               {idx < AERIAL_LOOP_STAGES.length - 1 && (
-                <span className="hidden shrink-0 text-ink-muted lg:inline-flex">
-                  <Icon name="arrow-right" size={18} />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 -right-5.5 hidden -translate-y-1/2 text-ink-muted lg:inline-flex"
+                >
+                  <Icon name="arrow-right" size={16} />
                 </span>
               )}
             </li>

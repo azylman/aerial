@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Badge, Banner, Card, Heading, Icon, IconBadge, StatusDot, Tabs, Text, cn } from '@aerial/ui';
+import { Badge, Banner, Card, Heading, Icon, IconBadge, Separator, StatusDot, Tabs, Text, cn } from '@aerial/ui';
 
 export interface UseCaseStep {
   text: string;
@@ -373,12 +373,12 @@ export function UseCaseGallery() {
     USE_CASE_SCENARIOS.find((s) => s.id === activeScenarioId) ?? DEFAULT_SCENARIO;
 
   return (
-    <div className="flex flex-col gap-6" data-testid="use-case-gallery">
+    <div className="flex min-w-0 flex-col gap-6" data-testid="use-case-gallery">
       <div>
         <Text as="div" size="sm" tone="accent" weight="semibold" className="mb-2">
           Day-in-the-Life Workflows
         </Text>
-        <Heading level={2} size="3xl" className="mb-3">
+        <Heading level={2} id="heading-use-cases" size="3xl" className="mb-3">
           What Aerial Does in Practice
         </Heading>
         <Text size="base" tone="muted" className="mb-2 max-w-3xl">
@@ -396,7 +396,7 @@ export function UseCaseGallery() {
         <Tabs.List
           activateOnFocus
           aria-label="Use cases navigation"
-          className="max-w-full overflow-x-auto"
+          className="max-w-full overflow-x-auto overscroll-x-contain"
         >
           {USE_CASE_SCENARIOS.map((scenario) => (
             <Tabs.Tab
@@ -424,10 +424,10 @@ export function UseCaseGallery() {
               padding="none"
             >
               {/* (a) Thread header */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-elevated px-4 py-3 sm:px-5 sm:py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-elevated px-4 py-3 sm:px-5 sm:py-3.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <Text as="span" size="sm" weight="semibold" mono>{scenario.channel}</Text>
-                  <Text as="span" size="sm" tone="muted">{scenario.threadTitle}</Text>
+                  <Text as="span" size="sm" weight="semibold" mono className="min-w-0 break-words">{scenario.channel}</Text>
+                  <Text as="span" size="sm" tone="muted" className="min-w-0 break-words">{scenario.threadTitle}</Text>
                 </div>
                 <Badge
                   tone={scenario.kind === 'errand' ? 'ok' : 'accent'}
@@ -435,6 +435,7 @@ export function UseCaseGallery() {
                   {scenario.category}
                 </Badge>
               </div>
+              <Separator />
 
               <div className="flex flex-col divide-y divide-border px-4 py-4 sm:px-5 sm:py-5">
                 {/* (b) Opening message: Aerial proactive alert with options OR user prompt */}
@@ -450,7 +451,7 @@ export function UseCaseGallery() {
                         <Text as="span" size="xs" tone="accent" weight="bold">A</Text>
                       </IconBadge>
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Text as="span" size="sm" weight="bold">Aerial</Text>
                           <Badge tone="accent">
                             Agent
@@ -467,22 +468,26 @@ export function UseCaseGallery() {
                           <Text size="base" className="m-0">{scenario.prompt}</Text>
                           <div
                             className="flex flex-wrap gap-2"
+                            role="group"
                             data-testid="usecase-approval-options"
-                            aria-label="Remediation options"
+                            aria-label="Action options"
                           >
                             {scenario.proactive.options.map((opt) => (
                               <Badge
                                 key={opt.id}
                                 tone={opt.selected ? 'accent' : 'neutral'}
-                                className="max-w-full whitespace-normal"
                                 data-testid={`usecase-option-${opt.id}`}
+                                className="max-w-full whitespace-normal text-left"
                               >
                                 {opt.selected ? (
-                                  <span className="inline-flex text-ok">
-                                    <Icon name="check" size={12} />
-                                  </span>
+                                  <>
+                                    <span className="inline-flex shrink-0 text-ok" aria-hidden="true">
+                                      <Icon name="check" size={12} />
+                                    </span>
+                                    <span className="sr-only">Selected: </span>
+                                  </>
                                 ) : null}
-                                <span>{opt.label}</span>
+                                <span className="min-w-0 break-words">{opt.label}</span>
                               </Badge>
                             ))}
                           </div>
@@ -560,7 +565,7 @@ export function UseCaseGallery() {
                       </Badge>
                     </div>
                     <div className="flex w-full min-w-0 flex-col gap-3.5 border-l-2 border-accent bg-canvas px-4 py-3.5">
-                      <div className="flex flex-col gap-1 border-b border-border pb-2.5">
+                      <div className="flex flex-col gap-1">
                         <div className="flex items-center gap-2">
                           <CircleCheckIcon />
                           <Text as="span" size="sm" weight="bold">{scenario.cardTitle}</Text>
@@ -569,6 +574,7 @@ export function UseCaseGallery() {
                           Done — {scenario.steps.length} of {scenario.steps.length} completed
                         </Text>
                       </div>
+                      <Separator />
 
                       <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
                         {scenario.steps.map((step, idx) => (
@@ -582,7 +588,7 @@ export function UseCaseGallery() {
                                 className="mt-0.5"
                                 tone={step.tag ? 'warn' : 'ok'}
                               />
-                              <Text as="span" size="sm" className="min-w-0 flex-1">
+                              <Text as="span" size="sm" className="min-w-0 flex-1 break-words">
                                 {step.text}
                                 {step.repo ? (
                                   <span className="ml-2 inline-flex align-middle">
@@ -604,7 +610,7 @@ export function UseCaseGallery() {
                                 <span className="ml-auto shrink-0">
                                   <Badge tone="neutral">
                                     <span>{step.prLabel}</span>
-                                    <Icon name="arrow-up-right" size={11} />
+                                    <Icon name="arrow-up-right" size={12} />
                                   </Badge>
                                 </span>
                               ) : null}
@@ -613,7 +619,8 @@ export function UseCaseGallery() {
                         ))}
                       </ul>
 
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                      <Separator />
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <Text as="span" size="xs" tone="ok" weight="semibold" tabular>
                           Duration{' '}
                           <Text as="span" size="xs" tone="ok" weight="bold" mono tabular>{scenario.duration}</Text>
@@ -649,8 +656,8 @@ export function UseCaseGallery() {
                     </div>
                     <Banner
                       tone="ok"
+                      role="note"
                       icon={null}
-                      role="status"
                       data-testid="usecase-outcome"
                     >
                       <Text size="base" className="m-0">{scenario.reply}</Text>
