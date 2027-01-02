@@ -15,7 +15,7 @@ description: >-
 
 # Headless Data Visualization & Diagram Generation
 
-Generate crisp, publication-grade static charts and diagrams headlessly using `vl-convert` and `d2`. Never spin up a headless browser (Playwright, Chromium, or `preview_server.py`) for static charts or diagrams.
+Generate crisp, publication-grade static charts and diagrams headlessly using `vl-convert` and `d2`. Never spin up a headless browser (Playwright or Chromium) for static charts or diagrams.
 
 ## 1. Headless-First Tool Routing
 

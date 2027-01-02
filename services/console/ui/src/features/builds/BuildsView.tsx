@@ -1,4 +1,4 @@
-import { Badge, Banner, Card, Icon, SearchInput, Skeleton, StatusDot, Text, Toggle, ToggleGroup, Toolbar, Tooltip } from '@aerial/ui';
+import { Badge, Banner, Card, Icon, Kbd, SearchInput, Skeleton, StatusDot, Text, Toggle, ToggleGroup, Toolbar, Tooltip } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildsAPIResponse, VanadisBuildDTO } from '../../api/types';
 import { useFirstPassLimit } from '../../hooks/useFirstPassLimit';
@@ -53,7 +53,7 @@ const ReconnectBanner = memo(function ReconnectBanner() {
   const show = useConsoleStore(selectReconnect);
   if (!show) return null;
   return (
-    <Banner tone="warn" className="mb-6">
+    <Banner tone="warn" role="status" className="mb-6 min-w-0">
       <Text as="span" size="sm">Reconnecting — showing cached data</Text>
     </Banner>
   );
@@ -67,12 +67,12 @@ function MetricCard({ label, value, sub, id, tone = 'default' }: {
   readonly tone?: 'default' | 'ok';
 }) {
   return (
-    <Card className="gap-0">
-      <Text as="span" size="xs" tone="muted" weight="bold" uppercase className="mb-2 block">{label}</Text>{' '}
+    <Card className="min-w-0 gap-0">
+      <Text as="span" size="xs" tone="muted" weight="bold" uppercase className="mb-2 block break-words">{label}</Text>{' '}
       <Text as="span" size="lg" tone={tone === 'ok' ? 'ok' : 'default'} weight="bold" tabular id={id}>
         {value}
       </Text>{' '}
-      <Text as="span" size="xs" tone="muted" className="mt-1.5 block">{sub}</Text>
+      <Text as="span" size="xs" tone="muted" className="mt-1.5 block break-words">{sub}</Text>
     </Card>
   );
 }
@@ -94,7 +94,10 @@ const BuildsMetrics = memo(function BuildsMetrics({ index }: { readonly index: r
     return index.filter((b) => b.state === 'completed').length;
   }, [data, index, selectedAgent]);
   return (
-    <section className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
+    <section
+      aria-label="Build metrics"
+      className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1"
+    >
       <MetricCard label="RUNNING BUILDS" value={running} sub="ACTIVE PIPELINES" id="builds-running-count" />
       <MetricCard label="QUEUED BUILDS" value={queued} sub="PENDING DISPATCH" id="builds-queued-count" />
       <MetricCard label="COMPLETED BUILDS" value={completed} sub="FINISHED RUNS" id="builds-completed-count" />
@@ -120,7 +123,7 @@ interface ToolbarProps {
 const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
     <Card
-      className="builds-toolbar-card mb-3 flex-row flex-wrap items-center justify-between gap-3"
+      className="builds-toolbar-card mb-3 min-w-0 flex-row flex-wrap items-center justify-between gap-3"
     >
       <SearchInput
         ref={inputRef}
@@ -137,13 +140,13 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
           onSearch('');
           inputRef.current?.focus();
         }}
-        className="min-w-[min(280px,100%)] flex-1"
+        className="min-w-0 basis-64 flex-1"
       />
       <Toolbar.Root aria-label="Build queue actions">
         <Tooltip.Root>
           <Tooltip.Trigger
             render={
-              <Toolbar.Button onClick={onRefresh}>
+              <Toolbar.Button aria-label="Sync builds from Vanadis" onClick={onRefresh}>
                 <Icon name="refresh" size={14} /> Sync
               </Toolbar.Button>
             }
@@ -183,7 +186,8 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
   return (
     <ToggleGroup
       variant="segmented"
-      size="sm"
+      size="md"
+      touchTarget
       value={groupValue}
       onValueChange={(next) => {
         const value = next[0] as BuildFilter | undefined;
@@ -196,8 +200,6 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
         <Toggle
           key={pill}
           value={pill}
-          variant="segmented"
-          size="sm"
         >
           {pill}{' '}
           <Badge tone="neutral" data-slot="pill-count">
@@ -210,20 +212,25 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
 });
 
 function BuildsSkeleton() {
-  return [0, 1, 2, 3].map((i) => (
-    <Card
-      key={i}
-      variant="recessed"
-      aria-busy="true"
-      data-slot="build-skeleton"
-    >
-      <div className="flex h-44 flex-col justify-between">
-        <Skeleton variant="line" className="h-4 w-2/5" />
-        <Skeleton variant="block" className="my-3 h-16 w-full" />
-        <Skeleton variant="line" className="h-3.5 w-1/2" />
-      </div>
-    </Card>
-  ));
+  return (
+    <>
+      <Text as="span" role="status" className="sr-only">Loading builds…</Text>
+      {[0, 1, 2, 3].map((i) => (
+        <Card
+          key={i}
+          variant="recessed"
+          aria-hidden="true"
+          data-slot="build-skeleton"
+        >
+          <div className="flex h-44 flex-col justify-between">
+            <Skeleton variant="line" className="h-4 w-2/5" />
+            <Skeleton variant="block" className="my-3 h-16 w-full" />
+            <Skeleton variant="line" className="h-3.5 w-1/2" />
+          </div>
+        </Card>
+      ))}
+    </>
+  );
 }
 
 function BuildsUnavailable({ error }: { readonly error: string }) {
@@ -233,9 +240,9 @@ function BuildsUnavailable({ error }: { readonly error: string }) {
       role="alert"
       className="builds-error-card"
     >
-      <div className="flex w-full flex-row items-center justify-between gap-2 max-md:flex-col max-md:items-start">
+      <div className="flex w-full min-w-0 flex-row items-center justify-between gap-2 max-md:flex-col max-md:items-start">
         <Text as="span" size="sm" weight="medium">Unable to reach Vanadis</Text>
-        <Text as="span" size="sm" tone="muted">Error: {error}</Text>
+        <Text as="span" size="sm" className="min-w-0 wrap-anywhere">Error: {error}</Text>
       </div>
     </Banner>
   );
@@ -248,7 +255,7 @@ function NoBuilds() {
         <StatusDot tone="ok" />
         <Text as="div" size="sm" tone="ok" className="min-w-0 flex-1">No builds match your filters</Text>
       </div>
-      <Text as="div" size="sm" tone="muted" className="shrink-0">No active or queued builds</Text>
+      <Text as="div" size="sm" tone="muted" className="shrink-0 max-md:shrink">No active or queued builds</Text>
     </Card>
   );
 }
@@ -278,7 +285,11 @@ const BuildGrid = memo(function BuildGrid({ builds }: { readonly builds: readonl
       .slice(0, shown)
       .map((b) => <BuildCard key={b.build.id} build={b.build} expanded={expandedId === b.build.id} onToggle={onToggle} />);
   return (
-    <div className="builds-grid grid grid-cols-1 gap-5" id="builds-grid" aria-live="polite">
+    <div
+      className="builds-grid grid min-w-0 grid-cols-1 gap-5"
+      id="builds-grid"
+      aria-busy={panel === 'loading' ? true : undefined}
+    >
       {body}
     </div>
   );
@@ -317,14 +328,26 @@ export default function BuildsView() {
 
       <BuildsPills index={index} filter={filter} onSelect={setFilter} />
 
-      <div className="mb-3 flex items-center justify-between px-1">
-        <Text as="span" size="xs" tone="muted" mono id="builds-results-count">
+      <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2 px-1">
+        <Text
+          as="span"
+          size="xs"
+          tone="muted"
+          mono
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          id="builds-results-count"
+          className="min-w-0"
+        >
           {resultsLabel(visible.length, index.length)}
         </Text>
-        <Text as="span" size="xs" tone="subtle" mono>Press Esc to clear search</Text>
+        <Text as="span" size="xs" tone="muted" mono className="inline-flex min-w-0 items-center gap-1.5">
+          Press <Kbd>Esc</Kbd> to clear search
+        </Text>
       </div>
 
-      <section className="builds-grid-section mb-10">
+      <section aria-label="Build queue" className="builds-grid-section mb-10 min-w-0">
         <BuildGrid builds={visible} />
       </section>
     </>

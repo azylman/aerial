@@ -14,26 +14,42 @@ export const ServiceDiagnostics = memo(function ServiceDiagnostics({ target }: {
   const healthy = svc.status === 'healthy';
   return (
     <>
-      <div className="diag-grid mb-6 grid grid-cols-2 gap-4 max-md:grid-cols-1">
+      <dl className="diag-grid mb-6 grid grid-cols-2 gap-4 max-md:grid-cols-1">
         <Card variant="recessed" className="diag-item gap-0">
-          <Text as="span" size="xs" tone="muted" className="lbl mb-1 block">SERVICE NAME</Text>
-          <Text as="span" size="base" weight="bold" className="val">{svc.name}</Text>
+          <dt className="min-w-0">
+            <Text as="span" size="xs" tone="muted" className="lbl mb-1 block">SERVICE NAME</Text>
+          </dt>
+          <dd className="min-w-0">
+            <Text as="span" size="base" weight="bold" className="val break-words">{svc.name}</Text>
+          </dd>
         </Card>
         <Card variant="recessed" className="diag-item gap-0">
-          <Text as="span" size="xs" tone="muted" className="lbl mb-1 block">HEALTH STATUS</Text>
-          <Text as="span" size="base" weight="bold" tone={healthy ? 'ok' : 'danger'} className="val">
-            {svc.status.toUpperCase()}
-          </Text>
+          <dt className="min-w-0">
+            <Text as="span" size="xs" tone="muted" className="lbl mb-1 block">HEALTH STATUS</Text>
+          </dt>
+          <dd className="min-w-0">
+            <Text as="span" size="base" weight="bold" tone={healthy ? 'ok' : 'danger'} className="val break-words">
+              {svc.status.toUpperCase()}
+            </Text>
+          </dd>
         </Card>
         <Card variant="recessed" className="diag-item gap-0">
-          <Text as="span" size="xs" tone="muted" className="lbl mb-1 block">UPTIME CONTEXT</Text>
-          <Text as="span" size="base" weight="bold" tabular className="val">{formatUptime(svc.uptime_seconds)}</Text>
+          <dt className="min-w-0">
+            <Text as="span" size="xs" tone="muted" className="lbl mb-1 block">UPTIME CONTEXT</Text>
+          </dt>
+          <dd className="min-w-0">
+            <Text as="span" size="base" weight="bold" tabular className="val break-words">{formatUptime(svc.uptime_seconds)}</Text>
+          </dd>
         </Card>
         <Card variant="recessed" className="diag-item gap-0">
-          <Text as="span" size="xs" tone="muted" className="lbl mb-1 block">DISCOVERY NODE</Text>
-          <Text as="span" size="base" weight="bold" className="val">aerial-net:internal (Docker Bridge)</Text>
+          <dt className="min-w-0">
+            <Text as="span" size="xs" tone="muted" className="lbl mb-1 block">DISCOVERY NODE</Text>
+          </dt>
+          <dd className="min-w-0">
+            <Text as="span" size="base" weight="bold" className="val break-words">aerial-net:internal (Docker Bridge)</Text>
+          </dd>
         </Card>
-      </div>
+      </dl>
       <CodeBlock className="console-box" copyable={false} wrap>
         <span className="block">[TELEMETRY LOG STREAM]</span>
         <span className="block">&gt; Service node {svc.name} initialized via Docker Supervisor.</span>

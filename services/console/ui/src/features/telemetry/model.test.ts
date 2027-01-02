@@ -270,4 +270,9 @@ describe('deployCardModel', () => {
   it('reports an unparseable start like toLocaleTimeString', () => {
     expect(deployCardModel(dep({ started_at: 'garbage' })).started).toBe('Invalid Date');
   });
+
+  it('clamps out-of-range progress percentages to [0, 100]', () => {
+    expect(deployCardModel(dep({ progress: -12 })).progress).toBe(0);
+    expect(deployCardModel(dep({ progress: 145 })).progress).toBe(100);
+  });
 });

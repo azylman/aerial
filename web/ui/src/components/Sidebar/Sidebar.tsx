@@ -46,7 +46,7 @@ export function Sidebar({
       data-collapsed={collapsed ? 'true' : 'false'}
       data-sticky={sticky ? 'true' : undefined}
       className={cn(
-        'flex shrink-0 flex-col overflow-y-auto overscroll-contain bg-[var(--ae-glass-card)] text-ink transition-[width] duration-250 ease-out [contain:layout_style] motion-reduce:transition-none',
+        'flex shrink-0 flex-col overflow-y-auto overscroll-contain bg-[var(--ae-glass-card)] text-ink transition-[width] duration-250 ease-out [contain:layout_style] motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
         sticky &&
           'sticky top-[var(--ae-sidebar-offset,0px)] z-[var(--ae-z-sticky)] h-[calc(100dvh-var(--ae-sidebar-offset,0px))]',
         SIDE_BORDER_CLASSES[side],

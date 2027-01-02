@@ -277,9 +277,7 @@ export function LandingView() {
           tone="accent"
           className="mb-4 flex-wrap justify-center sm:mb-6"
         >
-          <span>Apache-2.0 Open Source</span>
-          <span>•</span>
-          <span>Self-Hosted</span>
+          Apache-2.0 Open Source — Self-Hosted
         </Badge>
         <Heading level={1} size="3xl" className="mb-5">
           A Personal AI Agent for Builders
@@ -408,7 +406,7 @@ export function LandingView() {
             className="flex flex-col flex-wrap items-start gap-2 sm:flex-row sm:items-center"
             data-testid={`works-with-group-${group.id}`}
           >
-            <Text as="span" size="xs" tone="muted" weight="bold" uppercase className="mr-1">
+            <Text as="span" size="xs" tone="muted" weight="semibold" className="mr-1">
               {group.label}
             </Text>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -450,7 +448,7 @@ export function LandingView() {
         <SecuritySection />
       </section>
 
-      {/* Under the Hood · Tech Stack */}
+      {/* Under the Hood — Tech Stack */}
       <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="tech-stack" data-testid="section-tech-stack">
         <TechStackSection />
       </section>
