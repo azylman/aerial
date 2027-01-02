@@ -70,6 +70,31 @@ describe('Dialog', () => {
     const popup = screen.getByTestId('sized-dialog');
     expect(popup.getAttribute('data-size')).toBe(size);
     expect(popup.className).toContain(expectedClass);
+    if (size === 'fullscreen') {
+      expect(popup.className).toContain('safe-pt');
+      expect(popup.className).toContain('safe-pb');
+    } else {
+      expect(popup.className).not.toContain('safe-pt');
+      expect(popup.className).not.toContain('safe-pb');
+    }
+  });
+
+  it('omits fullscreen safe-area padding when flush={true}', () => {
+    render(
+      <Dialog.Root open>
+        <Dialog.Portal>
+          <Dialog.Backdrop />
+          <Dialog.Popup size="fullscreen" flush data-testid="flush-fullscreen-dialog">
+            <Dialog.Title>Edge-to-edge preview</Dialog.Title>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>,
+    );
+
+    const popup = screen.getByTestId('flush-fullscreen-dialog');
+    expect(popup.className).toContain('p-0');
+    expect(popup.className).not.toContain('safe-pt');
+    expect(popup.className).not.toContain('safe-pb');
   });
 
   it('applies flush padding reset when flush={true} on Dialog.Popup', () => {
@@ -164,6 +189,7 @@ describe('Dialog', () => {
     expect(defaultBd.className).toContain('ease-out');
     expect(defaultBd.className).toContain('data-[starting-style]:');
     expect(defaultBd.className).toContain('data-[ending-style]:');
+    expect(defaultBd.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(defaultBd.classList.contains('transition-none')).toBe(false);
 
     const defaultPopup = screen.getByTestId('dialog-popup');
@@ -173,6 +199,8 @@ describe('Dialog', () => {
     expect(defaultPopup.className).toContain('ease-spring');
     expect(defaultPopup.className).toContain('data-[starting-style]:');
     expect(defaultPopup.className).toContain('data-[ending-style]:');
+    expect(defaultPopup.className).toContain('motion-reduce:transition-none');
+    expect(defaultPopup.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(defaultPopup.classList.contains('transition-none')).toBe(false);
   });
 });

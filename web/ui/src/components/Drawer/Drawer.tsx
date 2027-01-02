@@ -37,12 +37,13 @@ const BACKDROP_CLASSES = cn(
   MODAL_BACKDROP_BASE_CLASSES,
   MODAL_BACKDROP_DRAWER_CLASSES,
   MODAL_BACKDROP_ANIMATED_CLASSES,
+  '[[data-motion=reduced]_&]:transition-none',
 );
 
 const POPUP_BASE_CLASSES = cn(
   MODAL_POPUP_BASE_CLASSES,
   MODAL_GLASS_CARD_SURFACE_CLASSES,
-  'z-[var(--ae-z-drawer)] backdrop-blur-md transition-[translate,opacity,visibility] duration-250 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[open]:visible data-[open]:translate-x-0 data-[open]:translate-y-0 data-[closed]:invisible motion-reduce:transition-none',
+  'z-[var(--ae-z-drawer)] backdrop-blur-md transition-[translate,opacity,visibility] duration-250 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[open]:visible data-[open]:translate-x-0 data-[open]:translate-y-0 data-[closed]:invisible motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
 );
 
 const POPUP_SIDE_CLASSES: Record<DrawerSide, string> = {
@@ -51,7 +52,7 @@ const POPUP_SIDE_CLASSES: Record<DrawerSide, string> = {
   left:
     'inset-y-0 left-0 right-auto h-full rounded-r-lg border-l-0 data-[closed]:-translate-x-full data-[starting-style]:-translate-x-full data-[ending-style]:-translate-x-full',
   bottom:
-    'inset-x-0 bottom-0 top-auto w-full rounded-t-lg border-b-0 data-[closed]:translate-y-full data-[starting-style]:translate-y-full data-[ending-style]:translate-y-full',
+    'inset-x-0 bottom-0 top-auto w-full rounded-t-lg border-b-0 safe-pb data-[closed]:translate-y-full data-[starting-style]:translate-y-full data-[ending-style]:translate-y-full',
 };
 
 const POPUP_SIZE_CLASSES: Record<DrawerSide, Record<DrawerSize, string>> = {
@@ -64,8 +65,8 @@ const POPUP_SIZE_CLASSES: Record<DrawerSide, Record<DrawerSize, string>> = {
     md: 'w-[min(640px,92vw)]',
   },
   bottom: {
-    sm: 'max-h-[50vh]',
-    md: 'max-h-[82vh]',
+    sm: 'max-h-[50dvh]',
+    md: 'max-h-[82dvh]',
   },
 };
 
