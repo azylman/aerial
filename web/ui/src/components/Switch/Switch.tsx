@@ -12,7 +12,7 @@ export interface SwitchProps extends Omit<BaseSwitch.Root.Props, 'children'> {
 }
 
 const ROOT_BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center rounded-full border border-[var(--ae-control-switch-border)] bg-[var(--ae-control-switch-bg)] p-0.5 transition-[background-color,border-color,box-shadow,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-[var(--ae-control-switch-checked-border)] data-[checked]:bg-[var(--ae-control-switch-checked-bg)] data-[checked]:shadow-sm data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[disabled]:shadow-none motion-reduce:transition-none';
+  'inline-flex shrink-0 cursor-pointer items-center rounded-full border border-[var(--ae-control-switch-border)] bg-[var(--ae-control-switch-bg)] p-0.5 transition-[background-color,border-color,box-shadow,opacity] ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[checked]:border-[var(--ae-control-switch-checked-border)] data-[checked]:bg-[var(--ae-control-switch-checked-bg)] data-[checked]:shadow-sm data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[disabled]:shadow-none motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
 
 const ROOT_SIZE_CLASSES: Record<SwitchSize, string> = {
   sm: 'h-5 w-9',
@@ -21,11 +21,14 @@ const ROOT_SIZE_CLASSES: Record<SwitchSize, string> = {
 
 const TOUCH_TARGET_CLASSES = cn(
   CONTROL_TOUCH_TARGET_BASE_CLASSES,
-  'after:inset-x-0 after:top-1/2 after:min-h-12 after:-translate-y-1/2',
+  'after:top-1/2 after:left-1/2 after:min-h-12 after:min-w-12 after:-translate-x-1/2 after:-translate-y-1/2',
 );
 
+const COARSE_TOUCH_TARGET_CLASSES =
+  "pointer-coarse:relative pointer-coarse:touch-manipulation pointer-coarse:[-webkit-tap-highlight-color:transparent] pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']";
+
 const THUMB_BASE_CLASSES =
-  'pointer-events-none block rounded-full bg-[var(--ae-control-thumb-bg)] shadow-sm transition-[translate,box-shadow] duration-250 ease-spring motion-reduce:transition-none';
+  'pointer-events-none block rounded-full bg-[var(--ae-control-thumb-bg)] shadow-sm transition-[translate,box-shadow] ease-spring motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
 
 const THUMB_SIZE_CLASSES: Record<SwitchSize, string> = {
   sm: 'size-3.5 data-[checked]:translate-x-4',
@@ -48,7 +51,7 @@ export function Switch({
   const rootClasses = cn(
     ROOT_BASE_CLASSES,
     ROOT_SIZE_CLASSES[size],
-    touchTarget && label === undefined && TOUCH_TARGET_CLASSES,
+    label === undefined && (touchTarget ? TOUCH_TARGET_CLASSES : COARSE_TOUCH_TARGET_CLASSES),
   );
   const switchControl = (
     <BaseSwitch.Root
@@ -75,7 +78,9 @@ export function Switch({
       data-disabled={disabled ? '' : undefined}
       className={cn(
         'inline-flex cursor-pointer items-center gap-2.5 select-none text-ink data-[disabled]:cursor-not-allowed',
-        touchTarget && 'min-h-12 touch-manipulation [-webkit-tap-highlight-color:transparent]',
+        touchTarget
+          ? 'min-h-12 touch-manipulation [-webkit-tap-highlight-color:transparent]'
+          : 'pointer-coarse:min-h-11 pointer-coarse:touch-manipulation pointer-coarse:[-webkit-tap-highlight-color:transparent]',
       )}
     >
       {switchControl}

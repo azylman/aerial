@@ -109,9 +109,59 @@ describe('NumberField', () => {
       fireEvent.pointerDown(scrubArea, { clientX: 50, clientY: 50, button: 0, pointerType: 'mouse' });
       const cursor = screen.getByTestId('scrub-cursor');
       expect(cursor.className).toContain('z-[var(--ae-z-tooltip)]');
+      expect(cursor.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 26 14');
       fireEvent.pointerUp(window);
     } finally {
       HTMLElement.prototype.requestPointerLock = origRequestPointerLock;
     }
+  });
+
+  it('adds coarse-pointer 44px hit areas by default and supports touchTarget propagation with overrides', () => {
+    render(
+      <>
+        <NumberField.Root defaultValue={1}>
+          <NumberField.Group data-testid="default-group">
+            <NumberField.Decrement aria-label="Default decrease" />
+            <NumberField.Input aria-label="Default count" />
+            <NumberField.Increment aria-label="Default increase" />
+          </NumberField.Group>
+        </NumberField.Root>
+        <NumberField.Root defaultValue={2} touchTarget data-testid="touch-root">
+          <NumberField.Group data-testid="touch-group">
+            <NumberField.Decrement aria-label="Touch decrease" />
+            <NumberField.Input aria-label="Touch count" />
+            <NumberField.Increment touchTarget={false} aria-label="Override increase" />
+          </NumberField.Group>
+        </NumberField.Root>
+      </>,
+    );
+
+    const defaultGroup = screen.getByTestId('default-group');
+    expect(defaultGroup.className).toContain('pointer-coarse:h-11');
+    expect(defaultGroup.className).toContain('[[data-motion=reduced]_&]:transition-none');
+    expect(screen.getByRole('textbox', { name: 'Default count' }).className).toContain('pointer-coarse:text-base');
+    const defaultDec = screen.getByRole('button', { name: 'Default decrease' });
+    const defaultInc = screen.getByRole('button', { name: 'Default increase' });
+    expect(defaultDec.className).toContain('pointer-coarse:min-h-11');
+    expect(defaultDec.className).toContain('pointer-coarse:min-w-11');
+    expect(defaultInc.className).toContain('pointer-coarse:min-h-11');
+    expect(defaultInc.className).toContain('pointer-coarse:min-w-11');
+    expect(defaultInc.className).toContain('[[data-motion=reduced]_&]:transition-none');
+
+    const touchRoot = screen.getByTestId('touch-root');
+    const touchGroup = screen.getByTestId('touch-group');
+    const touchDec = screen.getByRole('button', { name: 'Touch decrease' });
+    const touchInput = screen.getByRole('textbox', { name: 'Touch count' });
+    const overrideInc = screen.getByRole('button', { name: 'Override increase' });
+    expect(touchRoot.getAttribute('data-touch-target')).toBe('true');
+    expect(touchGroup.getAttribute('data-touch-target')).toBe('true');
+    expect(touchGroup.className).toContain('h-12');
+    expect(touchInput.getAttribute('data-touch-target')).toBe('true');
+    expect(touchInput.className).toContain('text-base');
+    expect(touchDec.getAttribute('data-touch-target')).toBe('true');
+    expect(touchDec.className).toContain('min-h-12');
+    expect(touchDec.className).toContain('min-w-12');
+    expect(overrideInc.getAttribute('data-touch-target')).toBeNull();
+    expect(overrideInc.className).toContain('pointer-coarse:min-h-11');
   });
 });
