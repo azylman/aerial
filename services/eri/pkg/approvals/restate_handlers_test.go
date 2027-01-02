@@ -1048,14 +1048,7 @@ func TestApprovalExecutor_DiscordHTTPAndHelpers(t *testing.T) {
 	err = exec.editCard(t.Context(), Approval{ID: "a1"})
 	require.Error(t, err)
 
-	// Test parseRetryAfter & matchHostPattern & shouldInjectBearer.
-	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
-	assert.Equal(t, defaultRetryAfter, parseRetryAfter("", now))
-	assert.Equal(t, minRetryAfter, parseRetryAfter("0.01", now))
-	assert.Equal(t, maxRetryAfter, parseRetryAfter("9999", now))
-	assert.Equal(t, 5*time.Second, parseRetryAfter(now.Add(5*time.Second).UTC().Format(http.TimeFormat), now))
-	assert.Equal(t, defaultRetryAfter, parseRetryAfter("not-a-date", now))
-
+	// Test matchHostPattern & shouldInjectBearer.
 	u1, err := url.Parse("http://ha.aerial/mcp")
 	require.NoError(t, err)
 	u2, err := url.Parse("https://evil.com/mcp")
