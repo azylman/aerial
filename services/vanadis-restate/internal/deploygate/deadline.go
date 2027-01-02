@@ -89,7 +89,8 @@ type StepOutput struct {
 	State          *model.BuildObjectState       `json:"state,omitempty"`
 	// ReconcileTargets mirrors the build step payload; deployment gate steps
 	// never touch other builds, so it stays empty here.
-	ReconcileTargets []store.SweptChunk `json:"reconcile_targets,omitempty"`
+	ReconcileTargets     []store.SweptChunk `json:"reconcile_targets,omitempty"`
+	ThrottledByGlobalCap bool               `json:"throttled_by_global_cap,omitempty"`
 }
 
 // Runtime is the Restate deployment state surface Gate operates on.

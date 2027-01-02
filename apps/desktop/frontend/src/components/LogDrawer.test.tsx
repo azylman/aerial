@@ -28,7 +28,9 @@ describe('LogDrawer', () => {
     render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
 
     expect(screen.queryByRole('log', { name: 'Log output' })).toBeNull();
-    expect(screen.getByRole('status').textContent).toContain('Loading logs...');
+    expect(
+      screen.getAllByRole('status').some((el) => el.textContent?.includes('Loading logs...')),
+    ).toBe(true);
 
     act(() => {
       useDesktopStore.getState().setLogsState({

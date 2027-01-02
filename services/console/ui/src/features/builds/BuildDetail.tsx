@@ -1,5 +1,5 @@
-import { Accordion, Badge, type BadgeTone, Banner, Button, Card, cn, Heading, Icon, Link, StatusDot, type StatusDotTone, Text, Tooltip } from '@aerial/ui';
-import { memo, useMemo } from 'react';
+import { Accordion, Badge, Banner, Button, Card, cn, Heading, Icon, Link, Spinner, StatusDot, type StatusDotTone, Text, Tooltip } from '@aerial/ui';
+import { memo, useId, useMemo } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { usePollingSync } from '../../hooks/usePollingSync';
 import { classifyBuildQueueState, computeBuildChunkStats } from '../../lib/builds';
@@ -62,30 +62,16 @@ const NODE_STYLE_MAP: Readonly<Record<string, { readonly port: StatusDotTone; re
   conflict: NODE_FAIL,
 };
 
-const CHUNK_STATUS_MAP: Readonly<Record<string, BadgeTone>> = {
-  completed: 'ok',
-  merged: 'ok',
-  running: 'info',
-  in_progress: 'info',
-  coding: 'info',
-  pr_opened: 'info',
-  deploying: 'info',
-  failed: 'danger',
-  ci_failed: 'danger',
-  deploy_failed: 'danger',
-  conflict: 'danger',
-};
-
 function TagSection({ label, tags, className }: { readonly label: string; readonly tags: readonly string[]; readonly className: string }) {
   return (
-    <div className="chunk-section flex flex-col gap-1">
+    <div className="chunk-section flex min-w-0 flex-col gap-1">
       <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="chunk-section-label">
         {label}
       </Text>
-      <div className="chunk-tags-list flex flex-wrap gap-1">
+      <div className="chunk-tags-list flex min-w-0 flex-wrap gap-1">
         {tags.map((tag, i) => (
           <Badge
-            key={i}
+            key={`${tag}-${i}`}
             tone={className.includes('file-tag') ? 'info' : 'accent'}
             className={className}
           >
@@ -107,23 +93,32 @@ export function BuildDagGraph({
   readonly chunks: readonly VanadisChunkDTO[];
   readonly activeChunkId?: string | undefined;
 }) {
+  const svgId = useId();
   const dag = useMemo(() => buildChunkDag(chunks), [chunks]);
   if (dag.ranks.length === 0) return null;
 
+  const gridPatternId = `${svgId}-dag-grid`;
+  const arrowId = (tone: DagEdgeTone) => `${svgId}-dag-arrow-${tone}`;
+
   return (
     <Card variant="recessed" padding="none" className="build-dag-viewport mt-2 mb-3 w-full">
-      <div className="w-full overflow-auto [-webkit-overflow-scrolling:touch]">
+      <div
+        role="region"
+        aria-label="Build chunk dependency graph"
+        tabIndex={0}
+        className="w-full overflow-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
+      >
         <div className="relative min-w-full w-fit py-1.5">
           <svg
             className="pointer-events-none absolute inset-0 h-full w-full"
             aria-hidden="true"
           >
             <defs>
-              <pattern id={`dag-grid-${buildId}`} width="16" height="16" patternUnits="userSpaceOnUse">
+              <pattern id={gridPatternId} width="16" height="16" patternUnits="userSpaceOnUse">
                 <circle cx="8" cy="8" r="1" className="fill-border" />
               </pattern>
             </defs>
-            <rect width="100%" height="100%" fill={`url(#dag-grid-${buildId})`} />
+            <rect width="100%" height="100%" fill={`url(#${gridPatternId})`} />
           </svg>
           <div
             className="build-dag-graph relative isolate mx-auto w-full shrink-0"
@@ -144,7 +139,7 @@ export function BuildDagGraph({
                 {EDGE_TONES.map((tone) => (
                   <marker
                     key={tone}
-                    id={`dag-arrow-${tone}`}
+                    id={arrowId(tone)}
                     viewBox="0 0 10 10"
                     refX="7"
                     refY="5"
@@ -166,7 +161,7 @@ export function BuildDagGraph({
                   className={cn(`build-dag-edge edge-${edge.tone}`, 'fill-none', EDGE_PATH_CLASS[edge.tone])}
                   d={edge.path}
                   vectorEffect="non-scaling-stroke"
-                  markerEnd={`url(#dag-arrow-${edge.tone})`}
+                  markerEnd={`url(#${arrowId(edge.tone)})`}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   strokeDasharray={edge.tone === 'pending' ? '4 3' : undefined}
@@ -223,6 +218,7 @@ export function BuildDagGraph({
                                 data-chunk-id={node.chunk.id}
                                 data-chunk-index={node.number}
                                 aria-label={`${titleText}, chunk ${node.number}, status ${node.status.label}`}
+                                aria-current={isActive ? 'true' : undefined}
                                 onClick={() =>
                                   useConsoleStore.getState().openDrawer({ kind: 'build', id: buildId, chunkId: node.chunk.id })
                                 }
@@ -234,7 +230,7 @@ export function BuildDagGraph({
                                 as="span"
                                 size="xs"
                                 weight="semibold"
-                                className="chunk-title line-clamp-3 min-w-0 overflow-hidden whitespace-normal wrap-anywhere"
+                                className="chunk-title line-clamp-3 min-w-0 overflow-hidden whitespace-normal break-words wrap-anywhere"
                               >
                                 {titleText}
                               </Text>
@@ -280,23 +276,22 @@ export const ChunkCard = memo(function ChunkCard({
 }) {
   const number = chunkNumber(chunk, position);
   const status = chunkStatusBadge(chunk.status);
-  const statusTone = CHUNK_STATUS_MAP[(chunk.status || 'pending').toLowerCase()] ?? 'neutral';
   const prUrl = chunkPrUrl(chunk);
   const files = chunk.target_files ?? [];
   const symbols = chunk.target_symbols ?? [];
   const criteria = chunk.acceptance_criteria ?? [];
   return (
-    <Card className="chunk-card gap-2" data-chunk-index={number}>
-      <div className="chunk-header flex flex-wrap items-start justify-between gap-2 max-md:flex-col max-md:gap-1.5">
+    <Card className="chunk-card min-w-0 gap-2" data-chunk-index={number}>
+      <div className="chunk-header flex min-w-0 flex-wrap items-start justify-between gap-2 max-md:flex-col max-md:gap-1.5">
         <div className="chunk-header-left flex min-w-0 items-center gap-2">
-          <Text as="span" size="xs" tone="accent" weight="bold" mono className="chunk-index-badge">
+          <Text as="span" size="xs" tone="accent" weight="bold" mono className="chunk-index-badge shrink-0">
             #{number}
           </Text>
-          <Heading level={4} size="sm" className="chunk-title min-w-0">
+          <Heading level={4} size="sm" className="chunk-title min-w-0 break-words">
             {chunk.title || `Chunk ${number}`}
           </Heading>
         </div>
-        <div className="chunk-header-right flex flex-wrap items-center gap-1.5">
+        <div className="chunk-header-right flex min-w-0 flex-wrap items-center gap-1.5">
           {chunk.effort ? (
             <Badge tone="info" className="chunk-effort-badge">
               {chunk.effort}
@@ -307,63 +302,68 @@ export const ChunkCard = memo(function ChunkCard({
               {chunk.repo}
             </Badge>
           ) : null}
-          <Badge tone={statusTone} className={status.className}>
+          <Badge tone={status.tone} className={status.className}>
             {status.label}
           </Badge>
           {prUrl === null ? null : (
-            <Link href={prUrl} external className="chunk-pr-link">
-              <Text as="span" size="xs" tone="accent" weight="medium" mono className="inline-flex items-center gap-1">
-                #{chunk.pr_number} <Icon name="external" size={11} />
-              </Text>
+            <Link
+              href={prUrl}
+              external
+              aria-label={`Open pull request #${chunk.pr_number} in a new tab`}
+              className="chunk-pr-link"
+            >
+              <span className="inline-flex min-h-11 items-center px-2">
+                <Text as="span" size="xs" tone="accent" weight="medium" mono className="inline-flex items-center gap-1">
+                  #{chunk.pr_number} <Icon name="external" size={11} />
+                </Text>
+              </span>
             </Link>
           )}
         </div>
       </div>
-      <div className="chunk-body mt-1 flex flex-col gap-2">
+      <div className="chunk-body mt-1 flex min-w-0 flex-col gap-2">
         {chunk.instructions ? (
-          <Card variant="recessed" padding="none" className="chunk-section">
+          <div className="chunk-section min-w-0">
             <Accordion.Root
               defaultValue={defaultOpen ? ['instructions'] : []}
             >
               <Accordion.Item value="instructions" className="chunk-instructions-details">
-                <Accordion.Header>
+                <Accordion.Header render={<Heading level={5} size="xs" />}>
                   <Accordion.Trigger className="chunk-section-label chunk-instructions-toggle">
-                    <span className="flex w-full items-center gap-1.5">
+                    <span className="flex w-full min-w-0 items-center gap-1.5">
                       <Text as="span" size="xs" tone="info" weight="bold" mono uppercase>
                         INSTRUCTIONS
                       </Text>
-                      <Text as="span" size="xs" tone="muted" mono className="ml-auto group-data-[panel-open]:hidden">
+                      <Text as="span" size="xs" tone="muted" mono className="ml-auto shrink-0 group-data-[panel-open]:hidden">
                         EXPAND
                       </Text>
-                      <Text as="span" size="xs" tone="muted" mono className="ml-auto hidden group-data-[panel-open]:inline">
+                      <Text as="span" size="xs" tone="muted" mono className="ml-auto hidden shrink-0 group-data-[panel-open]:inline">
                         COLLAPSE
                       </Text>
                     </span>
                   </Accordion.Trigger>
                 </Accordion.Header>
                 <Accordion.Panel overflow="visible">
-                  <Card className="chunk-instructions-box mt-1.5">
-                    <div className="markdown-body leading-relaxed break-words wrap-anywhere [&>:last-child]:mb-0">
-                      <Text as="div" size="sm" tone="muted">
-                        <Markdown source={chunk.instructions} />
-                      </Text>
-                    </div>
-                  </Card>
+                  <div className="chunk-instructions-box markdown-body min-w-0 pt-1 leading-relaxed break-words wrap-anywhere [&>:last-child]:mb-0">
+                    <Text as="div" size="sm" tone="muted">
+                      <Markdown source={chunk.instructions} />
+                    </Text>
+                  </div>
                 </Accordion.Panel>
               </Accordion.Item>
             </Accordion.Root>
-          </Card>
+          </div>
         ) : null}
         {files.length > 0 ? <TagSection label="TARGET FILES" tags={files} className="chunk-tag file-tag" /> : null}
         {symbols.length > 0 ? <TagSection label="TARGET SYMBOLS" tags={symbols} className="chunk-tag symbol-tag" /> : null}
         {criteria.length > 0 ? (
-          <div className="chunk-section flex flex-col gap-1">
+          <div className="chunk-section flex min-w-0 flex-col gap-1">
             <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="chunk-section-label">
               ACCEPTANCE CRITERIA
             </Text>
-            <ul className="chunk-criteria-list markdown-body ml-5 list-disc font-sans text-xs leading-relaxed text-ink-muted break-words [&>:last-child]:mb-0">
+            <ul className="chunk-criteria-list markdown-body ml-5 min-w-0 list-disc font-sans text-xs leading-relaxed text-ink-muted break-words wrap-anywhere [&>:last-child]:mb-0">
               {criteria.map((c, i) => (
-                <li key={i}>
+                <li key={`${c}-${i}`}>
                   <InlineMarkdown source={c} />
                 </li>
               ))}
@@ -393,8 +393,8 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
 
   return (
     <>
-      <div className="build-drawer-header-summary mb-6">
-        <div className="build-drawer-title-row mb-3 flex flex-wrap items-center gap-2">
+      <div className="build-drawer-header-summary mb-6 min-w-0">
+        <div className="build-drawer-title-row mb-3 flex min-w-0 flex-wrap items-center gap-2">
           <BuildStatusBadge build={build} />
           <Badge tone="info" className="build-tier-badge">
             TIER {String(build.tier || 0)}
@@ -403,52 +403,58 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
             {build.id || ''}
           </Badge>
         </div>
-        <Heading level={3} size="lg" className="build-drawer-title mb-4">{build.title || build.id}</Heading>
-        <div className="build-drawer-section mb-4">
+        <Heading level={3} size="lg" className="build-drawer-title mb-4 min-w-0 break-words">{build.title || build.id}</Heading>
+        <section aria-label="Build objective" className="build-drawer-section mb-4 min-w-0">
           <Text as="span" size="xs" tone="info" weight="bold" mono uppercase className="build-drawer-section-label mb-1.5 block">
             OBJECTIVE
           </Text>
-          <div className="build-objective-text markdown-body leading-relaxed break-words wrap-anywhere [&>:last-child]:mb-0">
+          <div className="build-objective-text markdown-body min-w-0 leading-relaxed break-words wrap-anywhere [&>:last-child]:mb-0">
             <Text as="div" size="sm">
               <Markdown source={build.objective || 'No objective provided'} />
             </Text>
           </div>
-        </div>
+        </section>
         {build.shared_context ? (
-          <div className="build-drawer-section mb-4">
+          <section aria-label="Shared build context" className="build-drawer-section mb-4 min-w-0">
             <Text as="span" size="xs" tone="info" weight="bold" mono uppercase className="build-drawer-section-label mb-1.5 block">
               SHARED BUILD CONTEXT
             </Text>
-            <Card variant="recessed" className="build-context-box">
-              <div className="markdown-body max-h-60 overflow-y-auto leading-relaxed break-words wrap-anywhere [&>:last-child]:mb-0">
+            <Card variant="recessed" className="build-context-box min-w-0">
+              <div
+                role="region"
+                aria-label="Shared build context content"
+                tabIndex={0}
+                className="markdown-body max-h-60 min-w-0 overflow-y-auto overscroll-contain leading-relaxed break-words wrap-anywhere focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent [&>:last-child]:mb-0"
+              >
                 <Text as="div" size="sm" tone="muted">
                   <Markdown source={build.shared_context} />
                 </Text>
               </div>
             </Card>
-          </div>
+          </section>
         ) : null}
-        <div className="build-drawer-progress-bar mt-4 mb-6">
+        <div className="build-drawer-progress-bar mt-4 mb-6 min-w-0">
           <ChunkProgress stats={stats} suffix="CHUNKS COMPLETED" active={running} />
         </div>
       </div>
-      <div className="build-drawer-chunks-section mt-6">
+      <section aria-label="Build chunk DAG" className="build-drawer-chunks-section mt-6 min-w-0">
         <Heading level={4} size="sm" tone="accent" mono className="chunks-section-title mb-3 tabular-nums">
           BUILD CHUNK DAG ({chunks.length})
         </Heading>
-        <div className="chunks-list flex flex-col gap-3">
+        <div className="chunks-list flex min-w-0 flex-col gap-3">
           {chunks.length === 0 ? (
-            <Card variant="recessed" className="drawer-no-chunks items-center">
+            <Card variant="recessed" className="drawer-no-chunks items-center justify-center">
               <Text size="sm" tone="muted" mono align="center">NO CHUNKS REGISTERED</Text>
             </Card>
           ) : (
             <>
               <BuildDagGraph buildId={build.id} chunks={chunks} activeChunkId={chunkId} />
               {selectedChunk !== undefined ? (
-                <div className="chunk-detail-panel mt-5 flex flex-col gap-3">
+                <div className="chunk-detail-panel mt-5 flex min-w-0 flex-col gap-3">
                   <Button
                     variant="secondary"
                     size="sm"
+                    touchTarget
                     className="chunk-back-btn self-start"
                     onClick={() => useConsoleStore.getState().openDrawer({ kind: 'build', id: build.id })}
                   >
@@ -460,7 +466,7 @@ export const BuildDetailContent = memo(function BuildDetailContent({ build, chun
             </>
           )}
         </div>
-      </div>
+      </section>
     </>
   );
 });
@@ -477,17 +483,17 @@ export function BuildDetail({ id, chunkId }: { readonly id: string; readonly chu
   if (model !== null) return <BuildDetailContent build={model.build} chunks={model.chunks} chunkId={chunkId} />;
   if (error !== null) {
     return (
-      <Banner tone="danger" title="FAILED TO LOAD BUILD DETAILS">
-        <Text as="span" size="xs" tone="muted" mono>
+      <Banner tone="danger" role="alert" title="FAILED TO LOAD BUILD DETAILS">
+        <Text as="span" size="xs" mono className="min-w-0 wrap-anywhere">
           {error || 'Network error'}
         </Text>
       </Banner>
     );
   }
   return (
-    <Text as="div" size="xs" tone="muted" mono className="drawer-loading-box flex items-center gap-2">
-      <StatusDot tone="ok" /> LOADING BUILD TELEMETRY // {id}...
-    </Text>
+    <Card variant="recessed" className="drawer-loading-box items-center justify-center">
+      <Spinner size="sm" label={`LOADING BUILD TELEMETRY // ${id}...`} srOnly={false} />
+    </Card>
   );
 }
 

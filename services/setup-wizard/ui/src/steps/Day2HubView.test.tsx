@@ -54,7 +54,7 @@ describe('Day2HubView', () => {
     expect(container.textContent).not.toMatch(/Day-2|First-Boot|GEMINI_HARNESS_API_KEY/i);
 
     expect(screen.getByText('Assistant & Discord')).toBeTruthy();
-    expect(screen.getByText('Aerial · @aerial_bot · #general')).toBeTruthy();
+    expect(screen.getByText('Aerial, @aerial_bot, #general')).toBeTruthy();
 
     expect(screen.getByText('GitHub Repository')).toBeTruthy();
     expect(screen.getByText('octocat/aerial-config')).toBeTruthy();
@@ -103,7 +103,7 @@ describe('Day2HubView', () => {
     expect(screen.getByText('Connect your Discord bot and default channel')).toBeTruthy();
     expect(screen.getByText('Connect your GitHub configuration repository')).toBeTruthy();
     expect(screen.getByText('Choose and authenticate an AI engine')).toBeTruthy();
-    expect(screen.getByText('Optional · Enable public webhooks via Tailscale')).toBeTruthy();
+    expect(screen.getByText('Optional — enable public webhooks via Tailscale')).toBeTruthy();
     expect(screen.getByText('Google, Home Assistant, Bluesky, X, Phone, Cloudflare')).toBeTruthy();
   });
 

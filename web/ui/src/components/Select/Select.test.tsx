@@ -132,7 +132,7 @@ describe('Select', () => {
     const defaultPopup = screen.getByTestId('select-default');
     expect(defaultPopup.className).toContain('backdrop-blur-md');
     expect(defaultPopup.className).toContain('transition-[opacity,scale]');
-    expect(defaultPopup.className).toContain('duration-150');
+    expect(defaultPopup.className).not.toContain('duration-150');
     expect(defaultPopup.className).toContain('ease-out');
     expect(defaultPopup.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(defaultPopup.className).toContain('data-[starting-style]:');

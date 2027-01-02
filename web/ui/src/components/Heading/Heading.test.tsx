@@ -28,6 +28,7 @@ describe('Heading', () => {
     expect(el.className).toContain('font-bold');
     expect(el.className).toContain('tracking-tight');
     expect(el.className).toContain('leading-tight');
+    expect(el.className).toContain('text-balance');
     expect(el.className).toContain('text-xl');
     expect(el.className).toContain('text-ink');
     expect(el.className).toContain('mb-2');

@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Card, cn, Icon, Link, Progress, StatusDot, Text, type TextTone, Tooltip } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Card, cn, Icon, Link, Progress, StatusDot, Text, type TextTone, Tooltip } from '@aerial/ui';
 import { type MouseEvent, memo } from 'react';
 import type { DeploymentStatus } from '../../api/types';
 import { TimerBadge } from '../../components/ElapsedTicker';
@@ -78,7 +78,6 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
                 as="span"
                 size="xs"
                 weight="bold"
-                uppercase
                 tone={CHIP_TEXT_TONE[styleKey] ?? 'muted'}
                 className="inline-flex items-center gap-1"
               >
@@ -104,9 +103,9 @@ function StepPanel({ step }: { readonly step: StepModel }) {
       variant="recessed"
       className={cn(step.className, 'gap-1.5')}
     >
-      <div className={cn('flex flex-col gap-1.5', statusKey === 'step-pending' && 'opacity-50')}>
-        <div className="step-header flex items-center justify-between">
-          <Text as="span" size="lg" className="step-icon">{step.icon}</Text>
+      <div className="flex flex-col gap-1.5">
+        <div className="step-header flex items-center justify-between gap-2">
+          <Text as="span" size="lg" aria-hidden="true" className="step-icon shrink-0">{step.icon}</Text>
           {statusKey === 'step-failed' ? (
             <Badge tone="danger" className="step-status-badge">
               <Glyph name={step.statusIcon} /> {step.statusText}
@@ -123,7 +122,15 @@ function StepPanel({ step }: { readonly step: StepModel }) {
             </Text>
           )}
         </div>
-        <Text as="div" size="xs" weight="bold" className="step-name">{step.name}</Text>
+        <Text
+          as="div"
+          size="xs"
+          weight="bold"
+          tone={statusKey === 'step-pending' ? 'muted' : 'default'}
+          className="step-name min-w-0 break-words"
+        >
+          {step.name}
+        </Text>
         {step.chips.length === 0 ? null : (
           <div className="matrix-chips-container mt-1.5 flex flex-wrap gap-1">
             {step.chips.map((chip) => (
@@ -150,9 +157,14 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
-                  <Badge tone="info" className="deploy-repo-badge max-w-44 max-md:max-w-32">
-                    <Glyph name="package" /> <span className="truncate">{m.repo}</span>
-                  </Badge>
+                  <span
+                    tabIndex={0}
+                    className="inline-flex max-w-44 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface max-md:max-w-32"
+                  >
+                    <Badge tone="info" className="deploy-repo-badge max-w-full">
+                      <Glyph name="package" /> <span className="min-w-0 truncate">{m.repo}</span>
+                    </Badge>
+                  </span>
                 }
               />
               <Tooltip.Portal>
@@ -170,9 +182,11 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
-                  <Link href={m.commitUrl} external className="deploy-commit-link">
-                    <Text as="span" size="sm" weight="bold" mono className="inline-flex items-center gap-1">
-                      {m.commit} <Icon name="arrow-up-right" size={12} />
+                  <Link href={m.commitUrl} external className="deploy-commit-link inline-flex items-center">
+                    <Text as="span" size="sm" weight="bold" mono>
+                      <span className="inline-flex items-center gap-1 max-md:min-h-11">
+                        {m.commit} <Icon name="arrow-up-right" size={12} />
+                      </span>
                     </Text>
                   </Link>
                 }
@@ -188,9 +202,14 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
-                  <Badge tone="neutral" className="deploy-commit-time">
-                    <Glyph name="clock" /> {m.commitTime.text}
-                  </Badge>
+                  <span
+                    tabIndex={0}
+                    className="inline-flex rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                  >
+                    <Badge tone="neutral" className="deploy-commit-time">
+                      <Glyph name="clock" /> {m.commitTime.text}
+                    </Badge>
+                  </span>
                 }
               />
               <Tooltip.Portal>
@@ -204,9 +223,11 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
-                  <Link href={m.runUrl} external className="deploy-run-link">
-                    <Text as="span" size="xs" weight="bold" mono className="inline-flex items-center gap-1">
-                      RUN LOGS <Icon name="arrow-up-right" size={12} />
+                  <Link href={m.runUrl} external className="deploy-run-link inline-flex items-center">
+                    <Text as="span" size="xs" weight="semibold">
+                      <span className="inline-flex items-center gap-1 max-md:min-h-11">
+                        Run logs <Icon name="arrow-up-right" size={12} />
+                      </span>
                     </Text>
                   </Link>
                 }
@@ -219,7 +240,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
             </Tooltip.Root>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           {m.timerStart === null ? null : <TimerBadge startedAt={m.timerStart} />}
           <Badge tone={badgeTone(badgeKey)} className={m.badgeClass}>
             <Glyph name="bolt" /> {m.stageText}
@@ -249,9 +270,9 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           />
         </Progress.Track>
       </Progress.Root>
-      <Text as="div" size="xs" tone="muted" tabular className="deploy-footer flex justify-between">
-        <span>{m.footer}</span>
-        <span>STARTED: {m.started}</span>
+      <Text as="div" size="xs" tone="muted" tabular className="deploy-footer flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1">
+        <span className="min-w-0 break-words">{m.footer}</span>
+        <span className="shrink-0">STARTED: {m.started}</span>
       </Text>
     </Card>
   );
@@ -261,23 +282,26 @@ export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { read
   const m = compactDeployModel(dep);
   const badgeKey = suffixToken(m.badgeClass);
   return (
-    <Card
-      padding="none"
-      className={cn(m.className, 'mb-2')}
-    >
-      <div className="flex w-full items-center justify-between gap-3 px-3.5 py-2">
-        <Text as="span" size="sm" tone="accent" weight="bold" mono className="compact-commit">
-          {m.commit}
-        </Text>
-        <Text as="span" size="sm" tone="muted" truncate className="compact-title min-w-0 flex-1">{m.title}</Text>
-        <Badge tone={badgeTone(badgeKey)} className={m.badgeClass}>
-          <GlyphText icon={m.badgeIcon} text={m.badgeText} />
-        </Badge>
-        <span className="compact-toggle inline-flex text-ink-muted">
-          <Icon name="chevron-down" size={14} />
-        </span>
-      </div>
-    </Card>
+    <Accordion.Root className={m.className}>
+      <Accordion.Item value={dep.id}>
+        <Accordion.Header>
+          <Accordion.Trigger className="compact-toggle">
+            <div className="flex w-full min-w-0 items-center justify-between gap-3">
+              <Text as="span" size="sm" tone="accent" weight="bold" mono className="compact-commit shrink-0">
+                {m.commit}
+              </Text>
+              <Text as="span" size="sm" tone="muted" truncate className="compact-title min-w-0 flex-1">{m.title}</Text>
+              <Badge tone={badgeTone(badgeKey)} className={cn(m.badgeClass, 'shrink-0')}>
+                <GlyphText icon={m.badgeIcon} text={m.badgeText} />
+              </Badge>
+            </div>
+          </Accordion.Trigger>
+        </Accordion.Header>
+        <Accordion.Panel overflow="visible">
+          <DeployCard dep={dep} />
+        </Accordion.Panel>
+      </Accordion.Item>
+    </Accordion.Root>
   );
 });
 
@@ -285,16 +309,22 @@ export const CompactDeployCard = memo(function CompactDeployCard({ dep }: { read
 export const Deployments = memo(function Deployments() {
   const deploys = useConsoleStore(selectDeploys);
   const loaded = useConsoleStore((s) => s.status.cluster.data !== null);
-  if (!loaded) return <div className="deployments-container flex flex-col gap-4" />;
+  if (!loaded) {
+    return (
+      <div className="deployments-container flex min-w-0 flex-col gap-4" role="status" aria-busy="true">
+        <span className="sr-only">Loading deployments…</span>
+      </div>
+    );
+  }
   return (
-    <div className="deployments-container flex flex-col gap-4">
+    <div className="deployments-container flex min-w-0 flex-col gap-4">
       {deploys.length === 0 ? (
-        <Card variant="recessed" className="deploy-idle-card flex-row items-center justify-between gap-3.5 text-left">
+        <Card variant="recessed" className="deploy-idle-card flex-row flex-wrap items-center justify-between gap-3.5 text-left">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <span aria-hidden="true" className="inline-flex shrink-0 items-center">
               <StatusDot tone="ok" />
             </span>
-            <Text as="div" size="sm" tone="ok" className="min-w-0 flex-1">
+            <Text as="div" size="sm" tone="ok" className="min-w-0 flex-1 break-words">
               ALL SERVICES IN SYNC // NO PENDING DEPLOYS
             </Text>
           </div>

@@ -73,7 +73,7 @@ const TOUCH_TARGET_HORIZONTAL_GROUP_CLASSES = cn(
 
 const TOUCH_TARGET_VERTICAL_GROUP_CLASSES = cn(
   CONTROL_TOUCH_TARGET_BASE_CLASSES,
-  'after:inset-y-0 after:left-1/2 after:min-w-12 after:-translate-x-1/2',
+  'min-h-11 after:inset-y-0 after:left-1/2 after:min-w-12 after:-translate-x-1/2',
 );
 
 export function ToggleGroup({

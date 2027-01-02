@@ -14,8 +14,7 @@ export interface CardProps extends ComponentPropsWithRef<'div'> {
 }
 
 const VARIANT_CLASSES: Record<CardVariant, string> = {
-  default:
-    'rounded-lg border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink shadow-md backdrop-blur-md',
+  default: 'rounded-lg border-border bg-surface text-ink shadow-none',
   recessed: 'rounded-md border-border bg-canvas text-ink shadow-none',
 };
 
@@ -45,7 +44,7 @@ export function Card({
     isNativeButton && 'disabled:cursor-not-allowed disabled:opacity-50',
     interactive &&
       cn(
-        'transition-[border-color,box-shadow] duration-150 ease-out motion-reduce:transition-none',
+        'transition-[border-color,box-shadow] duration-150 ease-out motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
         isNativeButton ? 'enabled:hover:border-accent-border' : 'hover:border-accent-border',
       ),
     selected && 'border-accent ring-1 ring-accent',

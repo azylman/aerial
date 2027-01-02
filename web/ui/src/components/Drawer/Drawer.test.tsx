@@ -56,6 +56,9 @@ describe('Drawer', () => {
     const closedPopup = screen.getByTestId('sheet');
     expect(closedPopup.getAttribute('data-side')).toBe('bottom');
     expect(closedPopup.getAttribute('data-size')).toBe('sm');
+    expect(closedPopup.className).toContain('safe-pb');
+    expect(closedPopup.className).toContain('max-h-[50dvh]');
+    expect(closedPopup.className).not.toContain('max-h-[50vh]');
 
     rerender(
       <Drawer.Root open>
@@ -115,12 +118,15 @@ describe('Drawer', () => {
     expect(defaultBd.className).toContain('ease-out');
     expect(defaultBd.className).toContain('data-[starting-style]:');
     expect(defaultBd.className).toContain('data-[ending-style]:');
+    expect(defaultBd.className).toContain('[[data-motion=reduced]_&]:transition-none');
 
     const defaultPopup = screen.getByTestId('drawer-popup');
     expect(defaultPopup.className).toContain('backdrop-blur-md');
     expect(defaultPopup.className).toContain('transition-[translate,opacity,visibility]');
     expect(defaultPopup.className).toContain('data-[starting-style]:translate-x-full');
     expect(defaultPopup.className).toContain('data-[ending-style]:translate-x-full');
+    expect(defaultPopup.className).toContain('motion-reduce:transition-none');
+    expect(defaultPopup.className).toContain('[[data-motion=reduced]_&]:transition-none');
   });
 
   it('renders a grabber handle only when showHandle is true on a bottom drawer', () => {
@@ -170,5 +176,8 @@ describe('Drawer', () => {
     const plainBottom = screen.getByRole('dialog', { name: 'Plain bottom sheet' });
     expect(plainBottom.getAttribute('data-show-handle')).toBeNull();
     expect(plainBottom.querySelector('[data-slot="drawer-handle"]')).toBeNull();
+    expect(plainBottom.className).toContain('safe-pb');
+    expect(plainBottom.className).toContain('max-h-[82dvh]');
+    expect(plainBottom.className).not.toContain('max-h-[82vh]');
   });
 });
