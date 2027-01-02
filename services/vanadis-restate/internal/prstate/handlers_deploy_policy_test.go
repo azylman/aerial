@@ -1123,6 +1123,124 @@ func TestPRObjectService_HandleMainWorkflowRun_ShortCircuitNonImage(t *testing.T
 	assert.Empty(t, rec.sends.snapshot())
 }
 
+func TestPRObjectService_HandleMainWorkflowRun_IgnoreDynamicWorkflows(t *testing.T) {
+	t.Parallel()
+	const sha40 = "0123456789abcdef0123456789abcdef01234567"
+
+	tests := []struct {
+		name         string
+		event        string
+		workflowPath string
+		status       string
+		conclusion   string
+		runAttempt   int
+	}{
+		{
+			name:         "event dynamic failure attempt 1",
+			event:        "dynamic",
+			workflowPath: ".github/workflows/codeql.yml",
+			status:       "completed",
+			conclusion:   "failure",
+			runAttempt:   1,
+		},
+		{
+			name:         "event dynamic failure attempt 2",
+			event:        "DYNAMIC",
+			workflowPath: "",
+			status:       "completed",
+			conclusion:   "failure",
+			runAttempt:   2,
+		},
+		{
+			name:         "event dynamic timed_out attempt 1",
+			event:        "dynamic",
+			workflowPath: "",
+			status:       "completed",
+			conclusion:   "timed_out",
+			runAttempt:   1,
+		},
+		{
+			name:         "event dynamic timed_out attempt 2",
+			event:        "dynamic",
+			workflowPath: "",
+			status:       "completed",
+			conclusion:   "timed_out",
+			runAttempt:   2,
+		},
+		{
+			name:         "dynamic path failure attempt 1",
+			event:        "push",
+			workflowPath: "dynamic/github-code-scanning/codeql",
+			status:       "completed",
+			conclusion:   "failure",
+			runAttempt:   1,
+		},
+		{
+			name:         "dynamic path failure attempt 2",
+			event:        "push",
+			workflowPath: "DYNAMIC/github-code-scanning/codeql",
+			status:       "completed",
+			conclusion:   "failure",
+			runAttempt:   2,
+		},
+		{
+			name:         "dynamic path timed_out attempt 1",
+			event:        "schedule",
+			workflowPath: "dynamic/github-code-scanning/codeql",
+			status:       "completed",
+			conclusion:   "timed_out",
+			runAttempt:   1,
+		},
+		{
+			name:         "dynamic path timed_out attempt 2",
+			event:        "schedule",
+			workflowPath: "dynamic/github-code-scanning/codeql",
+			status:       "completed",
+			conclusion:   "timed_out",
+			runAttempt:   2,
+		},
+		{
+			name:         "dynamic path in_progress",
+			event:        "dynamic",
+			workflowPath: "dynamic/github-code-scanning/codeql",
+			status:       "in_progress",
+			conclusion:   "",
+			runAttempt:   1,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gh := &fakeMetaGitHub{fakeGitHub: &fakeGitHub{}, runErr: &GitHubError{Status: 403, Message: "This workflow run cannot be retried"}}
+			pub := &fakeFactPublisher{}
+			seed := svcRow("h1", sha40, RegistryStatusMerged, TerminalMerged)
+			seed.TargetID = "123456789012345678"
+			mc, rec := newStateMock(t, seed)
+			stubRun(mc, true)
+
+			err := NewPRObjectService().WithGitHub(gh).WithFactPublisher(pub).HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
+				Repo:         "azylman/aerial",
+				PRNumber:     101,
+				HeadSHA:      sha40,
+				WorkflowName: "CodeQL",
+				WorkflowPath: tc.workflowPath,
+				Event:        tc.event,
+				Status:       tc.status,
+				Conclusion:   tc.conclusion,
+				RunID:        51827868338,
+				RunAttempt:   tc.runAttempt,
+				DefaultOwner: true,
+			})
+			require.NoError(t, err)
+			assert.Zero(t, gh.fetchCalls)
+			assert.Nil(t, rec.saved)
+			assert.Empty(t, rec.sends.snapshot())
+			assert.Empty(t, pub.Calls())
+		})
+	}
+}
+
 func TestPRObjectService_HandleMainWorkflowRun_TransientRetryAndRecovery(t *testing.T) {
 	t.Parallel()
 	const sha40 = "0123456789abcdef0123456789abcdef01234567"
