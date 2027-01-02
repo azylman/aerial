@@ -357,6 +357,13 @@ describe('SchedulesView content', () => {
       },
     ]);
     expect(container.querySelectorAll('#runs-feed-container [role="alert"]')).toHaveLength(0);
+    expect(screen.getByRole('group', { name: 'Run error' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Active Scheduled Routines' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Execution Run Audit Log' })).toBeTruthy();
+    const pendingBtns = screen.getAllByRole('button', { name: 'Pending execution' });
+    expect(pendingBtns).toHaveLength(2);
+    expect(pendingBtns.every((el) => el.getAttribute('data-touch-target') === 'true')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Disabled' }).getAttribute('data-touch-target')).toBe('true');
   });
 
   it('shows the empty run feed only once runs have loaded', () => {

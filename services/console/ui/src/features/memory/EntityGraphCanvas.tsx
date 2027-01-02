@@ -252,7 +252,11 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
       if (target?.closest('[data-entity-node="true"]') || target?.closest('[role="toolbar"]')) {
         return;
       }
-      e.currentTarget.setPointerCapture(e.pointerId);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Synthetic or interrupted pointers may not support capture.
+      }
       dragRef.current = {
         pointerId: e.pointerId,
         startX: e.clientX,
@@ -286,8 +290,12 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
     (e: PointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current;
       if (drag === null || drag.pointerId !== e.pointerId) return;
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Pointer capture may already have been released.
       }
       const wasClick = !drag.moved && e.type !== 'pointercancel';
       dragRef.current = null;
@@ -374,36 +382,37 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
       onPointerCancel={handlePointerUp}
     >
       <Toolbar.Root
-        className="absolute top-3 right-3 z-[var(--ae-z-sticky)] inline-flex max-w-full flex-wrap items-center gap-1"
+        className="absolute top-3 right-3 z-[var(--ae-z-sticky)] max-w-[calc(100%-1.5rem)] flex-wrap gap-2"
         aria-label="Graph zoom controls"
       >
         <Toolbar.Button
-          render={<Button iconOnly variant="ghost" size="sm" aria-label="Zoom in" />}
+          render={<Button iconOnly variant="ghost" size="md" touchTarget aria-label="Zoom in" />}
           onClick={handleZoomIn}
         >
           <Icon name="plus" size={16} />
         </Toolbar.Button>
         <Toolbar.Button
-          render={<Button iconOnly variant="ghost" size="sm" aria-label="Zoom out" />}
+          render={<Button iconOnly variant="ghost" size="md" touchTarget aria-label="Zoom out" />}
           onClick={handleZoomOut}
         >
           <Icon name="minus" size={16} />
         </Toolbar.Button>
         <Toolbar.Button
-          render={<Button iconOnly variant="ghost" size="sm" aria-label="Reset fit" />}
+          render={<Button iconOnly variant="ghost" size="md" touchTarget aria-label="Reset fit" />}
           onClick={handleResetFit}
         >
           <Icon name="maximize" size={16} />
         </Toolbar.Button>
         <Toolbar.Button
-          render={<Button iconOnly variant="ghost" size="sm" aria-label="Focus selected entity" />}
+          render={<Button iconOnly variant="ghost" size="md" touchTarget aria-label="Focus selected entity" />}
           disabled={selectedId === null}
           focusableWhenDisabled={false}
           onClick={handleFocusSelected}
         >
           <Icon name="target" size={16} />
         </Toolbar.Button>
-        <div className="min-w-12 px-1.5 text-right">
+        <div className="min-w-12 shrink-0 px-1.5 text-right" aria-live="polite" aria-atomic="true">
+          <span className="sr-only">Zoom </span>
           <Text
             as="span"
             size="xs"
@@ -412,7 +421,6 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
             align="right"
             tabular
             className="entity-graph-zoom-readout"
-            aria-live="polite"
           >
             {zoomPercent}%
           </Text>
@@ -420,8 +428,8 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
       </Toolbar.Root>
 
       <svg
-        className="entity-graph-svg block h-full min-h-100 w-full lg:min-h-135"
-        role="img"
+        className="entity-graph-svg block h-full min-h-80 w-full sm:min-h-100 lg:min-h-135"
+        role="group"
         aria-label={`Entity relationship graph with ${layout.nodes.length} entities and ${layout.edges.length} relationships`}
       >
         <title>Entity relationship graph</title>
@@ -457,7 +465,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                 const isHighlighted = hasSelection && edge.edgeIds.some((id) => neighborhood.edgeIds.has(id));
                 const isDimmed = hasSelection && !isHighlighted;
                 const edgeClass = cn(
-                  'entity-edge transition-opacity ease-out motion-reduce:transition-none',
+                  'entity-edge transition-opacity ease-out motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
                   isHighlighted ? 'highlighted' : isDimmed ? 'dimmed opacity-20' : 'opacity-100',
                 );
                 const markerUrl = isHighlighted ? 'url(#entity-arrow-active)' : 'url(#entity-arrow)';
@@ -475,7 +483,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                         'entity-edge-path fill-none',
                         isHighlighted
                           ? 'stroke-accent stroke-2'
-                          : 'stroke-border stroke-1',
+                          : 'stroke-ink-muted stroke-1',
                       )}
                       data-highlighted={isHighlighted ? 'true' : undefined}
                       data-dimmed={isDimmed ? 'true' : undefined}
@@ -525,7 +533,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                     data-entity-node="true"
                     data-entity-id={entity.id}
                     className={cn(
-                      'entity-node group cursor-pointer outline-none transition-opacity ease-out motion-reduce:transition-none',
+                      'entity-node group cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent transition-opacity ease-out motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
                       kindCls,
                       stateClass,
                       isDimmed ? 'opacity-30' : 'opacity-100',
@@ -535,7 +543,10 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                     tabIndex={0}
                     aria-pressed={isSelected}
                     aria-label={`${entity.canonical_name} (${entity.kind})`}
-                    onClick={() => onSelectEntity(entity.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectEntity(entity.id);
+                    }}
                     onKeyDown={(e) => handleNodeKeyDown(entity.id, e)}
                   >
                     <rect
@@ -565,7 +576,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                       y={46}
                       className="entity-node-meta pointer-events-none fill-ink-muted text-xs font-bold tracking-wide tabular-nums"
                     >
-                      {entity.kind.toUpperCase()} · {entity.facts.length} {entity.facts.length === 1 ? 'FACT' : 'FACTS'}
+                      {truncateLabel(entity.kind.toUpperCase(), 12)} · {entity.facts.length} {entity.facts.length === 1 ? 'FACT' : 'FACTS'}
                     </text>
                   </g>
                 );

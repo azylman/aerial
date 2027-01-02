@@ -45,9 +45,15 @@ const SUMMARY_LABEL_CLASS = 'mb-2 block';
 const SUMMARY_SUB_CLASS = 'mt-1.5 block';
 
 const GRAPH_LOADING_FALLBACK = (
-  <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-lg:grid-cols-1" role="status" aria-busy="true">
-    <Skeleton variant="block" className="min-h-100 lg:min-h-135" />
-    <Skeleton variant="block" className="min-h-100 lg:min-h-135" />
+  <div
+    className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-lg:grid-cols-1"
+    role="status"
+    aria-busy="true"
+    aria-label="Loading entity graph"
+  >
+    <span className="sr-only">Loading entity graph…</span>
+    <Skeleton variant="block" className="min-h-80 lg:min-h-135" />
+    <Skeleton variant="block" className="min-h-80 lg:min-h-135" />
   </div>
 );
 
@@ -88,7 +94,10 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
   const failed = useConsoleStore((s) => selectError(s) !== null);
   const metrics = memoryMetrics(data, index);
   return (
-    <section className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
+    <section
+      aria-label="Memory metrics"
+      className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1"
+    >
       <Card className={SUMMARY_CARD_CLASS}>
         <Text as="span" size="xs" tone="muted" weight="semibold" className={SUMMARY_LABEL_CLASS}>Total memory nodes</Text>{' '}
         <Text as="span" size="lg" weight="bold" tabular id="memory-total-count">
@@ -155,7 +164,7 @@ const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh,
         <Tooltip.Root>
           <Tooltip.Trigger
             render={
-              <Button variant="secondary" size="sm" onClick={onRefresh}>
+              <Button variant="secondary" size="sm" touchTarget onClick={onRefresh}>
                 <Icon name="refresh" size={14} /> Sync
               </Button>
             }
@@ -186,12 +195,13 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
     <ToggleGroup
       variant="segmented"
       size="sm"
+      touchTarget
       value={groupValue}
       onValueChange={(next) => {
         const value = next[0] as FactCategory | undefined;
         if (value !== undefined) onSelect(value);
       }}
-      className="mb-2.5 flex flex-wrap gap-2"
+      className="mb-2.5 flex max-w-full flex-wrap gap-2"
       aria-label="Category Filters"
     >
       {(loaded ? FACT_CATEGORIES : IDLE_CATEGORIES).map((cat) => (
@@ -214,12 +224,17 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
 
 function FactsSkeleton() {
   return (
-    <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
+    <div
+      className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(min(340px,100%),1fr))] gap-5"
+      role="status"
+      aria-busy="true"
+      aria-label="Loading memory facts"
+    >
+      <span className="sr-only">Loading memory facts…</span>
       {[0, 1, 2, 3, 4, 5].map((i) => (
         <Card
           key={i}
           variant="recessed"
-          aria-busy="true"
           data-slot="fact-skeleton"
         >
           <div className="flex h-44 flex-col justify-between">
@@ -235,14 +250,14 @@ function FactsSkeleton() {
 
 function MemoryError({ message, onRetry }: { readonly message: string; readonly onRetry: () => void }) {
   return (
-    <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
+    <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(min(340px,100%),1fr))] gap-5">
       <Banner
         tone="danger"
         role="alert"
         icon={<Icon name="bolt" size={16} />}
         title="Unable to reach memory store"
         action={
-          <Button variant="secondary" size="sm" onClick={onRetry}>
+          <Button variant="secondary" size="sm" touchTarget onClick={onRetry}>
             <Icon name="bolt" size={14} /> Retry
           </Button>
         }
@@ -256,7 +271,7 @@ function MemoryError({ message, onRetry }: { readonly message: string; readonly 
 
 function NoMatches() {
   return (
-    <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
+    <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(min(340px,100%),1fr))] gap-5">
       <Card
         variant="recessed"
         data-empty-state="true"
@@ -351,12 +366,13 @@ export default function MemoryView() {
       <ToggleGroup
         variant="segmented"
         size="sm"
+        touchTarget
         value={subViewValue}
         onValueChange={(next) => {
           const value = next[0] as MemorySubView | undefined;
           if (value !== undefined) setSubView(value);
         }}
-        className="mb-4 self-start"
+        className="mb-4 max-w-full flex-wrap self-start"
         aria-label="Memory view mode"
       >
         <Toggle
@@ -387,11 +403,11 @@ export default function MemoryView() {
 
           <CategoryPills index={index} loaded={data !== null} category={category} onSelect={setCategory} />
 
-          <div className="mb-3 flex items-center justify-between px-1">
+          <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
             <Text as="span" size="xs" tone="muted" tabular id="memory-results-count" aria-live="polite">
               {resultsLabel(visible.length, index.length)}
             </Text>
-            <Text as="span" size="xs" tone="subtle">
+            <Text as="span" size="xs" tone="muted">
               Press Esc to clear search
             </Text>
           </div>
