@@ -339,8 +339,9 @@ export function HandbookView({
                   {sec.tables &&
                     sec.tables.length > 0 &&
                     sec.tables.map((table, tIdx) => (
-                      <div
+                      <Card
                         key={tIdx}
+                        padding="none"
                         className="my-6"
                         data-testid={`table-${sec.id}-${tIdx}`}
                       >
@@ -371,7 +372,7 @@ export function HandbookView({
                             ))}
                           </Table.Body>
                         </Table.Root>
-                      </div>
+                      </Card>
                     ))}
 
                   {sec.codeSnippets && sec.codeSnippets.length > 0 && (

@@ -15,22 +15,34 @@ import { Icon } from '../Icon/Icon';
 
 export type NumberFieldSize = 'sm' | 'md';
 
-const NumberFieldSizeContext = createContext<NumberFieldSize>('md');
+interface NumberFieldContextValue {
+  size: NumberFieldSize;
+  touchTarget: boolean;
+}
+
+const NumberFieldContext = createContext<NumberFieldContextValue>({
+  size: 'md',
+  touchTarget: false,
+});
 
 export interface NumberFieldRootProps extends BaseNumberField.Root.Props {
   size?: NumberFieldSize;
+  touchTarget?: boolean;
 }
 export interface NumberFieldGroupProps extends BaseNumberField.Group.Props {
   size?: NumberFieldSize;
+  touchTarget?: boolean;
 }
 export interface NumberFieldInputProps extends Omit<BaseNumberField.Input.Props, 'size'> {
   size?: NumberFieldSize;
 }
 export interface NumberFieldIncrementProps extends BaseNumberField.Increment.Props {
   size?: NumberFieldSize;
+  touchTarget?: boolean;
 }
 export interface NumberFieldDecrementProps extends BaseNumberField.Decrement.Props {
   size?: NumberFieldSize;
+  touchTarget?: boolean;
 }
 export type NumberFieldScrubAreaProps = BaseNumberField.ScrubArea.Props;
 export type NumberFieldScrubAreaCursorProps = BaseNumberField.ScrubAreaCursor.Props;
@@ -43,12 +55,18 @@ const GROUP_BASE_CLASSES = cn(
   INPUT_FOCUS_WITHIN_CLASSES,
   INPUT_GROUP_INVALID_CLASSES,
   INPUT_DISABLED_CLASSES,
-  'inline-flex items-center overflow-hidden rounded-md',
+  'inline-flex items-center overflow-hidden rounded-md [[data-motion=reduced]_&]:transition-none',
 );
+
+const GROUP_TOUCH_TARGET_CLASSES =
+  'h-12 touch-manipulation [-webkit-tap-highlight-color:transparent]';
+
+const GROUP_COARSE_POINTER_CLASSES =
+  'pointer-coarse:h-11 pointer-coarse:touch-manipulation pointer-coarse:[-webkit-tap-highlight-color:transparent]';
 
 const INPUT_BASE_CLASSES = cn(
   INPUT_INNER_CLASSES,
-  'w-20 text-center font-normal tabular-nums',
+  'w-20 text-center font-normal tabular-nums pointer-coarse:text-base',
 );
 
 const INPUT_SIZE_CLASSES: Record<NumberFieldSize, string> = {
@@ -58,8 +76,14 @@ const INPUT_SIZE_CLASSES: Record<NumberFieldSize, string> = {
 
 const STEPPER_BASE_CLASSES = cn(
   INPUT_ICON_BUTTON_CLASSES,
-  'h-full select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset',
+  'h-full select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset [[data-motion=reduced]_&]:transition-none',
 );
+
+const STEPPER_TOUCH_TARGET_CLASSES =
+  'min-h-12 min-w-12 touch-manipulation [-webkit-tap-highlight-color:transparent]';
+
+const STEPPER_COARSE_POINTER_CLASSES =
+  'pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:touch-manipulation pointer-coarse:[-webkit-tap-highlight-color:transparent]';
 
 const STEPPER_SIZE_CLASSES: Record<NumberFieldSize, string> = {
   sm: 'w-7',
@@ -74,7 +98,7 @@ const SCRUB_CURSOR_CLASSES =
 
 function CursorGrowIcon() {
   return (
-    <svg aria-hidden="true" width="26" height="14" viewBox="0 0 24 14" fill="none">
+    <svg aria-hidden="true" width="26" height="14" viewBox="0 0 26 14" fill="none">
       <path
         d="M19.5 5.5 6.49737 5.51844V2L1 6.9999L6.5 12v-3.5H19.5V12l5.5-5-5.5-5v3.5Z"
         fill="currentColor"
@@ -85,40 +109,57 @@ function CursorGrowIcon() {
   );
 }
 
-function NumberFieldRoot({ size = 'md', className, ...props }: NumberFieldRootProps) {
+function NumberFieldRoot({
+  size = 'md',
+  touchTarget = false,
+  className,
+  ...props
+}: NumberFieldRootProps) {
   return (
-    <NumberFieldSizeContext.Provider value={size}>
+    <NumberFieldContext.Provider value={{ size, touchTarget }}>
       <BaseNumberField.Root
         data-size={size}
+        data-touch-target={touchTarget ? 'true' : undefined}
         className={mergeClassName(ROOT_CLASSES, className)}
         {...props}
       />
-    </NumberFieldSizeContext.Provider>
+    </NumberFieldContext.Provider>
   );
 }
 
-function NumberFieldGroup({ size, className, ...props }: NumberFieldGroupProps) {
-  const inheritedSize = useContext(NumberFieldSizeContext);
-  const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(GROUP_BASE_CLASSES, INPUT_HEIGHT_SIZE_CLASSES[resolvedSize]);
+function NumberFieldGroup({ size, touchTarget, className, ...props }: NumberFieldGroupProps) {
+  const ctx = useContext(NumberFieldContext);
+  const resolvedSize = size ?? ctx.size;
+  const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
+  const baseClasses = cn(
+    GROUP_BASE_CLASSES,
+    INPUT_HEIGHT_SIZE_CLASSES[resolvedSize],
+    resolvedTouchTarget ? GROUP_TOUCH_TARGET_CLASSES : GROUP_COARSE_POINTER_CLASSES,
+  );
   return (
-    <NumberFieldSizeContext.Provider value={resolvedSize}>
+    <NumberFieldContext.Provider value={{ size: resolvedSize, touchTarget: resolvedTouchTarget }}>
       <BaseNumberField.Group
         data-size={resolvedSize}
+        data-touch-target={resolvedTouchTarget ? 'true' : undefined}
         className={mergeClassName(baseClasses, className)}
         {...props}
       />
-    </NumberFieldSizeContext.Provider>
+    </NumberFieldContext.Provider>
   );
 }
 
 function NumberFieldInput({ size, className, ...props }: NumberFieldInputProps) {
-  const inheritedSize = useContext(NumberFieldSizeContext);
-  const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(INPUT_BASE_CLASSES, INPUT_SIZE_CLASSES[resolvedSize]);
+  const ctx = useContext(NumberFieldContext);
+  const resolvedSize = size ?? ctx.size;
+  const baseClasses = cn(
+    INPUT_BASE_CLASSES,
+    INPUT_SIZE_CLASSES[resolvedSize],
+    ctx.touchTarget && 'text-base',
+  );
   return (
     <BaseNumberField.Input
       data-size={resolvedSize}
+      data-touch-target={ctx.touchTarget ? 'true' : undefined}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
@@ -127,22 +168,30 @@ function NumberFieldInput({ size, className, ...props }: NumberFieldInputProps) 
 
 function NumberFieldDecrement({
   size,
+  touchTarget,
   className,
   children,
   render,
   'aria-label': ariaLabel,
   ...props
 }: NumberFieldDecrementProps) {
-  const inheritedSize = useContext(NumberFieldSizeContext);
-  const resolvedSize = size ?? inheritedSize;
+  const ctx = useContext(NumberFieldContext);
+  const resolvedSize = size ?? ctx.size;
+  const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
   const isDefaultIcon = children === undefined && render === undefined;
   const baseClasses =
     render !== undefined
       ? ''
-      : cn(STEPPER_BASE_CLASSES, STEPPER_SIZE_CLASSES[resolvedSize], 'border-r border-border');
+      : cn(
+          STEPPER_BASE_CLASSES,
+          STEPPER_SIZE_CLASSES[resolvedSize],
+          resolvedTouchTarget ? STEPPER_TOUCH_TARGET_CLASSES : STEPPER_COARSE_POINTER_CLASSES,
+          'border-r border-border',
+        );
   return (
     <BaseNumberField.Decrement
       data-size={resolvedSize}
+      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
       render={render}
       aria-label={ariaLabel ?? (isDefaultIcon ? 'Decrease' : undefined)}
       className={mergeClassName(baseClasses, className)}
@@ -155,22 +204,30 @@ function NumberFieldDecrement({
 
 function NumberFieldIncrement({
   size,
+  touchTarget,
   className,
   children,
   render,
   'aria-label': ariaLabel,
   ...props
 }: NumberFieldIncrementProps) {
-  const inheritedSize = useContext(NumberFieldSizeContext);
-  const resolvedSize = size ?? inheritedSize;
+  const ctx = useContext(NumberFieldContext);
+  const resolvedSize = size ?? ctx.size;
+  const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
   const isDefaultIcon = children === undefined && render === undefined;
   const baseClasses =
     render !== undefined
       ? ''
-      : cn(STEPPER_BASE_CLASSES, STEPPER_SIZE_CLASSES[resolvedSize], 'border-l border-border');
+      : cn(
+          STEPPER_BASE_CLASSES,
+          STEPPER_SIZE_CLASSES[resolvedSize],
+          resolvedTouchTarget ? STEPPER_TOUCH_TARGET_CLASSES : STEPPER_COARSE_POINTER_CLASSES,
+          'border-l border-border',
+        );
   return (
     <BaseNumberField.Increment
       data-size={resolvedSize}
+      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
       render={render}
       aria-label={ariaLabel ?? (isDefaultIcon ? 'Increase' : undefined)}
       className={mergeClassName(baseClasses, className)}
