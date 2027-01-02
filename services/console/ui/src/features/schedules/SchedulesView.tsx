@@ -164,12 +164,13 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
       variant="segmented"
       size="sm"
       touchTarget
+      wrap
       value={groupValue}
       onValueChange={(next) => {
         const value = next[0] as ScheduleFilter | undefined;
         if (value !== undefined) onSelect(value);
       }}
-      className="mb-2.5 flex max-w-full flex-wrap gap-2"
+      className="mb-2.5 flex max-w-full gap-2"
       aria-label="Schedule Category Filters"
     >
       {SCHEDULE_FILTERS.map((pill) => (

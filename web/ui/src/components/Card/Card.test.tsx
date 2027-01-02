@@ -136,4 +136,48 @@ describe('Card', () => {
     expect(button.className).toContain('enabled:hover:border-accent-border');
     expect(button.className.split(/\s+/)).not.toContain('hover:border-accent-border');
   });
+
+  it('renders composable Header, Title, Description, Body, and Footer subcomponents with forwarded refs and classNames', () => {
+    const headerRef = createRef<HTMLDivElement>();
+    const titleRef = createRef<HTMLDivElement>();
+    const descRef = createRef<HTMLDivElement>();
+    const bodyRef = createRef<HTMLDivElement>();
+    const footerRef = createRef<HTMLDivElement>();
+
+    render(
+      <Card data-testid="composed-card">
+        <Card.Header ref={headerRef} className="c-header">
+          <div>
+            <Card.Title ref={titleRef} className="c-title">
+              Cluster Status
+            </Card.Title>
+            <Card.Description ref={descRef} className="c-desc">
+              Live node health summary
+            </Card.Description>
+          </div>
+        </Card.Header>
+        <Card.Body ref={bodyRef} className="c-body">
+          All nodes healthy
+        </Card.Body>
+        <Card.Footer ref={footerRef} className="c-footer">
+          <button type="button">Refresh</button>
+        </Card.Footer>
+      </Card>,
+    );
+
+    expect(headerRef.current?.getAttribute('data-slot')).toBe('card-header');
+    expect(headerRef.current?.className).toContain('c-header');
+
+    expect(titleRef.current?.getAttribute('data-slot')).toBe('card-title');
+    expect(titleRef.current?.className).toContain('c-title');
+
+    expect(descRef.current?.getAttribute('data-slot')).toBe('card-description');
+    expect(descRef.current?.className).toContain('c-desc');
+
+    expect(bodyRef.current?.getAttribute('data-slot')).toBe('card-body');
+    expect(bodyRef.current?.className).toContain('c-body');
+
+    expect(footerRef.current?.getAttribute('data-slot')).toBe('card-footer');
+    expect(footerRef.current?.className).toContain('c-footer');
+  });
 });

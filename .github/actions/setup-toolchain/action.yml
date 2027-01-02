@@ -1,5 +1,5 @@
 name: Set up Hermetic Monorepo Toolchain
-description: Hydrates hermetic Go, Bazel, Postgres 19, and CI CLI binaries from the pre-baked runner image on ubuntu-latest runners; redirects BAZELISK_HOME if a self-hosted runner lacks the requested Bazel version.
+description: Hydrates hermetic Go, Blaze, Postgres 19, and CI CLI binaries from the pre-baked runner image on ubuntu-latest runners; redirects BAZELISK_HOME if a self-hosted runner without Blaze lacks the requested Bazel version.
 runs:
   using: composite
   steps:
@@ -11,6 +11,9 @@ runs:
         set -euo pipefail
 
         if [ "$RUNNER_ENV" = "self-hosted" ]; then
+          if [ -f /usr/local/bin/blaze ] && [ -x /usr/local/bin/blaze ]; then
+            exit 0
+          fi
           CACHE_HOME="${BAZELISK_HOME:-/opt/bazel-cache}"
           BAZEL_VERSION="${USE_BAZEL_VERSION:-}"
           if [ -z "$BAZEL_VERSION" ] && [ -f .bazelversion ]; then
@@ -48,15 +51,11 @@ runs:
         sudo docker cp "$CID:/usr/local/go" /usr/local/go
 
         sudo mkdir -p /usr/local/bin
-        for bin in bazel bazelisk gazelle buildifier crane deadcode golangci-lint atlas; do
+        for bin in blaze gazelle buildifier crane deadcode golangci-lint atlas; do
           sudo docker cp -L "$CID:/usr/local/bin/$bin" "/usr/local/bin/$bin"
           sudo chmod 0755 "/usr/local/bin/$bin"
         done
-
-        sudo rm -rf /opt/bazel-cache
-        sudo docker cp "$CID:/opt/bazel-cache" /opt/bazel-cache
-        sudo chown -R "$(id -u):$(id -g)" /opt/bazel-cache
-        sudo chmod -R u+rwX,go+rX /opt/bazel-cache
+        sudo ln -sfn /usr/local/bin/blaze /usr/local/bin/bazel
 
         sudo mkdir -p /usr/lib/postgresql /usr/share/postgresql
         sudo rm -rf /usr/lib/postgresql/19 /usr/share/postgresql/19
@@ -83,10 +82,8 @@ runs:
 
         echo "/usr/local/go/bin" >> "$GITHUB_PATH"
         echo "/usr/local/bin" >> "$GITHUB_PATH"
-        echo "BAZELISK_HOME=/opt/bazel-cache" >> "$GITHUB_ENV"
 
         export PATH="/usr/local/go/bin:/usr/local/bin:$PATH"
-        export BAZELISK_HOME=/opt/bazel-cache
 
         /usr/lib/postgresql/19/bin/initdb --version
         bazel --version
