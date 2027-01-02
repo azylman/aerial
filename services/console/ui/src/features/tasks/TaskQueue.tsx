@@ -79,7 +79,7 @@ function TaskIdleCard() {
     <Banner tone="ok" role="status" icon={<StatusDot tone="ok" />} className="task-idle-card">
       <div className="flex w-full min-w-0 flex-row items-center justify-between gap-3.5 max-md:flex-col max-md:items-start max-md:gap-2">
         <Text as="div" size="sm" tone="ok" className="min-w-0 flex-1">
-          ALL WORKERS IDLE // NO PENDING TURNS
+          All workers idle — no pending turns
         </Text>
         <Text as="div" size="sm" tone="muted" className="shrink-0 max-md:shrink">
           DISPATCH POLLING QUEUE (1s)

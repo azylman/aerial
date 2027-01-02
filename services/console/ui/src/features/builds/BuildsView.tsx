@@ -68,7 +68,7 @@ function MetricCard({ label, value, sub, id, tone = 'default' }: {
 }) {
   return (
     <Card className="min-w-0 gap-0">
-      <Text as="span" size="xs" tone="muted" weight="bold" uppercase className="mb-2 block break-words">{label}</Text>{' '}
+      <Text as="span" size="xs" tone="muted" weight="bold" className="mb-2 block break-words">{label}</Text>{' '}
       <Text as="span" size="lg" tone={tone === 'ok' ? 'ok' : 'default'} weight="bold" tabular id={id}>
         {value}
       </Text>{' '}
@@ -130,7 +130,7 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
         id="builds-search-input"
         size="md"
         shortcut="/"
-        placeholder="Search builds, repos, or objectives (press '/' to focus)..."
+        placeholder="Search builds, repos, or objectives (press '/' to focus)…"
         aria-label="Search builds"
         autoComplete="off"
         spellCheck={false}

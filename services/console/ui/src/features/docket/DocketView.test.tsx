@@ -83,7 +83,7 @@ const cards = (): string[] => [...document.querySelectorAll('.docket-card')].map
 
 describe('DocketView list states', () => {
   it.each<{ name: string; data: DocketTasksAPIResponse | null; error: string | null; wantCards: string[]; wantBody: string; wantCount: string }>([
-    { name: 'loading', data: null, error: null, wantCards: [], wantBody: 'Loading tasks...', wantCount: '0 TASKS' },
+    { name: 'loading', data: null, error: null, wantCards: [], wantBody: 'Loading tasks…', wantCount: '0 TASKS' },
     { name: 'failed first poll', data: null, error: 'HTTP 503', wantCards: [], wantBody: 'Unable to reach Docket: HTTP 503', wantCount: '0 TASKS' },
     { name: 'empty', data: { status: 'ok', tasks: [] }, error: null, wantCards: [], wantBody: 'No tasks', wantCount: '0 TASKS' },
     { name: 'ready, newest first, open only', data: LIST, error: null, wantCards: ['9', '5', '3', '2'], wantBody: '', wantCount: '4 TASKS' },
@@ -332,7 +332,7 @@ describe('TaskDetailPanel', () => {
       wantNodes: { center: [] },
       wantComments: 0,
     },
-    { name: 'shows a loading row until the fetch lands', id: 99, wantTexts: ['LOADING TASK #99...'], wantNodes: { center: [] }, wantComments: 0 },
+    { name: 'shows a loading row until the fetch lands', id: 99, wantTexts: ['Loading task #99…'], wantNodes: { center: [] }, wantComments: 0 },
   ])('$name', async ({ id, wantTexts, wantNodes, wantComments }) => {
     if (id === 99) vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
     render(<TaskDetailPanel target={{ id }} />);

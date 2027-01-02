@@ -996,7 +996,7 @@ describe('TelemetryView', () => {
   it('renders idle empty state for active agent turns inside the secondary column without 1s live-region spam', () => {
     const { container } = render(<TelemetryView />);
     seed(cluster());
-    expect(screen.getByText('ALL WORKERS IDLE // NO PENDING TURNS')).toBeTruthy();
+    expect(screen.getByText('All workers idle — no pending turns')).toBeTruthy();
     expect(container.querySelector('.active-tasks-section')?.getAttribute('aria-live')).toBeNull();
     expect(screen.getByRole('region', { name: 'Cluster Service Matrix' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Deployment Pipeline' })).toBeTruthy();
