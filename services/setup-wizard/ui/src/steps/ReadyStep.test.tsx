@@ -158,13 +158,13 @@ describe('ReadyStep', () => {
     expect(client.provisionProactiveRoutines).toHaveBeenCalledWith('111222333444555666', 'America/Los_Angeles');
 
     await waitFor(() => {
-      expect(screen.getByText('#suletta-dev · Intro sent')).toBeTruthy();
+      expect(screen.getByText('#suletta-dev — intro sent')).toBeTruthy();
       expect(screen.getByText('Health alerts, briefs & proactive routines')).toBeTruthy();
     });
 
     expect(screen.getByText('All systems ready')).toBeTruthy();
     expect(screen.getByText('Synced with GitHub')).toBeTruthy();
-    expect(screen.getByText('Optional · Not configured')).toBeTruthy();
+    expect(screen.getByText('Optional — not configured')).toBeTruthy();
     expect(
       screen.getByText(/You can customize Nova's personality and routines anytime—just ask directly in Discord\./),
     ).toBeTruthy();
@@ -337,7 +337,7 @@ describe('ReadyStep', () => {
     });
 
     expect(screen.getByRole('heading', { name: 'Nova is live!' })).toBeTruthy();
-    expect(screen.getByText('#general · Intro failed')).toBeTruthy();
+    expect(screen.getByText('#general — intro failed')).toBeTruthy();
     expect(screen.getByText('Activation failed')).toBeTruthy();
     const badge = screen.getByText('Needs attention');
     expect(badge.getAttribute('data-tone')).toBe('warn');
@@ -352,7 +352,7 @@ describe('ReadyStep', () => {
 
     await waitFor(() => {
       expect(screen.queryByRole('alert')).toBeNull();
-      expect(screen.getByText('#general · Intro sent')).toBeTruthy();
+      expect(screen.getByText('#general — intro sent')).toBeTruthy();
       expect(screen.getByText('Health alerts, briefs & proactive routines')).toBeTruthy();
     });
     expect(screen.getByText('All systems ready').getAttribute('data-tone')).toBe('ok');
@@ -501,7 +501,7 @@ describe('ReadyStep', () => {
 
     // Remounting for the same channel should not re-fire activation endpoints.
     render(<ReadyStep />);
-    expect(screen.getByText('#suletta-dev · Intro sent')).toBeTruthy();
+    expect(screen.getByText('#suletta-dev — intro sent')).toBeTruthy();
     expect(screen.getByText('Health alerts, briefs & proactive routines')).toBeTruthy();
     expect(client.runTestTurn).toHaveBeenCalledTimes(1);
     expect(client.provisionClusterHeartbeat).toHaveBeenCalledTimes(1);
@@ -523,7 +523,7 @@ describe('ReadyStep', () => {
     render(<ReadyStep />);
     useWizardStore.setState({ discordChannelId: '111222333444555666' });
     await waitFor(() => {
-      expect(screen.getByText('#suletta-dev · Intro sent')).toBeTruthy();
+      expect(screen.getByText('#suletta-dev — intro sent')).toBeTruthy();
     });
     expect(client.runTestTurn).toHaveBeenCalledTimes(2);
   });
