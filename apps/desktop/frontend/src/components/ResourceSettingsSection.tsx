@@ -70,6 +70,64 @@ function buildSliderTicks(
   return ticks;
 }
 
+interface SliderPip {
+  readonly value: number;
+  readonly pct: number;
+}
+
+function SliderPips({ pips }: { readonly pips: readonly SliderPip[] }) {
+  return (
+    <>
+      {pips.map((pip) => (
+        <span
+          key={pip.value}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 w-px bg-ink-subtle"
+          style={{ left: `${pip.pct}%` }}
+        />
+      ))}
+    </>
+  );
+}
+
+function SliderTickLabels({
+  ticks,
+  activeValue,
+}: {
+  readonly ticks: readonly SliderTick[];
+  readonly activeValue: number;
+}) {
+  return (
+    <div className="relative mt-0.5 min-h-4" aria-hidden="true">
+      {ticks.map((tick) => (
+        <span
+          key={tick.value}
+          data-edge={tick.pct === 0 ? 'start' : tick.pct === 100 ? 'end' : undefined}
+          className="absolute top-0 -translate-x-1/2 whitespace-nowrap data-[edge=end]:translate-x-0 data-[edge=start]:translate-x-0"
+          style={
+            tick.pct === 0
+              ? { left: '0%' }
+              : tick.pct === 100
+                ? { right: '0%' }
+                : { left: `${tick.pct}%` }
+          }
+        >
+          <Text
+            as="span"
+            size="xs"
+            weight={tick.value === activeValue ? 'semibold' : 'medium'}
+            tone={tick.value === activeValue ? 'default' : 'muted'}
+            tabular
+            data-active={tick.value === activeValue ? 'true' : undefined}
+          >
+            {tick.label}
+          </Text>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 const PERFORMANCE_ICON = <Icon name="gauge" size={13} />;
 
 const CONCURRENCY_ICON = <Icon name="menu" size={13} />;
@@ -250,9 +308,9 @@ export function ResourceSettingsSection({
     isBusy || concurrencyState.kind !== 'ready' || concurrencyState.saving;
 
   return (
-    <section className="flex flex-col gap-1.5" aria-label="Performance">
+    <section className="flex min-w-0 flex-col gap-1.5" aria-labelledby="resource-performance-heading">
       <div className="px-1">
-        <Heading level={2} size="xs" tone="muted">
+        <Heading id="resource-performance-heading" level={2} size="xs" tone="muted">
           Performance
         </Heading>
       </div>
@@ -265,10 +323,10 @@ export function ResourceSettingsSection({
                   {PERFORMANCE_ICON}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <Text as="span" size="sm" weight="medium">
+                  <Text as="span" size="sm" weight="medium" className="break-words">
                     Resource Profile
                   </Text>
-                  <Text as="span" size="xs" tone="muted" tabular>
+                  <Text as="span" size="xs" tone="muted" tabular className="break-words">
                     {limits.host_cpus > 0 && limits.host_memory_gib > 0
                       ? `Host: ${limits.host_cpus} cores, ${limits.host_memory_gib} GB`
                       : 'Choose how much CPU and memory Aerial uses on this machine.'}
@@ -278,6 +336,7 @@ export function ResourceSettingsSection({
               <ToggleGroup
                 variant="segmented"
                 size="sm"
+                touchTarget
                 aria-label="Resource presets"
                 value={presetValue}
                 onValueChange={(nextValues) => {
@@ -288,7 +347,7 @@ export function ResourceSettingsSection({
                     handleSelectTier(tier);
                   }
                 }}
-                className="shrink-0"
+                className="max-w-full shrink-0 flex-wrap"
               >
                 {RESOURCE_TIERS.map((tier) => {
                   const disabled =
@@ -326,8 +385,8 @@ export function ResourceSettingsSection({
                 }}
                 className="gap-1.5"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <Slider.Label>CPU cores</Slider.Label>
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <Slider.Label className="min-w-0 truncate">CPU cores</Slider.Label>
                   <Slider.Value className="shrink-0">
                     {(_, values) => {
                       const val = values[0] ?? activeCpus;
@@ -338,47 +397,14 @@ export function ResourceSettingsSection({
                 <Slider.Control>
                   <Slider.Track>
                     <Slider.Indicator />
-                    {cpuPips.map((pip) => (
-                      <span
-                        key={pip.value}
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-y-0 w-px bg-ink-subtle"
-                        style={{ left: `${pip.pct}%` }}
-                      />
-                    ))}
+                    <SliderPips pips={cpuPips} />
                     <Slider.Thumb
                       id="vm-cpu-slider"
                       getAriaValueText={(_, value) => `${value} ${value === 1 ? 'core' : 'cores'}`}
                     />
                   </Slider.Track>
                 </Slider.Control>
-                <div className="relative -mt-0.5 h-3.5" aria-hidden="true">
-                  {cpuTicks.map((tick) => (
-                    <span
-                      key={tick.value}
-                      data-edge={tick.pct === 0 ? 'start' : tick.pct === 100 ? 'end' : undefined}
-                      className="absolute top-0 -translate-x-1/2 whitespace-nowrap data-[edge=end]:translate-x-0 data-[edge=start]:translate-x-0"
-                      style={
-                        tick.pct === 0
-                          ? { left: '0%' }
-                          : tick.pct === 100
-                            ? { right: '0%' }
-                            : { left: `${tick.pct}%` }
-                      }
-                    >
-                      <Text
-                        as="span"
-                        size="xs"
-                        weight={tick.value === activeCpus ? 'semibold' : 'medium'}
-                        tone={tick.value === activeCpus ? 'default' : 'muted'}
-                        tabular
-                        data-active={tick.value === activeCpus ? 'true' : undefined}
-                      >
-                        {tick.label}
-                      </Text>
-                    </span>
-                  ))}
-                </div>
+                <SliderTickLabels ticks={cpuTicks} activeValue={activeCpus} />
               </Slider.Root>
 
               <Slider.Root
@@ -396,8 +422,8 @@ export function ResourceSettingsSection({
                 }}
                 className="gap-1.5"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <Slider.Label>Memory</Slider.Label>
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <Slider.Label className="min-w-0 truncate">Memory</Slider.Label>
                   <Slider.Value className="shrink-0">
                     {(_, values) => `${values[0] ?? activeMemoryGib} GB`}
                   </Slider.Value>
@@ -405,56 +431,23 @@ export function ResourceSettingsSection({
                 <Slider.Control>
                   <Slider.Track>
                     <Slider.Indicator />
-                    {memPips.map((pip) => (
-                      <span
-                        key={pip.value}
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-y-0 w-px bg-ink-subtle"
-                        style={{ left: `${pip.pct}%` }}
-                      />
-                    ))}
+                    <SliderPips pips={memPips} />
                     <Slider.Thumb
                       id="vm-memory-slider"
                       getAriaValueText={(_, value) => `${value} GB`}
                     />
                   </Slider.Track>
                 </Slider.Control>
-                <div className="relative -mt-0.5 h-3.5" aria-hidden="true">
-                  {memTicks.map((tick) => (
-                    <span
-                      key={tick.value}
-                      data-edge={tick.pct === 0 ? 'start' : tick.pct === 100 ? 'end' : undefined}
-                      className="absolute top-0 -translate-x-1/2 whitespace-nowrap data-[edge=end]:translate-x-0 data-[edge=start]:translate-x-0"
-                      style={
-                        tick.pct === 0
-                          ? { left: '0%' }
-                          : tick.pct === 100
-                            ? { right: '0%' }
-                            : { left: `${tick.pct}%` }
-                      }
-                    >
-                      <Text
-                        as="span"
-                        size="xs"
-                        weight={tick.value === activeMemoryGib ? 'semibold' : 'medium'}
-                        tone={tick.value === activeMemoryGib ? 'default' : 'muted'}
-                        tabular
-                        data-active={tick.value === activeMemoryGib ? 'true' : undefined}
-                      >
-                        {tick.label}
-                      </Text>
-                    </span>
-                  ))}
-                </div>
+                <SliderTickLabels ticks={memTicks} activeValue={activeMemoryGib} />
               </Slider.Root>
             </div>
 
-            <Text size="xs" tone="muted">
+            <Text size="xs" tone="muted" className="break-words">
               Click a tier to snap both, or drag either bar.
             </Text>
 
             {showRestartHint ? (
-              <Text size="xs" tone="warn" role="note">
+              <Text size="xs" tone="warn" role="note" className="break-words">
                 Restart Aerial to apply the new resource allocation.
               </Text>
             ) : null}
@@ -484,8 +477,8 @@ export function ResourceSettingsSection({
                   {CONCURRENCY_ICON}
                 </IconBadge>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Slider.Label>Max parallel chunks per build</Slider.Label>
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <Slider.Label className="min-w-0 break-words">Max parallel chunks per build</Slider.Label>
                     {concurrencyState.kind === 'ready' ? (
                       <Slider.Value className="shrink-0">
                         {(_, values) => {
@@ -501,7 +494,7 @@ export function ResourceSettingsSection({
                       </Text>
                     )}
                   </div>
-                  <Field.Description>
+                  <Field.Description id="build-concurrency-desc" className="break-words">
                     {concurrencyState.kind === 'unavailable'
                       ? 'Start Aerial and complete setup to configure build concurrency.'
                       : 'Applies within ~1 min (no restart needed).'}
@@ -514,6 +507,11 @@ export function ResourceSettingsSection({
                   <Slider.Indicator />
                   <Slider.Thumb
                     id="build-concurrency-slider"
+                    aria-describedby={
+                      concurrencyState.kind === 'ready' && concurrencyState.error
+                        ? 'build-concurrency-desc build-concurrency-error'
+                        : 'build-concurrency-desc'
+                    }
                     getAriaValueText={(_, value) => `${value} ${value === 1 ? 'chunk' : 'chunks'}`}
                   />
                 </Slider.Track>
@@ -529,7 +527,7 @@ export function ResourceSettingsSection({
               </div>
             ) : null}
             {concurrencyState.kind === 'ready' && concurrencyState.error ? (
-              <Field.Error match role="alert">
+              <Field.Error id="build-concurrency-error" match role="alert" className="break-words">
                 {concurrencyState.error}
               </Field.Error>
             ) : null}

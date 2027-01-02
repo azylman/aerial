@@ -73,10 +73,10 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
 
   return (
     <AppHeader sticky={false} maxWidth="full">
-      <div className="flex w-full items-center justify-between gap-2">
+      <div className="flex w-full min-w-0 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           {LOGO_ICON}
-          <Heading level={1} size="sm">
+          <Heading level={1} size="sm" truncate>
             Aerial
           </Heading>
         </div>
@@ -136,7 +136,12 @@ export function App({
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [selfUpdateError, setSelfUpdateError] = useState<string | null>(null);
   const cancelRequestedRef = useRef(false);
+  const confirmingStopRef = useRef(false);
   const popoverRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    confirmingStopRef.current = confirmingStop;
+  }, [confirmingStop]);
 
   useEffect(() => {
     let active = true;
@@ -243,6 +248,10 @@ export function App({
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
+        if (confirmingStopRef.current) {
+          setConfirmingStop(false);
+          return;
+        }
         setConfirmingStop(false);
         void bridge.hide().catch(() => undefined);
         return;
@@ -498,7 +507,7 @@ export function App({
     return (
       <Suspense
         fallback={
-          <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 py-6">
+          <main className="mx-auto flex w-full min-w-0 max-w-[560px] flex-col gap-4 overscroll-contain px-5 py-6">
             <Spinner size="sm" label="Loading settings…" srOnly={false} />
           </main>
         }
@@ -534,7 +543,7 @@ export function App({
     return (
       <Suspense
         fallback={
-          <main className="relative flex min-h-screen items-center justify-center overscroll-contain px-6 pt-14 pb-6">
+          <main className="relative flex min-h-dvh w-full min-w-0 items-center justify-center overscroll-contain px-6 pt-14 pb-6">
             <Spinner size="sm" label="Loading…" srOnly={false} />
           </main>
         }
@@ -596,21 +605,20 @@ export function App({
   ];
 
   return (
-    <main className="mx-auto flex max-w-[340px] flex-col overscroll-contain" ref={popoverRef}>
+    <main className="mx-auto flex w-full min-w-0 max-w-[340px] flex-col overscroll-contain" ref={popoverRef}>
       <PopoverStatusHeader onRender={onHeaderRender} />
-      <div className="flex flex-col gap-2.5 p-3">
+      <div className="flex min-w-0 flex-col gap-2.5 p-3">
 
       {showUpdateBanner && allUpdates ? (
         <Banner
           tone="info"
-          role="status"
           aria-label="Updates available"
           title="Updates available"
           dismissLabel="Dismiss update"
           onDismiss={() => setUpdateDismissed(true)}
         >
-          <div className="flex flex-col gap-1.5">
-            <Text as="span" size="xs" tone="muted">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Text as="span" size="xs" tone="muted" className="break-words">
               {updateBannerItems.join(', ')}
             </Text>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -754,7 +762,7 @@ export function App({
                     <Toolbar.Button
                       focusableWhenDisabled={false}
                       disabled={isBusy}
-                      className="w-full min-w-0"
+                      className="w-full min-w-0 overflow-hidden"
                       onClick={() =>
                         void openLink('open console', () => bridge.openConsole(), true)
                       }
@@ -769,7 +777,7 @@ export function App({
                       <Toolbar.Button
                         focusableWhenDisabled={false}
                         disabled={isBusy}
-                        className="w-full min-w-0"
+                        className="w-full min-w-0 overflow-hidden"
                         onClick={() =>
                           void openLink('open Discord', () => bridge.openDiscord(), true)
                         }
@@ -897,21 +905,14 @@ export function App({
                     <Toolbar.Button
                       key="stop"
                       focusableWhenDisabled={false}
+                      className="w-full min-w-0"
                       disabled={isBusy}
-                      render={({ className: _tbClass, ...props }) => (
-                        <Button
-                          {...props}
-                          variant="secondary"
-                          size="sm"
-                          className="w-full min-w-0"
-                        >
-                          {busyAction === 'stop' ? 'Stopping…' : 'Stop'}
-                        </Button>
-                      )}
                       onClick={() => {
                         setConfirmingStop(true);
                       }}
-                    />
+                    >
+                      {busyAction === 'stop' ? 'Stopping…' : 'Stop'}
+                    </Toolbar.Button>
                   </>
                 )}
               </Toolbar.Root>
@@ -938,6 +939,7 @@ export function App({
           variant="ghost"
           size="sm"
           className="w-full justify-between"
+          aria-keyshortcuts="Meta+, Control+,"
           onClick={() => void openLink('open settings', () => bridge.showSettings(), true)}
         >
           <span className="inline-flex min-w-0 items-center gap-2">
@@ -957,6 +959,7 @@ export function App({
           variant="ghost"
           size="sm"
           className="group w-full justify-between"
+          aria-keyshortcuts="Meta+Q Control+Q"
           onClick={() => void openLink('quit Aerial', () => bridge.quit())}
         >
           <span className="inline-flex min-w-0 items-center gap-2">
