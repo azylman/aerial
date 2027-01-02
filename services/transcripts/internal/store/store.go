@@ -468,10 +468,14 @@ func (s *Store) ListDueSessions(ctx context.Context, idleThreshold time.Duration
 	return out, rows.Err()
 }
 
+// SummaryEmbeddingDims is the fixed vector dimension of session_summaries.embedding.
+const SummaryEmbeddingDims = 384
+
 // SaveSummary persists the refreshed summary and its embedding, advancing only
-// the summary watermark. A nil or empty embedding writes NULL. It never touches
-// is_settled or last_indexed_step: a failed LLM or embedding call returns
-// before this runs, so failures cannot settle.
+// the summary watermark. A nil, empty, or wrong-dimension embedding writes NULL
+// so a mismatched model dimension never discards a valid summary. It never
+// touches is_settled or last_indexed_step: a failed LLM or embedding call
+// returns before this runs, so failures cannot settle.
 func (s *Store) SaveSummary(ctx context.Context, agent, sessionID, summary string, embedding []float32, lastIndexed int) error {
 	if err := s.checkWriter(); err != nil {
 		return err
@@ -479,7 +483,7 @@ func (s *Store) SaveSummary(ctx context.Context, agent, sessionID, summary strin
 	queryCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var emb any
-	if len(embedding) > 0 {
+	if len(embedding) == SummaryEmbeddingDims {
 		emb = pgvector.NewVector(embedding)
 	}
 	if _, err := s.db.ExecContext(queryCtx,

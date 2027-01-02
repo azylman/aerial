@@ -620,6 +620,14 @@ func TestStoreSummaryOperations(t *testing.T) {
 	require.NoError(t, store.db.QueryRowContext(ctx,
 		`SELECT embedding IS NULL FROM session_summaries WHERE agent = 'aerial' AND session_id = 'sess-due'`).Scan(&isNull), "read null embedding")
 	assert.True(t, isNull, "expected NULL embedding when empty vector saved")
+
+	require.NoError(t, store.SaveSummary(ctx, "aerial", "sess-due", "persisted summary bad dim", []float32{0.1, 0.2}, cand.LastIndexed), "SaveSummary(bad dim)")
+	var badDimNull bool
+	var gotSummary string
+	require.NoError(t, store.db.QueryRowContext(ctx,
+		`SELECT summary, embedding IS NULL FROM session_summaries WHERE agent = 'aerial' AND session_id = 'sess-due'`).Scan(&gotSummary, &badDimNull), "read bad-dim summary")
+	assert.Equal(t, "persisted summary bad dim", gotSummary, "summary persisted on wrong embedding dimension")
+	assert.True(t, badDimNull, "expected NULL embedding when wrong-dimension vector saved")
 }
 
 func TestStoreSummaryValidationErrors(t *testing.T) {
