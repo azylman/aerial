@@ -258,7 +258,6 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
               setExpandedId(next[0] ?? null);
               setFailed(null);
             }}
-            className="gap-2.5"
           >
             {topBuilds.map((build, i) => {
               const stats = computeBuildChunkStats(build);
@@ -422,7 +421,6 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
           <Accordion.Root
             value={expandedId === null ? [] : [expandedId]}
             onValueChange={(next) => setExpandedId(next[0] ?? null)}
-            className="gap-2.5"
           >
             {upcoming.map((item) => {
               const expanded = expandedId === item.id;
