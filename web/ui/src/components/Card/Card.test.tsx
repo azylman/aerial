@@ -26,19 +26,26 @@ describe('Card', () => {
     expect(card.className).toContain('hover:border-accent-border');
   });
 
-  it('applies selected border and ring classes without dropping glass shadow classes on default', () => {
+  it('applies selected border and ring classes with solid surface classes on default', () => {
     render(<Card data-testid="card" variant="default" selected />);
     const card = screen.getByTestId('card');
     expect(card.getAttribute('data-selected')).toBe('true');
     expect(card.className).toContain('border-accent');
     expect(card.className).toContain('ring-1');
     expect(card.className).toContain('ring-accent');
-    expect(card.className).toContain('shadow-md');
-    expect(card.className).toContain('backdrop-blur-md');
+    expect(card.className).toContain('shadow-none');
+  });
+
+  it('applies border-border, bg-surface, and shadow-none on variant=default', () => {
+    render(<Card data-testid="card" variant="default" />);
+    const card = screen.getByTestId('card');
+    expect(card.className).toContain('border-border');
+    expect(card.className).toContain('bg-surface');
+    expect(card.className).toContain('shadow-none');
   });
 
   it.each([
-    ['default', 'bg-[var(--ae-glass-card)]'],
+    ['default', 'bg-surface'],
     ['recessed', 'bg-canvas'],
   ] as const)('applies canonical surface class for variant=%s', (variant, bgClass) => {
     render(<Card data-testid="card" variant={variant} />);
