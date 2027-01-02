@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Card, cn, Icon, Link, Progress, StatusDot, Text, type TextTone, Tooltip } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Button, Card, cn, Icon, Link, Progress, StatusDot, type StatusDotTone, Text, type TextTone, Tooltip } from '@aerial/ui';
 import { type MouseEvent, memo } from 'react';
 import type { DeploymentStatus } from '../../api/types';
 import { TimerBadge } from '../../components/ElapsedTicker';
@@ -48,6 +48,13 @@ const CHIP_TEXT_TONE: Readonly<Record<string, TextTone>> = {
   'chip-failed': 'danger',
 };
 
+const CHIP_DOT_TONE: Readonly<Record<string, StatusDotTone>> = {
+  'chip-done': 'ok',
+  'chip-running': 'warn',
+  'chip-queued': 'neutral',
+  'chip-failed': 'danger',
+};
+
 function MatrixChip({ chip }: { readonly chip: ChipModel }) {
   const open = (): void => openServiceDrawer(chip.name);
   const styleKey = suffixToken(chip.className);
@@ -55,36 +62,27 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
     <Tooltip.Root>
       <Tooltip.Trigger
         render={
-          <Card
-            variant="recessed"
-            padding="none"
-            interactive
-            render={
-              <button
-                type="button"
-                onClick={(e: MouseEvent) => {
-                  e.stopPropagation();
-                  open();
-                }}
-              />
-            }
-            className={cn(
-              chip.className,
-              'relative inline-flex flex-row items-center overflow-visible touch-manipulation select-none after:absolute after:-inset-x-1 after:-inset-y-2.5 after:content-[\'\']',
-            )}
+          <Button
+            variant="secondary"
+            size="sm"
+            touchTarget
+            onClick={(e: MouseEvent) => {
+              e.stopPropagation();
+              open();
+            }}
+            className={cn(chip.className, 'max-w-full min-w-0 gap-1.5')}
           >
-            <span className="inline-flex min-h-6 items-center gap-1 px-2 py-1">
-              <Text
-                as="span"
-                size="xs"
-                weight="bold"
-                tone={CHIP_TEXT_TONE[styleKey] ?? 'muted'}
-                className="inline-flex items-center gap-1"
-              >
-                {chip.label} <Glyph name={chip.icon} />
-              </Text>
-            </span>
-          </Card>
+            <StatusDot tone={CHIP_DOT_TONE[styleKey] ?? 'neutral'} />
+            <Text
+              as="span"
+              size="xs"
+              weight="bold"
+              tone={CHIP_TEXT_TONE[styleKey] ?? 'muted'}
+              truncate
+            >
+              {chip.label}
+            </Text>
+          </Button>
         }
       />
       <Tooltip.Portal>
@@ -99,57 +97,52 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
 function StepPanel({ step }: { readonly step: StepModel }) {
   const statusKey = suffixToken(step.className);
   return (
-    <Card
-      variant="recessed"
-      className={cn(step.className, 'gap-1.5')}
-    >
-      <div className="flex flex-col gap-1.5">
-        <div className="step-header flex items-center justify-between gap-2">
-          <Text as="span" size="lg" aria-hidden="true" className="step-icon shrink-0">{step.icon}</Text>
-          {statusKey === 'step-failed' ? (
-            <Badge tone="danger" className="step-status-badge">
-              <Glyph name={step.statusIcon} /> {step.statusText}
-            </Badge>
-          ) : (
-            <Text
-              as="span"
-              size="xs"
-              weight="bold"
-              tone={STEP_STATUS_TONE[statusKey] ?? 'muted'}
-              className="step-status-badge"
-            >
-              <Glyph name={step.statusIcon} /> {step.statusText}
-            </Text>
-          )}
-        </div>
-        <Text
-          as="div"
-          size="xs"
-          weight="bold"
-          tone={statusKey === 'step-pending' ? 'muted' : 'default'}
-          className="step-name min-w-0 break-words"
-        >
-          {step.name}
-        </Text>
-        {step.chips.length === 0 ? null : (
-          <div className="matrix-chips-container mt-1.5 flex flex-wrap gap-1">
-            {step.chips.map((chip) => (
-              <MatrixChip key={chip.name} chip={chip} />
-            ))}
-          </div>
+    <div className={cn(step.className, 'flex min-w-0 flex-col gap-1.5 px-3.5 py-3')}>
+      <div className="step-header flex items-center justify-between gap-2">
+        <Text as="span" size="lg" aria-hidden="true" className="step-icon shrink-0">{step.icon}</Text>
+        {statusKey === 'step-failed' ? (
+          <Badge tone="danger" className="step-status-badge">
+            <Glyph name={step.statusIcon} /> {step.statusText}
+          </Badge>
+        ) : (
+          <Text
+            as="span"
+            size="xs"
+            weight="bold"
+            tone={STEP_STATUS_TONE[statusKey] ?? 'muted'}
+            className="step-status-badge inline-flex items-center gap-1 whitespace-nowrap"
+          >
+            <Glyph name={step.statusIcon} /> {step.statusText}
+          </Text>
         )}
       </div>
-    </Card>
+      <Text
+        as="div"
+        size="xs"
+        weight="bold"
+        tone={statusKey === 'step-pending' ? 'muted' : 'default'}
+        className="step-name min-w-0 break-words"
+      >
+        {step.name}
+      </Text>
+      {step.chips.length === 0 ? null : (
+        <div className="matrix-chips-container mt-1 flex flex-wrap gap-1.5">
+          {step.chips.map((chip) => (
+            <MatrixChip key={chip.name} chip={chip} />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
-/** Full pipeline card; memoized on the reconciled deployment object. */
+/** Full pipeline section; memoized on the reconciled deployment object. */
 export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: DeploymentStatus }) {
   const m = deployCardModel(dep);
   const badgeKey = suffixToken(m.badgeClass);
   return (
-    <Card
-      className={cn(m.className, 'gap-0')}
+    <div
+      className={cn(m.className, 'flex flex-col gap-3.5 border-t border-border pt-3.5 first:border-t-0 first:pt-0')}
     >
       <div className="deploy-card-header flex flex-wrap items-center justify-between gap-2">
         <div className="deploy-target flex min-w-0 flex-wrap items-center gap-2.5">
@@ -223,9 +216,9 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
-                  <Link href={m.runUrl} external className="deploy-run-link inline-flex items-center">
+                  <Link href={m.runUrl} external className="deploy-run-link inline-flex items-center whitespace-nowrap">
                     <Text as="span" size="xs" weight="semibold">
-                      <span className="inline-flex items-center gap-1 max-md:min-h-11">
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap max-md:min-h-11">
                         Run logs <Icon name="arrow-up-right" size={12} />
                       </span>
                     </Text>
@@ -247,7 +240,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           </Badge>
         </div>
       </div>
-      <div className="deploy-steps-grid my-5 grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3 max-md:grid-cols-1">
+      <div className="deploy-steps-grid grid grid-cols-1 divide-y divide-border overflow-hidden rounded-md border border-border bg-canvas md:grid-cols-4 md:divide-x md:divide-y-0">
         {deploySteps(dep).map((step) => (
           <StepPanel key={step.key} step={step} />
         ))}
@@ -258,7 +251,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
         tone="accent"
         active={m.inFlight}
         aria-label={`Deployment progress for ${m.repo ?? m.commit}`}
-        className="mb-2.5 gap-0"
+        className="gap-0"
       >
         <Progress.Track
           size="md"
@@ -274,7 +267,7 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
         <span className="min-w-0 break-words">{m.footer}</span>
         <span className="shrink-0">STARTED: {m.started}</span>
       </Text>
-    </Card>
+    </div>
   );
 });
 

@@ -274,12 +274,18 @@ describe('Deployments', () => {
     seed(cluster());
     const card = container.querySelector('.deploy-card') as HTMLElement;
     expect(card.classList.contains('stage-swapping')).toBe(true);
+    expect(card.hasAttribute('data-padding')).toBe(false);
+    expect(card.querySelector('[data-padding], [data-variant="recessed"]')).toBeNull();
     expect(card.querySelector('.deploy-card-laser')).toBeNull();
     expect(card.querySelector('.deploy-repo-badge')?.textContent?.trim()).toBe('acme/aerial');
     expect(card.querySelector('.deploy-repo-badge')?.parentElement?.getAttribute('tabindex')).toBe('0');
     expect(within(card).getByRole('link', { name: 'a1b2c3d' }).getAttribute('href')).toBe('https://github.com/acme/aerial/commit/a1b2c3d');
     expect(card.querySelector('.timer-text')?.textContent?.trim()).toBe('03:00s');
     expect(card.querySelector('.deploy-stage-badge')?.textContent?.trim()).toBe('SWAPPING');
+    const strip = card.querySelector('.deploy-steps-grid') as HTMLElement;
+    expect(strip.className).toContain('md:grid-cols-4');
+    expect(strip.className).toContain('divide-border');
+    expect(strip.className).toContain('bg-canvas');
     expect([...card.querySelectorAll('.step-name')].map((e) => e.textContent)).toEqual(['CI Build & GHCR', 'Container Swap']);
     expect([...card.querySelectorAll('.step-icon')].map((e) => e.textContent)).toEqual(['⚙️', '🔄']);
     expect([...card.querySelectorAll('.step-icon')].every((e) => e.getAttribute('aria-hidden') === 'true')).toBe(true);
@@ -383,14 +389,22 @@ describe('Deployments', () => {
     );
     const badge = document.querySelector('.step-status-badge');
     expect(badge?.getAttribute('data-tone')).toBe('danger');
+    expect(chips.map((el) => el.getAttribute('data-variant'))).toEqual(['secondary', 'secondary', 'secondary', 'secondary']);
+    expect(chips.map((el) => el.getAttribute('data-size'))).toEqual(['sm', 'sm', 'sm', 'sm']);
+    expect(chips.map((el) => el.querySelector('[aria-hidden="true"][data-tone]')?.getAttribute('data-tone'))).toEqual([
+      'ok',
+      'warn',
+      'neutral',
+      'danger',
+    ]);
     expect(chips.map((el) => el.querySelector('[data-slot="text"]')?.className.match(/\btext-(ok|warn|ink-muted|danger)\b/)?.[0])).toEqual([
       'text-ok',
       'text-warn',
       'text-ink-muted',
       'text-danger',
     ]);
+    expect(chips[3]?.getAttribute('data-touch-target')).toBe('true');
     expect(chips[3]?.className).toContain('overflow-visible');
-    expect(chips[3]?.className).toContain('after:-inset-y-2.5');
   });
 
   it('renders run log link and commit time badge', () => {
@@ -414,6 +428,7 @@ describe('Deployments', () => {
     }));
     const runLink = within(container).getByRole('link', { name: 'Run logs' });
     expect(runLink.getAttribute('href')).toBe('https://github.com/acme/aerial/actions/runs/42');
+    expect(runLink.className).toContain('whitespace-nowrap');
     expect(container.querySelector('.deploy-commit-time')?.textContent?.trim()).toBe(expectedCommitTime);
     expect(container.querySelector('.deploy-commit-time')?.parentElement?.getAttribute('tabindex')).toBe('0');
   });
