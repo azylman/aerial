@@ -260,7 +260,7 @@ export interface OAuthAppProps {
 export function OAuthApp({ state }: OAuthAppProps) {
   const [submitting, setSubmitting] = useState(false);
   const [closeHint, setCloseHint] = useState(() =>
-    state.popupMode ? 'Closing this window automatically...' : 'You can safely close this tab now.',
+    state.popupMode ? 'Closing this window automatically…' : 'You can safely close this tab now.',
   );
 
   useEffect(() => {
@@ -310,13 +310,16 @@ export function OAuthApp({ state }: OAuthAppProps) {
   };
 
   return (
-    <div className="relative flex min-h-dvh w-full items-center justify-center bg-canvas safe-px-4 safe-py-6 font-sans text-ink antialiased ae-ambient-backdrop">
-      <div className="fixed safe-top-4 safe-right-4 z-[var(--ae-z-sticky)]">
-        <ThemeToggle aria-label="Toggle color theme" />
+    <div className="flex min-h-dvh w-full flex-col bg-canvas font-sans text-ink antialiased ae-ambient-backdrop">
+      <div className="flex w-full shrink-0 justify-end safe-px-4 safe-pt">
+        <div className="py-3">
+          <ThemeToggle aria-label="Toggle color theme" />
+        </div>
       </div>
 
-      <main className="w-full max-w-md">
-        <Card>
+      <main className="flex w-full min-w-0 flex-1 items-center justify-center safe-px-4 safe-py-6">
+        <div className="w-full min-w-0 max-w-md">
+          <Card>
           <section className="flex flex-col items-center gap-3 text-center">
             {state.variant === 'start' ? (
               <div className="mb-1 inline-flex items-center justify-center gap-2.5" aria-hidden="true">
@@ -342,23 +345,25 @@ export function OAuthApp({ state }: OAuthAppProps) {
               </IconBadge>
             )}
 
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <Badge tone="accent">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center justify-center gap-2">
+              <Badge tone="accent" className="shrink-0">
                 {state.providerLabel}
               </Badge>
               {state.account ? (
-                <Badge tone="neutral">
-                  {state.account}
+                <Badge tone="neutral" title={state.account} className="max-w-full">
+                  <span className="min-w-0 truncate">{state.account}</span>
                 </Badge>
               ) : null}
             </div>
 
-            <Heading level={1} size="xl">
-              {state.heading}
-            </Heading>
+            <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
+              <Heading level={1} size="xl">
+                {state.heading}
+              </Heading>
+            </div>
 
             {state.variant === 'start' ? (
-              <div className="max-w-[34ch] [overflow-wrap:anywhere]">
+              <div className="min-w-0 max-w-[34ch] [overflow-wrap:anywhere]">
                 <Text size="sm" tone="muted">
                   {state.message}
                 </Text>
@@ -385,11 +390,13 @@ export function OAuthApp({ state }: OAuthAppProps) {
               </Text>
               <ul className="divide-y divide-border">
                 {state.scopeRows.map((row) => (
-                  <li key={row.label} className="flex items-center gap-2.5 py-2">
+                  <li key={row.label} className="flex min-w-0 items-center gap-2.5 py-2">
                     <ScopeIcon iconKey={row.iconKey} />
-                    <Text as="span" size="sm">
-                      {row.label}
-                    </Text>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      <Text as="span" size="sm">
+                        {row.label}
+                      </Text>
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -403,7 +410,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
                       <Accordion.Panel keepMounted>
                         <ul className="flex flex-wrap gap-1.5 border-t border-border pt-2">
                           {state.rawScopes.map((scope) => (
-                            <li key={scope} className="[overflow-wrap:anywhere]">
+                            <li key={scope} className="min-w-0 [overflow-wrap:anywhere]">
                               <InlineCode>{scope}</InlineCode>
                             </li>
                           ))}
@@ -431,7 +438,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
                   loading={submitting}
                   className="w-full"
                 >
-                  {submitting ? 'Redirecting...' : state.buttonLabel}
+                  {submitting ? 'Redirecting…' : state.buttonLabel}
                 </Button>
               </form>
             ) : state.variant === 'success' ? (
@@ -448,7 +455,7 @@ export function OAuthApp({ state }: OAuthAppProps) {
                     {state.returnLabel}
                   </Button>
                 ) : null}
-                <Text size="xs" tone="muted" align="center">
+                <Text size="xs" tone="muted" align="center" aria-live="polite">
                   {closeHint}
                 </Text>
               </>
@@ -472,7 +479,8 @@ export function OAuthApp({ state }: OAuthAppProps) {
               </>
             )}
           </div>
-        </Card>
+          </Card>
+        </div>
       </main>
     </div>
   );
