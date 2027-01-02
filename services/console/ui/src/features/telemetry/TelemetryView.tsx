@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Banner, Button, Card, cn, Heading, Icon, IconBadge, type IconBadgeTone, type IconName, StatusDot, Text } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Banner, Button, Card, cn, Heading, Icon, IconBadge, type IconBadgeTone, type IconName, Spinner, Text } from '@aerial/ui';
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import {
@@ -32,7 +32,7 @@ const SECTION_HEADER_CLASS =
   'section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2';
 
 const SECTION_TITLE_CLASS = 'flex min-w-0 items-center gap-2.5';
-const SECTION_ACTIONS_CLASS = 'section-header-actions flex shrink-0 items-center gap-2';
+const SECTION_ACTIONS_CLASS = 'section-header-actions flex shrink-0 flex-wrap items-center gap-2';
 
 const OVERVIEW_STATUS_TONE: Readonly<Record<string, BadgeTone>> = {
   running: 'warn',
@@ -61,7 +61,7 @@ function KpiCard({ kpiId, label, value, sublabel, icon, iconTone }: KpiCardProps
       data-kpi={kpiId}
       className="overview-kpi-card gap-2.5"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center justify-between gap-2">
         <Text as="span" size="xs" tone="muted" weight="semibold" truncate className="min-w-0">
           {label}
         </Text>
@@ -157,6 +157,14 @@ function parseTimestampMs(raw: string | null | undefined): number {
   return raw ? Date.parse(raw) : Number.POSITIVE_INFINITY;
 }
 
+function readCronDescription(cron: CronSchedule): string | undefined {
+  if (cron.cron_description) return cron.cron_description;
+  if ('description' in cron && typeof cron.description === 'string' && cron.description !== '') {
+    return cron.description;
+  }
+  return undefined;
+}
+
 export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
   const selectedAgent = useConsoleStore((s) => s.selectedAgent);
   const rawBuilds = useConsoleStore((s) => s.builds.list.data?.builds ?? EMPTY_BUILDS);
@@ -213,34 +221,33 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
       <div className={SECTION_HEADER_CLASS}>
         <div className={SECTION_TITLE_CLASS}>
           <Icon name="wrench" size={14} />
-          <Heading level={2} size="lg">Vanadis Build Pipeline</Heading>
+          <Heading level={2} size="lg" truncate className="min-w-0">Vanadis Build Pipeline</Heading>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
           <Badge tone="neutral" id="overview-builds-badge">
             {activeCount} ACTIVE
           </Badge>
-          <Button variant="secondary" size="sm" onClick={viewAllBuilds}>
+          <Button variant="secondary" size="sm" touchTarget onClick={viewAllBuilds}>
             <span className="inline-flex items-center gap-1">
               Builds <Icon name="arrow-up-right" size={12} />
             </span>
           </Button>
         </div>
       </div>
-      <div className="overview-bento-body flex flex-col gap-2.5">
+      <div className="overview-bento-body flex min-w-0 flex-col gap-2.5">
         {panel === 'builds' && listError !== null ? (
-          <Banner tone="danger" role="alert" className="overview-build-error overview-builds-stale">
+          <Banner tone="danger" className="overview-build-error overview-builds-stale">
             Unable to reach Vanadis — showing last snapshot: {listError}
           </Banner>
         ) : null}
         {panel === 'error' ? (
-          <Banner tone="danger" role="alert" className="overview-build-error">
+          <Banner tone="danger" className="overview-build-error">
             Unable to reach Vanadis: {listError}
           </Banner>
         ) : panel === 'loading' ? (
-          <Card variant="recessed" className="overview-build-loading flex-row items-center justify-center gap-2">
-            <StatusDot tone="ok" />
-            <Text as="span" size="sm" tone="muted">Loading builds…</Text>
-          </Card>
+          <Banner tone="info" icon={<Spinner size="sm" />} className="overview-build-loading">
+            Loading builds…
+          </Banner>
         ) : panel === 'idle' ? (
           <Card
             variant="recessed"
@@ -258,7 +265,6 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
               setExpandedId(next[0] ?? null);
               setFailed(null);
             }}
-            className="gap-2.5"
           >
             {topBuilds.map((build, i) => {
               const stats = computeBuildChunkStats(build);
@@ -282,9 +288,9 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                   )}
                 >
                   <Accordion.Header>
-                    <Accordion.Trigger className="overview-build-header gap-2">
+                    <Accordion.Trigger className="overview-build-header">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-                        <div className="overview-row-left flex min-w-36 flex-1 items-center gap-2">
+                        <div className="overview-row-left flex min-w-0 flex-1 items-center gap-2 sm:min-w-36">
                           <Text as="span" size="sm" weight="bold" truncate className="overview-row-title">
                             {build.title || `Build #${build.id}`}
                           </Text>
@@ -308,12 +314,11 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                       {resolvedChunks.length > 0 ? (
                         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
                       ) : isPending ? (
-                        <Card variant="recessed" className="overview-build-loading flex-row items-center justify-center gap-2">
-                          <StatusDot tone="ok" />
-                          <Text as="span" size="sm" tone="muted">Loading build chunks…</Text>
-                        </Card>
+                        <Banner tone="info" icon={<Spinner size="sm" />} className="overview-build-loading">
+                          Loading build chunks…
+                        </Banner>
                       ) : hasFailed ? (
-                        <Banner tone="danger" role="alert" className="overview-build-error">
+                        <Banner tone="danger" className="overview-build-error">
                           Failed to load build chunks: {failed.error}
                         </Banner>
                       ) : (
@@ -356,7 +361,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
   const upcoming = useMemo<readonly UpcomingScheduleItem[]>(() => {
     const items: UpcomingScheduleItem[] = [];
     for (const cron of crons) {
-      const desc = cron.cron_description || (cron as unknown as { description?: string }).description;
+      const desc = readCronDescription(cron);
       items.push({
         id: cron.id,
         title: cron.title_prefix || 'Recurring Routine',
@@ -394,20 +399,20 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
       <div className={SECTION_HEADER_CLASS}>
         <div className={SECTION_TITLE_CLASS}>
           <Icon name="alarm" size={14} />
-          <Heading level={2} size="lg">Upcoming Schedules</Heading>
+          <Heading level={2} size="lg" truncate className="min-w-0">Upcoming Schedules</Heading>
         </div>
         <div className={SECTION_ACTIONS_CLASS}>
           <Badge tone="neutral" id="overview-schedules-badge">
             {activeCount} ACTIVE
           </Badge>
-          <Button variant="secondary" size="sm" onClick={viewSchedules}>
+          <Button variant="secondary" size="sm" touchTarget onClick={viewSchedules}>
             <span className="inline-flex items-center gap-1">
               Schedules <Icon name="arrow-up-right" size={12} />
             </span>
           </Button>
         </div>
       </div>
-      <div className="overview-bento-body flex flex-col gap-2.5">
+      <div className="overview-bento-body flex min-w-0 flex-col gap-2.5">
         {upcoming.length === 0 ? (
           <Card
             variant="recessed"
@@ -422,7 +427,6 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
           <Accordion.Root
             value={expandedId === null ? [] : [expandedId]}
             onValueChange={(next) => setExpandedId(next[0] ?? null)}
-            className="gap-2.5"
           >
             {upcoming.map((item) => {
               const expanded = expandedId === item.id;
@@ -436,16 +440,16 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                   )}
                 >
                   <Accordion.Header>
-                    <Accordion.Trigger className="overview-schedule-header gap-2">
+                    <Accordion.Trigger className="overview-schedule-header">
                       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-                        <div className="overview-row-left flex min-w-36 flex-1 items-center gap-2">
+                        <div className="overview-row-left flex min-w-0 flex-1 items-center gap-2 sm:min-w-36">
                           <Text as="span" size="sm" weight="bold" truncate className="overview-row-title">
                             {item.title}
                           </Text>
                         </div>
                         <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-                          <Badge tone="info">
-                            {item.expr}
+                          <Badge tone="info" className="max-w-full">
+                            <span className="truncate">{item.expr}</span>
                           </Badge>
                           {item.desc ? (
                             <Text as="span" size="xs" tone="muted" truncate className="max-w-44 max-md:hidden">
@@ -482,9 +486,9 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
  */
 export default function TelemetryView() {
   return (
-    <div className="overview-workspace mb-8 flex flex-col gap-4">
+    <div className="overview-workspace mb-8 flex min-w-0 flex-col gap-4">
       <section
-        className="overview-kpi-strip grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="overview-kpi-strip grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
         aria-label="System Metrics Summary"
       >
         <PermetKpiCard />
@@ -493,11 +497,13 @@ export default function TelemetryView() {
         <ActiveSchedulesKpiCard />
       </section>
 
-      <div className="overview-bento-grid grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+      <div className="overview-bento-grid grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-3">
         <div className="overview-primary-col flex min-w-0 flex-col gap-4 lg:col-span-2">
           <OverviewBuildsSection />
 
           <Card
+            role="region"
+            aria-label="Cluster Service Matrix"
             className={cn(
               'services-grid-section',
               BENTO_CELL_CLASS,
@@ -506,7 +512,7 @@ export default function TelemetryView() {
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
                 <Icon name="bolt" size={14} />
-                <Heading level={2} size="lg">Cluster Service Matrix</Heading>
+                <Heading level={2} size="lg" truncate className="min-w-0">Cluster Service Matrix</Heading>
               </div>
               <HealthyCount />
             </div>
@@ -514,6 +520,8 @@ export default function TelemetryView() {
           </Card>
 
           <Card
+            role="region"
+            aria-label="Deployment Pipeline"
             className={cn(
               'deployment-pipeline-section',
               BENTO_CELL_CLASS,
@@ -522,7 +530,7 @@ export default function TelemetryView() {
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
                 <Icon name="rocket" size={14} />
-                <Heading level={2} size="lg">Deployment Pipeline</Heading>
+                <Heading level={2} size="lg" truncate className="min-w-0">Deployment Pipeline</Heading>
               </div>
               <div className="section-header-badges flex shrink-0 items-center gap-2">
                 <DeployBadge />
@@ -534,27 +542,28 @@ export default function TelemetryView() {
 
         <div className="overview-secondary-col flex min-w-0 flex-col gap-4">
           <Card
+            role="region"
+            aria-label="Active Agent Turns"
             className={cn(
               'active-tasks-section',
               BENTO_CELL_CLASS,
             )}
-            aria-live="polite"
           >
             <div className={SECTION_HEADER_CLASS}>
               <div className={SECTION_TITLE_CLASS}>
                 <Icon name="bolt" size={14} />
-                <Heading level={2} size="lg">Active Agent Turns</Heading>
+                <Heading level={2} size="lg" truncate className="min-w-0">Active Agent Turns</Heading>
               </div>
               <div className={SECTION_ACTIONS_CLASS}>
                 <QueueBadge id="tasks-count-badge" />
-                <Button variant="secondary" size="sm" onClick={expandTasks}>
+                <Button variant="secondary" size="sm" touchTarget onClick={expandTasks}>
                   <span className="inline-flex items-center gap-1">
                     Tasks <Icon name="arrow-up-right" size={12} />
                   </span>
                 </Button>
               </div>
             </div>
-            <div className="active-tasks-container flex flex-col gap-4">
+            <div className="active-tasks-container flex min-w-0 flex-col gap-4">
               <TaskQueue />
             </div>
           </Card>

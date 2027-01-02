@@ -891,6 +891,165 @@ type hindsightConversationFetchResult struct {
 	Seeded        bool                     `json:"seeded,omitempty"`
 }
 
+func conversationAuthorLabel(m store.ConversationMessage) string {
+	if name := strings.TrimSpace(m.AuthorGlobalName); name != "" {
+		return name
+	}
+	if name := strings.TrimSpace(m.AuthorName); name != "" {
+		return name
+	}
+	return "unknown-author"
+}
+
+// isReservedSpeakerName reports whether name matches any configured alias key, canonical alias
+// value, DefaultUserName, AssistantName, or resolved sibling assistant label (case-insensitive, trimmed).
+func isReservedSpeakerName(cfg hindsightResolvedConfig, assistantLabel, name string) bool {
+	norm := strings.ToLower(strings.TrimSpace(name))
+	if norm == "" {
+		return false
+	}
+	if resolveHindsightSpeaker(cfg, "", norm) != "" {
+		return true
+	}
+	if user := strings.ToLower(strings.TrimSpace(cfg.DefaultUserName)); user != "" && norm == user {
+		return true
+	}
+	if asst := strings.ToLower(strings.TrimSpace(cfg.AssistantName)); asst != "" && norm == asst {
+		return true
+	}
+	if resolved := strings.ToLower(strings.TrimSpace(assistantLabel)); resolved != "" && norm == resolved {
+		return true
+	}
+	for _, canonical := range cfg.SpeakerAliases {
+		if strings.ToLower(strings.TrimSpace(canonical)) == norm {
+			return true
+		}
+	}
+	return false
+}
+
+// formatConversationSpeaker resolves only stable identifiers (Discord ID, username) through
+// SpeakerAliases. If neither matches and the sender-controlled display name collides with a
+// configured alias key or canonical/configured speaker name (including the batch's resolved
+// assistant label), the author's real handle or ID is appended so messages stay distinguishable.
+func formatConversationSpeaker(cfg hindsightResolvedConfig, assistantLabel string, m store.ConversationMessage) string {
+	if canonical := resolveHindsightSpeaker(cfg, "", m.AuthorID, m.AuthorName); canonical != "" {
+		return canonical
+	}
+	label := conversationAuthorLabel(m)
+	if global := strings.TrimSpace(m.AuthorGlobalName); global != "" && isReservedSpeakerName(cfg, assistantLabel, global) {
+		if user := strings.TrimSpace(m.AuthorName); user != "" && !strings.EqualFold(global, user) {
+			return label + " (@" + user + ")"
+		}
+		if id := strings.TrimSpace(m.AuthorID); id != "" {
+			return label + " (id:" + id + ")"
+		}
+	}
+	return label
+}
+
+func formatHindsightConversationMessages(cfg hindsightResolvedConfig, agent string, msgs []store.ConversationMessage) string {
+	assistantLabel := resolveHindsightAssistantName(cfg, agent)
+	var b strings.Builder
+	for i, m := range msgs {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		if !m.CreatedAt.IsZero() {
+			b.WriteByte('[')
+			b.WriteString(m.CreatedAt.UTC().Format(time.RFC3339))
+			b.WriteString("] ")
+		}
+		b.WriteString(formatConversationSpeaker(cfg, assistantLabel, m))
+		if replyTo := strings.TrimSpace(m.ReplyingToAuthor); replyTo != "" {
+			b.WriteString(" (replying to ")
+			// eri stores ReplyingToAuthor as "@<username>"; strip leading "@" for alias lookup
+			// while keeping the original string as the fallback when unmatched.
+			b.WriteString(resolveHindsightSpeaker(cfg, replyTo, strings.TrimPrefix(replyTo, "@")))
+			b.WriteByte(')')
+		}
+		b.WriteString(": ")
+		b.WriteString(strings.TrimSpace(m.Content))
+		if store.HasExtractableResponse(m.ResponseText) {
+			b.WriteByte('\n')
+			b.WriteString(assistantLabel)
+			b.WriteString(": ")
+			b.WriteString(strings.TrimSpace(m.ResponseText))
+		}
+	}
+	return b.String()
+}
+
+func firstNonEmptyConversationMeta(msgs []store.ConversationMessage) (channelID, channelName, threadName string) {
+	for _, m := range msgs {
+		if channelID == "" {
+			channelID = strings.TrimSpace(m.ChannelID)
+		}
+		if channelName == "" {
+			channelName = strings.TrimSpace(m.ChannelName)
+		}
+		if threadName == "" {
+			threadName = strings.TrimSpace(m.ThreadName)
+		}
+	}
+	return channelID, channelName, threadName
+}
+
+func formatHindsightConversationContext(threadID, tagChannel, channelName, threadName string) string {
+	var b strings.Builder
+	b.WriteString("Discord thread ")
+	b.WriteString(threadID)
+	if threadName != "" {
+		b.WriteString(" (")
+		b.WriteString(threadName)
+		b.WriteByte(')')
+	}
+	b.WriteString(" in channel ")
+	if channelName != "" {
+		b.WriteByte('#')
+		b.WriteString(channelName)
+		b.WriteString(" (")
+		b.WriteString(tagChannel)
+		b.WriteByte(')')
+	} else {
+		b.WriteString(tagChannel)
+	}
+	return b.String()
+}
+
+func filterNonEmptyConversationMessages(msgs []store.ConversationMessage) []store.ConversationMessage {
+	for _, m := range msgs {
+		if strings.TrimSpace(m.Content) == "" {
+			out := make([]store.ConversationMessage, 0, len(msgs))
+			for _, item := range msgs {
+				if strings.TrimSpace(item.Content) != "" {
+					out = append(out, item)
+				}
+			}
+			return out
+		}
+	}
+	return msgs
+}
+
+func buildHindsightConversationBatch(cfg hindsightResolvedConfig, agent, threadID string, msgs []store.ConversationMessage) HindsightRetainRequest {
+	msgs = filterNonEmptyConversationMessages(msgs)
+	if len(msgs) == 0 {
+		return HindsightRetainRequest{}
+	}
+	firstRow := msgs[0].RowID
+	lastMsg := msgs[len(msgs)-1]
+	lastRow := lastMsg.RowID
+	channelID, channelName, threadName := firstNonEmptyConversationMeta(msgs)
+	tagChannel := channelID
+	if tagChannel == "" {
+		tagChannel = threadID
+	}
+	docID := fmt.Sprintf("discord:conv:%s:%s:%d-%d", config.NormalizeStack(agent), threadID, firstRow, lastRow)
+	itemContext := formatHindsightConversationContext(threadID, tagChannel, channelName, threadName)
+	return buildHindsightDiscordRetainReq(cfg, agent, channelID, threadID, docID, itemContext, formatHindsightConversationMessages(cfg, agent, msgs), lastMsg.CreatedAt)
+}
+
 func buildHindsightConversationBatches(cfg hindsightResolvedConfig, stack string, groups []relationshipThreadGroup) []HindsightRetainRequest {
 	batches := make([]HindsightRetainRequest, 0, len(groups))
 	for _, g := range groups {

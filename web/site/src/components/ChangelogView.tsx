@@ -98,8 +98,8 @@ export function ChangelogView({
     <div className="mx-auto flex max-w-4xl flex-col gap-8" data-testid="changelog-view">
       <div className="flex flex-wrap items-start justify-between gap-5 border-b border-border pb-6 sm:items-end">
         <div className="max-w-xl">
-          <Text as="span" size="xs" tone="accent" weight="bold" mono uppercase className="mb-1.5 inline-block">
-            RELEASE FEED
+          <Text as="span" size="sm" tone="accent" weight="semibold" className="mb-1.5 inline-block">
+            Release feed
           </Text>
           <Heading level={1} size="3xl" className="mb-2">Changelog</Heading>
           <Text size="base" tone="muted">
@@ -183,7 +183,7 @@ export function ChangelogView({
                       <>
                         {section.heading ? (
                           <Heading level={3} size="sm" tone={breaking ? 'accent' : 'muted'}>
-                            <Text as="span" size="sm" weight="bold" tone={breaking ? 'warn' : 'muted'} uppercase>
+                            <Text as="span" size="sm" weight="semibold" tone={breaking ? 'warn' : 'muted'}>
                               {section.heading}
                             </Text>
                           </Heading>

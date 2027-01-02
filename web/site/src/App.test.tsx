@@ -245,7 +245,7 @@ describe('App component', () => {
     });
 
     expect(screen.getByTestId('handbook-view')).toBeTruthy();
-    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. GETTING STARTED');
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. Getting Started');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Architecture & Closed-Loop Thesis'
     );
@@ -263,7 +263,7 @@ describe('App component', () => {
     });
 
     expect(screen.getByTestId('handbook-category-badge').textContent).toBe(
-      '5. ARCHITECTURE DEEP-DIVE'
+      '5. Architecture Deep-Dive'
     );
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Tiered Complexity & Code Review Panel'
@@ -277,7 +277,7 @@ describe('App component', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 
-    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('6. REFERENCE');
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('6. Reference');
     expect(screen.getByLabelText('Previous page')).toBeTruthy();
     expect(screen.queryByLabelText('Next page')).toBeNull();
   });
@@ -291,7 +291,7 @@ describe('App component', () => {
     });
 
     expect(screen.getByTestId('handbook-view')).toBeTruthy();
-    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. GETTING STARTED');
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. Getting Started');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Architecture & Closed-Loop Thesis'
     );
@@ -324,7 +324,7 @@ describe('App component', () => {
 
       expect(screen.getByTestId('handbook-view')).toBeTruthy();
       expect(screen.getByTestId('handbook-category-badge').textContent).toBe(
-        '5. ARCHITECTURE DEEP-DIVE'
+        '5. Architecture Deep-Dive'
       );
       expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
         'Stateless Ingress & Durable Sessions'
@@ -758,7 +758,7 @@ describe('App component', () => {
 
     const searchBtn = screen.getByTestId('navbar-search-btn');
     expect(searchBtn.getAttribute('aria-label')).toBe('Search docs');
-    expect(searchBtn.textContent).toContain('Search docs...');
+    expect(searchBtn.textContent).toContain('Search docs…');
     expect(screen.queryByRole('dialog', { name: 'Search docs' })).toBeNull();
 
     // Open via navbar button

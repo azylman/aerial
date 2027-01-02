@@ -3,6 +3,7 @@
 // build keeps its reference and its index entry) and a filter is one linear pass.
 
 import { Graph, layout as dagreLayout } from '@dagrejs/dagre';
+import type { BadgeTone } from '@aerial/ui';
 import type { BuildDetailAPIResponse, BuildsAPIResponse, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { type BuildChunkStats, type BuildQueueState, classifyBuildQueueState, compareBuilds, computeBuildChunkStats } from '../../lib/builds';
 import { buildFromDetail } from '../../store/selectors';
@@ -127,13 +128,33 @@ export const chunkNumber = (chunk: Partial<Pick<VanadisChunkDTO, 'chunk_index'>>
 
 export interface ChunkStatusBadge {
   readonly label: string;
+  readonly tone: BadgeTone;
   readonly className: string;
 }
 
-/** Chunk status pill text and `chunk-status-<status>` modifier; a missing status reads pending. */
+const CHUNK_STATUS_TONES: Readonly<Record<string, BadgeTone>> = {
+  completed: 'ok',
+  merged: 'ok',
+  running: 'info',
+  in_progress: 'info',
+  coding: 'info',
+  pr_opened: 'info',
+  deploying: 'info',
+  failed: 'danger',
+  ci_failed: 'danger',
+  deploy_failed: 'danger',
+  conflict: 'danger',
+};
+
+/** Chunk status pill text, semantic tone, and `chunk-status-<status>` modifier; a missing status reads pending. */
 export function chunkStatusBadge(status: string | undefined): ChunkStatusBadge {
   const raw = status || 'pending';
-  return { label: raw.toUpperCase(), className: `chunk-status-badge chunk-status-${raw.toLowerCase()}` };
+  const normalized = raw.toLowerCase();
+  return {
+    label: raw.toUpperCase(),
+    tone: CHUNK_STATUS_TONES[normalized] ?? 'neutral',
+    className: `chunk-status-badge chunk-status-${normalized}`,
+  };
 }
 
 /** GitHub URL for the chunk's PR, or null before one is opened. */

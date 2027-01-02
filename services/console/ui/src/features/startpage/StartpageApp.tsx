@@ -96,17 +96,17 @@ export function StartpageApp() {
   }, []);
 
   return (
-    <div className="relative z-[var(--ae-z-sticky)] flex min-h-screen w-full flex-col gap-4 pb-6 max-md:gap-3 max-md:pb-5">
+    <div className="safe-pb relative z-[var(--ae-z-sticky)] flex min-h-dvh w-full min-w-0 flex-col gap-4 max-md:gap-3">
       <AppHeader sticky maxWidth="default">
-        <div className="flex w-full flex-wrap items-center justify-between gap-2.5 py-2 max-md:gap-2">
-          <div className="flex min-w-0 shrink-0 items-center gap-2.5 max-md:order-1">
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2.5 py-2 max-md:gap-2">
+          <div className="flex min-w-0 items-center gap-2.5 max-md:order-1">
             <BrandMark size="sm" />
             <Heading level={1} size="md" truncate>
               {title}
             </Heading>
           </div>
 
-          <div className="min-w-44 flex-1 max-w-md max-md:order-3 max-md:max-w-none max-md:basis-full">
+          <div className="min-w-0 flex-1 max-w-md sm:min-w-44 max-md:order-3 max-md:max-w-none max-md:basis-full">
             <SearchInput
               ref={searchInputRef}
               size="sm"
@@ -128,7 +128,7 @@ export function StartpageApp() {
               <UpCountIndicator />
             </div>
             <div className="flex shrink-0 items-center gap-2 max-md:order-2">
-              <Button variant="secondary" size="sm" loading={refreshing} onClick={refresh}>
+              <Button variant="secondary" size="sm" touchTarget loading={refreshing} onClick={refresh}>
                 Refresh
               </Button>
               <ThemeToggle />
@@ -136,7 +136,7 @@ export function StartpageApp() {
           </div>
         </div>
       </AppHeader>
-      <main className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-3 max-md:gap-4">
+      <main className="safe-px-4 mx-auto flex w-full max-w-7xl min-w-0 flex-1 flex-col gap-5 pb-6 max-md:gap-4 max-md:pb-5">
         <TabActiveContext value={true}>
           <StartpageView showHeader={false} searchQuery={searchQuery} />
         </TabActiveContext>

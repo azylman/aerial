@@ -69,8 +69,8 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
   return (
     <Card padding="none" role="figure" aria-label="Mermaid diagram" className="my-5">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-elevated px-3.5 py-2">
-        <Text as="span" size="xs" weight="semibold" tone="muted" mono>
-          mermaid
+        <Text as="span" size="xs" weight="semibold" tone="muted">
+          Mermaid
         </Text>
         <div className="flex items-center gap-1.5">
           <CopyButton

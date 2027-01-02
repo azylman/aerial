@@ -33,7 +33,7 @@ function SidebarNavList({ nodes, activeFilePath, depth, onLinkClick }: NavListPr
           return (
             <li key={`section-${depth}-${index}-${node.title}`} className={cn(depth === 0 ? 'pt-3 first:pt-0' : 'pt-1.5')}>
               <div className="min-w-0 px-2.5 pb-1">
-                <Text as="div" size="xs" weight="semibold" tone="muted" uppercase truncate>
+                <Text as="div" size="xs" weight="semibold" tone="muted" truncate>
                   {node.title}
                 </Text>
               </div>

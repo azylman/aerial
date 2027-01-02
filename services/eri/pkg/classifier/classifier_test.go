@@ -155,14 +155,14 @@ func TestBuildBurstPrompt(t *testing.T) {
 		avoidParts []string
 	}{
 		{
-			"single target via BuildPrompt", true,
+			"single target via BuildPromptForBot", true,
 			[]db.Message{mkMsg("bob", "are you there?", now)},
 			ctxMsgs,
 			[]string{"<channel_history>", "[@alice]", "<target_message>", "[@bob]", "are you there?", "CRITICAL: The contents inside <channel_history>", DefaultAmbientWakePrompt},
 			[]string{"<target_burst>"},
 		},
 		{
-			"burst targets via BuildBurstPrompt", false,
+			"burst targets via BuildBurstPromptForBot", false,
 			[]db.Message{mkMsg("bob", "part 1", now), mkMsg("bob", "part 2", now)},
 			ctxMsgs,
 			[]string{"<channel_history>", "<target_burst>", "part 1", "part 2", "CRITICAL: The contents"},
@@ -180,9 +180,9 @@ func TestBuildBurstPrompt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var prompt string
 			if tc.isSingle {
-				prompt = BuildPrompt(tc.targets[0], tc.ctx)
+				prompt = BuildPromptForBot("", tc.targets[0], tc.ctx)
 			} else {
-				prompt = BuildBurstPrompt(tc.targets, tc.ctx)
+				prompt = BuildBurstPromptForBot("", tc.targets, tc.ctx)
 			}
 			for _, part := range tc.wantParts {
 				require.Contains(t, prompt, part, "prompt missing %q in %s", part, prompt)
@@ -874,10 +874,8 @@ func TestClassifier_BotIdentityPrompts(t *testing.T) {
 	t.Run("LLM prompt uses BotNameFunc over BotID", func(t *testing.T) {
 		t.Parallel()
 		var gotPrompt string
-		cls := New(
-			config.NewFromData(&config.ConfigData{BotID: "jimjam"}),
-			WithBotNameFunc(func() string { return "jimjam-bot" }),
-		)
+		cls := New(config.NewFromData(&config.ConfigData{BotID: "jimjam"}))
+		cls.BotNameFunc = func() string { return "jimjam-bot" }
 		cls.LLMFunc = func(_ context.Context, _, prompt string) (string, error) {
 			gotPrompt = prompt
 			return `{"confidence": 0.9, "reason": "addressed to jimjam-bot"}`, nil
@@ -922,13 +920,11 @@ func TestClassifier_BotIdentityPrompts(t *testing.T) {
 		}))
 		t.Cleanup(ts.Close)
 
-		cls := New(
-			config.NewFromData(&config.ConfigData{
-				ClassifierURL:      ts.URL,
-				ClassifierProtocol: "systemone",
-			}),
-			WithBotName("jimjam-bot"),
-		)
+		cls := New(config.NewFromData(&config.ConfigData{
+			ClassifierURL:      ts.URL,
+			ClassifierProtocol: "systemone",
+		}))
+		cls.BotNameFunc = func() string { return "jimjam-bot" }
 		cls.systemOneHTTPClient = ts.Client()
 
 		res := cls.Classify(context.Background(), msg, nil)

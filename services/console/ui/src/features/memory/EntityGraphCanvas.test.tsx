@@ -234,4 +234,30 @@ describe('EntityGraphCanvas', () => {
     expect(screen.getByText('100%')).toBeTruthy();
     expect(screen.getByText('visible_edge')).toBeTruthy();
   });
+
+  it('exposes interactive nodes inside a role="group" SVG with touch-targeted zoom controls and reduced-motion guards', () => {
+    const { layout, rawEdges } = makeLargeLayout();
+    render(
+      <EntityGraphCanvas
+        layout={layout}
+        selectedId={null}
+        initialFocusId={1}
+        neighborhood={computeNeighborhood(null, rawEdges)}
+        focusRequest={null}
+        onSelectEntity={vi.fn()}
+      />,
+    );
+
+    const svg = screen.getByRole('group', {
+      name: 'Entity relationship graph with 3 entities and 2 relationships',
+    });
+    expect(svg.tagName.toLowerCase()).toBe('svg');
+    expect(screen.getByRole('button', { name: 'Hub (person)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Zoom in' }).getAttribute('data-touch-target')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Zoom out' }).getAttribute('data-touch-target')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Reset fit' }).getAttribute('data-touch-target')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Focus selected entity' }).getAttribute('data-touch-target')).toBe('true');
+    expect(svg.querySelector('.entity-edge')?.getAttribute('class')).toContain('[[data-motion=reduced]_&]:transition-none');
+    expect(svg.querySelector('.entity-node')?.getAttribute('class')).toContain('[[data-motion=reduced]_&]:transition-none');
+  });
 });

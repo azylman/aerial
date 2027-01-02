@@ -31,11 +31,15 @@ describe('SearchInput', () => {
     expect(wrapper?.getAttribute('data-size')).toBe('md');
     expect(wrapper?.getAttribute('data-has-value')).toBeNull();
     expect(wrapper?.className).toContain('max-w-md');
+    expect(wrapper?.className).not.toContain('duration-150');
+    expect(wrapper?.className).toContain('motion-reduce:transition-none');
+    expect(wrapper?.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(wrapper?.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('search');
 
     const input = screen.getByRole('searchbox', { name: 'Search docs' });
     expect(ref.current).toBe(input);
     expect(input.className).toContain('tracking-normal');
+    expect(input.className).toContain('pointer-coarse:text-base');
     expect(screen.getByText('⌘K').tagName).toBe('KBD');
     expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
 
@@ -48,6 +52,8 @@ describe('SearchInput', () => {
 
     const clearBtn = screen.getByRole('button', { name: 'Clear search' });
     expect(clearBtn.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('x');
+    expect(clearBtn.className).toContain('pointer-coarse:after:min-h-11');
+    expect(clearBtn.className).toContain('pointer-coarse:after:min-w-11');
     fireEvent.click(clearBtn);
     expect((input as HTMLInputElement).value).toBe('');
     expect(onClear).toHaveBeenCalledTimes(1);
@@ -152,5 +158,20 @@ describe('SearchInput', () => {
 
     rerender(<SearchInput defaultValue="readonly" readOnly aria-label="Readonly search" />);
     expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+  });
+
+  it('supports touchTarget on wrapper, input, and clear button', () => {
+    const { container } = render(
+      <SearchInput defaultValue="query" size="sm" touchTarget aria-label="Touch search" />,
+    );
+    const wrapper = container.querySelector('[data-slot="search-input"]');
+    const input = screen.getByRole('searchbox', { name: 'Touch search' });
+    const clearBtn = screen.getByRole('button', { name: 'Clear search' });
+    expect(wrapper?.getAttribute('data-touch-target')).toBe('true');
+    expect(wrapper?.className).toContain('min-h-12');
+    expect(input.className).toContain('text-base');
+    expect(clearBtn.getAttribute('data-touch-target')).toBe('true');
+    expect(clearBtn.className).toContain('after:min-h-12');
+    expect(clearBtn.className).toContain('after:min-w-12');
   });
 });

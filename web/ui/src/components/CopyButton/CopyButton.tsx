@@ -12,6 +12,7 @@ export interface CopyButtonProps
   failedLabel?: string;
   failedAriaLabel?: string;
   resetDelay?: number;
+  touchTarget?: boolean;
   onCopy?: (success: boolean) => void;
 }
 
@@ -22,6 +23,7 @@ export function CopyButton({
   failedLabel = 'Copy failed',
   failedAriaLabel,
   resetDelay = 2500,
+  touchTarget = false,
   onCopy,
   onClick,
   className,
@@ -50,40 +52,53 @@ export function CopyButton({
     failed && 'text-danger hover:text-danger',
     className,
   );
+  const liveRegion = (
+    <span role="status" aria-live="polite" className="sr-only">
+      {statusText ?? ''}
+    </span>
+  );
 
   if (label !== undefined) {
     return (
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={handleClick}
-        aria-label={statusAriaLabel ?? ariaLabel}
-        data-copied={copied ? 'true' : undefined}
-        data-failed={failed ? 'true' : undefined}
-        className={stateClasses}
-        {...props}
-      >
-        {icon}
-        <span>{statusText ?? label}</span>
-      </Button>
+      <>
+        <Button
+          variant="ghost"
+          size="sm"
+          touchTarget={touchTarget}
+          onClick={handleClick}
+          aria-label={statusAriaLabel ?? ariaLabel}
+          data-copied={copied ? 'true' : undefined}
+          data-failed={failed ? 'true' : undefined}
+          className={stateClasses}
+          {...props}
+        >
+          {icon}
+          <span>{statusText ?? label}</span>
+        </Button>
+        {liveRegion}
+      </>
     );
   }
 
   const computedAriaLabel = statusAriaLabel ?? ariaLabel ?? 'Copy to clipboard';
 
   return (
-    <Button
-      iconOnly
-      variant="ghost"
-      size="sm"
-      onClick={handleClick}
-      aria-label={computedAriaLabel}
-      data-copied={copied ? 'true' : undefined}
-      data-failed={failed ? 'true' : undefined}
-      className={stateClasses}
-      {...props}
-    >
-      {icon}
-    </Button>
+    <>
+      <Button
+        iconOnly
+        variant="ghost"
+        size="sm"
+        touchTarget={touchTarget}
+        onClick={handleClick}
+        aria-label={computedAriaLabel}
+        data-copied={copied ? 'true' : undefined}
+        data-failed={failed ? 'true' : undefined}
+        className={stateClasses}
+        {...props}
+      >
+        {icon}
+      </Button>
+      {liveRegion}
+    </>
   );
 }
