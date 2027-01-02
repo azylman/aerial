@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pgvector/pgvector-go"
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
@@ -467,19 +468,24 @@ func (s *Store) ListDueSessions(ctx context.Context, idleThreshold time.Duration
 	return out, rows.Err()
 }
 
-// SaveSummary persists the refreshed summary and advances only the summary
-// watermark. It never touches is_settled or last_indexed_step: a failed LLM
-// or embedding call returns before this runs, so failures cannot settle.
-func (s *Store) SaveSummary(ctx context.Context, agent, sessionID, summary string, lastIndexed int) error {
+// SaveSummary persists the refreshed summary and its embedding, advancing only
+// the summary watermark. A nil or empty embedding writes NULL. It never touches
+// is_settled or last_indexed_step: a failed LLM or embedding call returns
+// before this runs, so failures cannot settle.
+func (s *Store) SaveSummary(ctx context.Context, agent, sessionID, summary string, embedding []float32, lastIndexed int) error {
 	if err := s.checkWriter(); err != nil {
 		return err
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	var emb any
+	if len(embedding) > 0 {
+		emb = pgvector.NewVector(embedding)
+	}
 	if _, err := s.db.ExecContext(queryCtx,
-		`UPDATE session_summaries SET summary = $1, summary_step_watermark = $2, summary_attempts = 0, updated_at = CURRENT_TIMESTAMP
-		 WHERE agent = $3 AND session_id = $4`,
-		summary, lastIndexed, agent, sessionID); err != nil {
+		`UPDATE session_summaries SET summary = $1, embedding = $2, summary_step_watermark = $3, summary_attempts = 0, updated_at = CURRENT_TIMESTAMP
+		 WHERE agent = $4 AND session_id = $5`,
+		summary, emb, lastIndexed, agent, sessionID); err != nil {
 		return oops.In(errDomain).Wrapf(err, "store session summary")
 	}
 	return nil

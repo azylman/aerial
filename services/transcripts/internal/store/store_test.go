@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pgvector/pgvector-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -600,11 +601,25 @@ func TestStoreSummaryOperations(t *testing.T) {
 	assert.Equal(t, "sess-due", cand.SessionID, "candidate session")
 	assert.Equal(t, 5, cand.LastIndexed, "candidate last indexed")
 
-	require.NoError(t, store.SaveSummary(ctx, "aerial", "sess-due", "persisted summary", cand.LastIndexed), "SaveSummary()")
+	wantVec := make([]float32, 384)
+	wantVec[0] = 0.25
+	wantVec[1] = 0.5
+	require.NoError(t, store.SaveSummary(ctx, "aerial", "sess-due", "persisted summary", wantVec, cand.LastIndexed), "SaveSummary()")
+
+	var gotVec pgvector.Vector
+	require.NoError(t, store.db.QueryRowContext(ctx,
+		`SELECT embedding FROM session_summaries WHERE agent = 'aerial' AND session_id = 'sess-due'`).Scan(&gotVec), "read embedding")
+	assert.Equal(t, wantVec, gotVec.Slice(), "persisted embedding")
 
 	after, afterErr := store.ListDueSessions(ctx, 10*time.Minute, 1, 10, now)
 	require.NoError(t, afterErr, "ListDueSessions() after save")
 	assert.Empty(t, after, "ListDueSessions() after save returned %d candidates", len(after))
+
+	require.NoError(t, store.SaveSummary(ctx, "aerial", "sess-due", "persisted summary no vec", nil, cand.LastIndexed), "SaveSummary(nil)")
+	var isNull bool
+	require.NoError(t, store.db.QueryRowContext(ctx,
+		`SELECT embedding IS NULL FROM session_summaries WHERE agent = 'aerial' AND session_id = 'sess-due'`).Scan(&isNull), "read null embedding")
+	assert.True(t, isNull, "expected NULL embedding when empty vector saved")
 }
 
 func TestStoreSummaryValidationErrors(t *testing.T) {
@@ -613,7 +628,7 @@ func TestStoreSummaryValidationErrors(t *testing.T) {
 	emptyStackStore := NewStore(st.db, "")
 	_, err := emptyStackStore.ListDueSessions(context.Background(), time.Hour, 1, 10, time.Now())
 	assert.Error(t, err, "expected ListDueSessions error on empty stack")
-	assert.Error(t, emptyStackStore.SaveSummary(context.Background(), "aerial", "s", "sum", 1), "expected SaveSummary error on empty stack")
+	assert.Error(t, emptyStackStore.SaveSummary(context.Background(), "aerial", "s", "sum", nil, 1), "expected SaveSummary error on empty stack")
 }
 
 func TestStoreClosedDBErrors(t *testing.T) {
@@ -629,7 +644,7 @@ func TestStoreClosedDBErrors(t *testing.T) {
 	assert.Error(t, err, "expected AcquireThreadSummaryLock error on closed db")
 	_, err = store.ListDueSessions(context.Background(), time.Hour, 1, 10, time.Now())
 	assert.Error(t, err, "expected ListDueSessions error on closed db")
-	assert.Error(t, store.SaveSummary(context.Background(), "aerial", "s", "sum", 1), "expected SaveSummary error on closed db")
+	assert.Error(t, store.SaveSummary(context.Background(), "aerial", "s", "sum", nil, 1), "expected SaveSummary error on closed db")
 }
 
 type recordSummaryRejectionCase struct {

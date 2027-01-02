@@ -198,10 +198,11 @@ func (s *Summarizer) summarizeSession(ctx context.Context, cand store.SummaryCan
 	if strings.TrimSpace(summary) == "" {
 		return 0, s.rejectSummary(ctx, cand, "empty summary")
 	}
-	if _, err := s.embedder.GenerateEmbedding(ctx, summary); err != nil {
+	embedding, err := s.embedder.GenerateEmbedding(ctx, summary)
+	if err != nil {
 		return 0, oops.In(errDomain).Wrapf(err, "embed session summary")
 	}
-	if err := s.storeSummary(ctx, cand, summary); err != nil {
+	if err := s.storeSummary(ctx, cand, summary, embedding); err != nil {
 		return 0, err
 	}
 	s.clearRateLimitCount(rlKey)
@@ -236,9 +237,9 @@ func (s *Summarizer) rejectSummary(ctx context.Context, cand store.SummaryCandid
 	return oops.In(errDomain).Errorf("summarize session with llm: %s (attempt %d of %d)", reason, attempts, store.MaxSummaryAttempts)
 }
 
-// storeSummary persists the refreshed summary and advances only the summary
-// watermark. It never touches is_settled or last_indexed_step: a failed LLM
-// or embedding call returns before this runs, so failures cannot settle.
-func (s *Summarizer) storeSummary(ctx context.Context, cand store.SummaryCandidate, summary string) error {
-	return s.store.SaveSummary(ctx, cand.Agent, cand.SessionID, summary, cand.LastIndexed)
+// storeSummary persists the refreshed summary and its embedding, advancing only
+// the summary watermark. It never touches is_settled or last_indexed_step: a
+// failed LLM or embedding call returns before this runs, so failures cannot settle.
+func (s *Summarizer) storeSummary(ctx context.Context, cand store.SummaryCandidate, summary string, embedding []float32) error {
+	return s.store.SaveSummary(ctx, cand.Agent, cand.SessionID, summary, embedding, cand.LastIndexed)
 }
