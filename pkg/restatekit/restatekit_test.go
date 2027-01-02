@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -85,15 +88,15 @@ func TestRegisterDeployment(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			ingress := restateingresstest.New(t)
-			ingress.Routes = map[string]restateingresstest.Response{"/deployments": {Status: tc.status, Body: tc.respBody}}
+			fakeIngress := restateingresstest.New(t)
+			fakeIngress.Routes = map[string]restateingresstest.Response{"/deployments": {Status: tc.status, Body: tc.respBody}}
 			adminURL := tc.adminURL
 			if adminURL == ingressURL {
-				adminURL = ingress.URL()
+				adminURL = fakeIngress.URL()
 			}
 			client := tc.client
 			if client == nil && !tc.useNilClient {
-				client = ingress.Client()
+				client = fakeIngress.Client()
 			}
 			callCtx := tc.ctx
 			if callCtx == nil {
@@ -105,7 +108,7 @@ func TestRegisterDeployment(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assertTraceHeader(t, ingress.Calls(), tc.wantTraceID)
+			assertTraceHeader(t, fakeIngress.Calls(), tc.wantTraceID)
 		})
 	}
 }
@@ -226,4 +229,143 @@ func TestStartServer(t *testing.T) {
 			<-errChan
 		})
 	}
+}
+
+func TestRequestOpts(t *testing.T) {
+	t.Parallel()
+	assert.Nil(t, RequestOpts(""))
+	assert.Nil(t, RequestOpts("   "))
+	assert.Len(t, RequestOpts("key-1"), 1)
+}
+
+func TestCallObject(t *testing.T) {
+	t.Parallel()
+	type payload struct {
+		Value string `json:"value"`
+	}
+
+	_, err := CallObject[payload, payload](t.Context(), nil, "Svc", "k", "Handle", "", payload{})
+	require.ErrorContains(t, err, "restate ingress client is nil")
+
+	var gotPath, gotKey string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.EscapedPath()
+		gotKey = r.Header.Get("Idempotency-Key")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"value":"ok"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	ic := ingress.NewClient(srv.URL, ingress.WithHttpClient(srv.Client()))
+	resp, err := CallObject[payload, payload](t.Context(), ic, "MySvc", "a/b#c", "Run", " idem-1 ", payload{Value: "hi"})
+	require.NoError(t, err)
+	assert.Equal(t, payload{Value: "ok"}, resp)
+	assert.Equal(t, "/MySvc/a%2Fb%23c/Run", gotPath)
+	assert.Equal(t, "idem-1", gotKey)
+}
+
+func TestSendObject(t *testing.T) {
+	t.Parallel()
+	type payload struct {
+		Value string `json:"value"`
+	}
+
+	_, err := SendObject(t.Context(), nil, "Svc", "k", "Handle", "", payload{})
+	require.ErrorContains(t, err, "restate ingress client is nil")
+
+	var gotPath, gotKey string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.EscapedPath()
+		gotKey = r.Header.Get("Idempotency-Key")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"invocationId":"inv-1","status":"Accepted"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	ic := ingress.NewClient(srv.URL, ingress.WithHttpClient(srv.Client()))
+	res, err := SendObject(t.Context(), ic, "MySvc", "a/b#c", "Handle", " send-1 ", payload{Value: "hi"})
+	require.NoError(t, err)
+	assert.Equal(t, "inv-1", res.Id())
+	assert.Equal(t, "/MySvc/a%2Fb%23c/Handle/send", gotPath)
+	assert.Equal(t, "send-1", gotKey)
+
+	_, err = SendObject(t.Context(), ic, "MySvc", "k2", "Handle", "   ", payload{Value: "hi"})
+	require.NoError(t, err)
+	assert.Empty(t, gotKey)
+}
+
+func TestClassifyStoreError(t *testing.T) {
+	t.Parallel()
+	errNotFound := errors.New("row missing")
+	existingTerm := restate.ToTerminalError(errors.New("already terminal"), restate.WithErrorCode(http.StatusConflict))
+
+	tests := []struct {
+		name     string
+		err      error
+		opts     []StoreErrorOption
+		wantCode restate.Code
+		wantSame bool
+	}{
+		{name: "nil returns nil", err: nil},
+		{name: "existing terminal error preserved", err: existingTerm, wantCode: http.StatusConflict, wantSame: true},
+		{name: "not found sentinel maps to 404", err: errNotFound, opts: []StoreErrorOption{WithNotFoundErrors(errNotFound)}, wantCode: http.StatusNotFound},
+		{name: "nil option and nil target ignored", err: errors.New("transient"), opts: []StoreErrorOption{nil, WithNotFoundErrors(nil)}},
+		{name: "undefined_column 42703 stays retryable", err: &pgconn.PgError{Code: "42703"}},
+		{name: "undefined_table 42P01 stays retryable", err: &pgconn.PgError{Code: "42P01"}},
+		{name: "lowercase 42p01 stays retryable", err: &pgconn.PgError{Code: "42p01"}},
+		{name: "syntax error 42601 is terminal default 400", err: &pgconn.PgError{Code: "42601"}, wantCode: http.StatusBadRequest},
+		{name: "unique violation 23505 respects custom terminal code", err: &pgconn.PgError{Code: "23505"}, opts: []StoreErrorOption{WithTerminalCode(http.StatusInternalServerError)}, wantCode: http.StatusInternalServerError},
+		{name: "data exception 22P02 is terminal", err: &pgconn.PgError{Code: "22P02"}, wantCode: http.StatusBadRequest},
+		{name: "feature not supported 0A000 is terminal", err: &pgconn.PgError{Code: "0A000"}, wantCode: http.StatusBadRequest},
+		{name: "deadlock 40P01 stays retryable", err: &pgconn.PgError{Code: "40P01"}},
+		{name: "connection failure 08006 stays retryable", err: &pgconn.PgError{Code: "08006"}},
+		{name: "short sqlstate stays retryable", err: &pgconn.PgError{Code: "4"}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := ClassifyStoreError(tc.err, tc.opts...)
+			if tc.err == nil {
+				assert.NoError(t, got)
+				return
+			}
+			if tc.wantCode == 0 {
+				assert.False(t, restate.IsTerminalError(got), "expected retryable error, got %v", got)
+				assert.Equal(t, tc.err, got)
+				return
+			}
+			term := restate.AsTerminalError(got)
+			require.NotNil(t, term, "expected terminal error, got %v", got)
+			assert.Equal(t, tc.wantCode, term.Code())
+			if tc.wantSame {
+				assert.Equal(t, tc.err, got)
+			}
+		})
+	}
+}
+
+func TestWithStoreTimeout(t *testing.T) {
+	t.Parallel()
+
+	val, err := WithStoreTimeout(t.Context(), 0, func(ctx context.Context) (string, error) {
+		_, ok := ctx.Deadline()
+		assert.True(t, ok, "default timeout should attach deadline")
+		return "ok", nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "ok", val)
+
+	_, err = WithStoreTimeout(t.Context(), time.Second, func(context.Context) (string, error) {
+		return "", &pgconn.PgError{Code: "23505"}
+	}, WithTerminalCode(http.StatusInternalServerError))
+	term := restate.AsTerminalError(err)
+	require.NotNil(t, term)
+	assert.Equal(t, restate.Code(http.StatusInternalServerError), term.Code())
+
+	_, err = WithStoreTimeout(t.Context(), time.Second, func(context.Context) (string, error) {
+		return "", &pgconn.PgError{Code: "42703"}
+	})
+	assert.False(t, restate.IsTerminalError(err))
 }

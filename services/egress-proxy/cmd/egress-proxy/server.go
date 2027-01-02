@@ -90,10 +90,6 @@ type redactResponse struct {
 	Text string `json:"text"`
 }
 
-func writeError(w http.ResponseWriter, status int, msg string) {
-	httpkit.WriteJSON(w, status, map[string]string{"error": msg})
-}
-
 // RedactHandler scrubs registered sensitive tokens from a JSON payload's text field.
 // It fails closed with 503 Service Unavailable when no sensitive tokens are registered.
 func RedactHandler() http.Handler {
@@ -101,19 +97,19 @@ func RedactHandler() http.Handler {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRedactRequestBytes))
 		if err != nil {
 			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-				writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+				httpkit.WriteError(w, http.StatusRequestEntityTooLarge, "request body too large")
 				return
 			}
-			writeError(w, http.StatusBadRequest, "failed to read body")
+			httpkit.WriteError(w, http.StatusBadRequest, "failed to read body")
 			return
 		}
 		var req redactRequest
 		if err := json.Unmarshal(body, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid json payload")
+			httpkit.WriteError(w, http.StatusBadRequest, "invalid json payload")
 			return
 		}
 		if sanitizer.SensitiveTokenCount() == 0 {
-			writeError(w, http.StatusServiceUnavailable, "no registered secret values loaded")
+			httpkit.WriteError(w, http.StatusServiceUnavailable, "no registered secret values loaded")
 			return
 		}
 		httpkit.WriteJSON(w, http.StatusOK, redactResponse{
@@ -335,7 +331,7 @@ func (r *reloadableOAuth) OAuthHandler() http.Handler {
 		}
 		if req.Method == http.MethodGet && req.URL.Path == "/oauth/status" {
 			if initErr != nil {
-				writeError(w, http.StatusServiceUnavailable, "oauth broker initialization failed")
+				httpkit.WriteError(w, http.StatusServiceUnavailable, "oauth broker initialization failed")
 				return
 			}
 			httpkit.WriteJSON(w, http.StatusOK, map[string]any{"providers": []oauthbroker.ProviderStatus{}})

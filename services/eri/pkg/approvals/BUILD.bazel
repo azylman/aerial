@@ -15,6 +15,7 @@ go_library(
     deps = [
         "//pkg/agent",
         "//pkg/eriwire",
+        "//pkg/httpkit",
         "//pkg/k8sauth",
         "//pkg/mcpkit/client",
         "//pkg/progresscard",
@@ -43,6 +44,7 @@ go_test(
     ],
     embed = [":approvals"],
     deps = [
+        "//pkg/httpkit",
         "//pkg/pgtest",
         "//pkg/progresscard",
         "//services/eri/pkg/config",
