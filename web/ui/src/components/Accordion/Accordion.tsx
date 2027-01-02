@@ -18,7 +18,7 @@ const ITEM_CLASSES = 'min-w-0';
 const HEADER_CLASSES = 'flex min-w-0';
 
 const TRIGGER_CLASSES =
-  'group flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium text-ink transition-[background-color,color,opacity] ease-out hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring focus-visible:ring-inset data-[disabled]:pointer-events-none data-[disabled]:opacity-50 pointer-coarse:min-h-11 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
+  'group flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium text-ink transition-[background-color,color,opacity] ease-out hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset data-[disabled]:pointer-events-none data-[disabled]:opacity-50 pointer-coarse:min-h-11 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
 
 const PANEL_CLASSES =
   'overflow-hidden text-sm leading-6 text-ink-muted h-[var(--accordion-panel-height)] transition-[height,opacity] ease-out data-[open]:opacity-100 data-[starting-style]:h-0 data-[starting-style]:opacity-0 data-[ending-style]:h-0 data-[ending-style]:opacity-0 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';

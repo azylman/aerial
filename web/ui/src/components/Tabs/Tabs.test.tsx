@@ -32,7 +32,10 @@ describe('Tabs', () => {
 
     expect(overviewTab.className).toContain('tab-active');
     expect(document.querySelector('.custom-root')).not.toBeNull();
-    expect(document.querySelector('.custom-list')).not.toBeNull();
+    const list = document.querySelector('.custom-list');
+    expect(list).not.toBeNull();
+    expect(list?.className).toContain('h-9');
+    expect(list?.className).toContain('data-[orientation=vertical]:h-auto');
     expect(document.querySelector('.custom-indicator')).not.toBeNull();
     expect(document.querySelector('.custom-panel')).not.toBeNull();
 
@@ -58,12 +61,17 @@ describe('Tabs', () => {
     const tablist = screen.getByRole('tablist', { name: 'Small views' });
     expect(tablist.parentElement?.getAttribute('data-size')).toBe('sm');
     expect(tablist.className).toContain('rounded-full');
+    expect(tablist.className).toContain('h-8');
+    expect(tablist.className).toContain('pointer-coarse:h-auto');
+    expect(tablist.className).toContain('has-[[data-touch-target=true]]:h-auto');
+    expect(tablist.className).toContain('data-[orientation=vertical]:h-auto');
     expect(tablist.className).toContain('max-w-full');
     expect(tablist.className).toContain('overflow-x-auto');
 
     const first = screen.getByRole('tab', { name: 'First' });
     expect(first.getAttribute('data-size')).toBe('sm');
-    expect(first.className).toContain('h-8');
+    expect(first.className).toContain('h-full');
+    expect(first.className).toContain('data-[orientation=vertical]:h-8');
     expect(first.className).toContain('px-2.5');
     expect(first.className).toContain('text-xs');
     expect(first.className).toContain('pointer-coarse:min-h-11');
@@ -71,7 +79,8 @@ describe('Tabs', () => {
 
     const second = screen.getByRole('tab', { name: 'Second' });
     expect(second.getAttribute('data-size')).toBe('md');
-    expect(second.className).toContain('h-9');
+    expect(second.className).toContain('h-full');
+    expect(second.className).toContain('data-[orientation=vertical]:h-9');
     const indicator = document.querySelector('.pill-indicator');
     expect(indicator?.className).toContain('rounded-full');
     expect(indicator?.className).toContain('[[data-motion=reduced]_&]:transition-none');
@@ -86,6 +95,10 @@ describe('Tabs', () => {
         <Tabs.Panel value="one">One panel</Tabs.Panel>
       </Tabs.Root>,
     );
+
+    const tablist = screen.getByRole('tablist', { name: 'Touch tabs' });
+    expect(tablist.className).toContain('h-auto');
+    expect(tablist.className).not.toContain('h-9');
 
     const tab = screen.getByRole('tab', { name: 'One' });
     expect(tab.getAttribute('data-touch-target')).toBe('true');

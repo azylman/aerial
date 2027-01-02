@@ -569,7 +569,7 @@ describe('OverviewBuildsSection', () => {
         ],
       }),
     );
-    expect(container.querySelector('#overview-builds-badge')?.textContent).toBe('3 ACTIVE');
+    expect(container.querySelector('#overview-builds-badge')).toBeNull();
     const rows = container.querySelectorAll('.overview-build-row');
     expect(rows).toHaveLength(3);
     expect(within(rows[0] as HTMLElement).getByText('Console Bento View')).toBeTruthy();

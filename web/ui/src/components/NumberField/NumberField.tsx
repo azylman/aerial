@@ -61,9 +61,6 @@ const GROUP_BASE_CLASSES = cn(
 const GROUP_TOUCH_TARGET_CLASSES =
   'h-12 touch-manipulation [-webkit-tap-highlight-color:transparent]';
 
-const GROUP_COARSE_POINTER_CLASSES =
-  'pointer-coarse:h-11 pointer-coarse:touch-manipulation pointer-coarse:[-webkit-tap-highlight-color:transparent]';
-
 const INPUT_BASE_CLASSES = cn(
   INPUT_INNER_CLASSES,
   'w-20 text-center font-normal tabular-nums pointer-coarse:text-base',
@@ -81,9 +78,6 @@ const STEPPER_BASE_CLASSES = cn(
 
 const STEPPER_TOUCH_TARGET_CLASSES =
   'min-h-12 min-w-12 touch-manipulation [-webkit-tap-highlight-color:transparent]';
-
-const STEPPER_COARSE_POINTER_CLASSES =
-  'pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:touch-manipulation pointer-coarse:[-webkit-tap-highlight-color:transparent]';
 
 const STEPPER_SIZE_CLASSES: Record<NumberFieldSize, string> = {
   sm: 'w-7',
@@ -134,7 +128,7 @@ function NumberFieldGroup({ size, touchTarget, className, ...props }: NumberFiel
   const baseClasses = cn(
     GROUP_BASE_CLASSES,
     INPUT_HEIGHT_SIZE_CLASSES[resolvedSize],
-    resolvedTouchTarget ? GROUP_TOUCH_TARGET_CLASSES : GROUP_COARSE_POINTER_CLASSES,
+    resolvedTouchTarget && GROUP_TOUCH_TARGET_CLASSES,
   );
   return (
     <NumberFieldContext.Provider value={{ size: resolvedSize, touchTarget: resolvedTouchTarget }}>
@@ -185,7 +179,7 @@ function NumberFieldDecrement({
       : cn(
           STEPPER_BASE_CLASSES,
           STEPPER_SIZE_CLASSES[resolvedSize],
-          resolvedTouchTarget ? STEPPER_TOUCH_TARGET_CLASSES : STEPPER_COARSE_POINTER_CLASSES,
+          resolvedTouchTarget && STEPPER_TOUCH_TARGET_CLASSES,
           'border-r border-border',
         );
   return (
@@ -221,7 +215,7 @@ function NumberFieldIncrement({
       : cn(
           STEPPER_BASE_CLASSES,
           STEPPER_SIZE_CLASSES[resolvedSize],
-          resolvedTouchTarget ? STEPPER_TOUCH_TARGET_CLASSES : STEPPER_COARSE_POINTER_CLASSES,
+          resolvedTouchTarget && STEPPER_TOUCH_TARGET_CLASSES,
           'border-l border-border',
         );
   return (

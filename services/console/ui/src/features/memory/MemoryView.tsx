@@ -196,12 +196,13 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
       variant="segmented"
       size="sm"
       touchTarget
+      wrap
       value={groupValue}
       onValueChange={(next) => {
         const value = next[0] as FactCategory | undefined;
         if (value !== undefined) onSelect(value);
       }}
-      className="mb-2.5 flex max-w-full flex-wrap gap-2"
+      className="mb-2.5 flex max-w-full gap-2"
       aria-label="Category Filters"
     >
       {(loaded ? FACT_CATEGORIES : IDLE_CATEGORIES).map((cat) => (
@@ -367,12 +368,13 @@ export default function MemoryView() {
         variant="segmented"
         size="sm"
         touchTarget
+        wrap
         value={subViewValue}
         onValueChange={(next) => {
           const value = next[0] as MemorySubView | undefined;
           if (value !== undefined) setSubView(value);
         }}
-        className="mb-4 max-w-full flex-wrap self-start"
+        className="mb-4 max-w-full self-start"
         aria-label="Memory view mode"
       >
         <Toggle
