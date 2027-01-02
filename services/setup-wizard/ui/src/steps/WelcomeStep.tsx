@@ -82,15 +82,15 @@ export default function WelcomeStep() {
                 placeholder="Aerial"
                 autoComplete="off"
               />
+              <Field.Description className="mt-2">
+                You can rename it anytime later.
+              </Field.Description>
             </Field.Root>
-            <Text tone="muted" className="mt-2">
-              You can rename it anytime later.
-            </Text>
           </div>
 
           <div className="mt-3 flex justify-center">
             {editingTimezone ? (
-              <div className="inline-flex max-w-full items-center gap-2">
+              <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-2">
                 <div className="relative flex w-56 max-w-full min-w-0 items-center">
                   <Field.Root className="gap-0">
                     <Field.Label htmlFor="welcome-timezone-input" className="sr-only">
@@ -121,7 +121,14 @@ export default function WelcomeStep() {
                       placeholder="America/Los_Angeles"
                       autoComplete="off"
                     />
-                    <Combobox.Trigger className="absolute right-0.5" />
+                    <div className="absolute right-0.5">
+                      <Combobox.Trigger
+                        aria-label="Toggle timezone list"
+                        render={<Button iconOnly variant="ghost" size="sm" touchTarget aria-label="Toggle timezone list" />}
+                      >
+                        <Icon name="chevron-down" size={16} />
+                      </Combobox.Trigger>
+                    </div>
                     <Combobox.Portal>
                       <Combobox.Positioner>
                         <Combobox.Popup>
@@ -141,6 +148,7 @@ export default function WelcomeStep() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  touchTarget
                   onClick={() => setEditingTimezone(false)}
                 >
                   Done
@@ -150,11 +158,13 @@ export default function WelcomeStep() {
               <Button
                 variant="secondary"
                 size="sm"
+                touchTarget
+                className="max-w-full"
                 onClick={() => setEditingTimezone(true)}
               >
-                <Text as="span" size="xs" weight="medium" tone="muted">Timezone</Text>
-                <Text as="span" size="xs" weight="semibold">{timezone}</Text>
-                <Text as="span" size="xs" weight="semibold" tone="accent">Edit</Text>
+                <Text as="span" size="xs" weight="medium" tone="muted" className="shrink-0">Timezone</Text>
+                <Text as="span" size="xs" weight="semibold" truncate className="min-w-0">{timezone}</Text>
+                <Text as="span" size="xs" weight="semibold" tone="accent" className="shrink-0">Edit</Text>
               </Button>
             )}
           </div>

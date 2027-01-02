@@ -165,9 +165,10 @@ export default function AddonsPickerStep() {
           <div
             className="flex items-center justify-center px-4 py-12"
             role="status"
+            aria-live="polite"
           >
             <Text size="base" tone="muted">
-              Loading available integrations...
+              Loading available integrations…
             </Text>
           </div>
         ) : null}
@@ -178,7 +179,7 @@ export default function AddonsPickerStep() {
 
         {loadView.kind === 'ready' ? (
           <div className="flex flex-col gap-2.5" role="group" aria-label="Available integrations">
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2 sm:grid-cols-3">
               {loadView.addons.map((addon) => {
                 const selected = selectedAddons.includes(addon.name);
                 const configured = isAddonConfigured(addon.name, status, savedAddons);
@@ -201,7 +202,7 @@ export default function AddonsPickerStep() {
                     }
                   >
                     <span
-                      className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none ${
+                      className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none ${
                         selected ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
                       }`}
                       aria-hidden="true"
@@ -216,10 +217,10 @@ export default function AddonsPickerStep() {
                     >
                       {icon}
                     </span>
-                    <Text as="span" weight="semibold">
+                    <Text as="span" weight="semibold" className="min-w-0 max-w-full break-words">
                       {addon.display_name}
                     </Text>
-                    <Text as="span" size="xs" tone="muted">{sub}</Text>
+                    <Text as="span" size="xs" tone="muted" className="min-w-0 max-w-full break-words">{sub}</Text>
                     {configured ? (
                       <Badge tone="ok" dot>
                         Configured
@@ -243,7 +244,7 @@ export default function AddonsPickerStep() {
               }
             >
               <span
-                className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none ${
+                className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none ${
                   customSelected ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
                 }`}
                 aria-hidden="true"
@@ -273,6 +274,7 @@ export default function AddonsPickerStep() {
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
           <Button
             variant="ghost"
+            touchTarget
             onClick={() => setStep(5)}
           >
             <Icon name="arrow-left" size={14} />
@@ -281,6 +283,7 @@ export default function AddonsPickerStep() {
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant={selectedCount === 0 ? 'secondary' : 'primary'}
+              touchTarget
               onClick={handlePrimaryAction}
             >
               {primaryActionLabel}

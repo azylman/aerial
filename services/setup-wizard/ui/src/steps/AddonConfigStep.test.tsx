@@ -223,8 +223,8 @@ describe('AddonConfigStep', () => {
     const watchBoxes = screen.getAllByRole('switch', { name: 'Watch mentions' });
     fireEvent.click(watchBoxes[1]!);
 
-    const removeButtons = screen.getAllByRole('button', { name: 'Remove' });
-    fireEvent.click(removeButtons[1]!);
+    const removeButton = screen.getByRole('button', { name: 'Remove Bluesky Account 2' });
+    fireEvent.click(removeButton);
     expect(screen.queryByText('Bluesky Account 2')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save & Finish' }));
@@ -288,8 +288,8 @@ describe('AddonConfigStep', () => {
     expect(screen.getByText('X Account 2')).toBeTruthy();
     const xAliases = screen.getAllByLabelText('Account nickname');
     fireEvent.change(xAliases[1]!, { target: { value: 'alt' } });
-    const xRemoveButtons = screen.getAllByRole('button', { name: 'Remove' });
-    fireEvent.click(xRemoveButtons[1]!);
+    const xRemoveButton = screen.getByRole('button', { name: 'Remove X Account 2' });
+    fireEvent.click(xRemoveButton);
     expect(screen.queryByText('X Account 2')).toBeNull();
     fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue' }).closest('form')!);
     await waitFor(() => {
@@ -417,7 +417,7 @@ describe('AddonConfigStep', () => {
     render(<AddonConfigStep />);
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & Finish' }));
-    expect(screen.getByRole('button', { name: 'Saving...' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Reconnect Google' }) as HTMLButtonElement).disabled).toBe(true);
     resolveReq({
       addon: 'google',

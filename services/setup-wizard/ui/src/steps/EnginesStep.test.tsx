@@ -177,13 +177,15 @@ describe('EnginesStep', () => {
     expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save Credentials' })).toBeNull();
     const continueBtn = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
-    expect(continueBtn.disabled).toBe(true);
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.parentElement?.getAttribute('tabindex')).toBeNull();
     fireEvent.click(continueBtn);
     expect(useWizardStore.getState().currentStep).toBe(4);
 
     fireEvent.change(screen.getByLabelText('Gemini API Key'), {
       target: { value: 'typed-key' },
     });
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('false');
     expect(continueBtn.disabled).toBe(false);
   });
 

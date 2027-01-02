@@ -110,7 +110,11 @@ describe('RepoStep', () => {
 
     const repoSelect = screen.getByLabelText('Select Repository') as HTMLSelectElement;
     expect(repoSelect.value).toBe('alice/repo-one');
-    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    const repoToggle = await screen.findByRole('button', { name: 'Toggle repository list' });
+    expect(repoToggle.getAttribute('data-touch-target')).toBe('true');
+    expect(repoToggle.className).toContain('after:min-h-12');
+    expect(repoToggle.className).toContain('after:min-w-12');
+    fireEvent.click(repoToggle);
     fireEvent.click(await screen.findByRole('option', { name: 'alice/repo-two' }));
     expect(repoSelect.value).toBe('alice/repo-two');
 
@@ -590,7 +594,11 @@ describe('RepoStep', () => {
     await waitFor(() => {
       expect(screen.getByLabelText('Select Repository')).toBeTruthy();
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    const repoToggle = await screen.findByRole('button', { name: 'Toggle repository list' });
+    expect(repoToggle.getAttribute('data-touch-target')).toBe('true');
+    expect(repoToggle.className).toContain('after:min-h-12');
+    expect(repoToggle.className).toContain('after:min-w-12');
+    fireEvent.click(repoToggle);
     expect(await screen.findByRole('option', { name: 'alice/aerial-config' })).toBeTruthy();
   });
 
@@ -632,7 +640,11 @@ describe('RepoStep', () => {
       expect(calls).toBe(2);
       expect(screen.getByLabelText('Select Repository')).toBeTruthy();
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    const repoToggle = await screen.findByRole('button', { name: 'Toggle repository list' });
+    expect(repoToggle.getAttribute('data-touch-target')).toBe('true');
+    expect(repoToggle.className).toContain('after:min-h-12');
+    expect(repoToggle.className).toContain('after:min-w-12');
+    fireEvent.click(repoToggle);
     expect(await screen.findByRole('option', { name: 'alice/fresh-config' })).toBeTruthy();
   });
 });

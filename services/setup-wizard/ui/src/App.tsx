@@ -1,5 +1,5 @@
-import { Button, Card, Heading, Text, Tooltip } from '@aerial/ui';
-import { type ComponentType, lazy, startTransition, Suspense, useEffect, useRef, useState } from 'react';
+import { Button, Card, Heading, Link, Text, Tooltip } from '@aerial/ui';
+import { type ComponentType, type RefObject, lazy, startTransition, Suspense, useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from './components/StatusBanner';
 import { TopChrome } from './components/TopChrome';
@@ -53,6 +53,30 @@ function renderStep(step: WizardStepId) {
   }
 }
 
+function StepFocusAnchor({
+  stepKey,
+  shouldFocus,
+  containerRef,
+}: {
+  stepKey: string;
+  shouldFocus: boolean;
+  containerRef: RefObject<HTMLDivElement | null>;
+}) {
+  useEffect(() => {
+    if (!shouldFocus) return;
+    const container = containerRef.current;
+    if (!container) return;
+    const heading = container.querySelector('h1');
+    if (heading instanceof HTMLElement) {
+      if (!heading.hasAttribute('tabindex')) {
+        heading.setAttribute('tabindex', '-1');
+      }
+      heading.focus({ preventScroll: true });
+    }
+  }, [stepKey, shouldFocus, containerRef]);
+  return null;
+}
+
 export function App() {
   const {
     view,
@@ -83,6 +107,16 @@ export function App() {
   );
   const [displayedStep, setDisplayedStep] = useState<WizardStepId>(currentStep);
   const prepulledRef = useRef(false);
+  const stepContainerRef = useRef<HTMLDivElement | null>(null);
+  const initialStepKeyRef = useRef<string | null>(null);
+  const currentViewKey = activeView === 'hub' ? 'hub' : String(displayedStep);
+  if (view.kind === 'ready' && initialStepKeyRef.current === null) {
+    initialStepKeyRef.current = currentViewKey;
+  }
+  const shouldFocusStep =
+    view.kind === 'ready' &&
+    initialStepKeyRef.current !== null &&
+    initialStepKeyRef.current !== currentViewKey;
   const activeWebhookProvider = resolveActiveWebhookProvider(status, webhookProvider);
   const shouldContinueWebhookSync =
     view.kind === 'ready' &&
@@ -186,8 +220,17 @@ export function App() {
   return (
     <Tooltip.Provider>
     <div className="safe-px-4 safe-py-6 flex min-h-dvh flex-col">
+      <div className="sr-only focus-within:not-sr-only focus-within:fixed focus-within:top-2 focus-within:left-2 focus-within:z-[var(--ae-z-tooltip)] focus-within:rounded-md focus-within:border focus-within:border-accent focus-within:bg-surface-elevated focus-within:px-3 focus-within:py-2 focus-within:text-sm focus-within:font-medium focus-within:text-ink focus-within:shadow-md">
+        <Link href="#main-content" variant="subtle">
+          Skip to main content
+        </Link>
+      </div>
       <TopChrome />
-      <main className="mx-auto flex w-full max-w-2xl min-w-0 flex-1 flex-col items-center justify-center gap-4 [&>*]:w-full">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-2xl min-w-0 flex-1 flex-col items-center justify-center gap-4 focus:outline-none [&>*]:w-full"
+      >
         {banner ? (
           <StatusBanner
             variant={banner.variant}
@@ -197,7 +240,7 @@ export function App() {
         ) : null}
 
         {view.kind === 'loading' ? (
-          <div className="flex items-center justify-center px-4 py-12" role="status">
+          <div className="flex items-center justify-center px-4 py-12" role="status" aria-live="polite">
             <Text size="base" tone="muted">
               Loading setup status…
             </Text>
@@ -211,6 +254,7 @@ export function App() {
             <div className="flex flex-wrap items-center gap-2.5">
               <Button
                 variant="primary"
+                touchTarget
                 onClick={() => void hydrate({ respectQueryStep: true })}
               >
                 Retry
@@ -220,11 +264,17 @@ export function App() {
         ) : (
           <Suspense fallback={null}>
             <div
-              key={activeView === 'hub' ? 'hub' : displayedStep}
-              className="step-enter-forward data-[direction=backward]:step-enter-backward w-full motion-reduce:animate-none in-[[data-motion=reduced]]:animate-none data-[motion=reduced]:animate-none"
+              ref={stepContainerRef}
+              key={currentViewKey}
+              className="step-enter-forward data-[direction=backward]:step-enter-backward w-full min-w-0 motion-reduce:animate-none [[data-motion=reduced]_&]:animate-none data-[motion=reduced]:animate-none"
               data-direction={navigationDirection}
             >
               {activeView === 'hub' ? <Day2HubView /> : renderStep(displayedStep)}
+              <StepFocusAnchor
+                stepKey={currentViewKey}
+                shouldFocus={shouldFocusStep}
+                containerRef={stepContainerRef}
+              />
             </div>
           </Suspense>
         )}

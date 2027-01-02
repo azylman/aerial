@@ -50,8 +50,10 @@ describe('Day2HubView', () => {
   it('renders Settings & Connections cards with derived summaries and zero internal jargon', () => {
     const { container } = render(<Day2HubView />);
 
+    expect(screen.getByRole('region', { name: 'Settings & Connections' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Settings & Connections' })).toBeTruthy();
     expect(container.textContent).not.toMatch(/Day-2|First-Boot|GEMINI_HARNESS_API_KEY/i);
+    expect(screen.getAllByRole('img', { name: 'Configured' }).length).toBe(5);
 
     expect(screen.getByText('Assistant & Discord')).toBeTruthy();
     expect(screen.getByText('Aerial · @aerial_bot · #general')).toBeTruthy();

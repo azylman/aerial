@@ -152,7 +152,7 @@ describe('WelcomeStep', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Timezone/i }));
     const tzInput = screen.getByLabelText('Timezone') as HTMLInputElement;
-    const trigger = await screen.findByRole('button', { name: 'Toggle options' });
+    const trigger = await screen.findByRole('button', { name: 'Toggle timezone list' });
 
     fireEvent.click(trigger);
     fireEvent.focus(tzInput);

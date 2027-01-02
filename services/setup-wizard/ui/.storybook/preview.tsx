@@ -27,13 +27,14 @@ function ThemePane({ theme, label, subtitle, panePadding, children }: ThemePaneP
   return (
     <section
       ref={setContainer}
+      aria-label={`${label} theme preview`}
       data-theme={theme}
       style={{ colorScheme: theme }}
       className={`${theme} flex min-w-0 flex-col bg-canvas text-ink antialiased`}
     >
-      <div className="flex items-center justify-between border-b border-border bg-surface px-4 py-2 text-xs font-medium text-ink-muted">
-        <span>{label}</span>
-        <span>{subtitle}</span>
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2 text-xs font-medium text-ink-muted">
+        <span className="min-w-0 truncate">{label}</span>
+        <span className="min-w-0 truncate">{subtitle}</span>
       </div>
       <div className={`flex-1 ${panePadding}`}>
         <PortalContainerProvider container={container ?? undefined}>
@@ -113,7 +114,7 @@ const preview: Preview = {
       if (isSideBySide) {
         const panePadding = isFullscreen ? '' : 'p-6 sm:p-8';
         return (
-          <div className="grid min-h-screen grid-cols-1 divide-y divide-border xl:grid-cols-2 xl:divide-x xl:divide-y-0">
+          <div className="grid min-h-dvh grid-cols-1 divide-y divide-border xl:grid-cols-2 xl:divide-x xl:divide-y-0">
             <ThemePane
               theme="dark"
               label="Dark"
@@ -140,7 +141,7 @@ const preview: Preview = {
 
       if (isCentered) {
         return (
-          <div className="flex min-h-screen items-center justify-center p-6 sm:p-8">
+          <div className="flex min-h-dvh items-center justify-center p-6 sm:p-8">
             <Story />
           </div>
         );

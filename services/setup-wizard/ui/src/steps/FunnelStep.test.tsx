@@ -171,6 +171,10 @@ describe('FunnelStep', () => {
     fireEvent.change(keyInput, { target: { value: API_TEST_KEY } });
     expect(screen.getByRole('alert').textContent).toContain('Tailscale API key');
     expect(keyInput.getAttribute('aria-invalid')).toBe('true');
+    expect(keyInput.getAttribute('aria-describedby')).toBe('tailscale-authkey-error');
+    expect(document.getElementById('tailscale-authkey-error')?.textContent).toContain(
+      'Tailscale API key',
+    );
     expect(keyInput.closest('[data-invalid]')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Enable Tailscale Funnel' }) as HTMLButtonElement).disabled).toBe(true);
@@ -181,6 +185,10 @@ describe('FunnelStep', () => {
     // Valid key turns input green inline and enables Enable Tailscale Funnel
     fireEvent.change(keyInput, { target: { value: VALID_TEST_KEY } });
     expect(keyInput.getAttribute('aria-invalid')).toBe('false');
+    expect(keyInput.getAttribute('aria-describedby')).toBe('tailscale-authkey-status');
+    expect(document.getElementById('tailscale-authkey-status')?.textContent).toContain(
+      'Auth key format looks good',
+    );
     expect(keyInput.closest('[data-invalid]')).toBeNull();
     expect(screen.getByText('Valid format')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Enable Tailscale Funnel' }) as HTMLButtonElement).disabled).toBe(false);
@@ -342,7 +350,7 @@ describe('FunnelStep', () => {
 
     // Loading state and success without PR URL
     fireEvent.click(screen.getByRole('button', { name: 'Enable Tailscale Funnel' }));
-    expect(screen.getByRole('button', { name: 'Enabling...' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Enabling…' })).toBeTruthy();
     resolveReq({
       addon: 'tailscale-funnel',
       mcp_servers: [],
@@ -668,6 +676,11 @@ describe('FunnelStep', () => {
     // Invalid hostname shows inline alert and disables submit.
     fireEvent.change(hostInput, { target: { value: 'https://bad' } });
     expect(screen.getByRole('alert').textContent).toContain('lowercase public hostname');
+    expect(hostInput.getAttribute('aria-invalid')).toBe('true');
+    expect(hostInput.getAttribute('aria-describedby')).toBe('cloudflared-hostname-error');
+    expect(document.getElementById('cloudflared-hostname-error')?.textContent).toContain(
+      'lowercase public hostname',
+    );
     expect(
       (screen.getByRole('button', { name: 'Enable Cloudflare Tunnel' }) as HTMLButtonElement)
         .disabled,

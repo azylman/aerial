@@ -356,6 +356,7 @@ export default function RepoStep() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  touchTarget
                   nativeButton={false}
                   role="link"
                   render={
@@ -422,6 +423,7 @@ export default function RepoStep() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    touchTarget
                     nativeButton={false}
                     role="link"
                     render={
@@ -439,6 +441,7 @@ export default function RepoStep() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    touchTarget
                     disabled={creatingManifest}
                     onClick={() => void handleCreateGitHubApp()}
                   >
@@ -448,6 +451,7 @@ export default function RepoStep() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  touchTarget
                   disabled={loadingInstallations}
                   onClick={handleManualRefresh}
                 >
@@ -487,6 +491,7 @@ export default function RepoStep() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    touchTarget
                     disabled={loadingInstallations}
                     onClick={handleManualRefresh}
                   >
@@ -496,7 +501,7 @@ export default function RepoStep() {
               </div>
 
               {loadingInstallations ? (
-                <Text tone="muted" role="status">
+                <Text tone="muted" role="status" aria-live="polite">
                   Loading GitHub repositories…
                 </Text>
               ) : null}
@@ -542,7 +547,14 @@ export default function RepoStep() {
                         id="repo-select"
                         placeholder="Search repositories…"
                       />
-                      <Combobox.Trigger className="absolute right-1" />
+                      <div className="absolute right-0.5">
+                        <Combobox.Trigger
+                          aria-label="Toggle repository list"
+                          render={<Button iconOnly variant="ghost" size="sm" touchTarget aria-label="Toggle repository list" />}
+                        >
+                          <Icon name="chevron-down" size={16} />
+                        </Combobox.Trigger>
+                      </div>
                     </div>
                     <Combobox.Portal>
                       <Combobox.Positioner>
@@ -583,18 +595,18 @@ export default function RepoStep() {
               )}
 
               {bootstrapState.kind === 'running' ? (
-                <Text tone="muted" role="status" className="mt-2">
+                <Text tone="muted" role="status" aria-live="polite" className="mt-2">
                   Connecting your repository and saving initial settings…
                 </Text>
               ) : bootstrapState.kind === 'done' ? (
-                <div className="mt-2 flex flex-col gap-2" role="status">
+                <div className="mt-2 flex flex-col gap-2" role="status" aria-live="polite">
                   <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
                     {bootstrapState.actions.map((action) => (
-                      <li key={action} className="flex items-center gap-2">
+                      <li key={action} className="flex min-w-0 items-center gap-2">
                         <Text as="span" tone="ok" className="inline-flex shrink-0" aria-hidden="true">
                           {MINI_CHECK_ICON}
                         </Text>
-                        <Text as="span" weight="semibold" tone="ok">
+                        <Text as="span" weight="semibold" tone="ok" className="min-w-0 break-words">
                           {action}
                         </Text>
                       </li>
@@ -607,24 +619,25 @@ export default function RepoStep() {
               ) : null}
             </div>
           ) : (
-            <div className={`${STEP_SECTION_CLASS} px-4 py-3 opacity-75`}>
+            <div className={`${STEP_SECTION_CLASS} px-4 py-3`}>
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <IconBadge size="sm" tone="neutral" aria-hidden="true">
                     <Text as="span" size="xs" weight="bold" tone="muted" tabular>3</Text>
                   </IconBadge>
-                  <Heading level={2} size="md">
+                  <Heading level={2} size="md" tone="muted">
                     Select your repository
                   </Heading>
                 </div>
                 {loadingInstallations ? (
-                  <Text as="span" tone="muted" role="status">
+                  <Text as="span" tone="muted" role="status" aria-live="polite">
                     Loading…
                   </Text>
                 ) : (
                   <Button
                     variant="ghost"
                     size="sm"
+                    touchTarget
                     onClick={() => setManualUrlOpen(true)}
                   >
                     Enter URL manually

@@ -300,7 +300,7 @@ export default function ReadyStep() {
         : isServicesStarting
           ? `${channelLabel || 'Connected'} · Waiting for services…`
           : targetChannel
-            ? `${channelLabel || 'Connected'} · Sending intro...`
+            ? `${channelLabel || 'Connected'} · Sending intro…`
             : 'Connected';
 
   const routinesStatusCopy =
@@ -310,7 +310,7 @@ export default function ReadyStep() {
         ? 'Activation failed'
         : isServicesStarting
           ? 'Waiting for services…'
-          : 'Activating...';
+          : 'Activating…';
 
   const targetChannelLabel = channelLabel || 'your default Discord channel';
   const subtitleCopy =
@@ -343,12 +343,13 @@ export default function ReadyStep() {
           </Text>
           <div className="flex w-full flex-wrap justify-center gap-2">
             {starterPrompts.map((prompt) => (
-              <CopyButton
-                key={prompt}
-                value={prompt}
-                label={prompt}
-                copiedLabel="Copied!"
-              />
+              <div key={prompt} className="-m-1 min-w-0 max-w-full overflow-x-auto p-1">
+                <CopyButton
+                  value={prompt}
+                  label={prompt}
+                  copiedLabel="Copied!"
+                />
+              </div>
             ))}
           </div>
         </div>
@@ -407,6 +408,7 @@ export default function ReadyStep() {
             <Button
               variant="secondary"
               size="sm"
+              touchTarget
               onClick={handleRetry}
               disabled={introState.kind === 'pending' || routinesState.kind === 'pending'}
             >

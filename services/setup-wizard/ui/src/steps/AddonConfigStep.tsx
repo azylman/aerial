@@ -676,7 +676,11 @@ export default function AddonConfigStep() {
   const clampedQueueIndex = Math.min(queueIndex, Math.max(selectedAddons.length - 1, 0));
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const prefersReduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motionReduced = document.documentElement.dataset['motion'] === 'reduced';
+    window.scrollTo({ top: 0, behavior: prefersReduced || motionReduced ? 'instant' : 'smooth' });
   }, [clampedQueueIndex]);
 
   if (selectedAddons.length === 0) {
@@ -1351,6 +1355,7 @@ export default function AddonConfigStep() {
                         <Button
                           variant="primary"
                           size="sm"
+                          touchTarget
                           nativeButton={false}
                           role="link"
                           render={
@@ -1368,6 +1373,7 @@ export default function AddonConfigStep() {
                         <Button
                           variant="secondary"
                           size="sm"
+                          touchTarget
                           disabled={!resolvedGoogleEmail || submitState.kind === 'submitting'}
                           onClick={() => void handleStartGoogleAuth()}
                         >
@@ -1398,6 +1404,7 @@ export default function AddonConfigStep() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  touchTarget
                   onClick={addBskyAccount}
                 >
                   + Add Bluesky Account
@@ -1413,6 +1420,8 @@ export default function AddonConfigStep() {
                       <Button
                         variant="secondary"
                         size="sm"
+                        touchTarget
+                        aria-label={`Remove Bluesky Account ${idx + 1}`}
                         onClick={() => setBskyAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
                       >
                         Remove
@@ -1440,9 +1449,9 @@ export default function AddonConfigStep() {
                         placeholder="e.g. personal, bot"
                         required
                       />
-                      <Text as="span" tone="muted" className="mt-1">
+                      <Field.Description className="mt-1">
                         Short internal name {assistantName} uses to tell accounts apart (lowercase letters, numbers, -, _).
-                      </Text>
+                      </Field.Description>
                     </Field.Root>
                     <Field.Root className="gap-1.5">
                       <Field.Label
@@ -1682,6 +1691,7 @@ export default function AddonConfigStep() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    touchTarget
                     onClick={addXAccount}
                   >
                     + Add X Account
@@ -1697,6 +1707,8 @@ export default function AddonConfigStep() {
                         <Button
                           variant="secondary"
                           size="sm"
+                          touchTarget
+                          aria-label={`Remove X Account ${idx + 1}`}
                           onClick={() => setXAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
                         >
                           Remove
@@ -1724,15 +1736,15 @@ export default function AddonConfigStep() {
                           placeholder="e.g. personal, bot"
                           required
                         />
-                        <Text as="span" tone="muted" className="mt-1">
+                        <Field.Description className="mt-1">
                           Short internal name {assistantName} uses to tell accounts apart (lowercase letters, numbers, -, _).
-                        </Text>
+                        </Field.Description>
                       </Field.Root>
                       <div className="flex flex-col gap-1.5">
                         <Text as="span" weight="semibold">Permissions</Text>
                         <CheckboxGroup
                           size="sm"
-                          className="mt-1 grid grid-cols-2 gap-x-3 gap-y-2"
+                          className="mt-1 grid grid-cols-1 gap-x-3 gap-y-2 min-[420px]:grid-cols-2"
                           aria-label={`X permissions for account ${idx + 1}`}
                         >
                           {X_SCOPE_OPTIONS.map((opt) => {
@@ -1797,7 +1809,7 @@ export default function AddonConfigStep() {
                       onChange={(e) => setHaToken(e.target.value)}
                       placeholder="http://homeassistant.local:8086/..."
                       autoComplete="off"
-                      required
+                      required={!configuredKeys['HA_TOKEN']}
                     />
                     <PasswordField.Toggle />
                   </PasswordField.Group>
@@ -1845,7 +1857,7 @@ export default function AddonConfigStep() {
                       onChange={(e) => setCfToken(e.target.value)}
                       placeholder="Paste token"
                       autoComplete="off"
-                      required
+                      required={!configuredKeys['CLOUDFLARE_MCP_TOKEN']}
                     />
                     <PasswordField.Toggle />
                   </PasswordField.Group>
@@ -1854,6 +1866,7 @@ export default function AddonConfigStep() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    touchTarget
                     nativeButton={false}
                     role="link"
                     render={
@@ -2063,7 +2076,7 @@ export default function AddonConfigStep() {
 
           {currentAddon === 'custom' ? (
             <Card variant="recessed" className="gap-2.5 text-left">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <Heading level={2} size="sm">
                   Ask {assistantName} to add it
                 </Heading>
@@ -2156,6 +2169,7 @@ export default function AddonConfigStep() {
                             <Button
                               variant="primary"
                               size="sm"
+                              touchTarget
                               nativeButton={false}
                               role="link"
                               render={
@@ -2184,11 +2198,11 @@ export default function AddonConfigStep() {
               ) : null}
               {submitState.response.pr?.url ? (
                 <Card variant="recessed" className="gap-1.5 break-words">
-                  <div>
+                  <div className="min-w-0">
                     <Text as="strong" weight="semibold">
                       Config Pull Request:
                     </Text>{' '}
-                    <Link href={submitState.response.pr.url} external>
+                    <Link href={submitState.response.pr.url} external className="min-w-0 break-all">
                       {submitState.response.pr.url}
                     </Link>
                   </div>
@@ -2199,9 +2213,11 @@ export default function AddonConfigStep() {
 
           {progressionBlocker !== null ? (
             <Text
+              id="addon-progression-blocker"
               tone="muted"
               align="right"
               role="status"
+              aria-live="polite"
               className="mt-1"
             >
               {progressionBlocker}
@@ -2236,6 +2252,7 @@ export default function AddonConfigStep() {
                   <Button
                     variant="primary"
                     disabled={progressionBlocker !== null}
+                    aria-describedby={progressionBlocker !== null ? 'addon-progression-blocker' : undefined}
                     onClick={moveNext}
                   >
                     {isLastInQueue ? 'Finish Setup' : 'Next App'}
@@ -2251,9 +2268,10 @@ export default function AddonConfigStep() {
                     type="submit"
                     variant="primary"
                     disabled={submitState.kind === 'submitting' || progressionBlocker !== null}
+                    aria-describedby={progressionBlocker !== null ? 'addon-progression-blocker' : undefined}
                   >
                     {submitState.kind === 'submitting' ? (
-                      'Saving...'
+                      'Saving…'
                     ) : (
                       <>
                         {isLastInQueue ? 'Save & Finish' : 'Save & Continue'}

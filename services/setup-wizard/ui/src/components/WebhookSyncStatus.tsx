@@ -25,9 +25,9 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <Text className="min-w-0">
             {state.funnelReady
-              ? 'Tailscale Funnel is online — wiring GitHub App webhooks...'
+              ? 'Tailscale Funnel is online — wiring GitHub App webhooks…'
               : (state.funnelStageMessage ??
-                'Waiting for Tailscale Funnel to come online and wire GitHub webhooks...')}
+                'Waiting for Tailscale Funnel to come online and wire GitHub webhooks…')}
           </Text>
         </div>
       </Banner>
@@ -117,7 +117,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
             Tailscale admin, then check again.
           </Text>
           <div className="mt-0.5 flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={onRetry}>
+            <Button variant="secondary" size="sm" touchTarget onClick={onRetry}>
               Check again
             </Button>
           </div>
@@ -134,7 +134,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         className={SYNC_BANNER_CLASS}
       >
         <div className="flex min-w-0 flex-col gap-1.5">
-          <Text tone="danger" className="min-w-0">{state.message}</Text>
+          <Text tone="danger" className="min-w-0 break-words">{state.message}</Text>
           {state.code === 'invalid_auth_key' ? (
             <Text size="xs" tone="muted">
               <Link href="https://login.tailscale.com/admin/settings/keys" external className="inline-flex items-center gap-1">
@@ -174,7 +174,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
             </>
           ) : null}
           <div className="mt-0.5 flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={onRetry}>
+            <Button variant="secondary" size="sm" touchTarget onClick={onRetry}>
               Check again
             </Button>
           </div>
@@ -190,9 +190,9 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
       className={SYNC_BANNER_CLASS}
     >
       <div className="flex min-w-0 flex-col gap-1.5">
-        <Text tone="danger" className="min-w-0">{state.message}</Text>
+        <Text tone="danger" className="min-w-0 break-words">{state.message}</Text>
         <div className="mt-0.5 flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" onClick={onRetry}>
+          <Button variant="secondary" size="sm" touchTarget onClick={onRetry}>
             Check again
           </Button>
         </div>

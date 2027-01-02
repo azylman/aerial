@@ -47,8 +47,22 @@
 
 @utility step-enter-forward {
   animation: step-enter-forward 150ms var(--ease-out) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+  &[data-motion="reduced"],
+  [data-motion="reduced"] & {
+    animation: none;
+  }
 }
 
 @utility step-enter-backward {
   animation: step-enter-backward 150ms var(--ease-out) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+  &[data-motion="reduced"],
+  [data-motion="reduced"] & {
+    animation: none;
+  }
 }

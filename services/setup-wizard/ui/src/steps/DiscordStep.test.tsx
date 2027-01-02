@@ -70,7 +70,10 @@ describe('DiscordStep', () => {
     // Step 2 stays collapsed until the bot token is verified.
     expect(screen.queryByLabelText('Default Discord Channel ID')).toBeNull();
     expect(screen.queryByText('Need help getting a Discord Channel ID?')).toBeNull();
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
+    const continueBtn = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.parentElement?.tagName).not.toBe('SPAN');
+    expect(continueBtn.disabled).toBe(false);
 
     const input = screen.getByLabelText('Discord Bot Token') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'bot-secret-token' } });
@@ -148,7 +151,10 @@ describe('DiscordStep', () => {
     expect(screen.getByText('Discord bot token configured')).toBeTruthy();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.getByText('Enter channel ID manually')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
+    const continueBtn = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.parentElement?.tagName).not.toBe('SPAN');
+    expect(continueBtn.disabled).toBe(false);
     expect(screen.queryByText('Need help getting a Discord bot token?')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Replace Discord bot token' }));
@@ -248,7 +254,10 @@ describe('DiscordStep', () => {
     expect(screen.queryByRole('link', { name: 'Invite to Server' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
     expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
+    const continueBtn = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.parentElement?.tagName).not.toBe('SPAN');
+    expect(continueBtn.disabled).toBe(false);
   });
 
   it('resolves Discord channel name with guild, strips leading hash, hides invite, and enables Continue', async () => {
@@ -335,7 +344,10 @@ describe('DiscordStep', () => {
     const inviteLink = screen.getByRole('link', { name: 'Invite to Server' }) as HTMLAnchorElement;
     expect(inviteLink.href).toBe('https://discord.com/oauth2/authorize?client_id=123');
     expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
+    const continueBtn = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.parentElement?.tagName).not.toBe('SPAN');
+    expect(continueBtn.disabled).toBe(false);
     expect(useWizardStore.getState().discordChannelName).toBe('');
 
     shouldSucceed = true;
@@ -387,7 +399,10 @@ describe('DiscordStep', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
     });
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
+    const continueBtn = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(continueBtn.parentElement?.tagName).not.toBe('SPAN');
+    expect(continueBtn.disabled).toBe(false);
 
     // Flush passive useEffect so the window focus listener for the error state is attached.
     await act(async () => {});
@@ -593,7 +608,7 @@ describe('DiscordStep', () => {
     render(<DiscordStep />);
 
     await screen.findByLabelText('Default Discord Channel');
-    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle channel list' }));
     expect(screen.getByText('Asticassia')).toBeTruthy();
     expect(screen.getByText('Earth House')).toBeTruthy();
     fireEvent.keyDown(screen.getByLabelText('Default Discord Channel'), { key: 'Escape' });
@@ -606,7 +621,7 @@ describe('DiscordStep', () => {
     const manualTrigger = screen.getByRole('button', { name: 'Enter channel ID manually' });
     expect(manualTrigger.getAttribute('aria-expanded')).toBe('false');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle channel list' }));
     fireEvent.click(await screen.findByRole('option', { name: '#alerts' }));
     expect(useWizardStore.getState().discordChannelId).toBe('100000000000000002');
 
@@ -662,7 +677,7 @@ describe('DiscordStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
 
     await screen.findByLabelText('Default Discord Channel');
-    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle channel list' }));
     expect(screen.getByText('Asticassia')).toBeTruthy();
   });
 
@@ -900,7 +915,7 @@ describe('DiscordStep', () => {
     });
 
     await screen.findByLabelText('Default Discord Channel');
-    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle channel list' }));
     fireEvent.click(await screen.findByRole('option', { name: '#aerial-dev' }));
 
     expect(useWizardStore.getState().status?.discord_channel).toEqual({
@@ -1289,7 +1304,7 @@ describe('DiscordStep', () => {
     // Dropdown select sends POST and surfaces error banner when saving fails.
     failSave = true;
     await screen.findByLabelText('Default Discord Channel');
-    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle channel list' }));
     fireEvent.click(await screen.findByRole('option', { name: '#general' }));
     await waitFor(() => {
       expect(screen.getByText('failed to open channel PR')).toBeTruthy();
@@ -1380,11 +1395,11 @@ describe('DiscordStep', () => {
     await screen.findByLabelText('Default Discord Channel');
 
     // First selection in first_boot triggers a save; reopen editor to verify in-flight Saving… and stale handling.
-    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle channel list' }));
     fireEvent.click(await screen.findByRole('option', { name: '#general' }));
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     await screen.findByLabelText('Default Discord Channel');
-    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle channel list' }));
     fireEvent.click(await screen.findByRole('option', { name: '#ops' }));
     fireEvent.click(screen.getByRole('button', { name: 'Enter channel ID manually' }));
     expect(screen.getByRole('button', { name: 'Saving…' })).toBeTruthy();
@@ -1414,9 +1429,9 @@ describe('DiscordStep', () => {
 
     // Trigger two overlapping saves and reject the stale one -> error ignored.
     await screen.findByLabelText('Default Discord Channel');
-    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle channel list' }));
     fireEvent.click(await screen.findByRole('option', { name: '#general' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle channel list' }));
     fireEvent.click(await screen.findByRole('option', { name: '#ops' }));
     saveResolvers[3]!.reject(new Error('stale error'));
     saveResolvers[4]!.resolve({ id: '100000000000000002', name: 'ops' });

@@ -358,6 +358,13 @@ describe('App', () => {
       expect(container.querySelector('main > div[data-direction]')?.getAttribute('data-direction')).toBe(
         'backward',
       );
+      expect(screen.getByRole('link', { name: 'Skip to main content' }).getAttribute('href')).toBe(
+        '#main-content',
+      );
+      expect(document.getElementById('main-content')?.tagName).toBe('MAIN');
+      expect(document.activeElement).toBe(
+        screen.getByRole('heading', { name: 'Finish Discord Setup' }),
+      );
 
       fireEvent.click(within(nav).getByRole('button', { name: /Repo/i }));
       await waitFor(() => {
@@ -365,6 +372,9 @@ describe('App', () => {
       });
       expect(container.querySelector('main > div[data-direction]')?.getAttribute('data-direction')).toBe(
         'forward',
+      );
+      expect(document.activeElement).toBe(
+        screen.getByRole('heading', { name: 'Connect GitHub' }),
       );
 
       unmount();

@@ -99,7 +99,7 @@ describe('AddonsPickerStep', () => {
     });
     render(<AddonsPickerStep />);
 
-    expect(screen.getByText('Loading available integrations...')).toBeTruthy();
+    expect(screen.getByText('Loading available integrations…')).toBeTruthy();
 
     await waitFor(() => {
       expect(screen.getByText('Google Workspace')).toBeTruthy();
