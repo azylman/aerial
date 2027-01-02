@@ -81,16 +81,34 @@ export interface TaskCardModel {
   readonly session: string | null;
 }
 
-const TRIGGER_LABELS: Readonly<Record<string, string>> = {
-  discord: 'Discord',
-  vanadis: 'Vanadis',
-  cron: 'Schedule',
-  reminder: 'Reminder',
-  http: 'Webhook',
-};
+function triggerKind(triggerType: string): string {
+  if (triggerType === 'vanadis' || triggerType.startsWith('vanadis-') || triggerType === 'build') {
+    return 'Vanadis';
+  }
+  switch (triggerType) {
+    case 'cron':
+      return 'Schedule';
+    case 'heartbeat':
+      return 'Heartbeat';
+    case 'reminder':
+    case 'one_shot':
+    case 'oneshot':
+      return 'Reminder';
+    case 'http':
+    case 'api':
+    case 'webhook':
+      return 'Webhook';
+    case 'event':
+    case 'event_watch':
+    case 'watch':
+      return 'Event';
+    default:
+      return 'System';
+  }
+}
 
 function nonDiscordLabel(triggerType: string, summary: string): string {
-  const kind = TRIGGER_LABELS[triggerType] ?? 'System';
+  const kind = triggerKind(triggerType);
   const raw = summary.trim();
   const quoted = /"([^"]+)"/.exec(raw);
   if (quoted?.[1]) return `${kind} · ${quoted[1]}`;

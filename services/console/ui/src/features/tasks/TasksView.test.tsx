@@ -7,12 +7,27 @@ import TasksView from './TasksView';
 import { task } from '../../test/fixtures';
 import { iconRenders } from '../../test/icon';
 
-// Every Icon render is recorded by name, which pins down exactly which components re-rendered:
-// only the elapsed-ticker leaf renders the `timer` glyph, rows render trigger/status/chat glyphs.
+const { rowRenders } = vi.hoisted(() => ({ rowRenders: [] as string[] }));
+
+// Every Icon render is recorded by name; within a task row only the ElapsedTicker leaf renders
+// the `timer` glyph, so this pins down ticker-leaf re-renders.
 vi.mock('@aerial/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@aerial/ui')>();
   const { Icon } = await import('../../test/icon');
   return { ...actual, Icon };
+});
+
+// Record every TaskCard render by task id via a call-through spy on taskCardModel so removing
+// memo from TaskCard or re-rendering untouched rows fails render-isolation tests.
+vi.mock('./model', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./model')>();
+  return {
+    ...actual,
+    taskCardModel: (t: ActiveTaskStatus) => {
+      rowRenders.push(t.id);
+      return actual.taskCardModel(t);
+    },
+  };
 });
 
 const TASKS: readonly ActiveTaskStatus[] = [
@@ -31,6 +46,7 @@ const seed = (tasks: readonly ActiveTaskStatus[]): void => act(() => useConsoleS
 beforeEach(() => {
   useConsoleStore.setState(useConsoleStore.getInitialState(), true);
   iconRenders.length = 0;
+  rowRenders.length = 0;
   vi.useFakeTimers({ now: Date.parse('2026-11-08T12:00:00Z'), toFake: ['setInterval', 'clearInterval', 'Date'] });
 });
 afterEach(() => {
@@ -136,22 +152,44 @@ describe('TaskQueue', () => {
 
 describe('task render isolation', () => {
   it.each([
-    { name: '1s tick re-renders only the ticker leaves', advanceMs: 1000, next: null, wantIcons: ['timer', 'timer', 'timer'] },
-    { name: 'identical poll renders nothing', advanceMs: 0, next: TASKS, wantIcons: [] },
     {
-      name: 'one changed task re-renders only its row',
+      name: '1s tick re-renders only the ticker leaves',
+      advanceMs: 1000,
+      next: null,
+      wantRows: [],
+      wantIcons: ['timer', 'timer', 'timer'],
+    },
+    {
+      name: 'identical poll renders nothing',
+      advanceMs: 0,
+      next: TASKS,
+      wantRows: [],
+      wantIcons: [],
+    },
+    {
+      name: 'non-ticker change re-renders only its row',
+      advanceMs: 0,
+      next: TASKS.map((t) => (t.id === '5' ? { ...t, summary: 'updated summary' } : t)),
+      wantRows: ['5'],
+      wantIcons: [],
+    },
+    {
+      name: 'ticker-field change re-renders only its row and ticker leaf',
       advanceMs: 0,
       next: TASKS.map((t) => (t.id === '1' ? { ...t, started_at: '2026-11-08T11:59:30Z' } : t)),
+      wantRows: ['1'],
       wantIcons: ['timer'],
     },
-  ])('$name', ({ advanceMs, next, wantIcons }) => {
+  ])('$name', ({ advanceMs, next, wantRows, wantIcons }) => {
     render(<TaskQueue />);
     seed(TASKS);
     iconRenders.length = 0;
+    rowRenders.length = 0;
     act(() => {
       vi.advanceTimersByTime(advanceMs);
       if (next !== null) useConsoleStore.getState().setCluster(structuredClone(cluster(next)));
     });
+    expect(rowRenders).toEqual(wantRows);
     expect(iconRenders).toEqual(wantIcons);
   });
 });

@@ -202,4 +202,25 @@ describe('taskCardModel', () => {
   ])('$name', ({ task: t, want }) => {
     expect(taskCardModel(t)).toEqual(want);
   });
+
+  it.each([
+    { trigger_type: 'vanadis-restate', summary: 'Remediate "Fix CI"', wantLabel: 'Vanadis · Fix CI' },
+    { trigger_type: 'build', summary: 'running chunk', wantLabel: 'Vanadis' },
+    { trigger_type: 'heartbeat', summary: 'hourly check', wantLabel: 'Heartbeat' },
+    { trigger_type: 'one_shot', summary: 'Follow up: dentist', wantLabel: 'Reminder · Follow up' },
+    { trigger_type: 'oneshot', summary: 'ping later', wantLabel: 'Reminder' },
+    { trigger_type: 'http', summary: 'incoming hook', wantLabel: 'Webhook' },
+    { trigger_type: 'api', summary: 'external trigger', wantLabel: 'Webhook' },
+    { trigger_type: 'webhook', summary: 'github event', wantLabel: 'Webhook' },
+    { trigger_type: 'event', summary: 'state change', wantLabel: 'Event' },
+    { trigger_type: 'event_watch', summary: 'PR watch: #42', wantLabel: 'Event · PR watch' },
+    { trigger_type: 'watch', summary: 'camera alert', wantLabel: 'Event' },
+    { trigger_type: 'custom_unknown', summary: 'opaque source', wantLabel: 'System' },
+  ])('normalizes backend trigger alias $trigger_type to $wantLabel without message preview', ({ trigger_type, summary, wantLabel }) => {
+    const model = taskCardModel(task({ trigger_type, summary }));
+    expect(model.isDiscord).toBe(false);
+    expect(model.message).toBeNull();
+    expect(model.label).toBe(wantLabel);
+    expect(model.triggerType).toBe(trigger_type);
+  });
 });
