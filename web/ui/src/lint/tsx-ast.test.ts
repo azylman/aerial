@@ -6,6 +6,7 @@ import {
   createClassicTsSession,
   createTsParserSession,
   isAllowedStyleProp,
+  isAnyDuration,
   isArbitraryBackdrop,
   isArbitraryBorderWidth,
   isArbitraryFilter,
@@ -24,17 +25,17 @@ import {
   isDisallowedBlur,
   isDisallowedDisabledOpacity,
   isDisallowedDuration,
-  isAnyDuration,
-  isDisallowedZIndex,
   isDisallowedEase,
   isDisallowedRadius,
   isDisallowedRingOffset,
   isDisallowedShadow,
+  isDisallowedZIndex,
   isRawBwColor,
   isRawGlassUtility,
   lintTsxSource,
   matchDuplicateBuiltInIconName,
   normalizeIconName,
+  type TsxLintOptions,
   type TsParserSession,
 } from './tsx-ast';
 
@@ -48,59 +49,310 @@ afterAll(() => {
   session.close();
 });
 
-describe('isAllowedStyleProp', () => {
-  it('allows layout/geometry properties, padding*/margin*, and --* custom properties', () => {
-    for (const prop of [
-      'width',
-      'maxHeight',
-      'max-height',
-      'top',
-      'left',
-      'inset',
-      'transform',
-      'transitionDelay',
-      'animationDelay',
-      'opacity',
-      'display',
-      'gridTemplateColumns',
-      'flexBasis',
-      'aspectRatio',
-      'zIndex',
-      'pointerEvents',
-      'overflow',
-      'paddingTop',
-      'padding-bottom',
-      'marginInlineStart',
-      'gap',
-      'rowGap',
-      'columnGap',
-      'order',
-      'willChange',
-      'objectPosition',
-      'clipPath',
-      'colorScheme',
-      '--ae-mx',
-      '--zone-warn-pct',
-    ]) {
-      expect(isAllowedStyleProp(prop), prop).toBe(true);
-    }
+const ruleHits = (src: string, rule: string, file = 'app/src/Demo.tsx', opts?: TsxLintOptions) =>
+  lintTsxSource(session, file, src, opts).filter((v) => v.rule === rule);
+
+const ruleLines = (src: string, rule: string, file = 'app/src/Demo.tsx', opts?: TsxLintOptions) =>
+  ruleHits(src, rule, file, opts).map((v) => v.line);
+
+const quotedTokens = (hits: Array<{ message: string }>) =>
+  hits.map((v) => v.message.match(/"([^"]+)"/)?.[1]);
+
+const expectRuleProps = (
+  hits: Array<{ rule: string; message: string }>,
+  rule: string,
+  expected: string[],
+) => {
+  const actual = quotedTokens(hits.filter((v) => v.rule === rule));
+  for (const token of expected) {
+    expect(actual, `expected ${rule} violation for ${token}`).toContain(token);
+  }
+};
+
+const PREDICATE_MATRIX: Array<[string, (token: string) => boolean, string[], string[]]> = [
+  [
+    'isAllowedStyleProp',
+    isAllowedStyleProp,
+    [
+      'width', 'maxHeight', 'max-height', 'top', 'left', 'inset', 'transform', 'transitionDelay',
+      'animationDelay', 'opacity', 'display', 'gridTemplateColumns', 'flexBasis', 'aspectRatio',
+      'zIndex', 'pointerEvents', 'overflow', 'paddingTop', 'padding-bottom', 'marginInlineStart',
+      'gap', 'rowGap', 'columnGap', 'order', 'willChange', 'objectPosition', 'clipPath',
+      'colorScheme', '--ae-mx', '--zone-warn-pct', 'padding', 'margin', '',
+    ],
+    [
+      'color', 'background', 'backgroundColor', 'background-color', 'borderColor', 'boxShadow',
+      'fontFamily', 'fontSize', 'borderRadius', 'fill', 'stroke',
+    ],
+  ],
+  [
+    'isColorOpacityModifier',
+    isColorOpacityModifier,
+    [
+      'bg-accent/12', 'border-ok/45', 'border-t-accent/30', 'border-x-ink/10', 'ring-accent/40',
+      'bg-black/60', 'bg-white/20', 'bg-canvas/80', 'text-ink-muted/60', 'text-ink/[0.65]',
+      'bg-surface/12.5', 'bg-[var(--ae-accent)]/50', 'bg-(--ae-accent)/50',
+      'hover:bg-(color:--ae-ok)/45', 'hover:bg-accent/12', 'dark:border-ok/45', 'sm:ring-accent/40',
+      'data-[state=open]:bg-surface/60', '!bg-black/60', 'bg-white/20!', 'outline-accent/50',
+      'divide-border/50', 'fill-ok/30', 'stroke-accent/50', 'from-accent/20', 'via-info/10',
+      'to-transparent/0', 'decoration-ink/40', 'accent-accent/70', 'caret-accent/70',
+      'shadow-accent/25', 'placeholder-ink-muted/50',
+    ],
+    [
+      'w-1/2', 'top-1/2', 'translate-x-1/2', 'aspect-16/9', 'leading-6', 'text-sm/6',
+      'text-xs/relaxed', 'text-base/7', 'text-2xl/tight', 'text-[13px]/5',
+      'text-[length:var(--ae-text)]/5', 'text-(length:--ae-size)/5', 'bg-(--ae-status-dot-color)',
+      'bg-linear-to-r', 'bg-size-[20px_20px]', 'bg-[url(/images/foo.png)]', 'bg-linear-45/oklch',
+      'border-spacing-1/2', 'border-spacing-x-1/2', 'bg-scrim', 'bg-surface-muted',
+      'border-ok-border', 'ring-accent-ring', 'text-ink-subtle',
+    ],
+  ],
+  [
+    'isArbitraryTypography',
+    isArbitraryTypography,
+    [
+      'text-[13px]', 'text-[13px]/5', 'md:text-[13px]/[18px]', 'text-[length:var(--ae-text)]/5',
+      'text-[13px]/relaxed', 'text-[13px]/(--ae-leading)', 'md:text-[0.85rem]', '!text-[11px]',
+      'leading-[1.35]', 'hover:leading-[1.2]!', 'tracking-[0.04em]', 'dark:tracking-[-0.02em]',
+    ],
+    ['text-sm', 'text-xs/5', 'text-ink', 'leading-snug', 'tracking-wide', 'text-[13px]/'],
+  ],
+  [
+    'isArbitraryBorderWidth',
+    isArbitraryBorderWidth,
+    [
+      'border-[1.5px]', 'border-t-[2px]', 'border-r-[1px]', 'border-b-[3px]', 'border-l-[4px]',
+      'border-x-[2px]', 'border-y-[1px]', 'border-s-[2px]', 'border-e-[2px]', 'border-bs-[2px]',
+      'border-be-[2px]', 'hover:!border-b-[2px]', 'md:border-[0.5px]!',
+    ],
+    ['border', 'border-2', 'border-l-4', 'border-spacing-[4px]', 'border-border'],
+  ],
+  [
+    'isArbitraryShadow',
+    isArbitraryShadow,
+    [
+      'shadow-[inset_0_-2px_0_currentColor]', 'shadow-[0_1px_2px_black]/50',
+      'shadow-[0_1px_2px_black]/[0.4]', 'inset-shadow-[0_1px_2px_black]',
+      'inset-shadow-[0_1px_2px_black]/25', 'drop-shadow-[0_4px_8px_black]',
+      'drop-shadow-[0_4px_8px_black]/60', 'dark:shadow-[0_2px_6px_black]', '!shadow-[none]',
+    ],
+    ['shadow-sm', 'shadow-md', 'shadow-none', 'drop-shadow-sm', 'shadow-[0_1px_2px_black]/'],
+  ],
+  [
+    'isArbitraryBackdrop',
+    isArbitraryBackdrop,
+    [
+      'backdrop-blur-[12px]', 'backdrop-brightness-[110%]', 'backdrop-contrast-[125%]',
+      'backdrop-grayscale-[50%]', 'backdrop-hue-rotate-[90deg]', 'backdrop-invert-[20%]',
+      'backdrop-opacity-[80%]', 'backdrop-saturate-[180%]', 'backdrop-sepia-[30%]',
+      'md:!backdrop-blur-[16px]', 'data-[state=open]:backdrop-saturate-[150%]',
+    ],
+    ['backdrop-blur-md', 'backdrop-blur-sm', 'backdrop-saturate-150'],
+  ],
+  [
+    'isRawGlassUtility',
+    isRawGlassUtility,
+    [
+      'bg-glass-card', 'bg-glass-inset', 'bg-glass-hairline', 'border-glass-hairline',
+      'border-t-glass-hairline', 'border-b-glass-card', 'ring-glass-hairline',
+      'outline-glass-inset', 'divide-glass-hairline', 'shadow-glass', 'shadow-glass-sm',
+      'ae-glass-specular', 'hover:bg-glass-card', '!border-glass-hairline', 'dark:shadow-glass-sm!',
+    ],
+    ['bg-surface', 'border-border', 'shadow-sm', 'rounded-xl', 'bg-glass-other'],
+  ],
+  [
+    'isDarkVariant',
+    isDarkVariant,
+    [
+      'dark:bg-surface', 'dark:text-canvas', 'hover:dark:border-border',
+      'dark:hover:text-accent', '!dark:bg-surface-elevated', 'dark:text-ink!',
+    ],
+    ['hover:bg-surface', 'data-[theme=dark]:bg-surface', 'dark-mode:flex', 'bg-surface'],
+  ],
+  [
+    'isRawBwColor',
+    isRawBwColor,
+    [
+      'bg-white', 'bg-black', 'text-white', 'text-black', 'border-white', 'border-black',
+      'border-t-white', 'border-r-black', 'border-b-white', 'border-l-black', 'border-x-white',
+      'border-y-black', 'border-s-white', 'border-e-black', 'border-bs-white', 'border-be-black',
+      'ring-white', 'ring-offset-black', 'inset-ring-white', 'outline-white', 'outline-black',
+      'divide-white', 'fill-white', 'stroke-black', 'from-black', 'via-white', 'to-black',
+      'decoration-white', 'accent-black', 'caret-white', 'shadow-black', 'drop-shadow-black',
+      'inset-shadow-white', 'placeholder-white', 'focus-visible:outline-white', '!bg-black',
+      'text-white!',
+    ],
+    [
+      'bg-media-stage', 'text-media-ink', 'bg-accent-fg', 'border-border', 'bg-surface',
+      'text-ink', 'focus-visible:outline-accent', 'bg-white-custom', 'text-blackish',
+    ],
+  ],
+  [
+    'isArbitraryOpacity',
+    isArbitraryOpacity,
+    ['opacity-[0.92]', 'hover:opacity-[0.78]', '!opacity-[0.5]', 'opacity-[0.999]!'],
+    ['opacity-0', 'opacity-80', 'opacity-90', 'opacity-100', 'backdrop-opacity-80'],
+  ],
+  [
+    'isArbitraryStroke',
+    isArbitraryStroke,
+    ['stroke-[1.85px]', 'md:stroke-[2]', '!stroke-[1.5px]', 'hover:stroke-[2.5px]!'],
+    ['stroke-1', 'stroke-2', 'stroke-accent', 'stroke-current'],
+  ],
+  [
+    'isArbitraryOutline',
+    isArbitraryOutline,
+    [
+      'outline-[2px]', 'outline-offset-[3px]', '-outline-offset-[3px]',
+      'focus-visible:!outline-[1.5px]', 'hover:outline-offset-[4px]!',
+    ],
+    ['outline', 'outline-2', 'outline-offset-2', '-outline-offset-2', 'outline-accent', 'outline-none'],
+  ],
+  [
+    'isArbitraryFilter',
+    isArbitraryFilter,
+    [
+      'blur-[32px]', 'brightness-[0.82]', 'contrast-[1.15]', 'grayscale-[50%]',
+      'hue-rotate-[90deg]', '-hue-rotate-[90deg]', 'invert-[20%]', 'saturate-[1.2]',
+      'sepia-[30%]', 'hover:!blur-[8px]', 'md:saturate-[150%]!',
+    ],
+    [
+      'blur-2xl', 'brightness-75', 'contrast-100', 'grayscale', 'saturate-125',
+      '-hue-rotate-90', 'backdrop-blur-md', 'drop-shadow-[0_2px_4px_black]',
+    ],
+  ],
+  [
+    'isDisallowedRadius',
+    isDisallowedRadius,
+    [
+      'rounded-xs', 'rounded-sm', 'rounded-xl', 'rounded-2xl', 'rounded-3xl', 'rounded-4xl',
+      'rounded-t-sm', 'rounded-t-2xl', 'sm:rounded-3xl', '!rounded-2xl', 'rounded-tl-2xl!',
+    ],
+    ['rounded-md', 'rounded-lg', 'rounded-t-md', 'rounded-full', 'rounded-none', 'rounded-2xl-custom'],
+  ],
+  [
+    'isArbitrarySpacing',
+    isArbitrarySpacing,
+    ['gap-[0.4rem]', 'gap-y-[6px]', 'px-[10px]', '-mt-[3px]', 'mb-[0.65rem]'],
+    ['gap-2', 'px-4'],
+  ],
+  [
+    'isArbitraryInset',
+    isArbitraryInset,
+    [
+      'top-[12px]', '-top-[12px]', 'bottom-[0.5rem]', 'left-[1.25em]', 'right-[-4px]',
+      'inset-[8px]', 'inset-[8px_12px]', 'inset-x-[10px]', '-inset-y-[10px]', 'start-[6px]',
+      'end-[1rem]', 'after:-inset-y-[10px]', 'sm:top-[4px]', '!left-[.5rem]', 'right-[2px]!',
+    ],
+    [
+      'top-0', 'top-2', '-inset-y-2.5', 'inset-0', 'inset-x-3', 'start-0', 'end-1/2',
+      'top-[calc(100%+8px)]', 'bottom-[env(safe-area-inset-bottom)]',
+      'top-[max(1rem,env(safe-area-inset-top))]', 'top-[50%]', 'left-[33.3%]', 'top-[0]', 'top-auto',
+    ],
+  ],
+  [
+    'isArbitraryZIndex',
+    isArbitraryZIndex,
+    ['z-[1]', '-z-[5]'],
+    ['z-10', 'z-[var(--ae-z-header)]', 'z-[var(--ae-z-tooltip)]', 'focus-within:z-[var(--ae-z-tooltip)]'],
+  ],
+  [
+    'isDisallowedZIndex',
+    isDisallowedZIndex,
+    ['z-2', 'z-10', 'z-20', 'z-30', 'z-40', 'z-50', 'focus-within:z-50', '-z-40', '-z-5'],
+    ['z-0', 'z-1', 'z-auto', 'z-[var(--ae-z-header)]'],
+  ],
+  [
+    'isArbitraryMotion',
+    isArbitraryMotion,
+    ['duration-[160ms]', 'animate-[step-enter_200ms_both]', 'ease-[cubic-bezier(0.22,1,0.36,1)]'],
+    ['duration-150'],
+  ],
+  [
+    'isDisallowedShadow',
+    isDisallowedShadow,
+    ['shadow-2xs', 'shadow-xs', 'shadow-xl', 'shadow-2xl', 'hover:shadow-xl', '!shadow-2xl'],
+    ['shadow-sm', 'shadow-md', 'shadow-lg', 'shadow-none', 'shadow-accent'],
+  ],
+  [
+    'isDisallowedBlur',
+    isDisallowedBlur,
+    [
+      'backdrop-blur-xs', 'backdrop-blur-lg', 'backdrop-blur-xl', 'backdrop-blur-2xl',
+      'backdrop-blur-3xl', 'blur-xs', 'blur-lg', 'blur-xl', 'blur-3xl', 'md:backdrop-blur-lg',
+    ],
+    ['backdrop-blur-sm', 'backdrop-blur-md', 'backdrop-blur-none', 'blur-sm', 'blur-md', 'blur-2xl', 'blur-none'],
+  ],
+  [
+    'isDisallowedEase',
+    isDisallowedEase,
+    ['ease-linear', 'ease-in', 'ease-[var(--ae-ease-spring)]', 'hover:ease-in'],
+    ['ease-out', 'ease-in-out', 'ease-spring'],
+  ],
+  [
+    'isDisallowedDuration',
+    isDisallowedDuration,
+    ['duration-0', 'duration-75', 'duration-100', 'duration-200', 'duration-300', 'duration-700', 'duration-[180ms]', 'duration-initial'],
+    ['duration-150', 'duration-250', 'duration-picker'],
+  ],
+  [
+    'isAnyDuration',
+    isAnyDuration,
+    ['duration-150', 'duration-250', 'duration-700', 'duration-[180ms]', 'hover:duration-150'],
+    ['duration-picker'],
+  ],
+  [
+    'isArbitraryPxTypography',
+    isArbitraryPxTypography,
+    ['text-[10px]', 'text-[13px]/5', 'text-[0.85rem]', 'sm:text-[1.25rem]/tight', '!text-[11px]', 'text-[calc(1rem+2px)]'],
+    ['text-[0.875em]', 'text-xs', 'text-sm', 'text-base', 'text-ink'],
+  ],
+  [
+    'isDisallowedDisabledOpacity',
+    isDisallowedDisabledOpacity,
+    [
+      'disabled:opacity-0', 'disabled:opacity-40', 'disabled:opacity-75',
+      'data-[disabled]:opacity-40', 'data-[disabled]:opacity-60', 'hover:disabled:opacity-80',
+      'data-[disabled]:opacity-[0.4]',
+    ],
+    ['disabled:opacity-50', 'data-[disabled]:opacity-50', 'opacity-40', 'hover:opacity-90'],
+  ],
+  [
+    'isDisallowedRingOffset',
+    isDisallowedRingOffset,
+    ['focus-visible:ring-offset-1', 'hover:focus-visible:ring-offset-1', '!focus-visible:ring-offset-1'],
+    ['focus-visible:ring-offset-2', 'focus-visible:ring-inset', 'ring-offset-1'],
+  ],
+];
+
+describe('tailwind & style predicate helpers', () => {
+  it.each(PREDICATE_MATRIX)('%s classifies disallowed and allowed tokens', (_name, fn, bad, ok) => {
+    for (const token of bad) expect(fn(token), token).toBe(true);
+    for (const token of ok) expect(fn(token), token).toBe(false);
   });
 
-  it('rejects visual properties by default', () => {
-    for (const prop of [
-      'color',
-      'background',
-      'backgroundColor',
-      'background-color',
-      'borderColor',
-      'boxShadow',
-      'fontFamily',
-      'fontSize',
-      'borderRadius',
-      'fill',
-      'stroke',
+  it('classifies disallowed UI component overrides across visual, layout, state, and selector tokens', () => {
+    expect(classifyDisallowedUiOverride('!border', false)).toBe('visual skinning override');
+    expect(classifyDisallowedUiOverride('bg-surface!', false)).toBe('background override');
+    expect(classifyDisallowedUiOverride('data-[state=open]:!border-border', false)).toBe('border override');
+    expect(classifyDisallowedUiOverride('[&[data-open]_svg]:mt-2', false)).toBe('arbitrary child selector');
+    expect(classifyDisallowedUiOverride('[padding:0]', false)).toBe('arbitrary property override');
+    expect(classifyDisallowedUiOverride('[background:transparent]', false)).toBe('arbitrary property override');
+    for (const allowed of ['data-[state=open]:mt-2', 'sm:flex']) {
+      expect(classifyDisallowedUiOverride(allowed, false), allowed).toBeNull();
+    }
+    for (const disallowed of [
+      'hover:-translate-y-0.5', 'translate-x-0', '-translate-x-1/2', 'scale-95', 'rotate-180',
+      'animate-pulse', 'transition', 'transition-colors', 'blur', 'blur-sm', 'brightness-110',
+      'contrast-125', 'grayscale', 'grayscale-0', 'mix-blend-multiply', 'w-10', 'w-[200px]',
+      'max-h-96', 'max-h-[65vh]', '*:mt-2', '**:gap-2', 'has-[svg]:mt-2', 'in-[.card]:mt-2',
+      'not-[.active]:mt-2', 'group-has-[svg]:mt-2', 'hover:mt-2', 'active:scale-95',
+      'focus:outline-none', 'focus-visible:mt-1', 'focus-within:z-10', 'group-hover:opacity-100',
+      'dark:mt-2', 'duration-150', 'ease-out', 'delay-100', 'hue-rotate-90', 'invert', 'invert-0',
+      'saturate-150', 'sepia', 'sepia-0', 'skew-x-3', 'origin-center', 'transform',
+      'decoration-accent', 'accent-accent', 'caret-accent', 'appearance-none',
     ]) {
-      expect(isAllowedStyleProp(prop), prop).toBe(false);
+      expect(classifyDisallowedUiOverride(disallowed, false), disallowed).not.toBeNull();
     }
   });
 });
@@ -140,9 +392,7 @@ describe('lintTsxSource', () => {
   it('allows canonical #181825 and #eff1f5 only inside useAerialTheme.ts', () => {
     const ok = 'export const AERIAL_THEME_COLORS = { dark: "#181825", light: "#eff1f5" } as const;\n';
     expect(lintTsxSource(session, 'web/ui/src/lib/useAerialTheme.ts', ok)).toEqual([]);
-
-    const bad = 'export const BAD = "#211c30";\n';
-    expect(lintTsxSource(session, 'web/ui/src/lib/useAerialTheme.ts', bad)).toHaveLength(1);
+    expect(lintTsxSource(session, 'web/ui/src/lib/useAerialTheme.ts', 'export const BAD = "#211c30";\n')).toHaveLength(1);
     expect(lintTsxSource(session, 'web/ui/src/lib/other.ts', ok)).toHaveLength(2);
   });
 
@@ -172,13 +422,9 @@ describe('lintTsxSource', () => {
       };
     `;
     const hits = lintTsxSource(session, 'app/src/BadStyles.tsx', src);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"backgroundColor"'))).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"borderColor"'))).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"fontFamily"'))).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"boxShadow"'))).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"color"'))).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"fontSize"'))).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"fill"'))).toBe(true);
+    expectRuleProps(hits, 'tsx-inline-style-prop', [
+      'backgroundColor', 'borderColor', 'fontFamily', 'boxShadow', 'color', 'fontSize', 'fill',
+    ]);
     expect(hits.some((v) => v.rule === 'tsx-dom-style-mutation' && v.message.includes('style.color'))).toBe(true);
     expect(hits.some((v) => v.rule === 'tsx-dom-style-mutation' && v.message.includes("style['backgroundColor']"))).toBe(true);
     expect(hits.some((v) => v.rule === 'tsx-dom-style-set-property' && v.message.includes('border-color'))).toBe(true);
@@ -187,11 +433,7 @@ describe('lintTsxSource', () => {
   it('resolves member/element style access and useMemo callbacks while allowing layout-only members', () => {
     const src = `
       const card = { color: 'red', width: 10 };
-      const styles = {
-        card,
-        box: { backgroundColor: 'blue' },
-        layout: { width: '100%', gap: 8 },
-      };
+      const styles = { card, box: { backgroundColor: 'blue' }, layout: { width: '100%', gap: 8 } };
       const notObj = 1;
       const dyn = 'box';
       export const Members = ({ flag, fn }: { flag: boolean; fn: () => object }) => {
@@ -215,11 +457,7 @@ describe('lintTsxSource', () => {
       };
     `;
     const hits = lintTsxSource(session, 'app/src/Members.tsx', src);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"color"'))).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"backgroundColor"'))).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"borderColor"'))).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"fontFamily"'))).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"boxShadow"'))).toBe(true);
+    expectRuleProps(hits, 'tsx-inline-style-prop', ['color', 'backgroundColor', 'borderColor', 'fontFamily', 'boxShadow']);
     expect(hits.some((v) => v.message.includes('"width"') || v.message.includes('"padding"'))).toBe(false);
   });
 
@@ -238,14 +476,12 @@ describe('lintTsxSource', () => {
     `;
     const hits = lintTsxSource(session, 'app/src/BadLiterals.tsx', src);
     const rules = new Set(hits.map((v) => v.rule));
-    expect(rules.has('tsx-hex-color')).toBe(true);
-    expect(rules.has('tsx-color-fn')).toBe(true);
-    expect(rules.has('tsx-font-arbitrary')).toBe(true);
-    expect(rules.has('tsx-arbitrary-radius')).toBe(true);
-    expect(rules.has('tsx-tailwind-palette')).toBe(true);
-    expect(rules.has('tsx-tailwind-palette-var')).toBe(true);
-    expect(rules.has('tsx-legacy-var')).toBe(true);
-    expect(rules.has('tsx-svg-named-color')).toBe(true);
+    for (const rule of [
+      'tsx-hex-color', 'tsx-color-fn', 'tsx-font-arbitrary', 'tsx-arbitrary-radius',
+      'tsx-tailwind-palette', 'tsx-tailwind-palette-var', 'tsx-legacy-var', 'tsx-svg-named-color',
+    ]) {
+      expect(rules.has(rule), rule).toBe(true);
+    }
     expect(
       hits
         .filter((v) => v.rule === 'tsx-svg-named-color')
@@ -255,50 +491,27 @@ describe('lintTsxSource', () => {
 
   it('supports classic TypeScript createSourceFile session adapter', () => {
     const scriptKinds: Array<{ fileName: string; scriptKind: number }> = [];
-    const childNode = {
-      kind: session.syntaxKind.StringLiteral,
-      pos: 0,
-      end: 9,
-      text: '#ff0000',
-    };
+    const childNode = { kind: session.syntaxKind.StringLiteral, pos: 0, end: 9, text: '#ff0000' };
     const classic = createClassicTsSession({
       ScriptTarget: { Latest: 99 },
       ScriptKind: { TS: 3, TSX: 4 },
       SyntaxKind: session.syntaxKind,
-      createSourceFile: (
-        fileName: string,
-        text: string,
-        _target: number,
-        _setParent: boolean,
-        scriptKind: number,
-      ) => {
+      createSourceFile: (fileName: string, text: string, _t: number, _p: boolean, scriptKind: number) => {
         scriptKinds.push({ fileName, scriptKind });
-        return {
-          kind: 0,
-          pos: 0,
-          end: text.length,
-          fileName,
-          getLineAndCharacterOfPosition: () => ({ line: 0, character: 0 }),
-        };
+        return { kind: 0, pos: 0, end: text.length, fileName, getLineAndCharacterOfPosition: () => ({ line: 0, character: 0 }) };
       },
       forEachChild: (node: { kind: number }, visitor: (child: typeof childNode) => void) => {
         if (node.kind === 0) visitor(childNode);
       },
     });
-    const tsHits = lintTsxSource(classic, 'file.ts', 'export const x = "#ff0000";');
-    const tsxHits = lintTsxSource(classic, 'file.tsx', 'export const x = "#ff0000";');
-    expect(scriptKinds).toEqual([
-      { fileName: 'file.ts', scriptKind: 3 },
-      { fileName: 'file.tsx', scriptKind: 4 },
-    ]);
-    expect(tsHits.map((v) => v.rule)).toEqual(['tsx-hex-color']);
-    expect(tsxHits.map((v) => v.rule)).toEqual(['tsx-hex-color']);
+    expect(lintTsxSource(classic, 'file.ts', 'export const x = "#ff0000";').map((v) => v.rule)).toEqual(['tsx-hex-color']);
+    expect(lintTsxSource(classic, 'file.tsx', 'export const x = "#ff0000";').map((v) => v.rule)).toEqual(['tsx-hex-color']);
+    expect(scriptKinds).toEqual([{ fileName: 'file.ts', scriptKind: 3 }, { fileName: 'file.tsx', scriptKind: 4 }]);
     classic.close();
   });
 
-  it('handles edge cases: empty style prop, circular refs, dynamic keys, unclosed color fn, and empty SVG attrs', () => {
-    expect(isAllowedStyleProp('')).toBe(true);
-    const src = `
+  it('handles edge cases: circular refs, dynamic keys, unclosed color fn, empty SVG attrs, template spans, and arrow forms', () => {
+    const edgeSrc = `
       function noReturn() { const n = 1; void n; }
       const circA: any = { ...circB, width: 1 };
       const circB: any = { ...circA, height: 2 };
@@ -328,17 +541,13 @@ describe('lintTsxSource', () => {
         );
       };
     `;
-    const hits = lintTsxSource(session, 'app/src/Edge.tsx', src);
-    expect(hits.some((v) => v.rule === 'tsx-color-fn')).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-dom-style-mutation')).toBe(false);
-    expect(hits.some((v) => v.rule === 'tsx-dom-style-set-property')).toBe(false);
-    expect(hits.some((v) => v.rule === 'tsx-svg-named-color')).toBe(false);
-  });
+    const edgeHits = lintTsxSource(session, 'app/src/Edge.tsx', edgeSrc);
+    expect(edgeHits.some((v) => v.rule === 'tsx-color-fn')).toBe(true);
+    for (const rule of ['tsx-dom-style-mutation', 'tsx-dom-style-set-property', 'tsx-svg-named-color']) {
+      expect(edgeHits.some((v) => v.rule === rule), rule).toBe(false);
+    }
 
-  it('checks template spans, arrow body forms, non-string keys, and non-identifier callees', () => {
-    expect(isAllowedStyleProp('padding')).toBe(true);
-    expect(isAllowedStyleProp('margin')).toBe(true);
-    const src = `
+    const extraSrc = `
       const blockArrow = (flag: boolean) => { if (flag) return { color: 'red' }; return { backgroundColor: 'blue' }; };
       const nonObjArrow = () => 42;
       const nonCallStyle = () => ({ margin: 2 });
@@ -357,12 +566,10 @@ describe('lintTsxSource', () => {
         );
       };
     `;
-    const hits = lintTsxSource(session, 'app/src/Extra.tsx', src);
-    expect(hits.filter((v) => v.rule === 'tsx-hex-color')).toHaveLength(3);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"color"'))).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"backgroundColor"'))).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-inline-style-prop' && v.message.includes('"border"'))).toBe(true);
-    expect(hits.some((v) => v.rule === 'tsx-svg-named-color')).toBe(false);
+    const extraHits = lintTsxSource(session, 'app/src/Extra.tsx', extraSrc);
+    expect(extraHits.filter((v) => v.rule === 'tsx-hex-color')).toHaveLength(3);
+    expectRuleProps(extraHits, 'tsx-inline-style-prop', ['color', 'backgroundColor', 'border']);
+    expect(extraHits.some((v) => v.rule === 'tsx-svg-named-color')).toBe(false);
   });
 
   it('falls back to CLI module resolution when root lacks package.json', async () => {
@@ -377,13 +584,7 @@ describe('lintTsxSource', () => {
   it('enforces tsx-ui-component-override across named, aliased, compound, namespace, and helper className patterns', () => {
     const src = `
       import {
-        Badge,
-        Card,
-        Field as AerialField,
-        Skeleton as Skel,
-        Accordion,
-        cn,
-        type ButtonProps,
+        Badge, Card, Field as AerialField, Skeleton as Skel, Accordion, cn, type ButtonProps,
       } from '@aerial/ui';
       import * as UI from '@azylman/aerial-ui';
       import { Button } from '@azylman/aerial-ui/button';
@@ -392,14 +593,8 @@ describe('lintTsxSource', () => {
 
       const BAD_CLS = 'bg-surface border rounded-xl shadow-md';
       const OK_CLS = 'mt-2 w-full max-w-md flex flex-col gap-3';
-      const LOOKUP: Record<string, string> = {
-        a: 'px-2 py-1',
-        b: 'text-xs font-semibold leading-tight tracking-wide',
-      };
-      const STATIC_LOOKUP = {
-        picked: 'bg-accent',
-        unpicked: 'shadow-xl',
-      };
+      const LOOKUP: Record<string, string> = { a: 'px-2 py-1', b: 'text-xs font-semibold leading-tight tracking-wide' };
+      const STATIC_LOOKUP = { picked: 'bg-accent', unpicked: 'shadow-xl' };
       const shortCls = 'outline-dashed';
       const SHORTHAND_LOOKUP = { shortCls };
       const clsFn = (flag: boolean) => flag ? 'opacity-50' : 'h-8';
@@ -438,114 +633,37 @@ describe('lintTsxSource', () => {
         );
       };
     `;
-    const hits = lintTsxSource(session, 'services/console/ui/src/Consumer.tsx', src)
-      .filter((v) => v.rule === 'tsx-ui-component-override');
-
+    const hits = ruleHits(src, 'tsx-ui-component-override', 'services/console/ui/src/Consumer.tsx');
     const msgs = hits.map((v) => v.message);
-    for (const expectedToken of [
-      '"p-2"',
-      '"px-1.5"',
-      '"py-0.5"',
-      '"pt-1"',
-      '"pr-1"',
-      '"pb-1"',
-      '"pl-1"',
-      '"ps-1"',
-      '"pe-1"',
-      '"text-xs"',
-      '"text-ink"',
-      '"font-semibold"',
-      '"uppercase"',
-      '"italic"',
-      '"underline"',
-      '"antialiased"',
-      '"divide-y"',
-      '"ring"',
-      '"ring-accent"',
-      '"inset-ring"',
-      '"inset-ring-accent"',
-      '"outline"',
-      '"outline-1"',
-      '"outline-dashed"',
-      '"backdrop-blur-sm"',
-      '"fill-current"',
-      '"stroke-current"',
-      '"drop-shadow"',
-      '"sm:bg-surface"',
-      '"hover:!border-border"',
-      '"focus-visible:rounded-md"',
-      '"dark:shadow-lg"',
-      '"h-8"',
-      '"h-auto"',
-      '"size-8"',
-      '"min-h-10"',
-      '"[&_ol]:list-decimal"',
-      '"[&>svg]:w-4"',
-      '"bg-surface"',
-      '"bg-accent"',
-      '"bg-canvas"',
-      '"bg-danger"',
-      '"bg-warn"',
-      '"bg-info"',
-      '"p-5"',
-      '"p-6"',
-      '"border"',
-      '"rounded-xl"',
-      '"shadow-md"',
-      '"from-surface"',
-      '"via-surface"',
-      '"to-surface"',
-      '"inset-shadow"',
-      '"normal-case"',
-      '"lowercase"',
-      '"capitalize"',
-      '"not-italic"',
-      '"line-through"',
-      '"no-underline"',
-      '"px-2"',
-      '"py-1"',
-      '"leading-tight"',
-      '"tracking-wide"',
-      '"opacity-50"',
-    ]) {
-      expect(msgs.some((m) => m.includes(expectedToken)), `expected violation for ${expectedToken}`).toBe(true);
-    }
-
-    // Must not flag Skeleton heights/sizes, unselected static keys, plain elements, LocalCard, or comparisons
-    for (const allowed of ['"h-4"', '"h-10"', '"min-h-8"', '"rounded"', '"shadow-xl"']) {
+    expectRuleProps(hits, 'tsx-ui-component-override', [
+      'p-2', 'px-1.5', 'py-0.5', 'pt-1', 'pr-1', 'pb-1', 'pl-1', 'ps-1', 'pe-1', 'text-xs', 'text-ink',
+      'font-semibold', 'uppercase', 'italic', 'underline', 'antialiased', 'divide-y', 'ring',
+      'ring-accent', 'inset-ring', 'inset-ring-accent', 'outline', 'outline-1', 'outline-dashed',
+      'backdrop-blur-sm', 'fill-current', 'stroke-current', 'drop-shadow', 'sm:bg-surface',
+      'hover:!border-border', 'focus-visible:rounded-md', 'dark:shadow-lg', 'h-8', 'h-auto',
+      'size-8', 'min-h-10', '[&_ol]:list-decimal', '[&>svg]:w-4', 'bg-surface', 'bg-accent',
+      'bg-canvas', 'bg-danger', 'bg-warn', 'bg-info', 'p-5', 'p-6', 'border', 'rounded-xl',
+      'shadow-md', 'from-surface', 'via-surface', 'to-surface', 'inset-shadow', 'normal-case',
+      'lowercase', 'capitalize', 'not-italic', 'line-through', 'no-underline', 'px-2', 'py-1',
+      'leading-tight', 'tracking-wide', 'opacity-50',
+    ]);
+    for (const allowed of ['"h-4"', '"h-10"', '"min-h-8"', '"rounded"', '"shadow-xl"', '<LocalCard>', '<div>', '<Skel>', '<UI.Skeleton>']) {
       expect(msgs.some((m) => m.includes(allowed)), `unexpected violation for ${allowed}`).toBe(false);
     }
-    expect(msgs.some((m) => m.includes('<LocalCard>'))).toBe(false);
-    expect(msgs.some((m) => m.includes('<div>'))).toBe(false);
-    expect(msgs.some((m) => m.includes('<Skel>'))).toBe(false);
-    expect(msgs.some((m) => m.includes('<UI.Skeleton>'))).toBe(false);
-    expect(msgs.some((m) => m.includes('<AerialField.Label>'))).toBe(true);
-    expect(msgs.some((m) => m.includes('<Accordion.Item>'))).toBe(true);
-    expect(msgs.some((m) => m.includes('<UI.Card>'))).toBe(true);
+    for (const flagged of ['<AerialField.Label>', '<Accordion.Item>', '<UI.Card>']) {
+      expect(msgs.some((m) => m.includes(flagged)), flagged).toBe(true);
+    }
 
-    // Every allowed layout class on a @aerial/ui component must produce zero violations
     const allowedLayoutSrc = `
       import { Card } from '@aerial/ui';
       export const LayoutOnly = () => (
         <Card className="m-2 mx-auto mt-1 mb-3 w-full w-fit w-auto w-screen min-w-0 max-w-lg max-h-full max-h-screen max-h-dvh max-h-none h-full size-full min-h-0 min-h-full min-h-screen flex inline-flex flex-1 grow shrink-0 basis-0 grid grid-cols-2 col-span-2 row-span-1 gap-2 space-y-2 items-center justify-between self-start place-items-center content-start order-1 relative absolute fixed sticky inset-0 top-0 right-0 bottom-0 left-0 z-10 overflow-hidden hidden block inline-block sr-only truncate align-middle pointer-events-none select-none cursor-pointer text-left text-center text-right text-start text-end data-[state=open]:mt-2" />
       );
     `;
-    expect(
-      lintTsxSource(session, 'services/console/ui/src/LayoutOnly.tsx', allowedLayoutSrc).filter(
-        (v) => v.rule === 'tsx-ui-component-override',
-      ),
-    ).toEqual([]);
+    expect(ruleHits(allowedLayoutSrc, 'tsx-ui-component-override', 'services/console/ui/src/LayoutOnly.tsx')).toEqual([]);
   });
 
-  it('skips tsx-ui-component-override inside web/ui/src/ and handles type-only imports, helper forms, scoping, and classifier edge cases', () => {
-    expect(classifyDisallowedUiOverride('!border', false)).toBe('visual skinning override');
-    expect(classifyDisallowedUiOverride('bg-surface!', false)).toBe('background override');
-    expect(classifyDisallowedUiOverride('data-[state=open]:!border-border', false)).toBe('border override');
-    expect(classifyDisallowedUiOverride('[&[data-open]_svg]:mt-2', false)).toBe('arbitrary child selector');
-    expect(classifyDisallowedUiOverride('[padding:0]', false)).toBe('arbitrary property override');
-    expect(classifyDisallowedUiOverride('[background:transparent]', false)).toBe('arbitrary property override');
-    expect(classifyDisallowedUiOverride('data-[state=open]:mt-2', false)).toBe(null);
-
+  it('skips tsx-ui-component-override inside web/ui/src/ and handles type-only imports, scoping, and extra forms', () => {
     const internalSrc = `
       import { Card } from '@aerial/ui';
       export const Internal = () => (
@@ -554,9 +672,7 @@ describe('lintTsxSource', () => {
         </Card>
       );
     `;
-    expect(
-      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', internalSrc, { isUiLibraryFile: true }),
-    ).toEqual([
+    expect(lintTsxSource(session, 'web/ui/src/components/Demo.tsx', internalSrc, { isUiLibraryFile: true })).toEqual([
       expect.objectContaining({ rule: 'tsx-disallowed-radius' }),
     ]);
     const nonLibraryAppHits = lintTsxSource(session, 'web/ui/src/App.tsx', internalSrc);
@@ -568,11 +684,7 @@ describe('lintTsxSource', () => {
       import { type Card } from '@aerial/ui';
       export const NonUi = (Card: any) => <Card className="bg-surface p-4" />;
     `;
-    expect(
-      lintTsxSource(session, 'app/src/NonUi.tsx', typeOnlySrc).filter(
-        (v) => v.rule === 'tsx-ui-component-override',
-      ),
-    ).toEqual([]);
+    expect(ruleHits(typeOnlySrc, 'tsx-ui-component-override', 'app/src/NonUi.tsx')).toEqual([]);
 
     const scopeSrc = `
       import { Card } from '@aerial/ui';
@@ -595,9 +707,7 @@ describe('lintTsxSource', () => {
       };
       export const ShadowedParam = (cls: string) => <Card className={cls} />;
       export const ShadowedCallAndStyle = (
-        shadowedFn: () => string,
-        shadowedStyle: object,
-        shadowedObj: { a: string },
+        shadowedFn: () => string, shadowedStyle: object, shadowedObj: { a: string },
       ) => (
         <div style={shadowedStyle}>
           <Card className={shadowedFn()} />
@@ -611,50 +721,29 @@ describe('lintTsxSource', () => {
         const { shadowedOuter } = props;
         const [, arrCls] = items;
         let uninitCls: string | undefined;
-        const selfFn = function self() {
-          return <Card className={self as any} />;
-        };
+        const selfFn = function self() { return <Card className={self as any} />; };
         void selfFn;
         try {
-          for (const loopCls of items) {
-            void loopCls;
-          }
-          for (let loopCls = 0; loopCls < 1; loopCls += 1) {
-            void loopCls;
-          }
-          for (const loopCls in props) {
-            void loopCls;
-          }
+          for (const loopCls of items) { void loopCls; }
+          for (let loopCls = 0; loopCls < 1; loopCls += 1) { void loopCls; }
+          for (const loopCls in props) { void loopCls; }
           return <Card className={loopCls} />;
         } catch (err) {
           return <Card className={err as any} />;
         }
-        return (
-          <>
-            <Card className={shadowedOuter} />
-            <Card className={arrCls} />
-            <Card className={uninitCls} />
-          </>
-        );
+        return (<><Card className={shadowedOuter} /><Card className={arrCls} /><Card className={uninitCls} /></>);
       };
       export const UsesModule = () => {
         const localBad = 'border';
         const blockMemo = useMemo(() => { return 'bg-surface'; }, []);
-        return (
-          <>
-            <Card className={moduleBad} />
-            <Card className={localBad} />
-            <Card className={blockMemo} />
-          </>
-        );
+        return (<><Card className={moduleBad} /><Card className={localBad} /><Card className={blockMemo} /></>);
       };
     `;
     const scopeHits = lintTsxSource(session, 'app/src/Scope.tsx', scopeSrc);
     expect(scopeHits.filter((v) => v.rule === 'tsx-inline-style-prop')).toEqual([]);
-    const scopeTokens = scopeHits
-      .filter((v) => v.rule === 'tsx-ui-component-override')
-      .map((v) => v.message.match(/"([^"]+)"/)?.[1]);
-    expect(scopeTokens).toEqual(['bg-loop-outer', 'bg-danger', 'border', 'bg-surface']);
+    expect(quotedTokens(scopeHits.filter((v) => v.rule === 'tsx-ui-component-override'))).toEqual([
+      'bg-loop-outer', 'bg-danger', 'border', 'bg-surface',
+    ]);
 
     const extraForms = `
       import { Card, cn } from '@aerial/ui';
@@ -709,29 +798,10 @@ describe('lintTsxSource', () => {
         </>
       );
     `;
-    const tokens = lintTsxSource(session, 'app/src/Forms.tsx', extraForms)
-      .filter((v) => v.rule === 'tsx-ui-component-override')
-      .map((v) => v.message.match(/"([^"]+)"/)?.[1])
-      .sort();
-    expect(tokens).toEqual([
-      '[background:transparent]',
-      '[padding:0]',
-      'bg-accent',
-      'bg-accent',
-      'bg-canvas',
-      'bg-elevated',
-      'bg-surface',
-      'bg-surface',
-      'border',
-      'font-bold',
-      'leading-none',
-      'opacity-50',
-      'p-3',
-      'px-3',
-      'rounded-lg',
-      'shadow-sm',
-      'text-sm',
-      'tracking-wide',
+    expect(quotedTokens(ruleHits(extraForms, 'tsx-ui-component-override', 'app/src/Forms.tsx')).sort()).toEqual([
+      '[background:transparent]', '[padding:0]', 'bg-accent', 'bg-accent', 'bg-canvas', 'bg-elevated',
+      'bg-surface', 'bg-surface', 'border', 'font-bold', 'leading-none', 'opacity-50', 'p-3', 'px-3',
+      'rounded-lg', 'shadow-sm', 'text-sm', 'tracking-wide',
     ]);
   });
 
@@ -749,371 +819,52 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    const appHits = lintTsxSource(session, 'app/src/Vars.tsx', src).filter(
-      (v) => v.rule === 'tsx-css-var',
-    );
+    const appHits = ruleHits(src, 'tsx-css-var', 'app/src/Vars.tsx');
     expect(appHits.map((v) => v.message.match(/var\(([^)]+)\)/)?.[1])).toEqual([
-      '--ae-surface',
-      '--font-mono',
-      '--ae-accent',
-      '--ae-ambient-backdrop',
-      '--ae-ok-border',
-      '--ae-panel-w',
-      '--ae-glass-hairline',
-      '--ae-accent',
+      '--ae-surface', '--font-mono', '--ae-accent', '--ae-ambient-backdrop',
+      '--ae-ok-border', '--ae-panel-w', '--ae-glass-hairline', '--ae-accent',
     ]);
   });
 
   it('enforces tsx-color-opacity-modifier everywhere including @aerial/ui without fractional false positives', () => {
-    for (const bad of [
-      'bg-accent/12',
-      'border-ok/45',
-      'border-t-accent/30',
-      'border-x-ink/10',
-      'ring-accent/40',
-      'bg-black/60',
-      'bg-white/20',
-      'bg-canvas/80',
-      'text-ink-muted/60',
-      'text-ink/[0.65]',
-      'bg-surface/12.5',
-      'bg-[var(--ae-accent)]/50',
-      'bg-(--ae-accent)/50',
-      'hover:bg-(color:--ae-ok)/45',
-      'hover:bg-accent/12',
-      'dark:border-ok/45',
-      'sm:ring-accent/40',
-      'data-[state=open]:bg-surface/60',
-      '!bg-black/60',
-      'bg-white/20!',
-      'outline-accent/50',
-      'divide-border/50',
-      'fill-ok/30',
-      'stroke-accent/50',
-      'from-accent/20',
-      'via-info/10',
-      'to-transparent/0',
-      'decoration-ink/40',
-      'accent-accent/70',
-      'caret-accent/70',
-      'shadow-accent/25',
-      'placeholder-ink-muted/50',
-    ]) {
-      expect(isColorOpacityModifier(bad), bad).toBe(true);
-    }
-
-    for (const ok of [
-      'w-1/2',
-      'top-1/2',
-      'translate-x-1/2',
-      'aspect-16/9',
-      'leading-6',
-      'text-sm/6',
-      'text-xs/relaxed',
-      'text-base/7',
-      'text-2xl/tight',
-      'text-[13px]/5',
-      'text-[length:var(--ae-text)]/5',
-      'text-(length:--ae-size)/5',
-      'bg-(--ae-status-dot-color)',
-      'bg-linear-to-r',
-      'bg-size-[20px_20px]',
-      'bg-[url(/images/foo.png)]',
-      'bg-linear-45/oklch',
-      'border-spacing-1/2',
-      'border-spacing-x-1/2',
-      'bg-scrim',
-      'bg-surface-muted',
-      'border-ok-border',
-      'ring-accent-ring',
-      'text-ink-subtle',
-    ]) {
-      expect(isColorOpacityModifier(ok), ok).toBe(false);
-    }
-
     const src = `
       export const Opacity = () => (
         <div className="w-1/2 top-1/2 translate-x-1/2 aspect-16/9 leading-6 text-sm/6 text-xs/relaxed bg-linear-to-r bg-size-[20px_20px] bg-(--ae-status-dot-color) bg-accent/12 bg-(--ae-accent)/50 dark:hover:border-ok/45 text-ink-muted/60" />
       );
     `;
-    const libHits = lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
-      isUiLibraryFile: true,
-    }).filter((v) => v.rule === 'tsx-color-opacity-modifier');
-    expect(libHits.map((v) => v.message.match(/"([^"]+)"/)?.[1])).toEqual([
-      'bg-accent/12',
-      'bg-(--ae-accent)/50',
-      'dark:hover:border-ok/45',
-      'text-ink-muted/60',
-    ]);
+    expect(
+      quotedTokens(ruleHits(src, 'tsx-color-opacity-modifier', 'web/ui/src/components/Demo.tsx', { isUiLibraryFile: true })),
+    ).toEqual(['bg-accent/12', 'bg-(--ae-accent)/50', 'dark:hover:border-ok/45', 'text-ink-muted/60']);
   });
 
   it('enforces arbitrary typography, border width, shadow, backdrop, and raw glass rules outside @aerial/ui', () => {
-    for (const bad of [
-      'text-[13px]',
-      'text-[13px]/5',
-      'md:text-[13px]/[18px]',
-      'text-[length:var(--ae-text)]/5',
-      'text-[13px]/relaxed',
-      'text-[13px]/(--ae-leading)',
-      'md:text-[0.85rem]',
-      '!text-[11px]',
-      'leading-[1.35]',
-      'hover:leading-[1.2]!',
-      'tracking-[0.04em]',
-      'dark:tracking-[-0.02em]',
-    ]) {
-      expect(isArbitraryTypography(bad), bad).toBe(true);
-    }
-    for (const ok of ['text-sm', 'text-xs/5', 'text-ink', 'leading-snug', 'tracking-wide', 'text-[13px]/']) {
-      expect(isArbitraryTypography(ok), ok).toBe(false);
-    }
-
-    for (const bad of [
-      'border-[1.5px]',
-      'border-t-[2px]',
-      'border-r-[1px]',
-      'border-b-[3px]',
-      'border-l-[4px]',
-      'border-x-[2px]',
-      'border-y-[1px]',
-      'border-s-[2px]',
-      'border-e-[2px]',
-      'border-bs-[2px]',
-      'border-be-[2px]',
-      'hover:!border-b-[2px]',
-      'md:border-[0.5px]!',
-    ]) {
-      expect(isArbitraryBorderWidth(bad), bad).toBe(true);
-    }
-    for (const ok of ['border', 'border-2', 'border-l-4', 'border-spacing-[4px]', 'border-border']) {
-      expect(isArbitraryBorderWidth(ok), ok).toBe(false);
-    }
-
-    for (const bad of [
-      'shadow-[inset_0_-2px_0_currentColor]',
-      'shadow-[0_1px_2px_black]/50',
-      'shadow-[0_1px_2px_black]/[0.4]',
-      'inset-shadow-[0_1px_2px_black]',
-      'inset-shadow-[0_1px_2px_black]/25',
-      'drop-shadow-[0_4px_8px_black]',
-      'drop-shadow-[0_4px_8px_black]/60',
-      'dark:shadow-[0_2px_6px_black]',
-      '!shadow-[none]',
-    ]) {
-      expect(isArbitraryShadow(bad), bad).toBe(true);
-    }
-    for (const ok of ['shadow-sm', 'shadow-md', 'shadow-none', 'drop-shadow-sm', 'shadow-[0_1px_2px_black]/']) {
-      expect(isArbitraryShadow(ok), ok).toBe(false);
-    }
-
-    for (const bad of [
-      'backdrop-blur-[12px]',
-      'backdrop-brightness-[110%]',
-      'backdrop-contrast-[125%]',
-      'backdrop-grayscale-[50%]',
-      'backdrop-hue-rotate-[90deg]',
-      'backdrop-invert-[20%]',
-      'backdrop-opacity-[80%]',
-      'backdrop-saturate-[180%]',
-      'backdrop-sepia-[30%]',
-      'md:!backdrop-blur-[16px]',
-      'data-[state=open]:backdrop-saturate-[150%]',
-    ]) {
-      expect(isArbitraryBackdrop(bad), bad).toBe(true);
-    }
-    for (const ok of ['backdrop-blur-md', 'backdrop-blur-sm', 'backdrop-saturate-150']) {
-      expect(isArbitraryBackdrop(ok), ok).toBe(false);
-    }
-
-    for (const bad of [
-      'bg-glass-card',
-      'bg-glass-inset',
-      'bg-glass-hairline',
-      'border-glass-hairline',
-      'border-t-glass-hairline',
-      'border-b-glass-card',
-      'ring-glass-hairline',
-      'outline-glass-inset',
-      'divide-glass-hairline',
-      'shadow-glass',
-      'shadow-glass-sm',
-      'ae-glass-specular',
-      'hover:bg-glass-card',
-      '!border-glass-hairline',
-      'dark:shadow-glass-sm!',
-    ]) {
-      expect(isRawGlassUtility(bad), bad).toBe(true);
-    }
-    for (const ok of ['bg-surface', 'border-border', 'shadow-sm', 'rounded-xl', 'bg-glass-other']) {
-      expect(isRawGlassUtility(ok), ok).toBe(false);
-    }
-
     const src = `
       export const Visuals = () => (
         <div className="text-sm text-xs/5 leading-snug tracking-wide border-l-4 border-spacing-[4px] shadow-sm backdrop-blur-md md:text-[13px] leading-[1.3] !tracking-[0.05em] hover:border-b-[2px] shadow-[inset_0_-2px_0_currentColor] dark:backdrop-blur-[12px] bg-glass-card border-glass-hairline shadow-glass shadow-glass-sm ae-glass-specular" />
       );
     `;
     const appHits = lintTsxSource(session, 'services/console/ui/src/Visuals.tsx', src);
-    const byRule = (rule: string) =>
-      appHits.filter((v) => v.rule === rule).map((v) => v.message.match(/"([^"]+)"/)?.[1]);
-    expect(byRule('tsx-arbitrary-typography')).toEqual([
-      'md:text-[13px]',
-      'leading-[1.3]',
-      '!tracking-[0.05em]',
-    ]);
+    const byRule = (rule: string) => quotedTokens(appHits.filter((v) => v.rule === rule));
+    expect(byRule('tsx-arbitrary-typography')).toEqual(['md:text-[13px]', 'leading-[1.3]', '!tracking-[0.05em]']);
     expect(byRule('tsx-arbitrary-border-width')).toEqual(['hover:border-b-[2px]']);
     expect(byRule('tsx-arbitrary-shadow')).toEqual(['shadow-[inset_0_-2px_0_currentColor]']);
     expect(byRule('tsx-arbitrary-backdrop')).toEqual(['dark:backdrop-blur-[12px]']);
     expect(byRule('tsx-raw-glass-surface')).toEqual([
-      'bg-glass-card',
-      'border-glass-hairline',
-      'shadow-glass',
-      'shadow-glass-sm',
-      'ae-glass-specular',
+      'bg-glass-card', 'border-glass-hairline', 'shadow-glass', 'shadow-glass-sm', 'ae-glass-specular',
     ]);
-
-    const libHits = lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
-      isUiLibraryFile: true,
-    });
-    expect(libHits.map((v) => v.rule)).toEqual([
-      'tsx-arbitrary-px-typography',
-      'tsx-arbitrary-backdrop',
-    ]);
+    expect(
+      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, { isUiLibraryFile: true }).map((v) => v.rule),
+    ).toEqual(['tsx-arbitrary-px-typography', 'tsx-arbitrary-backdrop']);
   });
 
   it('enforces dark variant, raw black/white color, and arbitrary opacity/stroke/outline/filter rules outside @aerial/ui', () => {
-    for (const bad of [
-      'dark:bg-surface',
-      'dark:text-canvas',
-      'hover:dark:border-border',
-      'dark:hover:text-accent',
-      '!dark:bg-surface-elevated',
-      'dark:text-ink!',
-    ]) {
-      expect(isDarkVariant(bad), bad).toBe(true);
-    }
-    for (const ok of ['hover:bg-surface', 'data-[theme=dark]:bg-surface', 'dark-mode:flex', 'bg-surface']) {
-      expect(isDarkVariant(ok), ok).toBe(false);
-    }
-
-    for (const bad of [
-      'bg-white',
-      'bg-black',
-      'text-white',
-      'text-black',
-      'border-white',
-      'border-black',
-      'border-t-white',
-      'border-r-black',
-      'border-b-white',
-      'border-l-black',
-      'border-x-white',
-      'border-y-black',
-      'border-s-white',
-      'border-e-black',
-      'border-bs-white',
-      'border-be-black',
-      'ring-white',
-      'ring-offset-black',
-      'inset-ring-white',
-      'outline-white',
-      'outline-black',
-      'divide-white',
-      'fill-white',
-      'stroke-black',
-      'from-black',
-      'via-white',
-      'to-black',
-      'decoration-white',
-      'accent-black',
-      'caret-white',
-      'shadow-black',
-      'drop-shadow-black',
-      'inset-shadow-white',
-      'placeholder-white',
-      'focus-visible:outline-white',
-      '!bg-black',
-      'text-white!',
-    ]) {
-      expect(isRawBwColor(bad), bad).toBe(true);
-    }
-    for (const ok of [
-      'bg-media-stage',
-      'text-media-ink',
-      'bg-accent-fg',
-      'border-border',
-      'bg-surface',
-      'text-ink',
-      'focus-visible:outline-accent',
-      'bg-white-custom',
-      'text-blackish',
-    ]) {
-      expect(isRawBwColor(ok), ok).toBe(false);
-    }
-
-    for (const bad of ['opacity-[0.92]', 'hover:opacity-[0.78]', '!opacity-[0.5]', 'opacity-[0.999]!']) {
-      expect(isArbitraryOpacity(bad), bad).toBe(true);
-    }
-    for (const ok of ['opacity-0', 'opacity-80', 'opacity-90', 'opacity-100', 'backdrop-opacity-80']) {
-      expect(isArbitraryOpacity(ok), ok).toBe(false);
-    }
-
-    for (const bad of ['stroke-[1.85px]', 'md:stroke-[2]', '!stroke-[1.5px]', 'hover:stroke-[2.5px]!']) {
-      expect(isArbitraryStroke(bad), bad).toBe(true);
-    }
-    for (const ok of ['stroke-1', 'stroke-2', 'stroke-accent', 'stroke-current']) {
-      expect(isArbitraryStroke(ok), ok).toBe(false);
-    }
-
-    for (const bad of [
-      'outline-[2px]',
-      'outline-offset-[3px]',
-      '-outline-offset-[3px]',
-      'focus-visible:!outline-[1.5px]',
-      'hover:outline-offset-[4px]!',
-    ]) {
-      expect(isArbitraryOutline(bad), bad).toBe(true);
-    }
-    for (const ok of ['outline', 'outline-2', 'outline-offset-2', '-outline-offset-2', 'outline-accent', 'outline-none']) {
-      expect(isArbitraryOutline(ok), ok).toBe(false);
-    }
-
-    for (const bad of [
-      'blur-[32px]',
-      'brightness-[0.82]',
-      'contrast-[1.15]',
-      'grayscale-[50%]',
-      'hue-rotate-[90deg]',
-      '-hue-rotate-[90deg]',
-      'invert-[20%]',
-      'saturate-[1.2]',
-      'sepia-[30%]',
-      'hover:!blur-[8px]',
-      'md:saturate-[150%]!',
-    ]) {
-      expect(isArbitraryFilter(bad), bad).toBe(true);
-    }
-    for (const ok of [
-      'blur-2xl',
-      'brightness-75',
-      'contrast-100',
-      'grayscale',
-      'saturate-125',
-      '-hue-rotate-90',
-      'backdrop-blur-md',
-      'drop-shadow-[0_2px_4px_black]',
-    ]) {
-      expect(isArbitraryFilter(ok), ok).toBe(false);
-    }
-
     const src = `
       export const Locked = () => (
         <div className="bg-media-stage text-media-ink bg-warn text-accent-fg focus-visible:outline-accent hover:opacity-90 opacity-80 stroke-2 outline-2 outline-offset-2 -outline-offset-2 blur-2xl saturate-125 brightness-75 -hue-rotate-90 dark:border-border dark:text-canvas bg-black text-white focus-visible:outline-white hover:opacity-[0.92] stroke-[1.85px] outline-[2px] outline-offset-[3px] -outline-offset-[3px] blur-[32px] saturate-[1.2] brightness-[0.82] -hue-rotate-[90deg] drop-shadow-[0_2px_4px_currentColor]" />
       );
     `;
     const appHits = lintTsxSource(session, 'services/console/ui/src/Locked.tsx', src);
-    const byRule = (rule: string) =>
-      appHits.filter((v) => v.rule === rule).map((v) => v.message.match(/"([^"]+)"/)?.[1]);
+    const byRule = (rule: string) => quotedTokens(appHits.filter((v) => v.rule === rule));
     expect(byRule('tsx-dark-variant')).toEqual(['dark:border-border', 'dark:text-canvas']);
     expect(byRule('tsx-raw-bw-color')).toEqual(['bg-black', 'text-white', 'focus-visible:outline-white']);
     expect(
@@ -1123,26 +874,13 @@ describe('lintTsxSource', () => {
     ).toBe(true);
     expect(byRule('tsx-arbitrary-opacity')).toEqual(['hover:opacity-[0.92]']);
     expect(byRule('tsx-arbitrary-stroke')).toEqual(['stroke-[1.85px]']);
-    expect(byRule('tsx-arbitrary-outline')).toEqual([
-      'outline-[2px]',
-      'outline-offset-[3px]',
-      '-outline-offset-[3px]',
-    ]);
-    expect(byRule('tsx-arbitrary-filter')).toEqual([
-      'blur-[32px]',
-      'saturate-[1.2]',
-      'brightness-[0.82]',
-      '-hue-rotate-[90deg]',
-    ]);
+    expect(byRule('tsx-arbitrary-outline')).toEqual(['outline-[2px]', 'outline-offset-[3px]', '-outline-offset-[3px]']);
+    expect(byRule('tsx-arbitrary-filter')).toEqual(['blur-[32px]', 'saturate-[1.2]', 'brightness-[0.82]', '-hue-rotate-[90deg]']);
     expect(byRule('tsx-arbitrary-shadow')).toEqual(['drop-shadow-[0_2px_4px_currentColor]']);
-
-    const libHits = lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
-      isUiLibraryFile: true,
-    });
-    expect(libHits).toEqual([]);
+    expect(lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, { isUiLibraryFile: true })).toEqual([]);
   });
 
-  it('catches tsx-ui-component-override on relative component and barrel imports when isAerialUiPackageRepo is true', () => {
+  it('catches tsx-ui-component-override on relative imports when isAerialUiPackageRepo is true', () => {
     const src = `
       import { IconBadge } from '../../src/components/IconBadge/IconBadge';
       import { Badge } from '../../src';
@@ -1159,19 +897,10 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    const repoHits = lintTsxSource(session, 'web/ui/oauth/src/OAuthApp.tsx', src, {
-      isAerialUiPackageRepo: true,
-    });
     expect(
-      repoHits.filter((v) => v.rule === 'tsx-ui-component-override').map((v) => v.message.match(/"([^"]+)"/)?.[1]),
+      quotedTokens(ruleHits(src, 'tsx-ui-component-override', 'web/ui/oauth/src/OAuthApp.tsx', { isAerialUiPackageRepo: true })),
     ).toEqual(['size-14', 'rounded-2xl', 'p-2', 'bg-canvas', 'rounded-lg']);
-
-    // Ignored when not an @aerial/ui package repo or when inside web/ui/src/
-    expect(
-      lintTsxSource(session, 'web/ui/oauth/src/OAuthApp.tsx', src).filter(
-        (v) => v.rule === 'tsx-ui-component-override',
-      ),
-    ).toEqual([]);
+    expect(ruleHits(src, 'tsx-ui-component-override', 'web/ui/oauth/src/OAuthApp.tsx')).toEqual([]);
     expect(
       lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
         isAerialUiPackageRepo: true,
@@ -1188,9 +917,7 @@ describe('lintTsxSource', () => {
         <div className="flex flex-col gap-2">
           <input type="hidden" name="csrf" value="abc" />
           <input type={'HIDDEN'} name="mode" value="x" />
-          <Card interactive padding="sm" render={<button type="button" onClick={onClick} />}>
-            <span>Row</span>
-          </Card>
+          <Card interactive padding="sm" render={<button type="button" onClick={onClick} />}><span>Row</span></Card>
           <Card interactive render={<button type="button"><span>Open</span></button>} />
           <Banner tone="danger" role="alert">Oops</Banner>
           <svg onClick={onClick}><g onClick={onClick} /></svg>
@@ -1209,9 +936,7 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    expect(
-      lintTsxSource(session, 'app/src/Clean.tsx', allowed, { strictPrimitives: true }),
-    ).toEqual([]);
+    expect(lintTsxSource(session, 'app/src/Clean.tsx', allowed, { strictPrimitives: true })).toEqual([]);
 
     const branchSrc = `
       import * as UI from '@aerial/ui';
@@ -1220,10 +945,7 @@ describe('lintTsxSource', () => {
       const sharedBg = 'bg-surface p-3';
       const dynCardKey = 'rounded-lg border p-3';
       const styles = { card: 'rounded-lg border bg-surface p-3', plain: 'text-sm' };
-      const VARIANTS: Record<string, string> = {
-        plain: 'text-sm',
-        card: 'rounded-lg border bg-surface p-3',
-      };
+      const VARIANTS: Record<string, string> = { plain: 'text-sm', card: 'rounded-lg border bg-surface p-3' };
       const cardHelper = () => 'rounded-lg border bg-surface p-3';
       const selfLoop: string = selfLoop ? selfLoop : 'p-1';
       export const Branches = ({ a, b, c, d, e, f, g, tone }: Record<string, any>) => {
@@ -1250,11 +972,7 @@ describe('lintTsxSource', () => {
         );
       };
     `;
-    expect(
-      lintTsxSource(session, 'app/src/Branches.tsx', branchSrc, { strictPrimitives: true }).filter(
-        (v) => v.rule === 'tsx-raw-surface-primitive',
-      ),
-    ).toHaveLength(15);
+    expect(ruleHits(branchSrc, 'tsx-raw-surface-primitive', 'app/src/Branches.tsx', { strictPrimitives: true })).toHaveLength(15);
 
     const bad = `
       import { Card } from '@aerial/ui';
@@ -1266,35 +984,19 @@ describe('lintTsxSource', () => {
           <Card render={<button type="button"><button type="button" /></button>} />
           <Card render={<a href="/ok"><a href="/nested">Nested</a></a>} />
           <a href="/standalone">Standalone</a>
-          <input type="text" />
-          <input type="file" />
-          <input />
-          <input type={kind} />
-          <select><option>a</option></select>
-          <textarea />
-          <label>Name</label>
+          <input type="text" /><input type="file" /><input /><input type={kind} />
+          <select><option>a</option></select><textarea /><label>Name</label>
           <details><summary>More</summary></details>
           <table><thead><tr><th>H</th></tr></thead><tbody><tr><td>D</td></tr></tbody></table>
-          <pre><code>x</code></pre>
-          <figure><figcaption>C</figcaption></figure>
-          <header>Top</header>
-          <aside>Side</aside>
-          <progress value={1} max={2} />
-          <meter value={1} />
-          <fieldset />
-          <dialog open />
-          <hr />
+          <pre><code>x</code></pre><figure><figcaption>C</figcaption></figure>
+          <header>Top</header><aside>Side</aside><progress value={1} max={2} /><meter value={1} />
+          <fieldset /><dialog open /><hr />
           <div onClick={onClick} aria-hidden="true" />
           <div onClick={(e) => e.stopPropagation()} role="presentation" />
           <span onClick={onClick}>Click</span>
-          <div role="button" tabIndex={0} />
-          <span role="button" onClick={onClick} />
-          <div role="tablist" />
-          <div role="dialog" />
-          <div role="alert" className="sr-only" />
-          <div role="progressbar" />
-          <div role="switch" />
-          <div role="checkbox" />
+          <div role="button" tabIndex={0} /><span role="button" onClick={onClick} />
+          <div role="tablist" /><div role="dialog" /><div role="alert" className="sr-only" />
+          <div role="progressbar" /><div role="switch" /><div role="checkbox" />
           <div className="rounded-lg border border-border bg-surface p-3" />
           <nav className="rounded-lg border border-border bg-surface p-3" />
           <ul><li className="rounded-lg border border-border bg-surface-elevated p-2" /></ul>
@@ -1315,10 +1017,7 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-
-    // strictPrimitives rules remain inactive when strictPrimitives is false (always-on a11y rules still fire)
-    const nonStrictHits = lintTsxSource(session, 'app/src/Bad.tsx', bad);
-    expect(nonStrictHits.filter((v) => v.rule !== 'tsx-a11y-clickable-non-interactive')).toEqual([]);
+    expect(lintTsxSource(session, 'app/src/Bad.tsx', bad).filter((v) => v.rule !== 'tsx-a11y-clickable-non-interactive')).toEqual([]);
 
     const hits = lintTsxSource(session, 'app/src/Bad.tsx', bad, { strictPrimitives: true });
     const count = (rule: string) => hits.filter((v) => v.rule === rule).length;
@@ -1327,41 +1026,14 @@ describe('lintTsxSource', () => {
     expect(count('tsx-raw-aria-primitive')).toBe(6);
     expect(count('tsx-raw-surface-primitive')).toBe(17);
     const messages = hits.map((v) => v.message);
-    expect(messages.some((m) => m.includes('<Button iconOnly>'))).toBe(true);
-    expect(messages.some((m) => m.includes('<Field.Control render={<textarea />} />'))).toBe(true);
-    expect(messages.some((m) => m.includes('<Accordion.Root>'))).toBe(true);
-    expect(messages.some((m) => m.includes('<Accordion.Trigger>'))).toBe(true);
+    for (const expected of ['<Button iconOnly>', '<Field.Control render={<textarea />} />', '<Accordion.Root>', '<Accordion.Trigger>']) {
+      expect(messages.some((m) => m.includes(expected)), expected).toBe(true);
+    }
     expect(messages.some((m) => /IconButton|Textarea|Collapsible/.test(m))).toBe(false);
-
-    // Library internals remain exempt
-    expect(
-      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', bad, {
-        strictPrimitives: true,
-        isUiLibraryFile: true,
-      }),
-    ).toEqual([]);
+    expect(lintTsxSource(session, 'web/ui/src/components/Demo.tsx', bad, { strictPrimitives: true, isUiLibraryFile: true })).toEqual([]);
   });
 
-  it('enforces tsx-raw-icon-svg, tsx-raw-spinner, tsx-raw-modal-overlay, and tsx-disallowed-radius with zero escape hatches', () => {
-    for (const bad of [
-      'rounded-xs',
-      'rounded-sm',
-      'rounded-xl',
-      'rounded-2xl',
-      'rounded-3xl',
-      'rounded-4xl',
-      'rounded-t-sm',
-      'rounded-t-2xl',
-      'sm:rounded-3xl',
-      '!rounded-2xl',
-      'rounded-tl-2xl!',
-    ]) {
-      expect(isDisallowedRadius(bad), bad).toBe(true);
-    }
-    for (const ok of ['rounded-md', 'rounded-lg', 'rounded-t-md', 'rounded-full', 'rounded-none', 'rounded-2xl-custom']) {
-      expect(isDisallowedRadius(ok), ok).toBe(false);
-    }
-
+  it('enforces tsx-raw-icon-svg, tsx-raw-spinner, tsx-raw-modal-overlay, and tsx-disallowed-radius', () => {
     const clean = `
       import { Card } from '@aerial/ui';
       export const CleanNew = () => (
@@ -1376,8 +1048,7 @@ describe('lintTsxSource', () => {
             <path d="M0 0L100 100" />
           </svg>
           <svg viewBox="0 0 900 44" preserveAspectRatio="none"><path d="M0 0L900 44" /></svg>
-          <svg data-icon="test" />
-          <svg width={64} height={64} />
+          <svg data-icon="test" /><svg width={64} height={64} />
           <div className="animate-spin motion-reduce:animate-none" />
           <div className="rounded-full border-2 border-border" />
           <div className="pointer-events-none fixed inset-0" />
@@ -1388,9 +1059,9 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    const cleanExpected = lintTsxSource(session, 'app/src/CleanNew.tsx', clean, { strictPrimitives: true });
-    expect(cleanExpected.filter((v) => v.rule !== 'tsx-raw-surface-primitive')).toEqual([]);
-    expect(cleanExpected.filter((v) => v.rule === 'tsx-raw-surface-primitive')).toHaveLength(2);
+    const cleanHits = lintTsxSource(session, 'app/src/CleanNew.tsx', clean, { strictPrimitives: true });
+    expect(cleanHits.filter((v) => v.rule !== 'tsx-raw-surface-primitive')).toEqual([]);
+    expect(cleanHits.filter((v) => v.rule === 'tsx-raw-surface-primitive')).toHaveLength(2);
 
     const badNew = `
       export const BadNew = () => (
@@ -1415,127 +1086,16 @@ describe('lintTsxSource', () => {
     expect(count('tsx-raw-icon-svg')).toBe(5);
     expect(count('tsx-raw-spinner')).toBe(2);
     expect(count('tsx-raw-modal-overlay')).toBe(4);
-
-    // Library internals remain exempt from most strictPrimitives rules, while locked radius scale and tsx-raw-icon-svg still apply inside web/ui/src/components/
     expect(
-      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', badNew, {
-        strictPrimitives: true,
-        isUiLibraryFile: true,
-      }).map((v) => v.rule),
+      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', badNew, { strictPrimitives: true, isUiLibraryFile: true }).map((v) => v.rule),
     ).toEqual([
-      'tsx-disallowed-radius',
-      'tsx-disallowed-radius',
-      'tsx-disallowed-radius',
-      'tsx-disallowed-radius',
-      'tsx-raw-icon-svg',
-      'tsx-raw-icon-svg',
-      'tsx-raw-icon-svg',
-      'tsx-raw-icon-svg',
-      'tsx-raw-icon-svg',
-      'tsx-missing-motion-reduce',
-      'tsx-missing-motion-reduce',
+      'tsx-disallowed-radius', 'tsx-disallowed-radius', 'tsx-disallowed-radius', 'tsx-disallowed-radius',
+      'tsx-raw-icon-svg', 'tsx-raw-icon-svg', 'tsx-raw-icon-svg', 'tsx-raw-icon-svg', 'tsx-raw-icon-svg',
+      'tsx-missing-motion-reduce', 'tsx-missing-motion-reduce',
     ]);
   });
 
   it('enforces second-pass override, spread, surface, icon, style, spacing, z-index, motion, and Unicode glyph rules', () => {
-    expect(isArbitrarySpacing('gap-[0.4rem]')).toBe(true);
-    expect(isArbitrarySpacing('gap-y-[6px]')).toBe(true);
-    expect(isArbitrarySpacing('px-[10px]')).toBe(true);
-    expect(isArbitrarySpacing('-mt-[3px]')).toBe(true);
-    expect(isArbitrarySpacing('mb-[0.65rem]')).toBe(true);
-    expect(isArbitrarySpacing('gap-2')).toBe(false);
-    expect(isArbitrarySpacing('px-4')).toBe(false);
-    for (const bad of [
-      'top-[12px]',
-      '-top-[12px]',
-      'bottom-[0.5rem]',
-      'left-[1.25em]',
-      'right-[-4px]',
-      'inset-[8px]',
-      'inset-[8px_12px]',
-      'inset-x-[10px]',
-      '-inset-y-[10px]',
-      'start-[6px]',
-      'end-[1rem]',
-      'after:-inset-y-[10px]',
-      'sm:top-[4px]',
-      '!left-[.5rem]',
-      'right-[2px]!',
-    ]) {
-      expect(isArbitraryInset(bad), bad).toBe(true);
-    }
-    for (const ok of [
-      'top-0',
-      'top-2',
-      '-inset-y-2.5',
-      'inset-0',
-      'inset-x-3',
-      'start-0',
-      'end-1/2',
-      'top-[calc(100%+8px)]',
-      'bottom-[env(safe-area-inset-bottom)]',
-      'top-[max(1rem,env(safe-area-inset-top))]',
-      'top-[50%]',
-      'left-[33.3%]',
-      'top-[0]',
-      'top-auto',
-    ]) {
-      expect(isArbitraryInset(ok), ok).toBe(false);
-    }
-    expect(isArbitraryZIndex('z-[1]')).toBe(true);
-    expect(isArbitraryZIndex('-z-[5]')).toBe(true);
-    expect(isArbitraryZIndex('z-10')).toBe(false);
-    expect(isArbitraryZIndex('z-[var(--ae-z-header)]')).toBe(false);
-    expect(isArbitraryZIndex('z-[var(--ae-z-tooltip)]')).toBe(false);
-    expect(isArbitraryZIndex('focus-within:z-[var(--ae-z-tooltip)]')).toBe(false);
-    expect(isDisallowedZIndex('z-2')).toBe(true);
-    expect(isDisallowedZIndex('z-10')).toBe(true);
-    expect(isDisallowedZIndex('z-20')).toBe(true);
-    expect(isDisallowedZIndex('z-30')).toBe(true);
-    expect(isDisallowedZIndex('z-40')).toBe(true);
-    expect(isDisallowedZIndex('z-50')).toBe(true);
-    expect(isDisallowedZIndex('focus-within:z-50')).toBe(true);
-    expect(isDisallowedZIndex('-z-40')).toBe(true);
-    expect(isDisallowedZIndex('-z-5')).toBe(true);
-    expect(isDisallowedZIndex('z-0')).toBe(false);
-    expect(isDisallowedZIndex('z-1')).toBe(false);
-    expect(isDisallowedZIndex('z-auto')).toBe(false);
-    expect(isDisallowedZIndex('z-[var(--ae-z-header)]')).toBe(false);
-    expect(isArbitraryMotion('duration-[160ms]')).toBe(true);
-    expect(isArbitraryMotion('animate-[step-enter_200ms_both]')).toBe(true);
-    expect(isArbitraryMotion('ease-[cubic-bezier(0.22,1,0.36,1)]')).toBe(true);
-    expect(isArbitraryMotion('duration-150')).toBe(false);
-
-    for (const tok of [
-      'hover:-translate-y-0.5',
-      'translate-x-0',
-      '-translate-x-1/2',
-      'scale-95',
-      'rotate-180',
-      'animate-pulse',
-      'transition',
-      'transition-colors',
-      'blur',
-      'blur-sm',
-      'brightness-110',
-      'contrast-125',
-      'grayscale',
-      'grayscale-0',
-      'mix-blend-multiply',
-      'w-10',
-      'w-[200px]',
-      'max-h-96',
-      'max-h-[65vh]',
-      '*:mt-2',
-      '**:gap-2',
-      'has-[svg]:mt-2',
-      'in-[.card]:mt-2',
-      'not-[.active]:mt-2',
-      'group-has-[svg]:mt-2',
-    ]) {
-      expect(classifyDisallowedUiOverride(tok, false), tok).not.toBeNull();
-    }
-
     const src = `
       import { Banner, Button, Card, Link, cn } from '@aerial/ui';
       import * as UI from '@aerial/ui';
@@ -1590,118 +1150,19 @@ describe('lintTsxSource', () => {
     expect(count('tsx-arbitrary-z-index')).toBe(1);
     expect(count('tsx-arbitrary-motion')).toBe(3);
     expect(count('tsx-missing-motion-reduce')).toBe(2);
-    expect(count('tsx-unicode-ui-icon')).toBe(6);
-    expect(hits.filter((v) => v.rule === 'tsx-unicode-ui-icon').map((v) => v.message.match(/"([^"]+)"/)?.[1])).toEqual([
-      '→',
-      '↗',
-      '⚠',
-      '✓',
-      '🔊',
-      '🔉',
-    ]);
-    // Same source inside web/ui/src/ stays exempt for app-only rules; locked scales, tsx-raw-icon-svg, and tsx-missing-motion-reduce still fire
+    expect(quotedTokens(hits.filter((v) => v.rule === 'tsx-unicode-ui-icon'))).toEqual(['→', '↗', '⚠', '✓', '🔊', '🔉']);
     expect(
-      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, {
-        strictPrimitives: true,
-        isUiLibraryFile: true,
-      })
+      lintTsxSource(session, 'web/ui/src/components/Demo.tsx', src, { strictPrimitives: true, isUiLibraryFile: true })
         .filter((v) => v.rule !== 'tsx-inline-style-prop')
         .map((v) => v.rule),
     ).toEqual([
-      'tsx-disallowed-radius',
-      'tsx-raw-icon-svg',
-      'tsx-raw-icon-svg',
-      'tsx-arbitrary-spacing',
-      'tsx-arbitrary-spacing',
-      'tsx-arbitrary-spacing',
-      'tsx-arbitrary-z-index',
-      'tsx-disallowed-duration',
-      'tsx-missing-motion-reduce',
-      'tsx-missing-motion-reduce',
+      'tsx-disallowed-radius', 'tsx-raw-icon-svg', 'tsx-raw-icon-svg', 'tsx-arbitrary-spacing',
+      'tsx-arbitrary-spacing', 'tsx-arbitrary-spacing', 'tsx-arbitrary-z-index',
+      'tsx-disallowed-duration', 'tsx-missing-motion-reduce', 'tsx-missing-motion-reduce',
     ]);
   });
 
   it('enforces locked shadow, blur, ease, duration, px/rem typography, disabled opacity, ring offset, and raw media rgb rules', () => {
-    for (const bad of ['shadow-2xs', 'shadow-xs', 'shadow-xl', 'shadow-2xl', 'hover:shadow-xl', '!shadow-2xl']) {
-      expect(isDisallowedShadow(bad), bad).toBe(true);
-    }
-    for (const ok of ['shadow-sm', 'shadow-md', 'shadow-lg', 'shadow-none', 'shadow-accent']) {
-      expect(isDisallowedShadow(ok), ok).toBe(false);
-    }
-
-    for (const bad of [
-      'backdrop-blur-xs',
-      'backdrop-blur-lg',
-      'backdrop-blur-xl',
-      'backdrop-blur-2xl',
-      'backdrop-blur-3xl',
-      'blur-xs',
-      'blur-lg',
-      'blur-xl',
-      'blur-3xl',
-      'md:backdrop-blur-lg',
-    ]) {
-      expect(isDisallowedBlur(bad), bad).toBe(true);
-    }
-    for (const ok of [
-      'backdrop-blur-sm',
-      'backdrop-blur-md',
-      'backdrop-blur-none',
-      'blur-sm',
-      'blur-md',
-      'blur-2xl',
-      'blur-none',
-    ]) {
-      expect(isDisallowedBlur(ok), ok).toBe(false);
-    }
-
-    for (const bad of ['ease-linear', 'ease-in', 'ease-[var(--ae-ease-spring)]', 'hover:ease-in']) {
-      expect(isDisallowedEase(bad), bad).toBe(true);
-    }
-    for (const ok of ['ease-out', 'ease-in-out', 'ease-spring']) {
-      expect(isDisallowedEase(ok), ok).toBe(false);
-    }
-
-    for (const bad of ['duration-0', 'duration-75', 'duration-100', 'duration-200', 'duration-300', 'duration-700', 'duration-[180ms]', 'duration-initial']) {
-      expect(isDisallowedDuration(bad), bad).toBe(true);
-    }
-    for (const ok of ['duration-150', 'duration-250', 'duration-picker']) {
-      expect(isDisallowedDuration(ok), ok).toBe(false);
-    }
-    for (const appBad of ['duration-150', 'duration-250', 'duration-700', 'duration-[180ms]', 'hover:duration-150']) {
-      expect(isAnyDuration(appBad), appBad).toBe(true);
-    }
-    expect(isAnyDuration('duration-picker')).toBe(false);
-
-    for (const bad of ['text-[10px]', 'text-[13px]/5', 'text-[0.85rem]', 'sm:text-[1.25rem]/tight', '!text-[11px]', 'text-[calc(1rem+2px)]']) {
-      expect(isArbitraryPxTypography(bad), bad).toBe(true);
-    }
-    for (const ok of ['text-[0.875em]', 'text-xs', 'text-sm', 'text-base', 'text-ink']) {
-      expect(isArbitraryPxTypography(ok), ok).toBe(false);
-    }
-
-    for (const bad of [
-      'disabled:opacity-0',
-      'disabled:opacity-40',
-      'disabled:opacity-75',
-      'data-[disabled]:opacity-40',
-      'data-[disabled]:opacity-60',
-      'hover:disabled:opacity-80',
-      'data-[disabled]:opacity-[0.4]',
-    ]) {
-      expect(isDisallowedDisabledOpacity(bad), bad).toBe(true);
-    }
-    for (const ok of ['disabled:opacity-50', 'data-[disabled]:opacity-50', 'opacity-40', 'hover:opacity-90']) {
-      expect(isDisallowedDisabledOpacity(ok), ok).toBe(false);
-    }
-
-    for (const bad of ['focus-visible:ring-offset-1', 'hover:focus-visible:ring-offset-1', '!focus-visible:ring-offset-1']) {
-      expect(isDisallowedRingOffset(bad), bad).toBe(true);
-    }
-    for (const ok of ['focus-visible:ring-offset-2', 'focus-visible:ring-inset', 'ring-offset-1']) {
-      expect(isDisallowedRingOffset(ok), ok).toBe(false);
-    }
-
     const appSrc = `
       export const App = () => (
         <div className="rounded-sm shadow-xl backdrop-blur-lg blur-xl ease-in ease-linear ease-[var(--ae-ease-spring)] duration-700 disabled:opacity-40 data-[disabled]:opacity-60 focus-visible:ring-offset-1 focus-visible:ring-offset-2 duration-150 duration-250 ease-spring ease-out ease-in-out shadow-sm shadow-md shadow-lg shadow-none backdrop-blur-sm backdrop-blur-md blur-2xl disabled:opacity-50 data-[disabled]:opacity-50" />
@@ -1722,9 +1183,7 @@ describe('lintTsxSource', () => {
         <div className="rounded-xl shadow-2xl backdrop-blur-2xl blur-lg backdrop-blur-[8px] ease-in ease-[var(--ae-ease-spring)] duration-300 duration-700 duration-150 duration-250 text-[10px] text-[0.85rem] text-[0.875em] disabled:opacity-40 data-[disabled]:opacity-50 focus-visible:ring-offset-1 bg-[rgb(var(--ae-media-scrim-rgb)/0.75)]" />
       );
     `;
-    const libHits = lintTsxSource(session, 'web/ui/src/components/Demo.tsx', libSrc, {
-      isUiLibraryFile: true,
-    });
+    const libHits = lintTsxSource(session, 'web/ui/src/components/Demo.tsx', libSrc, { isUiLibraryFile: true });
     const libCount = (rule: string) => libHits.filter((v) => v.rule === rule).length;
     expect(libCount('tsx-disallowed-radius')).toBe(1);
     expect(libCount('tsx-disallowed-shadow')).toBe(1);
@@ -1740,12 +1199,8 @@ describe('lintTsxSource', () => {
     const lockedAppSrc = `
       export const Locked = () => (
         <div>
-          <div className="z-30" />
-          <div className="z-40" />
-          <div className="focus-within:z-50" />
-          <div className="z-[var(--ae-z-header)]" />
-          <div className="focus-within:z-[var(--ae-z-tooltip)]" />
-          <div className="z-[var(--ae-z-sticky)]" />
+          <div className="z-30" /><div className="z-40" /><div className="focus-within:z-50" />
+          <div className="z-[var(--ae-z-header)]" /><div className="focus-within:z-[var(--ae-z-tooltip)]" /><div className="z-[var(--ae-z-sticky)]" />
           <div className="bg-[var(--ae-surface)]" />
           <div className="size-8 rounded-lg bg-accent-soft flex items-center justify-center" />
           <span className="inline-flex size-9 rounded-md bg-ok-soft items-center justify-center" />
@@ -1755,37 +1210,26 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    const lockedHits = lintTsxSource(session, 'services/console/ui/src/Locked.tsx', lockedAppSrc, {
-      strictPrimitives: true,
-    });
-    const lockedCount = (rule: string) => lockedHits.filter((v) => v.rule === rule).length;
-    expect(lockedCount('tsx-disallowed-z-index')).toBe(3);
-    expect(lockedCount('tsx-arbitrary-z-index')).toBe(0);
-    expect(lockedCount('tsx-css-var')).toBe(1);
-    expect(lockedCount('tsx-raw-surface-primitive')).toBe(2);
-    expect(lockedHits.filter((v) => v.rule === 'tsx-raw-surface-primitive').every((v) => v.message.includes('<IconBadge>'))).toBe(true);
+    const lockedHits = lintTsxSource(session, 'services/console/ui/src/Locked.tsx', lockedAppSrc, { strictPrimitives: true });
+    expect(lockedHits.filter((v) => v.rule === 'tsx-disallowed-z-index')).toHaveLength(3);
+    expect(lockedHits.filter((v) => v.rule === 'tsx-arbitrary-z-index')).toHaveLength(0);
+    expect(lockedHits.filter((v) => v.rule === 'tsx-css-var')).toHaveLength(1);
+    const surfaceHits = lockedHits.filter((v) => v.rule === 'tsx-raw-surface-primitive');
+    expect(surfaceHits).toHaveLength(2);
+    expect(surfaceHits.every((v) => v.message.includes('<IconBadge>'))).toBe(true);
 
-    // Broadened tsx-raw-media-rgb-var rejects all color utilities using rgb(var(--ae-*-rgb)/...)
-    // while keeping shadow-[...] progress/slider glows allowed and recommending semantic tokens.
     const libRgbSrc = `
       export const RgbCheck = () => (
         <div
           className={[
-            'bg-[rgb(var(--ae-surface-rgb)/0.88)]',
-            'border-[rgb(var(--ae-media-border-rgb)/0.25)]',
-            'border-t-[rgb(var(--ae-media-border-rgb)/0.25)]',
-            'divide-[rgb(var(--ae-media-border-rgb)/0.25)]',
+            'bg-[rgb(var(--ae-surface-rgb)/0.88)]', 'border-[rgb(var(--ae-media-border-rgb)/0.25)]',
+            'border-t-[rgb(var(--ae-media-border-rgb)/0.25)]', 'divide-[rgb(var(--ae-media-border-rgb)/0.25)]',
             'bg-[linear-gradient(to_top,rgb(var(--ae-media-scrim-rgb)/0.8),transparent)]',
-            '[background:rgb(var(--ae-surface-rgb)/0.5)]',
-            'text-[rgb(var(--ae-ink-rgb)/0.7)]',
-            'ring-[rgb(var(--ae-accent-rgb)/0.4)]',
-            'fill-[rgb(var(--ae-ok-rgb)/0.5)]',
-            'stroke-[rgb(var(--ae-warn-rgb)/0.5)]',
-            'outline-[rgb(var(--ae-danger-rgb)/0.5)]',
-            'from-[rgb(var(--ae-media-scrim-rgb)/0.9)]',
-            'via-[rgb(var(--ae-media-scrim-rgb)/0.5)]',
-            'to-[rgb(var(--ae-canvas-rgb)/0)]',
-            'hover:bg-[rgb(var(--ae-surface-rgb)/0.95)]',
+            '[background:rgb(var(--ae-surface-rgb)/0.5)]', 'text-[rgb(var(--ae-ink-rgb)/0.7)]',
+            'ring-[rgb(var(--ae-accent-rgb)/0.4)]', 'fill-[rgb(var(--ae-ok-rgb)/0.5)]',
+            'stroke-[rgb(var(--ae-warn-rgb)/0.5)]', 'outline-[rgb(var(--ae-danger-rgb)/0.5)]',
+            'from-[rgb(var(--ae-media-scrim-rgb)/0.9)]', 'via-[rgb(var(--ae-media-scrim-rgb)/0.5)]',
+            'to-[rgb(var(--ae-canvas-rgb)/0)]', 'hover:bg-[rgb(var(--ae-surface-rgb)/0.95)]',
             'shadow-[0_0_12px_-1px_rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-alpha))]',
             'shadow-[0_0_18px_2px_rgb(var(--ae-ok-rgb)/var(--ae-progress-pulse-glow-alpha))]',
             'bg-[var(--ae-glass-card)] bg-[var(--ae-media-scrim-soft)] border-[var(--ae-media-border)]',
@@ -1793,48 +1237,14 @@ describe('lintTsxSource', () => {
         />
       );
     `;
-    const rgbHits = lintTsxSource(session, 'web/ui/src/components/RgbCheck.tsx', libRgbSrc, {
-      isUiLibraryFile: true,
-    }).filter((v) => v.rule === 'tsx-raw-media-rgb-var');
+    const rgbHits = ruleHits(libRgbSrc, 'tsx-raw-media-rgb-var', 'web/ui/src/components/RgbCheck.tsx', { isUiLibraryFile: true });
     expect(rgbHits).toHaveLength(15);
-    expect(rgbHits[0]?.message).toContain('bg-[var(--ae-glass-card)]');
-    expect(rgbHits[0]?.message).toContain('bg-[var(--ae-media-scrim-soft)]');
-    expect(rgbHits[0]?.message).toContain('border-[var(--ae-media-border)]');
+    for (const token of ['bg-[var(--ae-glass-card)]', 'bg-[var(--ae-media-scrim-soft)]', 'border-[var(--ae-media-border)]']) {
+      expect(rgbHits[0]?.message).toContain(token);
+    }
   });
 
-  it('enforces hardened override, icon strokeWidth, component SVG, ARIA roles, raw heading/text, z-index, and symbol shadow rules', () => {
-    // 1. State/hover/dark/motion/filter/transform overrides rejected on @aerial/ui components
-    for (const tok of [
-      'hover:mt-2',
-      'active:scale-95',
-      'focus:outline-none',
-      'focus-visible:mt-1',
-      'focus-within:z-10',
-      'group-hover:opacity-100',
-      'dark:mt-2',
-      'duration-150',
-      'ease-out',
-      'delay-100',
-      'hue-rotate-90',
-      'invert',
-      'invert-0',
-      'saturate-150',
-      'sepia',
-      'sepia-0',
-      'skew-x-3',
-      'origin-center',
-      'transform',
-      'decoration-accent',
-      'accent-accent',
-      'caret-accent',
-      'appearance-none',
-    ]) {
-      expect(classifyDisallowedUiOverride(tok, false), tok).not.toBeNull();
-    }
-    expect(classifyDisallowedUiOverride('data-[state=open]:mt-2', false)).toBeNull();
-    expect(classifyDisallowedUiOverride('sm:flex', false)).toBeNull();
-
-    // 2. tsx-icon-strokewidth
+  it('enforces icon strokeWidth, component SVG exemptions, ARIA roles, raw heading/text, and symbol shadowing', () => {
     const iconSrc = `
       import { Icon, Icon as AerialIcon } from '@aerial/ui';
       import * as UI from '@aerial/ui';
@@ -1848,72 +1258,33 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    const iconHits = lintTsxSource(session, 'app/src/Icons.tsx', iconSrc, {
-      strictPrimitives: true,
-    });
-    expect(iconHits.filter((v) => v.rule === 'tsx-icon-strokewidth')).toHaveLength(3);
-
-    const internalIconSrc = 'export const X = () => <Icon name="check" strokeWidth={2} />;\n';
+    expect(ruleHits(iconSrc, 'tsx-icon-strokewidth', 'app/src/Icons.tsx', { strictPrimitives: true })).toHaveLength(3);
     expect(
-      lintTsxSource(session, 'web/ui/src/components/Foo/Foo.tsx', internalIconSrc, {
-        isUiLibraryFile: true,
-      }).map((v) => v.rule),
+      lintTsxSource(session, 'web/ui/src/components/Foo/Foo.tsx', 'export const X = () => <Icon name="check" strokeWidth={2} />;\n', { isUiLibraryFile: true }).map((v) => v.rule),
     ).toEqual(['tsx-icon-strokewidth']);
 
-    // 3. tsx-raw-icon-svg inside web/ui/src/components/ (exempting Icon, BrandMark, Spinner, Popover, NumberField)
     const smallSvg = 'export const S = () => <svg viewBox="0 0 24 24"><path d="M0 0" /></svg>;\n';
     expect(
-      lintTsxSource(session, 'web/ui/src/components/NewWidget/NewWidget.tsx', smallSvg, {
-        isUiLibraryFile: true,
-        strictPrimitives: true,
-      }).map((v) => v.rule),
+      lintTsxSource(session, 'web/ui/src/components/NewWidget/NewWidget.tsx', smallSvg, { isUiLibraryFile: true, strictPrimitives: true }).map((v) => v.rule),
     ).toEqual(['tsx-raw-icon-svg']);
     for (const exemptFile of [
-      'web/ui/src/components/Icon/Icon.tsx',
-      'web/ui/src/components/BrandMark/BrandMark.tsx',
-      'web/ui/src/components/Spinner/Spinner.tsx',
-      'web/ui/src/components/Popover/Popover.tsx',
+      'web/ui/src/components/Icon/Icon.tsx', 'web/ui/src/components/BrandMark/BrandMark.tsx',
+      'web/ui/src/components/Spinner/Spinner.tsx', 'web/ui/src/components/Popover/Popover.tsx',
       'web/ui/src/components/NumberField/NumberField.tsx',
     ]) {
-      expect(
-        lintTsxSource(session, exemptFile, smallSvg, {
-          isUiLibraryFile: true,
-          strictPrimitives: true,
-        }),
-        exemptFile,
-      ).toEqual([]);
+      expect(lintTsxSource(session, exemptFile, smallSvg, { isUiLibraryFile: true, strictPrimitives: true }), exemptFile).toEqual([]);
     }
 
-    // 4. Expanded tsx-raw-aria-primitive roles (toolbar, slider, tablist)
-    const ariaSrc = `
-      export const Aria = () => (
-        <div>
-          <div role="toolbar" />
-          <div role="slider" />
-          <div role="tablist" />
-        </div>
-      );
-    `;
-    const ariaHits = lintTsxSource(session, 'app/src/Aria.tsx', ariaSrc, {
-      strictPrimitives: true,
-    }).filter((v) => v.rule === 'tsx-raw-aria-primitive');
-    expect(ariaHits.map((v) => v.message.match(/role="([^"]+)"/)?.[1])).toEqual([
-      'toolbar',
-      'slider',
-      'tablist',
-    ]);
+    const ariaSrc = 'export const Aria = () => (<div><div role="toolbar" /><div role="slider" /><div role="tablist" /></div>);\n';
+    expect(
+      ruleHits(ariaSrc, 'tsx-raw-aria-primitive', 'app/src/Aria.tsx', { strictPrimitives: true }).map((v) => v.message.match(/role="([^"]+)"/)?.[1]),
+    ).toEqual(['toolbar', 'slider', 'tablist']);
 
-    // 5. tsx-raw-heading for raw h1-h6 and typography-styled p/span outside prose/markdown/rich-text renderers
     const headingSrc = `
       import { Icon } from '@aerial/ui';
       export const H = () => (
         <div>
-          <h1>Title</h1>
-          <h2>Sub</h2>
-          <h3>Section</h3>
-          <h4>Item</h4>
-          <h5>Tiny</h5>
-          <h6>Micro</h6>
+          <h1>Title</h1><h2>Sub</h2><h3>Section</h3><h4>Item</h4><h5>Tiny</h5><h6>Micro</h6>
           <p className="text-sm font-semibold">Bad p</p>
           <span className="uppercase">Bad span</span>
           <span className="mt-2 inline-flex text-ok"><Icon name="check" /></span>
@@ -1921,31 +1292,13 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    const headingHits = lintTsxSource(session, 'app/src/View.tsx', headingSrc, {
-      strictPrimitives: true,
-    }).filter((v) => v.rule === 'tsx-raw-heading');
-    expect(headingHits).toHaveLength(8);
-    expect(
-      lintTsxSource(session, 'app/src/lib/markdown.tsx', headingSrc, {
-        strictPrimitives: true,
-      }).filter((v) => v.rule === 'tsx-raw-heading'),
-    ).toEqual([]);
-    expect(
-      lintTsxSource(session, 'app/src/components/HandbookRichText.tsx', headingSrc, {
-        strictPrimitives: true,
-      }).filter((v) => v.rule === 'tsx-raw-heading'),
-    ).toEqual([]);
+    expect(ruleHits(headingSrc, 'tsx-raw-heading', 'app/src/View.tsx', { strictPrimitives: true })).toHaveLength(8);
+    expect(ruleHits(headingSrc, 'tsx-raw-heading', 'app/src/lib/markdown.tsx', { strictPrimitives: true })).toEqual([]);
+    expect(ruleHits(headingSrc, 'tsx-raw-heading', 'app/src/components/HandbookRichText.tsx', { strictPrimitives: true })).toEqual([]);
 
-    // 6. tsx-ui-symbol-shadow (only when the conflicting @azylman/aerial-ui export or namespace is imported)
     const shadowSrc = `
       import { forwardRef, memo } from 'react';
-      import {
-        Button as UiButton,
-        Dialog as UiDialog,
-        Drawer as UiDrawer,
-        StatusDot as UiStatusDot,
-        Tabs as UiTabs,
-      } from '@aerial/ui';
+      import { Button as UiButton, Dialog as UiDialog, Drawer as UiDrawer, StatusDot as UiStatusDot, Tabs as UiTabs } from '@aerial/ui';
       type Badge = string;
       interface Card { id: string }
       function Tabs() { return <UiTabs.Root />; }
@@ -1957,64 +1310,26 @@ describe('lintTsxSource', () => {
       export { Tabs, Drawer, StatusDot, Button, Dialog, LocalHelper };
       export type { Badge, Card };
     `;
-    const shadowHits = lintTsxSource(session, 'app/src/Shadow.tsx', shadowSrc).filter(
-      (v) => v.rule === 'tsx-ui-symbol-shadow',
-    );
-    expect(shadowHits.map((v) => v.message.match(/component "([^"]+)"/)?.[1])).toEqual([
-      'Tabs',
-      'Drawer',
-      'StatusDot',
-      'Button',
-      'Dialog',
-    ]);
-    // Unrelated local components without importing the conflicting @aerial/ui export must NOT be flagged
     expect(
-      lintTsxSource(session, 'app/src/Unrelated.tsx', 'function Tabs() { return <div />; }\nexport { Tabs };').filter(
-        (v) => v.rule === 'tsx-ui-symbol-shadow',
-      ),
-    ).toEqual([]);
-    expect(
-      lintTsxSource(
-        session,
-        'app/src/OtherImport.tsx',
-        "import { Button } from '@aerial/ui';\nfunction Tabs() { return <Button />; }\nexport { Tabs };",
-      ).filter((v) => v.rule === 'tsx-ui-symbol-shadow'),
-    ).toEqual([]);
-    // Namespace import from @aerial/ui flags shadowing component declarations
-    expect(
-      lintTsxSource(
-        session,
-        'app/src/NsShadow.tsx',
-        "import * as UI from '@aerial/ui';\nfunction Tabs() { return <UI.Tabs.Root />; }\nexport { Tabs };",
-      ).filter((v) => v.rule === 'tsx-ui-symbol-shadow'),
-    ).toHaveLength(1);
-    expect(
-      lintTsxSource(session, 'app/src/test/icon.tsx', "import { Icon as UiIcon } from '@aerial/ui';\nexport function Icon() { return <UiIcon name='check' />; }").filter(
-        (v) => v.rule === 'tsx-ui-symbol-shadow',
-      ),
-    ).toEqual([]);
-    expect(
-      lintTsxSource(session, 'web/ui/src/components/Tabs/Tabs.tsx', shadowSrc, {
-        isUiLibraryFile: true,
-      }).filter((v) => v.rule === 'tsx-ui-symbol-shadow'),
-    ).toEqual([]);
+      ruleHits(shadowSrc, 'tsx-ui-symbol-shadow', 'app/src/Shadow.tsx').map((v) => v.message.match(/component "([^"]+)"/)?.[1]),
+    ).toEqual(['Tabs', 'Drawer', 'StatusDot', 'Button', 'Dialog']);
+    expect(ruleHits('function Tabs() { return <div />; }\nexport { Tabs };', 'tsx-ui-symbol-shadow', 'app/src/Unrelated.tsx')).toEqual([]);
+    expect(ruleHits("import { Button } from '@aerial/ui';\nfunction Tabs() { return <Button />; }\nexport { Tabs };", 'tsx-ui-symbol-shadow', 'app/src/OtherImport.tsx')).toEqual([]);
+    expect(ruleHits("import * as UI from '@aerial/ui';\nfunction Tabs() { return <UI.Tabs.Root />; }\nexport { Tabs };", 'tsx-ui-symbol-shadow', 'app/src/NsShadow.tsx')).toHaveLength(1);
+    expect(ruleHits("import { Icon as UiIcon } from '@aerial/ui';\nexport function Icon() { return <UiIcon name='check' />; }", 'tsx-ui-symbol-shadow', 'app/src/test/icon.tsx')).toEqual([]);
+    expect(ruleHits(shadowSrc, 'tsx-ui-symbol-shadow', 'web/ui/src/components/Tabs/Tabs.tsx', { isUiLibraryFile: true })).toEqual([]);
   });
 
-  it('enforces tsx-missing-motion-reduce inside web/ui/src/, tsx-card-interactive-semantics, and tsx-opaque-backdrop-blur', () => {
+  it('enforces motion-reduce, card interactive semantics, opaque backdrop blur, and library spacing/z-index', () => {
     const uiMotionSrc = `
       export const Widget = () => (
         <div>
-          <div className="transition-colors" />
-          <span className="animate-pulse" />
+          <div className="transition-colors" /><span className="animate-pulse" />
           <div className="transition-opacity motion-reduce:transition-none" />
         </div>
       );
     `;
-    expect(
-      lintTsxSource(session, 'web/ui/src/components/Widget/Widget.tsx', uiMotionSrc, {
-        isUiLibraryFile: true,
-      }).filter((v) => v.rule === 'tsx-missing-motion-reduce'),
-    ).toHaveLength(2);
+    expect(ruleHits(uiMotionSrc, 'tsx-missing-motion-reduce', 'web/ui/src/components/Widget/Widget.tsx', { isUiLibraryFile: true })).toHaveLength(2);
 
     const cardSrc = `
       import { Card } from '@azylman/aerial-ui';
@@ -2034,132 +1349,85 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    const cardHits = lintTsxSource(session, 'app/src/Cards.tsx', cardSrc).filter(
-      (v) => v.rule === 'tsx-card-interactive-semantics',
-    );
-    expect(cardHits).toHaveLength(5);
+    expect(ruleHits(cardSrc, 'tsx-card-interactive-semantics', 'app/src/Cards.tsx')).toHaveLength(5);
 
     const backdropSrc = `
       export const Panels = () => (
         <div>
-          <div className="bg-surface backdrop-blur-md" />
-          <footer className="bg-canvas backdrop-saturate-150" />
-          <div className="bg-surface backdrop-blur-none" />
-          <div className="bg-surface-muted backdrop-blur-sm" />
-          <div className="bg-surface" />
+          <div className="bg-surface backdrop-blur-md" /><footer className="bg-canvas backdrop-saturate-150" />
+          <div className="bg-surface backdrop-blur-none" /><div className="bg-surface-muted backdrop-blur-sm" /><div className="bg-surface" />
         </div>
       );
     `;
-    expect(
-      lintTsxSource(session, 'app/src/Panels.tsx', backdropSrc).filter(
-        (v) => v.rule === 'tsx-opaque-backdrop-blur',
-      ),
-    ).toHaveLength(2);
-    expect(
-      lintTsxSource(session, 'web/ui/src/components/Panel/Panel.tsx', backdropSrc, {
-        isUiLibraryFile: true,
-      }).filter((v) => v.rule === 'tsx-opaque-backdrop-blur'),
-    ).toEqual([]);
+    expect(ruleHits(backdropSrc, 'tsx-opaque-backdrop-blur', 'app/src/Panels.tsx')).toHaveLength(2);
+    expect(ruleHits(backdropSrc, 'tsx-opaque-backdrop-blur', 'web/ui/src/components/Panel/Panel.tsx', { isUiLibraryFile: true })).toEqual([]);
+
+    const spacingHits = lintTsxSource(
+      session,
+      'web/ui/src/components/Box/Box.tsx',
+      'export const Box = () => (<div className="p-[3px] gap-[5px] z-[99] z-[var(--ae-z-sticky)] p-1" />);\n',
+      { isUiLibraryFile: true },
+    );
+    expect(spacingHits.filter((v) => v.rule === 'tsx-arbitrary-spacing')).toHaveLength(2);
+    expect(spacingHits.filter((v) => v.rule === 'tsx-arbitrary-z-index')).toHaveLength(1);
   });
 
-  it('enforces tsx-arbitrary-spacing and tsx-arbitrary-z-index inside web/ui/src/', () => {
-    const src = `
-      export const Box = () => (
-        <div className="p-[3px] gap-[5px] z-[99] z-[var(--ae-z-sticky)] p-1" />
-      );
-    `;
-    const hits = lintTsxSource(session, 'web/ui/src/components/Box/Box.tsx', src, {
-      isUiLibraryFile: true,
-    });
-    expect(hits.filter((v) => v.rule === 'tsx-arbitrary-spacing')).toHaveLength(2);
-    expect(hits.filter((v) => v.rule === 'tsx-arbitrary-z-index')).toHaveLength(1);
-  });
-
-  it('enforces tsx-theme-color-scheme-sync outside canonicalThemeHexFiles', () => {
-    const missingSync = `
-      export function setTheme(next: string) {
+  it.each([
+    [
+      'flags missing colorScheme sync outside canonicalThemeHexFiles',
+      'app/src/theme.ts',
+      `export function setTheme(next: string) {
         const dataset = document.documentElement.dataset;
         dataset.theme = next;
         document.documentElement.dataset.theme = next;
         document.documentElement.dataset['theme'] = next;
         document.documentElement.setAttribute('data-theme', next);
-      }
-    `;
-    expect(
-      lintTsxSource(session, 'app/src/theme.ts', missingSync).filter(
-        (v) => v.rule === 'tsx-theme-color-scheme-sync',
-      ),
-    ).toHaveLength(4);
-
-    const syncedProp = `
-      export function setTheme(next: string) {
-        document.documentElement.dataset.theme = next;
-        document.documentElement.style.colorScheme = next;
-      }
-    `;
-    expect(
-      lintTsxSource(session, 'app/src/theme.ts', syncedProp).filter(
-        (v) => v.rule === 'tsx-theme-color-scheme-sync',
-      ),
-    ).toEqual([]);
-
-    const syncedBracket = `
-      export function setTheme(next: string) {
-        document.documentElement.setAttribute('data-theme', next);
-        document.documentElement.style['colorScheme'] = next;
-      }
-    `;
-    expect(
-      lintTsxSource(session, 'app/src/theme.ts', syncedBracket).filter(
-        (v) => v.rule === 'tsx-theme-color-scheme-sync',
-      ),
-    ).toEqual([]);
-
-    const syncedSetProp = `
-      export function setTheme(next: string) {
-        document.documentElement.dataset.theme = next;
-        document.documentElement.style.setProperty('color-scheme', next);
-      }
-    `;
-    expect(
-      lintTsxSource(session, 'app/src/theme.ts', syncedSetProp).filter(
-        (v) => v.rule === 'tsx-theme-color-scheme-sync',
-      ),
-    ).toEqual([]);
-
-    expect(
-      lintTsxSource(session, 'web/ui/src/lib/useAerialTheme.ts', missingSync).filter(
-        (v) => v.rule === 'tsx-theme-color-scheme-sync',
-      ),
-    ).toEqual([]);
+      }`,
+      4,
+    ],
+    [
+      'allows property assignment sync',
+      'app/src/theme.ts',
+      `export function setTheme(next: string) { document.documentElement.dataset.theme = next; document.documentElement.style.colorScheme = next; }`,
+      0,
+    ],
+    [
+      'allows bracket assignment sync',
+      'app/src/theme.ts',
+      `export function setTheme(next: string) { document.documentElement.setAttribute('data-theme', next); document.documentElement.style['colorScheme'] = next; }`,
+      0,
+    ],
+    [
+      'allows setProperty sync',
+      'app/src/theme.ts',
+      `export function setTheme(next: string) { document.documentElement.dataset.theme = next; document.documentElement.style.setProperty('color-scheme', next); }`,
+      0,
+    ],
+    [
+      'exempts canonical useAerialTheme.ts',
+      'web/ui/src/lib/useAerialTheme.ts',
+      `export function setTheme(next: string) { document.documentElement.dataset.theme = next; }`,
+      0,
+    ],
+  ])('tsx-theme-color-scheme-sync: %s', (_label, file, src, expected) => {
+    expect(ruleHits(src, 'tsx-theme-color-scheme-sync', file)).toHaveLength(expected);
   });
 
-  it('enforces tsx-button-child-spinner outside web/ui/src/', () => {
-    const src = `
+  it('enforces tsx-button-child-spinner, tsx-unfocusable-tooltip-trigger, and raw article/section surfaces', () => {
+    const spinnerSrc = `
       import { Button, Spinner } from '@azylman/aerial-ui';
       export const Actions = () => (
         <div>
           <Button><Spinner size="sm" /> Saving</Button>
           <Button><span><Spinner /></span> Saving</Button>
-          <Button loading>Saving</Button>
-          <Spinner />
+          <Button loading>Saving</Button><Spinner />
         </div>
       );
     `;
-    expect(
-      lintTsxSource(session, 'app/src/Actions.tsx', src).filter(
-        (v) => v.rule === 'tsx-button-child-spinner',
-      ),
-    ).toHaveLength(2);
-    expect(
-      lintTsxSource(session, 'web/ui/src/components/Button/Button.tsx', src, {
-        isUiLibraryFile: true,
-      }).filter((v) => v.rule === 'tsx-button-child-spinner'),
-    ).toEqual([]);
-  });
+    expect(ruleHits(spinnerSrc, 'tsx-button-child-spinner', 'app/src/Actions.tsx')).toHaveLength(2);
+    expect(ruleHits(spinnerSrc, 'tsx-button-child-spinner', 'web/ui/src/components/Button/Button.tsx', { isUiLibraryFile: true })).toEqual([]);
 
-  it('enforces tsx-unfocusable-tooltip-trigger on Tooltip.Trigger and Popover.Trigger', () => {
-    const src = `
+    const hintSrc = `
       import { Button, Popover, StatusDot, Tooltip } from '@azylman/aerial-ui';
       import * as UI from '@azylman/aerial-ui';
       export const Hints = () => (
@@ -2180,15 +1448,9 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    expect(
-      lintTsxSource(session, 'app/src/Hints.tsx', src).filter(
-        (v) => v.rule === 'tsx-unfocusable-tooltip-trigger',
-      ),
-    ).toHaveLength(6);
-  });
+    expect(ruleHits(hintSrc, 'tsx-unfocusable-tooltip-trigger', 'app/src/Hints.tsx')).toHaveLength(6);
 
-  it('extends tsx-raw-surface-primitive to catch border/bg/radius <article> and <section> without padding/shadow', () => {
-    const src = `
+    const layoutSrc = `
       export const Layout = () => (
         <div>
           <article className="border border-border bg-surface rounded-lg">body</article>
@@ -2198,12 +1460,10 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    const hits = lintTsxSource(session, 'app/src/Layout.tsx', src, {
-      strictPrimitives: true,
-    }).filter((v) => v.rule === 'tsx-raw-surface-primitive');
-    expect(hits).toHaveLength(2);
-    expect(hits[0]?.message).toContain('<article>');
-    expect(hits[1]?.message).toContain('<section>');
+    const layoutHits = ruleHits(layoutSrc, 'tsx-raw-surface-primitive', 'app/src/Layout.tsx', { strictPrimitives: true });
+    expect(layoutHits).toHaveLength(2);
+    expect(layoutHits[0]?.message).toContain('<article>');
+    expect(layoutHits[1]?.message).toContain('<section>');
   });
 
   it('enforces tsx-duplicate-icon-svg on imports, MaskIcon, and local SVG assets', () => {
@@ -2223,70 +1483,25 @@ describe('lintTsxSource', () => {
       import otherLogo from './assets/other-logo.svg';
       export const Icons = ({ dyn }: { dyn: string }) => (
         <div>
-          <MaskIcon src={volOff} />
-          <MaskIcon src="/icons/search.svg" />
-          <MaskIcon src="/icons/custom-brand.svg" />
-          <MaskIcon src={xBrand} />
-          <MaskIcon src={otherLogo} />
-          <MaskIcon src={dyn} />
-          <MaskIcon />
+          <MaskIcon src={volOff} /><MaskIcon src="/icons/search.svg" /><MaskIcon src="/icons/custom-brand.svg" />
+          <MaskIcon src={xBrand} /><MaskIcon src={otherLogo} /><MaskIcon src={dyn} /><MaskIcon />
         </div>
       );
     `;
-    const hits = lintTsxSource(session, 'app/src/Icons.tsx', src, {
-      builtInIconNames: builtIns,
-    }).filter((v) => v.rule === 'tsx-duplicate-icon-svg');
-    expect(hits).toHaveLength(3);
+    expect(ruleHits(src, 'tsx-duplicate-icon-svg', 'app/src/Icons.tsx', { builtInIconNames: builtIns })).toHaveLength(3);
 
-    expect(
-      checkLocalSvgIcon(
-        'app/src/assets/volume-off.svg',
-        '<svg viewBox="0 0 24 24"><path d="M0 0" /></svg>',
-        builtIns,
-      ).map((v) => v.rule),
-    ).toEqual(['tsx-duplicate-icon-svg']);
-    expect(
-      checkLocalSvgIcon(
-        'app/src/assets/custom-glyph.svg',
-        '<svg viewBox="0 0 24 24">\n  <path stroke-width="2" d="M0 0" />\n</svg>',
-        builtIns,
-      ).map((v) => `${v.line}:${v.rule}`),
-    ).toEqual(['2:tsx-duplicate-icon-svg']);
-    expect(
-      checkLocalSvgIcon(
-        'app/src/assets/icons/no-viewbox.svg',
-        '<svg><path stroke-width="2" d="M0 0" /></svg>',
-        builtIns,
-      ).map((v) => v.rule),
-    ).toEqual(['tsx-duplicate-icon-svg']);
-    expect(
-      checkLocalSvgIcon(
-        'app/src/assets/large-art.svg',
-        '<svg viewBox="0 0 128 128"><path stroke-width="2" d="M0 0" /></svg>',
-        builtIns,
-      ),
-    ).toEqual([]);
-    expect(
-      checkLocalSvgIcon(
-        'app/src/assets/favicon.svg',
-        '<svg viewBox="0 0 24 24"><path stroke-width="2" d="M0 0" /></svg>',
-        builtIns,
-      ),
-    ).toEqual([]);
-    expect(
-      checkLocalSvgIcon(
-        'web/theme/aerial-tile.svg',
-        '<svg viewBox="0 0 128 128"><rect stroke-width="2" /></svg>',
-        builtIns,
-      ),
-    ).toEqual([]);
-    expect(
-      checkLocalSvgIcon(
-        'app/src/assets/icons/x.svg',
-        '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M0 0" /></svg>',
-        builtIns,
-      ),
-    ).toEqual([]);
+    const svgCases: Array<[string, string, string[]]> = [
+      ['app/src/assets/volume-off.svg', '<svg viewBox="0 0 24 24"><path d="M0 0" /></svg>', ['1:tsx-duplicate-icon-svg']],
+      ['app/src/assets/custom-glyph.svg', '<svg viewBox="0 0 24 24">\n  <path stroke-width="2" d="M0 0" />\n</svg>', ['2:tsx-duplicate-icon-svg']],
+      ['app/src/assets/icons/no-viewbox.svg', '<svg><path stroke-width="2" d="M0 0" /></svg>', ['1:tsx-duplicate-icon-svg']],
+      ['app/src/assets/large-art.svg', '<svg viewBox="0 0 128 128"><path stroke-width="2" d="M0 0" /></svg>', []],
+      ['app/src/assets/favicon.svg', '<svg viewBox="0 0 24 24"><path stroke-width="2" d="M0 0" /></svg>', []],
+      ['web/theme/aerial-tile.svg', '<svg viewBox="0 0 128 128"><rect stroke-width="2" /></svg>', []],
+      ['app/src/assets/icons/x.svg', '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M0 0" /></svg>', []],
+    ];
+    for (const [path, svg, expected] of svgCases) {
+      expect(checkLocalSvgIcon(path, svg, builtIns).map((v) => `${v.line}:${v.rule}`), path).toEqual(expected);
+    }
   });
 
   it('enforces tsx-a11y-icon-button-label on icon-only Button, Toggle, and Link', () => {
@@ -2323,10 +1538,7 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    const hits = lintTsxSource(session, 'app/src/IconActions.tsx', src).filter(
-      (v) => v.rule === 'tsx-a11y-icon-button-label',
-    );
-    expect(hits.map((v) => v.line)).toEqual([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    expect(ruleLines(src, 'tsx-a11y-icon-button-label', 'app/src/IconActions.tsx')).toEqual([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
   });
 
   it('enforces tsx-a11y-input-label on Input, SearchInput, Textarea, and Select.Trigger', () => {
@@ -2345,25 +1557,13 @@ describe('lintTsxSource', () => {
           <Input aria-label="Name" />
           <SearchInput aria-labelledby="search-lbl" />
           <Textarea {...props} />
-          <Field.Root>
-            <Field.Label>Email</Field.Label>
-            <Input />
-            <Select.Trigger />
-          </Field.Root>
-          <Field>
-            <Textarea />
-          </Field>
-          <label>
-            Search
-            <SearchInput />
-          </label>
+          <Field.Root><Field.Label>Email</Field.Label><Input /><Select.Trigger /></Field.Root>
+          <Field><Textarea /></Field>
+          <label>Search<SearchInput /></label>
         </div>
       );
     `;
-    const hits = lintTsxSource(session, 'app/src/Forms.tsx', src).filter(
-      (v) => v.rule === 'tsx-a11y-input-label',
-    );
-    expect(hits.map((v) => v.line)).toEqual([7, 8, 9, 10, 11, 12]);
+    expect(ruleLines(src, 'tsx-a11y-input-label', 'app/src/Forms.tsx')).toEqual([7, 8, 9, 10, 11, 12]);
   });
 
   it('enforces tsx-a11y-clickable-non-interactive on div, span, and li with onClick', () => {
@@ -2386,10 +1586,7 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    const hits = lintTsxSource(session, 'app/src/Clickable.tsx', src).filter(
-      (v) => v.rule === 'tsx-a11y-clickable-non-interactive',
-    );
-    expect(hits.map((v) => v.line)).toEqual([8, 9, 10, 11, 12]);
+    expect(ruleLines(src, 'tsx-a11y-clickable-non-interactive', 'app/src/Clickable.tsx')).toEqual([8, 9, 10, 11, 12]);
   });
 
   it('enforces tsx-a11y-toolbar-direct-button inside Toolbar.Group while allowing Toolbar.Button and render props', () => {
@@ -2403,25 +1600,14 @@ describe('lintTsxSource', () => {
             {cond && <UI.Button>Bad nested</UI.Button>}
             <Toolbar.Button>Good</Toolbar.Button>
             <Toolbar.Button render={<Button>Good render</Button>} />
-            <Popover.Root>
-              <Popover.Popup>
-                <Button>Allowed in popup</Button>
-              </Popover.Popup>
-            </Popover.Root>
-            <AlertDialog.Root>
-              <AlertDialog.Popup>
-                <Button>Allowed in alert dialog</Button>
-              </AlertDialog.Popup>
-            </AlertDialog.Root>
+            <Popover.Root><Popover.Popup><Button>Allowed in popup</Button></Popover.Popup></Popover.Root>
+            <AlertDialog.Root><AlertDialog.Popup><Button>Allowed in alert dialog</Button></AlertDialog.Popup></AlertDialog.Root>
           </Toolbar.Group>
           <Button>Outside group</Button>
         </Toolbar.Root>
       );
     `;
-    const hits = lintTsxSource(session, 'app/src/Actions.tsx', src).filter(
-      (v) => v.rule === 'tsx-a11y-toolbar-direct-button',
-    );
-    expect(hits.map((v) => v.line)).toEqual([7, 8]);
+    expect(ruleLines(src, 'tsx-a11y-toolbar-direct-button', 'app/src/Actions.tsx')).toEqual([7, 8]);
   });
 
   it('enforces tsx-a11y-modal-disabled on Drawer.Root and Dialog.Root in consumer TSX', () => {
@@ -2441,15 +1627,8 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    const hits = lintTsxSource(session, 'app/src/Modals.tsx', src).filter(
-      (v) => v.rule === 'tsx-a11y-modal-disabled',
-    );
-    expect(hits.map((v) => v.line)).toEqual([6, 7, 8, 9, 10]);
-    expect(
-      lintTsxSource(session, 'web/ui/src/components/Dialog/Dialog.tsx', src, {
-        isUiLibraryFile: true,
-      }).filter((v) => v.rule === 'tsx-a11y-modal-disabled'),
-    ).toEqual([]);
+    expect(ruleLines(src, 'tsx-a11y-modal-disabled', 'app/src/Modals.tsx')).toEqual([6, 7, 8, 9, 10]);
+    expect(ruleHits(src, 'tsx-a11y-modal-disabled', 'web/ui/src/components/Dialog/Dialog.tsx', { isUiLibraryFile: true })).toEqual([]);
   });
 
   it('enforces tsx-layout-viewport-vh for h-screen, min-h-screen, and raw 100vh', () => {
@@ -2463,10 +1642,7 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    const hits = lintTsxSource(session, 'app/src/Shell.tsx', src).filter(
-      (v) => v.rule === 'tsx-layout-viewport-vh',
-    );
-    expect(hits.map((v) => v.line)).toEqual([3, 3, 4, 5]);
+    expect(ruleLines(src, 'tsx-layout-viewport-vh', 'app/src/Shell.tsx')).toEqual([3, 3, 4, 5]);
   });
 
   it('enforces tsx-tracked-uppercase-eyebrow on <Text uppercase> and uppercase + tracking-* className combinations', () => {
@@ -2497,15 +1673,8 @@ describe('lintTsxSource', () => {
         </div>
       );
     `;
-    const hits = lintTsxSource(session, 'app/src/Eyebrows.tsx', src).filter(
-      (v) => v.rule === 'tsx-tracked-uppercase-eyebrow',
-    );
-    expect(hits.map((v) => v.line)).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
-    expect(
-      lintTsxSource(session, 'web/ui/src/components/Text/Text.tsx', src, {
-        isUiLibraryFile: true,
-      }).filter((v) => v.rule === 'tsx-tracked-uppercase-eyebrow'),
-    ).toEqual([]);
+    expect(ruleLines(src, 'tsx-tracked-uppercase-eyebrow', 'app/src/Eyebrows.tsx')).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    expect(ruleHits(src, 'tsx-tracked-uppercase-eyebrow', 'web/ui/src/components/Text/Text.tsx', { isUiLibraryFile: true })).toEqual([]);
   });
 
   it('enforces tsx-ascii-ellipsis on JsxText and UI copy attributes while ignoring spread syntax, code containers, and test files', () => {
@@ -2513,17 +1682,9 @@ describe('lintTsxSource', () => {
       import { CodeBlock, InlineCode } from '@azylman/aerial-ui';
       import * as UI from '@azylman/aerial-ui';
       export const Copy = ({
-        busy,
-        name,
-        fallback,
-        props,
-        items,
+        busy, name, fallback, props, items,
       }: {
-        busy: boolean;
-        name: string;
-        fallback: string;
-        props: Record<string, unknown>;
-        items: string[];
+        busy: boolean; name: string; fallback: string; props: Record<string, unknown>; items: string[];
       }) => {
         const merged = { ...props };
         const copy = [...items];
@@ -2555,22 +1716,12 @@ describe('lintTsxSource', () => {
         );
       };
     `;
-    const hits = lintTsxSource(session, 'app/src/Copy.tsx', src).filter(
-      (v) => v.rule === 'tsx-ascii-ellipsis',
-    );
-    expect(hits.map((v) => v.line)).toEqual([22, 23, 24, 25, 26, 27, 28, 29, 30, 31]);
-
+    expect(ruleLines(src, 'tsx-ascii-ellipsis', 'app/src/Copy.tsx')).toEqual([14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
     for (const testPath of [
-      'app/src/Copy.test.tsx',
-      'app/src/Copy.stories.tsx',
-      'app/src/__tests__/Copy.tsx',
-      'app/src/test/Copy.tsx',
-      'app/e2e/copy.tsx',
+      'app/src/Copy.test.tsx', 'app/src/Copy.stories.tsx', 'app/src/__tests__/Copy.tsx',
+      'app/src/test/Copy.tsx', 'app/e2e/copy.tsx',
     ]) {
-      expect(
-        lintTsxSource(session, testPath, src).filter((v) => v.rule === 'tsx-ascii-ellipsis'),
-        testPath,
-      ).toEqual([]);
+      expect(ruleHits(src, 'tsx-ascii-ellipsis', testPath), testPath).toEqual([]);
     }
   });
 });
