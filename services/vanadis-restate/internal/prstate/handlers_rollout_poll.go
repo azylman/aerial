@@ -11,6 +11,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/prwire"
+	"github.com/azylman/aerial/pkg/strutil"
 )
 
 // DefaultRolloutPollInterval spaces delayed HandleCheckRollout self-sends
@@ -178,7 +179,7 @@ func (s *PRObjectService) evaluateKustomizationWorkloads(
 	}
 	LinkManagedWorkloads(workloads)
 
-	commitSHA := firstNonEmptyString(st.MergeSHA, st.HeadSHA)
+	commitSHA := strutil.FirstNonEmpty(st.MergeSHA, st.HeadSHA)
 	expectedJobs := serviceJobsForRollout(st.Jobs, st.KustomizationRequests)
 	includedCommits, retryDelay := s.resolveIncludedCommits(ctx, st.Repo, workloads, commitSHA, expectedJobs)
 
@@ -312,15 +313,6 @@ func serviceJobsForRollout(jobs []string, requests map[string]KustomizationReque
 		out = append(out, clean)
 	}
 	return out
-}
-
-func firstNonEmptyString(values ...string) string {
-	for _, v := range values {
-		if clean := strings.TrimSpace(v); clean != "" {
-			return clean
-		}
-	}
-	return ""
 }
 
 // InRollout reports whether st is a rollout gated on recorded Kustomization

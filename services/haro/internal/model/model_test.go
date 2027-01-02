@@ -8,6 +8,55 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestNormalizeAgent(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "empty defaults to aerial", input: "", want: DefaultAgent},
+		{name: "whitespace defaults to aerial", input: "   ", want: DefaultAgent},
+		{name: "uppercase lowercased", input: "Aerial", want: "aerial"},
+		{name: "mixed case trimmed", input: "  Agent-Alpha_1  ", want: "agent-alpha_1"},
+		{name: "invalid chars never collapse to default tenant", input: "  My.Agent  ", want: "my.agent"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, NormalizeAgent(tc.input))
+		})
+	}
+}
+
+func TestValidateAgent(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		input   string
+		want    string
+		wantErr bool
+	}{
+		{name: "empty defaults to aerial", input: "", want: DefaultAgent},
+		{name: "valid mixed case trimmed", input: "  Agent-Alpha_1  ", want: "agent-alpha_1"},
+		{name: "dot rejected", input: "my.agent", wantErr: true},
+		{name: "slash and at rejected", input: "bad/agent@name", wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := ValidateAgent(tc.input)
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.Empty(t, got)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestPureHelpers_IsScheduleStale(t *testing.T) {
 	now := time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)
 	tests := []struct {

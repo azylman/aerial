@@ -50,7 +50,7 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh,
         id="docket-search-input"
         size="md"
         shortcut="/"
-        placeholder="Search tasks (press '/' to focus)..."
+        placeholder="Search tasks (press '/' to focus)…"
         aria-label="Search tasks"
         autoComplete="off"
         spellCheck={false}
@@ -119,7 +119,7 @@ function TaskCards({
 }) {
   let body;
   if (!loaded && error === null) {
-    body = <Skeleton variant="block" count={3} label="Loading tasks..." className="docket-empty" />;
+    body = <Skeleton variant="block" count={3} label="Loading tasks…" className="docket-empty" />;
   } else if (!loaded) {
     body = (
       <Banner

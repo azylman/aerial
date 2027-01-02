@@ -12,12 +12,12 @@ go_library(
     visibility = ["//services/haro:__subpackages__"],
     deps = [
         "//pkg/discordutil",
+        "//pkg/restatekit",
         "//pkg/tracing",
         "//services/haro/internal/config",
         "//services/haro/internal/model",
         "//services/haro/internal/store",
         "@com_github_google_uuid//:go_default_library",
-        "@com_github_restatedev_sdk_go//:go_default_library",
         "@com_github_restatedev_sdk_go//ingress:go_default_library",
         "@com_github_samber_oops//:go_default_library",
     ],

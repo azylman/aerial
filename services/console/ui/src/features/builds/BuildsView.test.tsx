@@ -89,9 +89,9 @@ describe('BuildsView lifecycle', () => {
       for (const el of clone.querySelectorAll('[role="progressbar"] > span[role="presentation"]')) el.remove();
       return (clone.textContent ?? '').trim();
     };
-    expect(cardText('b-run')).toBe('RUNNINGaerial 50m 0sKiosk refreshSTART: 11/8 11:10am1 / 2 CHUNKS50%');
-    expect(cardText('b-q')).toBe('QUEUEDaerial --Synapse hooksSTART: 11/8 10:00am0 / 1 CHUNKS0%');
-    expect(cardText('b-done')).toBe('COMPLETEDaerial 18m 0sDocs passSTART: 11/8 9:10amEND: 9:28am1 / 1 CHUNKS100%');
+    expect(cardText('b-run')).toBe('RUNNINGaerial 50m 0sKiosk refreshStart: 11/8 11:10am1 / 2 CHUNKS50%');
+    expect(cardText('b-q')).toBe('QUEUEDaerial --Synapse hooksStart: 11/8 10:00am0 / 1 CHUNKS0%');
+    expect(cardText('b-done')).toBe('COMPLETEDaerial 18m 0sDocs passStart: 11/8 9:10amEnd: 9:28am1 / 1 CHUNKS100%');
     const runProgress = within(card('b-run')).getByRole('progressbar', { name: '1 / 2 CHUNKS' });
     expect(runProgress.getAttribute('aria-valuenow')).toBe('50');
     expect(card('b-fail').querySelector('.build-status-badge')?.classList.contains('status-failed')).toBe(true);
@@ -278,7 +278,7 @@ describe('BuildCard expands inline DAG and opens chunk detail overlay', () => {
     act(() => {
       fireEvent.click(target.querySelector('.build-card-summary') as HTMLElement);
     });
-    expect(target.querySelector('.overview-build-loading')?.textContent).toContain('LOADING BUILD CHUNKS...');
+    expect(target.querySelector('.overview-build-loading')?.textContent).toContain('Loading build chunks…');
     expect(target.querySelector('.overview-build-loading [role="status"]')).not.toBeNull();
 
     await act(async () => {
@@ -287,7 +287,7 @@ describe('BuildCard expands inline DAG and opens chunk detail overlay', () => {
     expect(target.querySelector('.overview-build-error')?.textContent).toContain('detail failed');
     expect(target.querySelector('.overview-build-error')?.getAttribute('role')).toBe('alert');
 
-    // Seed empty detail response to verify NO CHUNKS REGISTERED state
+    // Seed empty detail response to verify No chunks registered state
     act(() =>
       useConsoleStore.getState().setBuildDetail({
         status: 'ok',
@@ -295,7 +295,7 @@ describe('BuildCard expands inline DAG and opens chunk detail overlay', () => {
         chunks: [],
       }),
     );
-    expect(target.querySelector('.overview-build-empty')?.textContent).toBe('NO CHUNKS REGISTERED');
+    expect(target.querySelector('.overview-build-empty')?.textContent).toBe('No chunks registered');
   });
 
   it('updates inline DAG when detail resolves for an expanded chunk-less build', async () => {
@@ -617,8 +617,8 @@ describe('BuildDetailPanel', () => {
   });
 
   it.each([
-    { name: 'loading', fetchResult: 'pending', want: 'LOADING BUILD TELEMETRY // b-x...' },
-    { name: 'failed', fetchResult: 'error', want: 'FAILED TO LOAD BUILD DETAILS' },
+    { name: 'loading', fetchResult: 'pending', want: 'Loading build telemetry (b-x)…' },
+    { name: 'failed', fetchResult: 'error', want: 'Failed to load build details' },
   ])('without a queue entry: $name', async ({ fetchResult, want }) => {
     if (fetchResult === 'error') fetchMock.mockImplementation(() => json(404, { error: 'no such build' }));
     renderDetail('b-x');
@@ -634,7 +634,7 @@ describe('BuildDetailPanel', () => {
     fetchMock.mockImplementation(() => json(200, detailPayload(sparse, [])));
     renderDetail('b-s');
     await act(async () => {
-      await vi.waitFor(() => expect(screen.getByText('NO CHUNKS REGISTERED')).toBeTruthy());
+      await vi.waitFor(() => expect(screen.getByText('No chunks registered')).toBeTruthy());
     });
     expect(text('.build-drawer-title')).toBe('b-s');
     expect(text('.build-tier-badge')).toBe('TIER 0');

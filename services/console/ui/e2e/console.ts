@@ -265,7 +265,7 @@ const memoryExpect = (texts: readonly string[], activePill: string): Expectation
  * are done. Build #1 (running, chunks merged/merged/in_progress) started 11:10am, 50m before the
  * pinned clock; build #11 ran 1:10am-1:28am. Counts are scoped to the builds view.
  */
-const BUILDS_SEARCH = "Search builds, repos, or objectives (press '/' to focus)...";
+const BUILDS_SEARCH = "Search builds, repos, or objectives (press '/' to focus)…";
 const BUILD_HEADINGS = [
   'RUNNING BUILDS',
   'ACTIVE PIPELINES',
@@ -320,11 +320,11 @@ const buildsExpect = (
 const BUILDS_DEFAULT_TEXTS = [
   'SHOWING 25 / 25 BUILDS',
   'Console React rewrite #1',
-  'START: 11/8 11:10am',
+  'Start: 11/8 11:10am',
   '2 / 3 CHUNKS',
   '67%',
   'Console React rewrite #11',
-  'END: 1:28am',
+  'End: 1:28am',
 ];
 const BUILDS_DEFAULT_COUNTS: readonly CountExpectation[] = [
   { selector: '#builds-view .build-card[data-build-id="build-1794100000-c046de69"] .build-duration-badge:has-text("50m 0s")', count: 1 },
@@ -364,9 +364,9 @@ const BUILD_DRAWER_TEXTS = [
   'Build · Console React rewrite #1',
   'TIER 1',
   'build-1794100000-c046de69',
-  'OBJECTIVE',
+  'Objective',
   'Ship console react rewrite with tests and docs.',
-  'SHARED BUILD CONTEXT',
+  'Shared build context',
   'Layout: services/console/ui is a standalone Vite project.',
   '2 / 3 CHUNKS COMPLETED',
   'BUILD CHUNK DAG (3)',
@@ -382,11 +382,11 @@ const BUILD_DRAWER_TEXTS = [
   'keep the budget',
   'add tests',
   'const ok = true;',
-  'TARGET FILES',
+  'Target files',
   'services/console/ui/src/file1.ts',
-  'TARGET SYMBOLS',
+  'Target symbols',
   'symbol1',
-  'ACCEPTANCE CRITERIA',
+  'Acceptance criteria',
   'Coverage stays at 95%',
 ];
 const BUILD_DRAWER_COUNTS: readonly CountExpectation[] = [
@@ -411,7 +411,7 @@ const BUILD_DRAWER_COUNTS: readonly CountExpectation[] = [
 
 // ---- Docket (docket-*.json: 30 tasks, ids 201-230; 21 open, 6 completed, 3 won't do) ----
 
-const DOCKET_SEARCH = "Search tasks (press '/' to focus)...";
+const DOCKET_SEARCH = "Search tasks (press '/' to focus)…";
 
 /** The docket tab never polls status, so Tasks stays 0; the tab itself has no badge. */
 const docketExpect = (texts: readonly string[], counts: readonly CountExpectation[]): Expectation => ({
@@ -618,7 +618,7 @@ export const CONSOLE_ROWS: readonly ConsoleRow[] = [
     name: 'builds: completed pill includes failed and cancelled builds',
     start: '#builds',
     steps: [{ kind: 'pill', label: 'COMPLETED' }, ...settleBuilds('SHOWING 15 / 25 BUILDS')],
-    expect: buildsExpect(['SHOWING 15 / 25 BUILDS', 'Console React rewrite #11', 'END: 1:28am'], 'COMPLETED', buildCards(0, 0, 10, 3, 2)),
+    expect: buildsExpect(['SHOWING 15 / 25 BUILDS', 'Console React rewrite #11', 'End: 1:28am'], 'COMPLETED', buildCards(0, 0, 10, 3, 2)),
   },
   {
     // "kiosk" matches the five "Kiosk widget refresh #N" builds (title and objective).
