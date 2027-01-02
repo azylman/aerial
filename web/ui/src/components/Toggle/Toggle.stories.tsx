@@ -75,6 +75,41 @@ export const Groups: Story = {
           <Toggle value="month">1M</Toggle>
         </ToggleGroup>
       </div>
+      <div className="w-64 space-y-2">
+        <p className="text-xs font-medium text-ink-muted">Segmented (scrollable, touch target)</p>
+        <ToggleGroup
+          aria-label="Room filter"
+          variant="segmented"
+          size="sm"
+          touchTarget
+          scrollable
+          defaultValue={['all']}
+        >
+          <Toggle value="all">All rooms</Toggle>
+          <Toggle value="living">Living room</Toggle>
+          <Toggle value="kitchen">Kitchen</Toggle>
+          <Toggle value="bedroom">Bedroom</Toggle>
+          <Toggle value="office">Office</Toggle>
+        </ToggleGroup>
+      </div>
+      <div className="w-64 space-y-2">
+        <p className="text-xs font-medium text-ink-muted">Segmented (scrollable, compact)</p>
+        <ToggleGroup
+          aria-label="Range filter"
+          variant="segmented"
+          size="sm"
+          scrollable
+          defaultValue={['1h']}
+        >
+          <Toggle value="1h">1H</Toggle>
+          <Toggle value="6h">6H</Toggle>
+          <Toggle value="24h">24H</Toggle>
+          <Toggle value="7d">7D</Toggle>
+          <Toggle value="30d">30D</Toggle>
+          <Toggle value="90d">90D</Toggle>
+          <Toggle value="1y">1Y</Toggle>
+        </ToggleGroup>
+      </div>
       <div className="space-y-2 rounded-lg bg-media-stage p-4">
         <p className="text-xs font-medium text-media-ink">Media overlay controls</p>
         <div className="flex flex-wrap items-center gap-2">

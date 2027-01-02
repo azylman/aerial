@@ -182,4 +182,60 @@ describe('ToggleGroup', () => {
     expect(audio.className).toContain('rounded-full');
     expect(audio.className).toContain('data-[pressed]:bg-accent-solid');
   });
+
+  it('supports scrollable horizontal ToggleGroup and vertical guard', () => {
+    render(
+      <>
+        <ToggleGroup
+          aria-label="Scrollable touch filters"
+          variant="segmented"
+          size="sm"
+          touchTarget
+          scrollable
+          defaultValue={['all']}
+        >
+          <Toggle value="all">All</Toggle>
+          <Toggle value="alerts" touchTarget={false}>
+            Alerts
+          </Toggle>
+        </ToggleGroup>
+        <ToggleGroup
+          aria-label="Scrollable vertical actions"
+          orientation="vertical"
+          variant="segmented"
+          size="sm"
+          touchTarget
+          scrollable
+          defaultValue={['item']}
+        >
+          <Toggle value="item">Item</Toggle>
+        </ToggleGroup>
+      </>,
+    );
+
+    const touchGroup = screen.getByRole('group', { name: 'Scrollable touch filters' });
+    expect(touchGroup.getAttribute('data-scrollable')).toBe('true');
+    expect(touchGroup.className).toContain('ae-scrollbar-none');
+
+    const all = screen.getByRole('button', { name: 'All' });
+    expect(all.getAttribute('data-touch-target')).toBe('true');
+    expect(all.className).toContain('min-h-11');
+    expect(all.className).toContain('touch-manipulation');
+    expect(all.className).not.toContain('after:min-h-12');
+    expect(all.className).not.toContain('after:min-w-12');
+
+    const alerts = screen.getByRole('button', { name: 'Alerts' });
+    expect(alerts.getAttribute('data-touch-target')).toBeNull();
+    expect(alerts.className).not.toContain('min-h-11');
+    expect(alerts.className).not.toContain('after:min-h-12');
+
+    const verticalGroup = screen.getByRole('group', { name: 'Scrollable vertical actions' });
+    expect(verticalGroup.getAttribute('data-scrollable')).toBeNull();
+    expect(verticalGroup.className).not.toContain('overflow-x-auto');
+    expect(verticalGroup.className).not.toContain('ae-scrollbar-none');
+
+    const item = screen.getByRole('button', { name: 'Item' });
+    expect(item.className).toContain('min-h-11');
+    expect(item.className).toContain('after:min-w-12');
+  });
 });
