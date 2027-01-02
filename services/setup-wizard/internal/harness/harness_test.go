@@ -84,14 +84,14 @@ func TestMergeConfigYAML_PreservesUnrelatedKeys(t *testing.T) {
 	t.Parallel()
 
 	existing := "timezone: America/Los_Angeles\nsystem_channel: aerial-dev\nengine: agy\nmodel: old-model\n"
-	merged, err := MergeConfigYAML(existing, "claude", "claude-sonnet-4-6")
+	merged, err := MergeEngineConfigYAML(existing, "claude", "claude-sonnet-4-6", true)
 	require.NoError(t, err)
 	assert.Contains(t, merged, "timezone: America/Los_Angeles")
 	assert.Contains(t, merged, "system_channel: aerial-dev")
 	assert.Contains(t, merged, "engine: claude")
 	assert.Contains(t, merged, "model: claude-sonnet-4-6")
 
-	_, err = MergeConfigYAML(":\tinvalid", "agy", "gemini-4-neon-medium")
+	_, err = MergeEngineConfigYAML(":\tinvalid", "agy", "gemini-4-neon-medium", true)
 	require.Error(t, err)
 }
 
@@ -290,7 +290,7 @@ func TestMergeConfigYAML_CredentialSources(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := MergeConfigYAML(tc.existing, tc.engine, tc.model)
+			got, err := MergeEngineConfigYAML(tc.existing, tc.engine, tc.model, true)
 			require.NoError(t, err)
 
 			var parsed struct {

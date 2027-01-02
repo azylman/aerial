@@ -587,7 +587,7 @@ func runTraceparentDispatchCase(t *testing.T, target string, withParent bool, fa
 		client = nil
 	}
 	d := NewDefaultOutboundDispatcher(srv.URL, client)
-	d.eriClient = ericlient.NewClient(srv.URL, client, ericlient.WithRetry(time.Millisecond, 6))
+	d.eriClient = ericlient.NewClient(srv.URL, client)
 	switch target {
 	case "brain":
 		require.NoError(t, d.DispatchDirectMessage(ctx, DirectMessageRequest{ChannelID: "123456789012345678", Content: "webhook"}), "DispatchDirectMessage")

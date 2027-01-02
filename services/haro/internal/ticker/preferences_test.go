@@ -153,7 +153,7 @@ func TestHaroSchedule_FirePreservesLargeWatchStateInteger(t *testing.T) {
 	ctx := t.Context()
 	due := time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC)
 
-	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+	_, _, err := store.InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 		ID:        "cron-big-ws",
 		Agent:     "aerial",
 		TargetID:  "123456789012345678",
@@ -162,8 +162,9 @@ func TestHaroSchedule_FirePreservesLargeWatchStateInteger(t *testing.T) {
 		Timezone:  "UTC",
 		NextRunAt: due,
 		Enabled:   true,
-	}))
-	_, err := db.ExecContext(ctx, `UPDATE cron_schedules SET watch_state = '{"last_id":9007199254740993}'::jsonb WHERE id = $1`, "cron-big-ws")
+	})
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE cron_schedules SET watch_state = '{"last_id":9007199254740993}'::jsonb WHERE id = $1`, "cron-big-ws")
 	require.NoError(t, err)
 
 	h := restatetest.NewObjectHarness(t, "cron-big-ws")

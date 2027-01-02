@@ -316,14 +316,3 @@ func (h *ConfigHolder) Store(cfg *Config) error {
 	h.current.Store(cfg)
 	return nil
 }
-
-// ReloadFile reads, validates, and atomically swaps in a new Config from disk.
-// On error, the previous Last Known Good Config remains active.
-func (h *ConfigHolder) ReloadFile(path string) error {
-	cfg, err := LoadConfig(path)
-	if err != nil {
-		return err
-	}
-	h.current.Store(cfg)
-	return nil
-}
