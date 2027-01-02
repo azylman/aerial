@@ -121,6 +121,8 @@ describe('FunnelStep', () => {
     expect(screen.getByRole('heading', { name: 'Public Webhooks' })).toBeTruthy();
     expect(screen.getByText('Works without Funnel')).toBeTruthy();
     expect(screen.getByText('Unlocks with Funnel')).toBeTruthy();
+    expect(screen.getByText('Works without Funnel').closest('[data-variant="recessed"]')).toBeNull();
+    expect(screen.getByText('Unlocks with Funnel').closest('[data-variant="recessed"]')).toBeNull();
 
     // Walkthrough and Advanced hostname disclosure are default-closed and positioned after the Tailscale Auth Key input
     const helpTrigger = screen.getByRole('button', {

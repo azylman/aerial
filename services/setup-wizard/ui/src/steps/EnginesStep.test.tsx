@@ -133,11 +133,12 @@ describe('EnginesStep', () => {
 
     const claudeRadio = screen.getByRole('radio', { name: /Claude Code/i });
     const agyRadio = screen.getByRole('radio', { name: /Antigravity/i });
-    const claudeCard = claudeRadio.closest('[data-variant]');
-    const agyCard = agyRadio.closest('[data-variant]');
+    const claudeCard = claudeRadio.closest('label');
+    const agyCard = agyRadio.closest('label');
     expect(claudeRadio.getAttribute('aria-checked')).toBe('true');
     expect(claudeCard?.getAttribute('data-selected')).toBe('true');
     expect(agyRadio.getAttribute('aria-checked')).toBe('false');
+    expect(document.querySelector('[data-variant="default"] [data-variant="recessed"]')).toBeNull();
 
     // Click the engine name text inside the card body (not just the radio indicator circle).
     fireEvent.click(screen.getByText('Antigravity'));
@@ -1170,6 +1171,7 @@ describe('EnginesStep', () => {
     expect(screen.queryByText(/Status: awaiting_browser/i)).toBeNull();
     expect(screen.getByText('Copy this one-time code:')).toBeTruthy();
     expect(screen.getByText('ZXCV-4321')).toBeTruthy();
+    expect(document.querySelector('[data-variant="default"] [data-variant="recessed"]')).toBeNull();
     expect(screen.getByText('Open the sign-in page and enter the code above.')).toBeTruthy();
     expect(screen.getByText('Waiting for browser approval — updates automatically')).toBeTruthy();
 

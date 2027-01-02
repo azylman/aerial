@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Heading, Icon, IconBadge, Spinner, Text } from '@aerial/ui';
+import { Badge, Button, Card, Heading, Icon, IconBadge, Separator, Spinner, Text, Toggle } from '@aerial/ui';
 import { useEffect, useState } from 'react';
 import { isRecord, type AddonCatalogEntry, type StatusResponse } from '../api/schemas';
 import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
@@ -22,8 +22,6 @@ const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
 const CARD_SHELL_CLASS = 'w-full';
 
 const APPS_HERO_ICON = <Icon name="package" size={18} />;
-
-const CHECK_ICON = <Icon name="check" size={12} />;
 
 function hasOAuthEntry(oauthStatus: unknown, provider: string): boolean {
   if (!isRecord(oauthStatus)) return false;
@@ -189,91 +187,77 @@ export default function AddonsPickerStep() {
                 const icon = ADDON_LOGOS[addon.name] ?? DEFAULT_ADDON_LOGO;
 
                 return (
-                  <Card
+                  <div
                     key={addon.name}
-                    interactive
-                    variant="recessed"
-                    selected={selected}
-                    className="group touch-manipulation items-center gap-1.5 text-center"
-                    render={
-                      <button
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => handleToggle(addon.name)}
-                      />
+                    data-selected={selected ? 'true' : undefined}
+                    className={
+                      selected
+                        ? 'flex min-w-0 flex-col border-t-2 border-accent bg-accent-soft p-2'
+                        : 'flex min-w-0 flex-col border-t-2 border-transparent p-2 hover:bg-canvas'
                     }
                   >
-                    <span
-                      className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none ${
-                        selected ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
-                      }`}
-                      aria-hidden="true"
+                    <Toggle
+                      pressed={selected}
+                      onPressedChange={() => handleToggle(addon.name)}
+                      touchTarget
+                      className="h-full w-full min-w-0 flex-col items-center gap-1.5 whitespace-normal text-center"
                     >
-                      <IconBadge size="sm" tone="accent">
-                        {CHECK_ICON}
-                      </IconBadge>
-                    </span>
-                    <span
-                      className="mb-0.5 grid size-11 shrink-0 place-items-center text-accent"
-                      aria-hidden="true"
-                    >
-                      {icon}
-                    </span>
-                    <Text as="span" weight="semibold" className="min-w-0 break-words">
-                      {addon.display_name}
-                    </Text>
-                    <Text as="span" size="xs" tone="muted" className="min-w-0 break-words">{sub}</Text>
-                    {configured ? (
-                      <Badge tone="ok" dot>
-                        Configured
-                      </Badge>
-                    ) : null}
-                  </Card>
+                      <span
+                        className="mb-0.5 grid size-11 shrink-0 place-items-center text-accent"
+                        aria-hidden="true"
+                      >
+                        {icon}
+                      </span>
+                      <Text as="span" weight="semibold" className="min-w-0 break-words">
+                        {addon.display_name}
+                      </Text>
+                      <Text as="span" size="xs" tone="muted" className="min-w-0 break-words">{sub}</Text>
+                      {configured ? (
+                        <Badge tone="ok" dot>
+                          Configured
+                        </Badge>
+                      ) : null}
+                    </Toggle>
+                  </div>
                 );
               })}
             </div>
-            <Card
-              interactive
-              variant="recessed"
-              selected={customSelected}
-              className="group touch-manipulation flex-row items-center justify-start gap-3 text-left"
-              render={
-                <button
-                  type="button"
-                  aria-pressed={customSelected}
-                  onClick={() => handleToggle('custom')}
-                />
+            <div
+              data-selected={customSelected ? 'true' : undefined}
+              className={
+                customSelected
+                  ? 'border-l-2 border-accent bg-accent-soft p-2'
+                  : 'border-l-2 border-transparent p-2 hover:bg-canvas'
               }
             >
-              <span
-                className={`absolute top-2 right-2 transition-[opacity,transform] ease-out motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none ${
-                  customSelected ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
-                }`}
-                aria-hidden="true"
+              <Toggle
+                pressed={customSelected}
+                onPressedChange={() => handleToggle('custom')}
+                touchTarget
+                className="h-full w-full min-w-0 flex-row items-center justify-start gap-3 whitespace-normal text-left"
               >
-                <IconBadge size="sm" tone="accent">
-                  {CHECK_ICON}
-                </IconBadge>
-              </span>
-              <span
-                className="grid size-11 shrink-0 place-items-center text-accent"
-                aria-hidden="true"
-              >
-                {ADDON_LOGOS['custom']}
-              </span>
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <Text as="span" weight="semibold" className="break-words">
-                  Add your own
-                </Text>
-                <Text as="span" size="xs" tone="muted" className="break-words">
-                  Custom app or integration
-                </Text>
-              </span>
-            </Card>
+                <span
+                  className="grid size-11 shrink-0 place-items-center text-accent"
+                  aria-hidden="true"
+                >
+                  {ADDON_LOGOS['custom']}
+                </span>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <Text as="span" weight="semibold" className="break-words">
+                    Add your own
+                  </Text>
+                  <Text as="span" size="xs" tone="muted" className="break-words">
+                    Custom app or integration
+                  </Text>
+                </span>
+              </Toggle>
+            </div>
           </div>
         ) : null}
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
+        <Separator />
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <Button
             variant="ghost"
             touchTarget
