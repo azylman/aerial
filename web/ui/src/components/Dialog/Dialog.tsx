@@ -40,12 +40,13 @@ const BACKDROP_CLASSES = cn(
   MODAL_BACKDROP_BASE_CLASSES,
   MODAL_BACKDROP_DIALOG_CLASSES,
   MODAL_BACKDROP_ANIMATED_CLASSES,
+  '[[data-motion=reduced]_&]:transition-none',
 );
 
 const POPUP_BASE_SURFACE_CLASSES = cn(
   MODAL_POPUP_BASE_CLASSES,
   MODAL_DIALOG_SURFACE_CLASSES,
-  'rounded-lg transition-[opacity,scale] duration-250 ease-spring data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none',
+  'rounded-lg transition-[opacity,scale] duration-250 ease-spring data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
 );
 
 const POPUP_SIZE_CLASSES: Record<DialogSize, string> = {
@@ -95,6 +96,7 @@ function DialogPopup({
     POPUP_BASE_SURFACE_CLASSES,
     MODAL_CENTERED_POPUP_CLASSES,
     POPUP_SIZE_CLASSES[size],
+    size === 'fullscreen' && !flush && 'safe-pt safe-pb',
     flush && 'overflow-hidden p-0',
   );
   return (

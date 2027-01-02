@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Card, cn, StatusDot, Text } from '@aerial/ui';
+import { Badge, type BadgeTone, Banner, Card, cn, StatusDot, Text } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { ActiveTaskStatus } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -30,12 +30,10 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
   const trigger = getTriggerBadge(task.trigger_type);
   return (
     <Card
-      className={cn(
-        m.cardClass,
-        'gap-0',
-      )}
+      className={cn(m.cardClass, 'min-w-0')}
+      data-status={m.status}
     >
-      <div className="task-card-header mb-3 flex flex-wrap items-center justify-between gap-3 max-md:flex-col max-md:items-start">
+      <div className="task-card-header mb-3 flex min-w-0 flex-wrap items-center justify-between gap-3 max-md:flex-col max-md:items-start">
         <div className="task-meta-left flex min-w-0 flex-wrap items-center gap-3">
           <Badge
             tone={TRIGGER_TONE[trigger.css] ?? 'neutral'}
@@ -45,31 +43,30 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
             <Glyph name={trigger.icon} /> {trigger.text}
           </Badge>
           <AgentBadge agent={task.agent} />
-          <Text as="span" size="sm" weight="bold" className="task-author">
+          <Text as="span" size="sm" weight="bold" className="task-author min-w-0 break-words">
             {m.author}
           </Text>
           {m.retry > 0 ? (
             <Badge
               tone="danger"
               className="task-retry-badge"
-              title="Retry Attempt"
             >
               <Glyph name="refresh" /> RETRY #{m.retry}
             </Badge>
           ) : null}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {m.timerStart === null ? null : <TimerBadge startedAt={m.timerStart} />}
           <Badge
-            tone={m.processing ? 'accent' : 'warn'}
+            tone={m.pillTone}
             className={m.pillClass}
           >
             <GlyphText icon={m.pillIcon} text={m.pillText} />
           </Badge>
         </div>
       </div>
-      <Card variant="recessed" className="task-prompt-box my-3">
-        <Text as="div" size="sm" mono className="line-clamp-3 wrap-anywhere break-words">
+      <Card variant="recessed" className="task-prompt-box my-3 min-w-0">
+        <Text as="div" size="sm" mono className="line-clamp-3 min-w-0 wrap-anywhere break-words">
           &gt; {m.summary}
         </Text>
       </Card>
@@ -79,15 +76,16 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
 
 function TaskIdleCard() {
   return (
-    <Card variant="recessed" className="task-idle-card flex-row items-center justify-between gap-3.5 max-md:flex-col max-md:items-start max-md:gap-2">
-      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <StatusDot tone="ok" />
+    <Banner tone="ok" role="status" icon={<StatusDot tone="ok" />} className="task-idle-card">
+      <div className="flex w-full min-w-0 flex-row items-center justify-between gap-3.5 max-md:flex-col max-md:items-start max-md:gap-2">
         <Text as="div" size="sm" tone="ok" className="min-w-0 flex-1">
           ALL WORKERS IDLE // NO PENDING TURNS
         </Text>
+        <Text as="div" size="sm" tone="muted" className="shrink-0 max-md:shrink">
+          DISPATCH POLLING QUEUE (1s)
+        </Text>
       </div>
-      <Text as="div" size="sm" tone="muted" className="shrink-0">DISPATCH POLLING QUEUE (1s)</Text>
-    </Card>
+    </Banner>
   );
 }
 
@@ -109,9 +107,14 @@ export function useQueueCounts(): QueueCounts {
 
 export const QueueBadge = memo(function QueueBadge({ id }: { readonly id: string }) {
   const badge = queueBadge(useQueueCounts());
-  const tone: BadgeTone = badge.className.includes('active') || badge.className.includes('building') ? 'accent' : 'neutral';
   return (
-    <Badge tone={tone} className={badge.className} id={id}>
+    <Badge
+      tone={badge.tone}
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      id={id}
+    >
       <GlyphText icon={badge.icon} text={badge.text} />
     </Badge>
   );

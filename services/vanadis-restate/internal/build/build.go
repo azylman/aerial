@@ -213,6 +213,7 @@ type objectRuntime interface {
 	SetState(state model.BuildObjectState)
 	ClearState()
 	ScheduleReconcile()
+	ScheduleReconcileAfter(delay time.Duration, reason string)
 	SendCrossBuildDeploySuccess(service, buildID, chunkID string)
 	SendPRCheckRerun(repo string, prNumber int)
 	RunReconcileStep(name string, fn func(ctx context.Context) (reconcileStepOutput, error)) (reconcileStepOutput, error)
@@ -269,7 +270,16 @@ func (r restateObjectRuntime) RunReconcileStep(name string, fn func(ctx context.
 // A delayed self-send releases the exclusive invocation between active-dispatch
 // probes, allowing completion and cancellation handlers to acquire the object.
 func (r restateObjectRuntime) ScheduleReconcile() {
-	_ = restate.ObjectSend(r.ctx, r.serviceName(), restate.Key(r.ctx), "Reconcile").Send(ReconcileBuildRequest{Reason: "active dispatch recovery"}, restate.WithDelay(time.Second))
+	r.ScheduleReconcileAfter(time.Second, "active dispatch recovery")
+}
+
+// ScheduleReconcileAfter sends a delayed Reconcile request to release the
+// exclusive invocation until a transient gate (such as the global worker cap) clears.
+func (r restateObjectRuntime) ScheduleReconcileAfter(delay time.Duration, reason string) {
+	if delay < 0 {
+		delay = 0
+	}
+	_ = restate.ObjectSend(r.ctx, r.serviceName(), restate.Key(r.ctx), "Reconcile").Send(ReconcileBuildRequest{Reason: reason}, restate.WithDelay(delay))
 }
 
 // SendCrossBuildDeploySuccess sends a one-way Mutate(chunk_deploy_success) to another build's Build object.
@@ -287,11 +297,12 @@ func (r restateObjectRuntime) SendPRCheckRerun(repo string, prNumber int) {
 
 // BuildObject implements the Restate-authoritative Virtual Object for multi-chunk builds.
 type BuildObject struct {
-	store             store.VanadisStore
-	executor          *executor.Executor
-	runtimeFactory    func(restate.ObjectContext) objectRuntime
-	agentName         string
-	MaxActiveChunksFn func() int
+	store                    store.VanadisStore
+	executor                 *executor.Executor
+	runtimeFactory           func(restate.ObjectContext) objectRuntime
+	agentName                string
+	MaxActiveChunksFn        func() int
+	MaxGlobalActiveWorkersFn func() int
 }
 
 // NewBuildObject creates a new BuildObject.

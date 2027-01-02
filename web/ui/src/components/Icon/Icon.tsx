@@ -157,10 +157,21 @@ export function Icon({
   size = 16,
   label,
   className,
+  role,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
+  'aria-hidden': ariaHidden,
   ...props
 }: IconProps) {
   const filled = FILLED.has(name);
-  const isLabeled = label !== undefined && label.length > 0;
+  const resolvedLabel =
+    ariaLabel !== undefined && ariaLabel.length > 0
+      ? ariaLabel
+      : label !== undefined && label.length > 0
+        ? label
+        : undefined;
+  const hasLabelledBy = ariaLabelledBy !== undefined && ariaLabelledBy.length > 0;
+  const isLabeled = resolvedLabel !== undefined || hasLabelledBy;
 
   return (
     <svg
@@ -174,9 +185,10 @@ export function Icon({
       strokeWidth={1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
-      role={isLabeled ? 'img' : undefined}
-      aria-label={isLabeled ? label : undefined}
-      aria-hidden={isLabeled ? undefined : true}
+      role={role ?? (isLabeled ? 'img' : undefined)}
+      aria-label={resolvedLabel}
+      aria-labelledby={hasLabelledBy ? ariaLabelledBy : undefined}
+      aria-hidden={ariaHidden ?? (isLabeled ? undefined : true)}
       focusable="false"
       className={cn('shrink-0', className)}
       {...props}

@@ -158,15 +158,14 @@ describe('task render isolation', () => {
 
 describe('QueueBadge', () => {
   it.each([
-    { name: 'before data', tasks: null, want: ['neutral', '', '0 IN PROGRESS'] },
-    { name: 'running and queued', tasks: TASKS, want: ['accent', 'active', '3 RUNNING (+2 QUEUED)'] },
-    { name: 'queued only', tasks: TASKS.slice(3), want: ['accent', 'building', '2 IN QUEUE'] },
+    { name: 'before data', tasks: null, want: ['neutral', '0 IN PROGRESS'] },
+    { name: 'running and queued', tasks: TASKS, want: ['accent', '3 RUNNING (+2 QUEUED)'] },
+    { name: 'queued only', tasks: TASKS.slice(3), want: ['warn', '2 IN QUEUE'] },
   ])('$name', ({ tasks, want }) => {
     const { container } = render(<QueueBadge id="tasks-view-badge" />);
     if (tasks !== null) seed(tasks);
     const badge = container.querySelector('#tasks-view-badge');
-    const stateClass = [...(badge?.classList ?? [])].filter((cls) => cls === 'active' || cls === 'building').join(' ');
-    expect([badge?.getAttribute('data-tone'), stateClass, badge?.textContent?.trim()]).toEqual(want);
+    expect([badge?.getAttribute('data-tone'), badge?.textContent?.trim()]).toEqual(want);
   });
 });
 
@@ -220,5 +219,16 @@ describe('TasksView', () => {
     expect(container.querySelectorAll('[data-slot="metric-card"]')[3]?.textContent).toBe(
       'Retrying Turns 1 RETRYING Active retry backoff',
     );
+  });
+
+  it('labels Live Dispatch Stream region and uses Separator primitives', () => {
+    render(<TasksView />);
+    seed([]);
+    expect(screen.getByRole('region', { name: 'Live Dispatch Stream' })).toBeTruthy();
+    expect(screen.getAllByRole('separator').length).toBeGreaterThanOrEqual(1);
+    const badge = document.getElementById('tasks-view-badge');
+    expect(badge?.getAttribute('role')).toBe('status');
+    expect(badge?.getAttribute('aria-live')).toBe('polite');
+    expect(document.querySelector('.task-idle-card')?.getAttribute('role')).toBe('status');
   });
 });

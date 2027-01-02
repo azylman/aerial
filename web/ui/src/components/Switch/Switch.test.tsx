@@ -10,6 +10,15 @@ describe('Switch', () => {
     const toggle = screen.getByRole('switch', { name: 'Enable alerts' });
     expect(toggle.getAttribute('data-size')).toBe('md');
     expect(toggle.className).toContain('custom-switch');
+    expect(toggle.className).not.toContain('duration-150');
+    expect(toggle.className).toContain('motion-reduce:transition-none');
+    expect(toggle.className).toContain('[[data-motion=reduced]_&]:transition-none');
+    const label = toggle.closest('label');
+    expect(label?.className).toContain('pointer-coarse:min-h-11');
+    const thumb = toggle.querySelector('span');
+    expect(thumb?.className).not.toContain('duration-250');
+    expect(thumb?.className).toContain('motion-reduce:transition-none');
+    expect(thumb?.className).toContain('[[data-motion=reduced]_&]:transition-none');
   });
 
   it('supports sm size and state-callback className without label', () => {
@@ -25,6 +34,8 @@ describe('Switch', () => {
     const toggle = screen.getByRole('switch', { name: 'Quiet mode' });
     expect(toggle.getAttribute('data-size')).toBe('sm');
     expect(toggle.className).toContain('is-on');
+    expect(toggle.className).toContain('pointer-coarse:after:min-h-11');
+    expect(toggle.className).toContain('pointer-coarse:after:min-w-11');
   });
 
   it('ignores clicks when disabled and dims switch and label text without nested opacity', () => {
@@ -54,6 +65,7 @@ describe('Switch', () => {
     expect(standalone.getAttribute('data-touch-target')).toBe('true');
     expect(standalone.className).toContain('relative');
     expect(standalone.className).toContain('after:min-h-12');
+    expect(standalone.className).toContain('after:min-w-12');
     expect(standalone.className).toContain('touch-manipulation');
     expect(standalone.className).toContain('[-webkit-tap-highlight-color:transparent]');
 

@@ -185,4 +185,25 @@ describe('Button', () => {
     expect(touchBtn.className).toContain('size-9');
     expect(touchBtn.className).toContain('p-0');
   });
+
+  it('includes disabled and reduced-motion scale guards on scaling variants', () => {
+    render(
+      <>
+        <Button variant="primary">Primary</Button>
+        <Button variant="secondary">Secondary</Button>
+        <Button variant="danger">Danger</Button>
+      </>,
+    );
+
+    for (const name of ['Primary', 'Secondary', 'Danger']) {
+      const btn = screen.getByRole('button', { name });
+      expect(btn.className).toContain('data-[disabled]:hover:scale-100');
+      expect(btn.className).toContain('data-[disabled]:active:scale-100');
+      expect(btn.className).toContain('motion-reduce:hover:scale-100');
+      expect(btn.className).toContain('motion-reduce:active:scale-100');
+      expect(btn.className).toContain('[[data-motion=reduced]_&]:hover:scale-100');
+      expect(btn.className).toContain('[[data-motion=reduced]_&]:active:scale-100');
+      expect(btn.className).toContain('[[data-motion=reduced]_&]:transition-none');
+    }
+  });
 });
