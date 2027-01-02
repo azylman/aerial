@@ -520,10 +520,6 @@ func resolveEngineBin(raw, fallback string) string {
 	return resolveHarnessBinFn(bin)
 }
 
-func startUsagePoller(ctx context.Context, cur *config.ConfigData, ephemeralHome, discordHome string, envVars []string) {
-	startUsagePollerWithSync(ctx, cur, ephemeralHome, discordHome, envVars, nil)
-}
-
 const defaultClaudeOAuthTokenPath = "/local/auth/CLAUDE_CODE_OAUTH_TOKEN"
 
 var claudeOAuthTokenPath = defaultClaudeOAuthTokenPath

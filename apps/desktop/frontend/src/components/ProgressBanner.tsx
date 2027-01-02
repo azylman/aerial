@@ -144,9 +144,9 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
     }
   }
 
-  const metaText = metaParts.length > 0 ? metaParts.join(' · ') : null;
+  const metaText = metaParts.length > 0 ? metaParts.join(' — ') : null;
   const detailText = progress.detail && progress.detail.trim().length > 0 ? progress.detail.trim() : null;
-  const labelText = progress.message ?? 'Preparing Aerial...';
+  const labelText = progress.message ?? 'Preparing Aerial…';
 
   return (
     <Card
@@ -201,7 +201,7 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
                 disabled={cancelling === true}
                 onClick={onCancel}
               >
-                {cancelling === true ? 'Cancelling...' : 'Cancel'}
+                {cancelling === true ? 'Cancelling…' : 'Cancel'}
               </Button>
             ) : null}
           </span>

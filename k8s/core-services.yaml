@@ -2678,6 +2678,19 @@ data:
     max_previews: 20
     max_extracted_bytes: 26214400
 ---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: preview-data
+  namespace: default
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: local-path
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -2697,10 +2710,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: preview
   strategy:
-    rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
-    type: RollingUpdate
+    type: Recreate
   template:
     metadata:
       labels:
@@ -2763,9 +2773,9 @@ spec:
             defaultMode: 420
             name: preview-config
           name: config
-        - emptyDir:
-            sizeLimit: 1Gi
-          name: previews
+        - name: previews
+          persistentVolumeClaim:
+            claimName: preview-data
         - emptyDir:
             sizeLimit: 1Gi
           name: tmp

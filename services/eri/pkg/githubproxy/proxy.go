@@ -50,12 +50,6 @@ var httpClient = &http.Client{
 	Timeout: 0,
 }
 
-// APIHandler proxies APIPrefix requests to the GitHub REST API with
-// "token <PAT>" auth. It applies no caller restriction of its own.
-func APIHandler(cfg *config.Config) http.HandlerFunc {
-	return APIHandlerWithTokenSource(cfg, nil)
-}
-
 // APIHandlerWithTokenSource proxies APIPrefix requests to the GitHub REST API
 // using tokenSrc when non-nil (falling back to resolvePAT(cfg) when nil).
 // On HTTP 401 from upstream for a GitHub App token, it invalidates the token.
@@ -72,12 +66,6 @@ func APIHandlerWithTokenSource(cfg *config.Config, tokenSrc githubauth.TokenSour
 		}
 		forward(w, r, body, APIPrefix, defaultAPIBase, apiBaseEnv, "token "+tok, tokenSrc, tok, source)
 	}
-}
-
-// GitHandler proxies GitPrefix requests to GitHub smart HTTP with
-// x-access-token basic auth. It applies no caller restriction of its own.
-func GitHandler(cfg *config.Config) http.HandlerFunc {
-	return GitHandlerWithTokenSource(cfg, nil)
 }
 
 // GitHandlerWithTokenSource proxies GitPrefix requests to GitHub smart HTTP
@@ -183,12 +171,6 @@ func GHCRTokenHandler(cfg *config.Config) http.HandlerFunc {
 
 		StreamResponse(w, resp)
 	}
-}
-
-// MCPHandler proxies MCPPrefix requests to github-mcp with Bearer PAT auth,
-// preserving SSE chunk streaming via StreamResponse.
-func MCPHandler(cfg *config.Config) http.HandlerFunc {
-	return MCPHandlerWithTokenSource(cfg, nil)
 }
 
 // MCPHandlerWithTokenSource proxies MCPPrefix requests to github-mcp using

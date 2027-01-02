@@ -66,7 +66,7 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
       ? 'starting'
       : statusState;
   const badgeLabel = !statusLoaded
-    ? 'Checking...'
+    ? 'Checking…'
     : busyAction === 'install'
       ? 'Installing'
       : STATE_LABELS[statusState];
@@ -499,7 +499,7 @@ export function App({
       <Suspense
         fallback={
           <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 py-6">
-            <Spinner size="sm" label="Loading settings..." srOnly={false} />
+            <Spinner size="sm" label="Loading settings…" srOnly={false} />
           </main>
         }
       >
@@ -535,7 +535,7 @@ export function App({
       <Suspense
         fallback={
           <main className="relative flex min-h-screen items-center justify-center overscroll-contain px-6 pt-14 pb-6">
-            <Spinner size="sm" label="Loading..." srOnly={false} />
+            <Spinner size="sm" label="Loading…" srOnly={false} />
           </main>
         }
       >
@@ -611,7 +611,7 @@ export function App({
         >
           <div className="flex flex-col gap-1.5">
             <Text as="span" size="xs" tone="muted">
-              {updateBannerItems.join(' · ')}
+              {updateBannerItems.join(', ')}
             </Text>
             <div className="flex flex-wrap items-center gap-1.5">
               {allUpdates.any_cluster ? (
@@ -621,7 +621,7 @@ export function App({
                   disabled={isBusy}
                   onClick={() => void handleApplyClusterUpdates()}
                 >
-                  {busyAction === 'update' ? 'Updating...' : 'Update'}
+                  {busyAction === 'update' ? 'Updating…' : 'Update'}
                 </Button>
               ) : null}
               {allUpdates.desktop.update_available ? (
@@ -633,7 +633,7 @@ export function App({
                     onClick={() => void handleUpdateDesktopApp()}
                   >
                     {busyAction === 'self_update'
-                      ? 'Updating...'
+                      ? 'Updating…'
                       : activeSelfUpdateError
                         ? 'Retry Update'
                         : 'Update & Relaunch'}
@@ -672,7 +672,7 @@ export function App({
                 disabled={isBusy}
                 onClick={() => void handleUpdateDesktopApp()}
               >
-                {busyAction === 'self_update' ? 'Updating...' : 'Retry Update'}
+                {busyAction === 'self_update' ? 'Updating…' : 'Retry Update'}
               </Button>
               {desktopReleaseURL ? (
                 <Button
@@ -737,7 +737,7 @@ export function App({
                 disabled={isBusy}
                 onClick={() => void runAction('install', () => bridge.start())}
               >
-                {busyAction === 'install' ? 'Setting Up...' : 'Set Up Aerial'}
+                {busyAction === 'install' ? 'Setting Up…' : 'Set Up Aerial'}
               </Button>
             </Card>
           ) : isRunning ? (
@@ -892,7 +892,7 @@ export function App({
                       disabled={isBusy}
                       onClick={() => void runAction('restart', () => bridge.restart())}
                     >
-                      {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
+                      {busyAction === 'restart' ? 'Restarting…' : 'Restart'}
                     </Toolbar.Button>
                     <Toolbar.Button
                       key="stop"
@@ -905,7 +905,7 @@ export function App({
                           size="sm"
                           className="w-full min-w-0"
                         >
-                          {busyAction === 'stop' ? 'Stopping...' : 'Stop'}
+                          {busyAction === 'stop' ? 'Stopping…' : 'Stop'}
                         </Button>
                       )}
                       onClick={() => {
@@ -924,7 +924,7 @@ export function App({
               disabled={isBusy || status.state === 'starting'}
               onClick={() => void runAction('start', () => bridge.start())}
             >
-              {busyAction === 'start' || status.state === 'starting' ? 'Starting...' : 'Start Aerial'}
+              {busyAction === 'start' || status.state === 'starting' ? 'Starting…' : 'Start Aerial'}
             </Button>
           )}
         </section>
