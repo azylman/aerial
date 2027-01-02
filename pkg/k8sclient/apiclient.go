@@ -3,7 +3,6 @@ package k8sclient
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -49,12 +48,6 @@ func (e *APIStatusError) Error() string {
 		return fmt.Sprintf("kube %s %s returned status %d: %s", e.Method, e.Path, e.StatusCode, e.Body)
 	}
 	return fmt.Sprintf("kube %s %s returned status %d", e.Method, e.Path, e.StatusCode)
-}
-
-// IsNotFound reports whether err is or wraps an *APIStatusError with HTTP 404 Not Found.
-func IsNotFound(err error) bool {
-	statusErr, ok := errors.AsType[*APIStatusError](err)
-	return ok && statusErr.StatusCode == http.StatusNotFound
 }
 
 // DoJSON executes a stateless Kubernetes JSON HTTP request and returns the bounded response body.

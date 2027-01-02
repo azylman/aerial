@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"encoding/pem"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -118,7 +117,7 @@ func TestInClusterAPIServer(t *testing.T) {
 	}
 }
 
-func TestAPIStatusErrorAndIsNotFound(t *testing.T) {
+func TestAPIStatusError(t *testing.T) {
 	t.Parallel()
 
 	notFoundErr := &APIStatusError{StatusCode: http.StatusNotFound, Method: http.MethodGet, Path: "/api/v1/pods/missing", Body: `{"reason":"NotFound"}`}
@@ -126,25 +125,6 @@ func TestAPIStatusErrorAndIsNotFound(t *testing.T) {
 
 	assert.EqualError(t, notFoundErr, `kube GET /api/v1/pods/missing returned status 404: {"reason":"NotFound"}`)
 	assert.EqualError(t, emptyBodyErr, "kube POST /api/v1/nodes returned status 502")
-
-	tests := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{name: "direct 404", err: notFoundErr, want: true},
-		{name: "wrapped 404", err: fmt.Errorf("fetch pod: %w", notFoundErr), want: true},
-		{name: "non-404 status", err: emptyBodyErr, want: false},
-		{name: "other error", err: errors.New("boom"), want: false},
-		{name: "nil error", err: nil, want: false},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, IsNotFound(tc.err), "IsNotFound(%v)", tc.err)
-		})
-	}
 }
 
 type capturedRequest struct {
@@ -299,9 +279,9 @@ func TestDoJSON_Errors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := DoJSON(context.Background(), srv.Client(), tc.method, srv.URL+tc.pathAndQuery, "", "", nil, 0)
-			require.Equal(t, tc.wantNotFound, IsNotFound(err), "IsNotFound(%v)", err)
 			var statusErr *APIStatusError
 			require.ErrorAs(t, err, &statusErr)
+			assert.Equal(t, tc.wantNotFound, statusErr.StatusCode == http.StatusNotFound, "statusErr.StatusCode=%d", statusErr.StatusCode)
 			want := &APIStatusError{StatusCode: tc.wantStatus, Method: tc.method, Path: tc.wantPath, Body: tc.wantBody}
 			assert.Equal(t, want, statusErr, "APIStatusError")
 		})

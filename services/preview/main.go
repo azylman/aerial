@@ -54,14 +54,6 @@ func newServiceSpec(getenv func(string) string, tracingConfigPath string, onList
 	}
 }
 
-func run(ctx context.Context, getenv func(string) string, onListen func(net.Addr)) error {
-	cfg, err := loadConfig(getenv)
-	if err != nil {
-		return err
-	}
-	return runWithConfig(ctx, cfg, onListen)
-}
-
 func runWithConfig(ctx context.Context, cfg config.Config, onListen func(net.Addr)) error {
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", fmt.Sprintf(":%d", cfg.Port))

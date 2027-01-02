@@ -27,6 +27,7 @@ export interface SearchInputProps
   onClear?: () => void;
   shortcut?: ReactNode;
   size?: SearchInputSize;
+  touchTarget?: boolean;
   clearLabel?: string;
   inputClassName?: string;
 }
@@ -34,7 +35,7 @@ export interface SearchInputProps
 const WRAPPER_BASE_CLASSES = cn(
   INPUT_SURFACE_CLASSES,
   INPUT_FOCUS_WITHIN_CLASSES,
-  'flex w-full items-center rounded-md transition-[border-color,background-color,box-shadow,opacity] duration-150 ease-out has-[input:disabled]:pointer-events-none has-[input:disabled]:opacity-50 has-[input[aria-invalid=true]]:border-danger has-[input[aria-invalid=true]]:focus-within:ring-danger-ring',
+  'flex w-full items-center rounded-md transition-[border-color,background-color,box-shadow,opacity] ease-out has-[input:disabled]:pointer-events-none has-[input:disabled]:opacity-50 has-[input[aria-invalid=true]]:border-danger has-[input[aria-invalid=true]]:focus-within:ring-danger-ring motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
 );
 
 const SIZE_CLASSES: Record<SearchInputSize, string> = {
@@ -48,8 +49,11 @@ const CLEAR_BUTTON_CLASSES: Record<SearchInputSize, string> = {
   md: '-mr-1.5',
 };
 
+const CLEAR_BUTTON_COARSE_POINTER_CLASSES =
+  "pointer-coarse:relative pointer-coarse:overflow-visible pointer-coarse:touch-manipulation pointer-coarse:[-webkit-tap-highlight-color:transparent] pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']";
+
 const INPUT_CLASSES =
-  'h-full w-full min-w-0 flex-1 appearance-none bg-transparent text-inherit placeholder:text-ink-muted focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden [&::-webkit-search-results-button]:hidden [&::-webkit-search-results-decoration]:hidden';
+  'h-full w-full min-w-0 flex-1 appearance-none bg-transparent text-inherit placeholder:text-ink-muted pointer-coarse:text-base focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden [&::-webkit-search-results-button]:hidden [&::-webkit-search-results-decoration]:hidden';
 
 export function SearchInput({
   value,
@@ -59,6 +63,7 @@ export function SearchInput({
   onChange,
   shortcut,
   size = 'md',
+  touchTarget = false,
   clearLabel = 'Clear search',
   className,
   inputClassName,
@@ -128,8 +133,14 @@ export function SearchInput({
     <div
       data-slot="search-input"
       data-size={size}
+      data-touch-target={touchTarget ? 'true' : undefined}
       data-has-value={hasValue ? 'true' : undefined}
-      className={cn(WRAPPER_BASE_CLASSES, SIZE_CLASSES[size], className)}
+      className={cn(
+        WRAPPER_BASE_CLASSES,
+        SIZE_CLASSES[size],
+        touchTarget && 'min-h-12 touch-manipulation [-webkit-tap-highlight-color:transparent]',
+        className,
+      )}
     >
       <Icon name="search" size={iconSize} className="pointer-events-none text-ink-muted" />
       <input
@@ -140,16 +151,20 @@ export function SearchInput({
         onChange={handleChange}
         disabled={disabled}
         readOnly={readOnly}
-        className={cn(INPUT_CLASSES, inputClassName)}
+        className={cn(INPUT_CLASSES, touchTarget && 'text-base', inputClassName)}
       />
       {showClear ? (
         <Button
           iconOnly
           variant="ghost"
           size="sm"
+          touchTarget={touchTarget}
           aria-label={clearLabel}
           onClick={handleClear}
-          className={CLEAR_BUTTON_CLASSES[size]}
+          className={cn(
+            CLEAR_BUTTON_CLASSES[size],
+            !touchTarget && CLEAR_BUTTON_COARSE_POINTER_CLASSES,
+          )}
         >
           <Icon name="x" size={iconSize} />
         </Button>

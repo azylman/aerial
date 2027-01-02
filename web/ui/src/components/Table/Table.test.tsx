@@ -45,6 +45,10 @@ describe('Table', () => {
     const container = table.parentElement;
     expect(container?.getAttribute('data-slot')).toBe('table-container');
     expect(container?.className).toContain('custom-container');
+    expect(container?.className).toContain('overflow-x-auto');
+    expect(container?.className).not.toContain('border-border');
+    expect(container?.className).not.toContain('rounded-lg');
+    expect(container?.className).not.toContain('bg-surface');
 
     const header = table.querySelector('thead');
     expect(header?.getAttribute('data-slot')).toBe('table-header');
