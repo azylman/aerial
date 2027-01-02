@@ -14,13 +14,16 @@ func TestIsSnowflake(t *testing.T) {
 		want  bool
 	}{
 		{name: "empty", input: "", want: false},
-		{name: "digits", input: "123456789012345678", want: true},
-		{name: "single digit", input: "0", want: true},
-		{name: "leading space not trimmed", input: " 123", want: false},
-		{name: "trailing newline not trimmed", input: "123\n", want: false},
-		{name: "letters", input: "12a3", want: false},
-		{name: "negative sign", input: "-123", want: false},
-		{name: "non ascii digit", input: "١٢٣", want: false},
+		{name: "16 digits too short", input: "1234567890123456", want: false},
+		{name: "17 digits", input: "12345678901234567", want: true},
+		{name: "18 digits", input: "123456789012345678", want: true},
+		{name: "20 digits", input: "12345678901234567890", want: true},
+		{name: "21 digits too long", input: "123456789012345678901", want: false},
+		{name: "leading space not trimmed", input: " 123456789012345678", want: false},
+		{name: "trailing newline not trimmed", input: "123456789012345678\n", want: false},
+		{name: "letters", input: "12345678901234567a", want: false},
+		{name: "negative sign", input: "-12345678901234567", want: false},
+		{name: "non ascii digit", input: "١٢٣٤٥٦٧٨٩", want: false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

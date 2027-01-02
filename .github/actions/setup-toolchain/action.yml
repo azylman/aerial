@@ -12,6 +12,7 @@ runs:
 
         if [ "$RUNNER_ENV" = "self-hosted" ]; then
           if [ -f /usr/local/bin/blaze ] && [ -x /usr/local/bin/blaze ]; then
+            echo "BLAZE_SERVER_MODE=daemon" >> "$GITHUB_ENV"
             exit 0
           fi
           CACHE_HOME="${BAZELISK_HOME:-/opt/bazel-cache}"
@@ -56,6 +57,7 @@ runs:
           sudo chmod 0755 "/usr/local/bin/$bin"
         done
         sudo ln -sfn /usr/local/bin/blaze /usr/local/bin/bazel
+        echo "BLAZE_SERVER_MODE=daemon" >> "$GITHUB_ENV"
 
         sudo mkdir -p /usr/lib/postgresql /usr/share/postgresql
         sudo rm -rf /usr/lib/postgresql/19 /usr/share/postgresql/19

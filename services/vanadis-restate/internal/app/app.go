@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -200,37 +199,6 @@ func newPRStateServices(eri prstate.EriEffector, facts prstate.FactPublisher, gh
 	return pr, repo, nil
 }
 
-func newTrustedBotLoginResolver(ctx context.Context, appIDRaw, privateKeyPEM, apiURL string, client *http.Client, logger *slog.Logger) func(context.Context) string {
-	appID, err := strconv.ParseInt(strings.TrimSpace(appIDRaw), 10, 64)
-	if err != nil || appID <= 0 || strings.TrimSpace(privateKeyPEM) == "" {
-		return nil
-	}
-	if logger == nil {
-		logger = slog.Default()
-	}
-	resolver := githubauth.NewAppBotLoginResolver(githubauth.AppConfig{
-		AppID:         appID,
-		PrivateKeyPEM: privateKeyPEM,
-		APIURL:        apiURL,
-		Logger:        logger,
-	}, client, nil)
-	warmCtx, warmCancel := context.WithTimeout(ctx, 5*time.Second)
-	defer warmCancel()
-	if login, err := resolver.Resolve(warmCtx); err != nil {
-		logger.Warn("[vanadis-restate] initial github app bot login lookup failed; will retry lazily", "error", err)
-	} else {
-		logger.Info("[vanadis-restate] resolved configured github app bot login", "login", login)
-	}
-	return func(callCtx context.Context) string {
-		login, err := resolver.Resolve(callCtx)
-		if err != nil {
-			logger.WarnContext(callCtx, "[vanadis-restate] github app bot login lookup failed", "error", err)
-			return ""
-		}
-		return login
-	}
-}
-
 // ownsPRState reports whether agent is the default agent that owns prstate.
 func ownsPRState(a string) bool {
 	clean := agent.Clean(a)
@@ -353,7 +321,7 @@ func RunApp(ctx context.Context, cfg Config) error {
 		PAT:            cfg.GitHubToken,
 	}, newCredentialSetting(cfg.ServiceConfigPath, os.ReadFile, time.Now, slog.Default()).Current,
 		tracing.ExternalClient(&http.Client{Timeout: 10 * time.Second}), slog.Default())
-	trustedBotLoginFn := newTrustedBotLoginResolver(ctx, cfg.GitHubAppID, cfg.GitHubAppPrivateKey, "", tracing.ExternalClient(&http.Client{Timeout: 5 * time.Second}), slog.Default())
+	trustedBotLoginFn := githubauth.NewTrustedBotLoginResolver(ctx, cfg.GitHubAppID, cfg.GitHubAppPrivateKey, "", tracing.ExternalClient(&http.Client{Timeout: 5 * time.Second}), slog.Default())
 	exec := executor.NewExecutor(cfg.ShareRoot, eriClient, bus, "", cfg.GitHubOwner, newGitHubHTTPClient(ghSource, nil, 30*time.Second)).
 		WithTrustedBotLoginResolver(trustedBotLoginFn)
 

@@ -14,18 +14,19 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/apps/desktop/internal/vm"
+	"github.com/azylman/aerial/pkg/updatewire"
 	"github.com/samber/oops"
 )
 
 const (
-	systemUpdateActionCore    = "update_core"
-	systemUpdateActionVM      = "update_vm"
-	systemUpdateActionDesktop = "update_desktop"
-	systemUpdateActionAll     = "update_all"
+	systemUpdateActionCore    = updatewire.SystemUpdateActionCore
+	systemUpdateActionVM      = updatewire.SystemUpdateActionVM
+	systemUpdateActionDesktop = updatewire.SystemUpdateActionDesktop
+	systemUpdateActionAll     = updatewire.SystemUpdateActionAll
 
-	systemUpdateStatusRunning   = "running"
-	systemUpdateStatusCompleted = "completed"
-	systemUpdateStatusFailed    = "failed"
+	systemUpdateStatusRunning   = updatewire.SystemUpdateStatusRunning
+	systemUpdateStatusCompleted = updatewire.SystemUpdateStatusCompleted
+	systemUpdateStatusFailed    = updatewire.SystemUpdateStatusFailed
 
 	defaultUpdateQueuePollInterval      = 15 * time.Second
 	defaultUpdateQueueHeartbeatInterval = 30 * time.Second
@@ -43,44 +44,17 @@ const (
 )
 
 // SystemUpdateRequest mirrors the queue entry returned by setup-wizard's update queue API.
-type SystemUpdateRequest struct {
-	ID                 string               `json:"id"`
-	Action             string               `json:"action"`
-	Status             string               `json:"status"`
-	RequestedBy        string               `json:"requested_by"`
-	CreatedAt          time.Time            `json:"created_at"`
-	UpdatedAt          time.Time            `json:"updated_at"`
-	ExpiresAt          time.Time            `json:"expires_at"`
-	LeaseExpiresAt     *time.Time           `json:"lease_expires_at,omitempty"`
-	StartedAt          *time.Time           `json:"started_at,omitempty"`
-	FinishedAt         *time.Time           `json:"finished_at,omitempty"`
-	Summary            string               `json:"summary,omitempty"`
-	Error              string               `json:"error,omitempty"`
-	CorePinResult      *CorePinUpdateResult `json:"core_pin_result,omitempty"`
-	PendingCheckpoints int                  `json:"pending_checkpoints,omitempty"`
-}
+type SystemUpdateRequest = updatewire.SystemUpdateRequest
 
 // SystemUpdateReportRequest mirrors the report payload accepted by POST /api/updates/requests/report.
-type SystemUpdateReportRequest struct {
-	ID                 string               `json:"id"`
-	Status             string               `json:"status"`
-	Summary            string               `json:"summary,omitempty"`
-	Error              string               `json:"error,omitempty"`
-	CorePinResult      *CorePinUpdateResult `json:"core_pin_result,omitempty"`
-	PendingCheckpoints int                  `json:"pending_checkpoints,omitempty"`
-}
+type SystemUpdateReportRequest = updatewire.SystemUpdateReportRequest
 
 type pendingSystemUpdateResponse struct {
 	Request *SystemUpdateRequest `json:"request"`
 }
 
-func isValidSystemUpdateAction(action string) bool {
-	switch action {
-	case systemUpdateActionCore, systemUpdateActionVM, systemUpdateActionDesktop, systemUpdateActionAll:
-		return true
-	default:
-		return false
-	}
+func isValidSystemUpdateAction(action updatewire.SystemUpdateAction) bool {
+	return updatewire.IsValidSystemUpdateAction(action)
 }
 
 func formatVMUpdateSummary(updated bool, latestVersion string) string {

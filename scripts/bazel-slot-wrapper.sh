@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-resolve_bazel_real() { local b="${BAZEL_DEFAULT_BLAZE_BIN:-/usr/local/bin/blaze}" f="${BAZEL_DEFAULT_FALLBACK_BIN:-/usr/local/bin/bazelisk}"; if [ -n "${BAZEL_REAL_BIN:-}" ]; then BAZEL_REAL="$BAZEL_REAL_BIN"; elif [ -f "$b" ] && [ -x "$b" ]; then BAZEL_REAL="$b"; else BAZEL_REAL="$f"; fi; }; resolve_bazel_real
+resolve_bazel_real() { local b="${BAZEL_DEFAULT_BLAZE_BIN:-/usr/local/bin/blaze}" f="${BAZEL_DEFAULT_FALLBACK_BIN:-/usr/local/bin/bazelisk}"; if [ -n "${BAZEL_REAL_BIN:-}" ]; then BAZEL_REAL="$BAZEL_REAL_BIN"; elif [ -f "$b" ] && [ -x "$b" ]; then BAZEL_REAL="$b"; else BAZEL_REAL="$f"; fi; }; resolve_bazel_real; export BLAZE_SERVER_MODE="${BLAZE_SERVER_MODE:-daemon}"
 
 # Pass through when --output_base is already set in startup args.
 prev_takes_val=0

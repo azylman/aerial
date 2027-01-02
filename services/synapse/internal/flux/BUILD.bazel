@@ -7,6 +7,7 @@ go_library(
     importpath = "github.com/azylman/aerial/services/synapse/internal/flux",
     visibility = ["//services/synapse:__subpackages__"],
     deps = [
+        "//pkg/prwire",
         "//pkg/strutil",
         "//services/synapse/internal/model",
     ],
