@@ -8,13 +8,13 @@
     "tags": [
       "aerial",
       "containers",
-      "docker"
+      "k3s"
     ],
     "project": "aerial"
   },
   "spec": {
     "display": {
-      "name": "Docker Containers Overview"
+      "name": "Cluster Containers Overview"
     },
     "variables": [
       {
@@ -311,7 +311,7 @@
                     "datasource": {
                       "kind": "PrometheusDatasource"
                     },
-                    "query": "count(count by (name) (label_replace(container_last_seen{name=~\"aerial-.*\", instance=~\"$node\"} > (time() - 30), \"name\", \"$1\", \"name\", \"^(.+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\")))",
+                    "query": "count(count by (name) (label_replace(container_last_seen{namespace=\"default\", name!=\"\", instance=~\"$node\"} > (time() - 30), \"name\", \"$1\", \"name\", \"^(.+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\")))",
                     "seriesNameFormat": "Aerial Stack"
                   }
                 }
@@ -326,7 +326,7 @@
                     "datasource": {
                       "kind": "PrometheusDatasource"
                     },
-                    "query": "count(count by (name) (label_replace(container_last_seen{name!=\"\", name!~\"aerial-.*\", instance=~\"$node\"} > (time() - 30), \"name\", \"$1\", \"name\", \"^(.+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\")))",
+                    "query": "count(count by (name) (label_replace(container_last_seen{namespace!=\"default\", name!=\"\", instance=~\"$node\"} > (time() - 30), \"name\", \"$1\", \"name\", \"^(.+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\")))",
                     "seriesNameFormat": "Other Containers"
                   }
                 }
