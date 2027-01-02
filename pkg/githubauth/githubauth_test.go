@@ -400,13 +400,19 @@ func TestAppBotLoginResolver_CacheAndBackoff(t *testing.T) {
 		APIURL:        srv.URL,
 	}, srv.Client(), func() time.Time { return now })
 
-	assert.Empty(t, resolver.Cached())
+	cachedLogin := func(r *AppBotLoginResolver) string {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.login
+	}
+
+	assert.Empty(t, cachedLogin(resolver))
 
 	// First call fails -> enters 60s backoff.
 	_, err := resolver.Resolve(t.Context())
 	require.ErrorContains(t, err, "status 503")
 	assertNoSecrets(t, "error", err.Error())
-	assert.Empty(t, resolver.Cached())
+	assert.Empty(t, cachedLogin(resolver))
 
 	// Within 60s backoff -> returns cached error without hitting server again.
 	now = now.Add(30 * time.Second)
@@ -421,7 +427,7 @@ func TestAppBotLoginResolver_CacheAndBackoff(t *testing.T) {
 	login, err := resolver.Resolve(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, "cluster-app[bot]", login)
-	assert.Equal(t, "cluster-app[bot]", resolver.Cached())
+	assert.Equal(t, "cluster-app[bot]", cachedLogin(resolver))
 
 	// Subsequent calls return cached login without hitting server again.
 	now = now.Add(24 * time.Hour)
@@ -436,7 +442,6 @@ func TestAppBotLoginResolver_CacheAndBackoff(t *testing.T) {
 func TestAppBotLoginResolver_NilAndCanceledContext(t *testing.T) {
 	t.Parallel()
 	var nilResolver *AppBotLoginResolver
-	assert.Empty(t, nilResolver.Cached())
 	_, err := nilResolver.Resolve(t.Context())
 	require.ErrorContains(t, err, "nil app bot login resolver")
 

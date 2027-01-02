@@ -277,7 +277,7 @@ func TestOAuthHandler_CallbackPopupAndDiscordReturn(t *testing.T) {
 		holder,
 		st,
 		WithGetenv(envMap(map[string]string{"X_ID": "cid", "X_SECRET": "csec"})),
-		WithTokenClient(tokenSrv.Client()),
+		withTokenClient(tokenSrv.Client()),
 	)
 	require.NoError(t, err)
 	handler := OAuthHandler(broker)
