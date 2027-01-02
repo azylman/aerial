@@ -84,10 +84,11 @@ describe('Slider', () => {
     const slider = screen.getByRole('slider', { name: 'Brightness' });
     expect(slider.getAttribute('aria-valuetext')).toBe('Dim level');
     expect(document.querySelector('.root-disabled')?.hasAttribute('data-disabled')).toBe(true);
-    expect(document.querySelector('.label-disabled')).not.toBeNull();
-    expect(document.querySelector('.value-disabled')).not.toBeNull();
+    expect(document.querySelector('.root-disabled')?.className).toContain('data-[disabled]:opacity-50');
+    expect(document.querySelector('.label-disabled')?.className).not.toContain('data-[disabled]:opacity-50');
+    expect(document.querySelector('.value-disabled')?.className).not.toContain('data-[disabled]:opacity-50');
     expect(document.querySelector('.control-disabled')).not.toBeNull();
-    expect(document.querySelector('.track-disabled')).not.toBeNull();
+    expect(document.querySelector('.track-disabled')?.className).not.toContain('data-[disabled]:opacity-50');
     expect(document.querySelector('.indicator-disabled')).not.toBeNull();
     expect(document.querySelector('.thumb-disabled')).not.toBeNull();
   });
@@ -199,8 +200,16 @@ describe('Slider', () => {
     expect(accentIndicator?.className).toContain('rgb(var(--ae-accent-rgb)/var(--ae-control-fill-glow-alpha))');
     expect(accentIndicator?.className).toContain('bg-[image:var(--ae-control-fill-sheen)]');
     expect(accentThumb?.getAttribute('data-tone')).toBe('accent');
-    expect(accentThumb?.className).toContain('focus-visible:ring-accent');
-    expect(accentThumb?.className).not.toContain('focus-visible:ring-danger');
+    expect(accentThumb?.className).toContain('h-4.5');
+    expect(accentThumb?.className).not.toContain('h-[18px]');
+    expect(accentThumb?.className).not.toContain('duration-250');
+    expect(accentThumb?.className).toContain('has-[:focus-visible]:ring-2');
+    expect(accentThumb?.className).toContain('has-[:focus-visible]:ring-accent');
+    expect(accentThumb?.className).not.toContain('focus-visible:ring-accent ');
+    expect(accentThumb?.className).not.toContain('has-[:focus-visible]:ring-danger');
+    expect(accentThumb?.className).toContain('[[data-motion=reduced]_&]:transition-none');
+    expect(accentThumb?.className).toContain('[[data-motion=reduced]_&]:hover:scale-100');
+    expect(accentThumb?.className).toContain('[[data-motion=reduced]_&]:data-[dragging]:scale-100');
 
     const dangerRoot = document.querySelector('.danger-root');
     const dangerIndicator = document.querySelector('.danger-indicator');
@@ -212,14 +221,14 @@ describe('Slider', () => {
     expect(dangerIndicator?.className).toContain('bg-[image:var(--ae-control-fill-sheen)]');
     expect(dangerIndicator?.className).not.toContain('bg-accent');
     expect(dangerThumb?.getAttribute('data-tone')).toBe('danger');
-    expect(dangerThumb?.className).toContain('focus-visible:ring-danger');
-    expect(dangerThumb?.className).not.toContain('focus-visible:ring-accent');
+    expect(dangerThumb?.className).toContain('has-[:focus-visible]:ring-danger');
+    expect(dangerThumb?.className).not.toContain('has-[:focus-visible]:ring-accent');
 
     const overrideIndicator = document.querySelector('.override-indicator');
     const overrideThumb = document.querySelector('.override-thumb');
     expect(overrideIndicator?.getAttribute('data-tone')).toBe('danger');
     expect(overrideIndicator?.className).toContain('bg-danger');
     expect(overrideThumb?.getAttribute('data-tone')).toBe('accent');
-    expect(overrideThumb?.className).toContain('focus-visible:ring-accent');
+    expect(overrideThumb?.className).toContain('has-[:focus-visible]:ring-accent');
   });
 });
