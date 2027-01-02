@@ -96,7 +96,7 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 	populatePullRequestEvent(&p, res)
 	slog.InfoContext(ctx, "[synapse] [restate] pull_request", "repo", res.Repo, "pr", res.PRNumber, "action", res.Action, "head_sha", res.HeadSHA, "merge_sha", res.MergeSHA, "delivery", delivery)
 	meta := ResolveAerialPRMetadata(res.Repo, res.Branch, p.PullRequest.Body)
-	if meta.TargetID == "" && ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.ownsDefault() {
+	if meta.TargetID == "" && prwire.ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.ownsDefault() {
 		meta.TargetID = s.systemChannelTarget()
 	}
 	if s.isForeignBotEvent(meta) || res.PRNumber <= 0 || !s.isPRMetadataTargetAllowed(ctx, res, meta) {
@@ -770,7 +770,7 @@ func (s *RouterServer) metadataSelfRegistration(ctx context.Context, res *Resolv
 		return prSelfRegistration{}, false
 	}
 	meta := ResolveAerialPRMetadata(res.Repo, res.Branch, pr.Body)
-	if meta.TargetID == "" && ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.ownsDefault() {
+	if meta.TargetID == "" && prwire.ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.ownsDefault() {
 		meta.TargetID = s.systemChannelTarget()
 	}
 	if res.PRNumber <= 0 || s.isForeignBotEvent(meta) || (meta.BotID == "" && !s.ownsDefault()) ||
