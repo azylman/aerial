@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, cn, Text } from '@aerial/ui';
+import { Badge, type BadgeTone, cn, Text, type TextTone } from '@aerial/ui';
 import { memo } from 'react';
 import { GlyphText } from '../../components/Glyph';
 import { formatCountdown } from '../../lib/formatters';
@@ -27,6 +27,12 @@ export const CountdownBadge = memo(function CountdownBadge({ target }: { readonl
   );
 });
 
+const COUNTDOWN_TEXT_TONE: Readonly<Record<string, TextTone>> = {
+  'countdown-urgent': 'warn',
+  'countdown-triggering': 'accent',
+  'countdown-overdue': 'muted',
+};
+
 /** NEXT TRIGGER summary value: countdown to `target`, or NO UPCOMING. */
 export const NextTriggerValue = memo(function NextTriggerValue({ target }: { readonly target: string | null }) {
   const now = useServerNow();
@@ -38,13 +44,15 @@ export const NextTriggerValue = memo(function NextTriggerValue({ target }: { rea
     );
   }
   const cd = formatCountdown(target, now);
+  const tone = COUNTDOWN_TEXT_TONE[cd.cssClass] ?? 'default';
   return (
     <Text
       as="span"
       size="lg"
+      tone={tone}
       weight="bold"
       tabular
-      className={cn(cd.cssClass, 'inline-flex items-center gap-1.5')}
+      className={cn(cd.cssClass, 'inline-flex min-w-0 max-w-full items-center gap-1.5')}
       id="schedules-next-trigger"
     >
       <GlyphText icon={cd.icon} text={cd.text} />

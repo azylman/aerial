@@ -234,4 +234,12 @@ describe('MemoryView actions', () => {
     expect(factsBtn.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('searchbox', { name: 'Search memory facts' })).toBeTruthy();
   });
+
+  it('exposes metrics landmark, loading status region, and touch-targeted filter toggles', () => {
+    render(<MemoryView />);
+    expect(screen.getByRole('region', { name: 'Memory metrics' })).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Loading memory facts' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Memory view mode' }).getAttribute('data-touch-target')).toBe('true');
+    expect(screen.getByRole('group', { name: 'Category Filters' }).getAttribute('data-touch-target')).toBe('true');
+  });
 });
