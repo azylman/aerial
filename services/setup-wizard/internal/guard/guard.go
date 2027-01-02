@@ -25,12 +25,6 @@ type Options struct {
 	AllowedHosts []string
 }
 
-// Middleware wraps next with default LAN/local Host validation and strict
-// same-origin + X-Aerial-Setup CSRF protection on all non-safe HTTP methods.
-func Middleware(next http.Handler) http.Handler {
-	return NewMiddleware(Options{})(next)
-}
-
 // NewMiddleware returns an HTTP middleware configured with opts.
 func NewMiddleware(opts Options) func(http.Handler) http.Handler {
 	extra := make(map[string]struct{}, len(opts.AllowedHosts))

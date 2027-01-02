@@ -163,9 +163,9 @@ describe('Markdown', () => {
         '<blockquote><span data-slot="text" data-size="sm" data-tone="muted" data-weight="normal">Quoted invariant</span></blockquote>' +
         '<div data-orientation="horizontal" role="separator" aria-orientation="horizontal"></div>' +
         '<p data-slot="text" data-size="sm" data-tone="default" data-weight="normal">two<br>lines</p>' +
-        '<div data-slot="code-block" data-language="go"><div data-slot="code-block-header"><div><span>go</span></div></div><pre><code>func main() { fmt.Println("&lt;ok&gt;") }</code></pre></div>',
+        '<div data-slot="code-block" data-language="go"><div data-slot="code-block-header"><div><span>go</span></div></div><pre tabindex="0"><code>func main() { fmt.Println("&lt;ok&gt;") }</code></pre></div>',
     },
-    { name: 'code without language has no data-language', source: '```\n<b>\n```', want: '<div data-slot="code-block"><pre><code>&lt;b&gt;</code></pre></div>' },
+    { name: 'code without language has no data-language', source: '```\n<b>\n```', want: '<div data-slot="code-block"><pre tabindex="0"><code>&lt;b&gt;</code></pre></div>' },
   ])('$name', ({ source, want }) => {
     const { container } = render(<Markdown source={source} />);
     expect(stripClasses(container.innerHTML)).toBe(want);

@@ -228,7 +228,9 @@ function renderBlock(node: MdNode, key: number, compact: boolean): ReactNode {
   const size = compact ? 'xs' : 'sm';
   switch (node.type) {
     case 'heading': {
-      const spacingClass = compact ? 'mt-2.5 mb-1 first:mt-0' : 'mt-2.5 mb-1.5 first:mt-0';
+      const spacingClass = compact
+        ? 'mt-2.5 mb-1 min-w-0 break-words first:mt-0'
+        : 'mt-2.5 mb-1.5 min-w-0 break-words first:mt-0';
       return (
         <Heading
           key={key}
@@ -243,7 +245,7 @@ function renderBlock(node: MdNode, key: number, compact: boolean): ReactNode {
     }
     case 'blockquote':
       return (
-        <blockquote key={key} className="my-1.5 border-l-2 border-info pl-2.5">
+        <blockquote key={key} className="my-1.5 min-w-0 break-words border-l-2 border-info pl-2.5">
           <Text as="span" size={size} tone="muted">
             {renderInline(node.children)}
           </Text>
@@ -252,20 +254,24 @@ function renderBlock(node: MdNode, key: number, compact: boolean): ReactNode {
     case 'hr':
       return <Separator key={key} className="my-2.5" />;
     case 'list': {
-      const items = node.items.map((item, i) => <li key={i}>{renderInline(item)}</li>);
+      const items = node.items.map((item, i) => (
+        <li key={i} className="min-w-0 break-words">
+          {renderInline(item)}
+        </li>
+      ));
       return node.ordered ? (
-        <ol key={key} className="mt-1 mb-2 ml-5 flex list-decimal flex-col gap-1">
+        <ol key={key} className="mt-1 mb-2 ml-5 flex min-w-0 list-decimal flex-col gap-1">
           {items}
         </ol>
       ) : (
-        <ul key={key} className="mt-1 mb-2 ml-5 flex list-disc flex-col gap-1">
+        <ul key={key} className="mt-1 mb-2 ml-5 flex min-w-0 list-disc flex-col gap-1">
           {items}
         </ul>
       );
     }
     case 'paragraph':
       return (
-        <Text key={key} as="p" size={size} className="mb-2 last:mb-0">
+        <Text key={key} as="p" size={size} className="mb-2 min-w-0 break-words last:mb-0">
           {node.lines.map((line, i) => (
             <Fragment key={i}>
               {i > 0 && <br />}

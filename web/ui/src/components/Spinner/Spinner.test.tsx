@@ -15,6 +15,7 @@ describe('Spinner', () => {
     const svg = el.querySelector('svg');
     expect(svg?.getAttribute('class')).toContain('animate-spin');
     expect(svg?.getAttribute('class')).toContain('motion-reduce:animate-none');
+    expect(svg?.getAttribute('class')).toContain('[[data-motion=reduced]_&]:animate-none');
   });
 
   it('renders role="status" with sr-only label by default when label is provided', () => {
@@ -38,5 +39,22 @@ describe('Spinner', () => {
     render(<Spinner role="status" aria-label="Loading stream" />);
     const status = screen.getByRole('status', { name: 'Loading stream' });
     expect(status.getAttribute('aria-hidden')).toBeNull();
+  });
+
+  it('infers status role from aria-label/aria-labelledby and ignores whitespace-only label', () => {
+    render(
+      <>
+        <span id="spin-heading">Loading logs</span>
+        <Spinner aria-labelledby="spin-heading" />
+        <Spinner aria-label="Saving draft" />
+        <Spinner data-testid="blank-spin" label="   " />
+      </>,
+    );
+
+    expect(screen.getByRole('status', { name: 'Loading logs' }).getAttribute('aria-hidden')).toBeNull();
+    expect(screen.getByRole('status', { name: 'Saving draft' }).getAttribute('aria-hidden')).toBeNull();
+    const blank = screen.getByTestId('blank-spin');
+    expect(blank.getAttribute('role')).toBeNull();
+    expect(blank.getAttribute('aria-hidden')).toBe('true');
   });
 });

@@ -25,7 +25,8 @@ func TestToolHandler_ListScheduleRuns(t *testing.T) {
 		{ID: "run-3", Agent: "aerial", ScheduleID: "sched-b", ScheduleType: model.ScheduleTypeOneShot, Status: model.StatusCompleted, StartedAt: now.Add(-1 * time.Minute)},
 	}
 	for _, r := range runs {
-		require.NoError(t, store.CreateScheduleRun(ctx, db, r))
+		_, _, err := store.RecordScheduleRunAndOutcome(ctx, db, r, false)
+		require.NoError(t, err)
 	}
 
 	h := NewToolHandler(&config.Config{Timezone: "UTC"}, db)

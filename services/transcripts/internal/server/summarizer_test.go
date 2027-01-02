@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pgvector/pgvector-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -50,6 +51,12 @@ type fakeSummaryEmbedder struct {
 	vector []float32
 	err    error
 	calls  int
+}
+
+func testEmbedding(seed float32) []float32 {
+	v := make([]float32, 384)
+	v[0] = seed
+	return v
 }
 
 func (f *fakeSummaryEmbedder) GenerateEmbedding(_ context.Context, _ string) ([]float32, error) {
@@ -180,7 +187,7 @@ func seedSummarizerEligibilityCase(t *testing.T, tc summarizerEligibilityCase) (
 func runSummarizerEligibility(t *testing.T, st *store.Store, tc summarizerEligibilityCase) (int, *fakeSummaryLLM, *fakeSummaryEmbedder, error) {
 	t.Helper()
 	llm := &fakeSummaryLLM{response: "fresh summary"}
-	embedder := &fakeSummaryEmbedder{vector: []float32{0.1, 0.2}}
+	embedder := &fakeSummaryEmbedder{vector: testEmbedding(0.1)}
 	cfg := config.SummarizerConfig{Enabled: true, BatchLimit: tc.batchLimit, MaxSteps: tc.maxSteps}.WithDefaults()
 	sum := NewSummarizer(st, llm, embedder, cfg)
 	testNow := time.Date(2026, 11, 18, 13, 0, 0, 0, time.UTC)
@@ -215,6 +222,12 @@ func assertSummarizerEligibility(t *testing.T, db *sql.DB, tc summarizerEligibil
 	}
 	if wantSummary != "" {
 		assert.Contains(t, summary, wantSummary, "summary")
+	}
+	if tc.wantSummarized == 1 {
+		var gotVec pgvector.Vector
+		require.NoError(t, db.QueryRowContext(context.Background(),
+			`SELECT embedding FROM session_summaries WHERE agent = 'aerial' AND session_id = 'sess-1'`).Scan(&gotVec), "read embedding")
+		assert.Equal(t, embedder.vector, gotVec.Slice(), "embedding")
 	}
 	assert.False(t, settled, "is_settled = true, summarizer must never settle on success or failure")
 }
@@ -352,7 +365,7 @@ func runSummarizerFailure(t *testing.T, tc summarizerFailureCase) {
 	if tc.emptyLLM {
 		llm.response = "  "
 	}
-	embedder := &fakeSummaryEmbedder{vector: []float32{0.1, 0.2}}
+	embedder := &fakeSummaryEmbedder{vector: testEmbedding(0.1)}
 	if tc.embedErr {
 		embedder.err = errors.New("senses down")
 	}
@@ -610,7 +623,7 @@ func TestSummarizerMultiAgentSweep(t *testing.T) {
 	require.NoError(t, err, "seed agent-alpha batch")
 
 	llm := &fakeSummaryLLM{response: "multi-agent summary"}
-	embedder := &fakeSummaryEmbedder{vector: []float32{0.5}}
+	embedder := &fakeSummaryEmbedder{vector: testEmbedding(0.5)}
 	sum := NewSummarizer(st, llm, embedder, config.SummarizerConfig{Enabled: true, BatchLimit: 10})
 	testNow := time.Date(2026, 11, 18, 13, 0, 0, 0, time.UTC)
 	sum.now = func() time.Time { return testNow }
@@ -701,7 +714,7 @@ func TestSummarizerRejectedAnswerAttempts(t *testing.T) {
 			}
 			llm := &fakeSummaryLLM{response: tc.response}
 			cfg := config.SummarizerConfig{Enabled: true}.WithDefaults()
-			sum := NewSummarizer(st, llm, &fakeSummaryEmbedder{vector: []float32{0.1}}, cfg)
+			sum := NewSummarizer(st, llm, &fakeSummaryEmbedder{vector: testEmbedding(0.1)}, cfg)
 			sum.now = func() time.Time { return time.Date(2026, 11, 18, 13, 0, 0, 0, time.UTC) }
 
 			_, err = sum.RunOnce(context.Background())
@@ -725,7 +738,7 @@ func TestSummarizer_RateLimit429RetriesWithFreshKey(t *testing.T) {
 	seedSummarizerSession(t, st, "sess-rl", "thread-rl", 0, 2, false)
 	llm := &fakeSummaryLLM{err: fmt.Errorf("quota: %w", eriwire.ErrRateLimited), response: "recovered summary"}
 	cfg := config.SummarizerConfig{Enabled: true}.WithDefaults()
-	sum := NewSummarizer(st, llm, &fakeSummaryEmbedder{vector: []float32{0.1}}, cfg)
+	sum := NewSummarizer(st, llm, &fakeSummaryEmbedder{vector: testEmbedding(0.1)}, cfg)
 	sum.now = func() time.Time { return time.Date(2026, 11, 18, 13, 0, 0, 0, time.UTC) }
 
 	// First pass hits 429 on bare key without incrementing DB summary_attempts.
@@ -752,7 +765,7 @@ func TestSummarizer_RateLimitThenEmptyThenGoodSummary(t *testing.T) {
 	seedSummarizerSession(t, st, "sess-rl-empty", "thread-rl-empty", 0, 2, false)
 	llm := &fakeSummaryLLM{err: fmt.Errorf("quota: %w", eriwire.ErrRateLimited)}
 	cfg := config.SummarizerConfig{Enabled: true}.WithDefaults()
-	sum := NewSummarizer(st, llm, &fakeSummaryEmbedder{vector: []float32{0.1}}, cfg)
+	sum := NewSummarizer(st, llm, &fakeSummaryEmbedder{vector: testEmbedding(0.1)}, cfg)
 	sum.now = func() time.Time { return time.Date(2026, 11, 18, 13, 0, 0, 0, time.UTC) }
 
 	// Pass 1: 429 on bare key.

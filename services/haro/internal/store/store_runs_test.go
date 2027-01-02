@@ -12,60 +12,6 @@ import (
 	"github.com/azylman/aerial/services/haro/internal/model"
 )
 
-func verifyScheduleRun(ctx context.Context, t *testing.T, db *sql.DB, id, wantEffort, wantStatus string, wantEcho bool) {
-	t.Helper()
-	got, err := getRunByID(ctx, db, id)
-	require.NoError(t, err, "getRunByID")
-	assert.Equal(t, wantEffort, got.Effort, "Effort")
-	assert.Equal(t, wantStatus, got.Status, "Status")
-	assert.False(t, got.StartedAt.IsZero(), "StartedAt is zero, want defaulted")
-	if wantEcho {
-		assert.Equal(t, "m", got.MessageID, "getRunByID MessageID")
-		assert.Equal(t, "completed", got.Status, "getRunByID Status")
-		assert.EqualValues(t, 42, got.DurationMs, "getRunByID DurationMs")
-	}
-}
-
-func TestCreateScheduleRun(t *testing.T) {
-	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
-	tests := []struct {
-		name       string
-		seedRow    model.ScheduleRun
-		row        model.ScheduleRun
-		nilDB      bool
-		wantErr    string
-		wantEffort string
-		wantStatus string
-		wantEcho   bool
-	}{
-		{"full row round trips", model.ScheduleRun{}, model.ScheduleRun{ID: "r-1", ScheduleID: "c-1", ScheduleType: "cron", MessageID: "m", TargetID: "t", ThreadID: "th", Title: "title", Prompt: "p", Status: "completed", StartedAt: now, DurationMs: 42, Error: "", Effort: "HIGH"}, false, "", "high", "completed", true},
-		{"idempotent retry updates row", model.ScheduleRun{ID: "r-dup", ScheduleID: "c-1", ScheduleType: "cron", Status: "running", StartedAt: now}, model.ScheduleRun{ID: "r-dup", ScheduleID: "c-1", ScheduleType: "cron", MessageID: "m", TargetID: "t", ThreadID: "th", Title: "title", Prompt: "p", Status: "completed", StartedAt: now, DurationMs: 42, Error: "", Effort: "HIGH"}, false, "", "high", "completed", true},
-		{"defaults applied", model.ScheduleRun{}, model.ScheduleRun{ID: "r-2", ScheduleID: "c-1", ScheduleType: "cron", Status: "failed", Effort: "bogus"}, false, "", "medium", "failed", false},
-		{"empty id errors", model.ScheduleRun{}, model.ScheduleRun{}, false, "run id cannot be empty", "", "", false},
-		{"nil db errors", model.ScheduleRun{}, model.ScheduleRun{ID: "r-3"}, true, "database is nil", "", "", false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			db := openStoreTestDB(t)
-			ctx := context.Background()
-			database := db
-			if tc.nilDB {
-				database = nil
-			}
-			if tc.seedRow.ID != "" && database != nil {
-				require.NoError(t, CreateScheduleRun(ctx, database, tc.seedRow), "seed CreateScheduleRun")
-			}
-			err := CreateScheduleRun(ctx, database, tc.row)
-			if tc.wantErr != "" {
-				require.ErrorContains(t, err, tc.wantErr, "CreateScheduleRun")
-				return
-			}
-			require.NoError(t, err, "CreateScheduleRun")
-			verifyScheduleRun(ctx, t, db, tc.row.ID, tc.wantEffort, tc.wantStatus, tc.wantEcho)
-		})
-	}
-}
-
 // getRunByID reads one schedule run by its row ID through the production scanner.
 func getRunByID(ctx context.Context, db *sql.DB, id string) (*model.ScheduleRun, error) {
 	return getScheduleRunWhere(ctx, db, "run id", id, `SELECT `+scheduleRunColumns+` FROM schedule_runs WHERE id = $1`)
@@ -102,7 +48,7 @@ func TestGetScheduleRunByDispatchID(t *testing.T) {
 			ctx := context.Background()
 			db := openStoreTestDB(t)
 			for _, r := range seed {
-				require.NoError(t, CreateScheduleRun(ctx, db, r), "CreateScheduleRun(%s)", r.ID)
+				mustCreateRun(ctx, t, db, r)
 			}
 			database := db
 			if tc.nilDB {

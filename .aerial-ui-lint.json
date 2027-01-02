@@ -6,6 +6,7 @@
     ".glance-shim",
     ".glance-shim [data-popover-html]",
     ".glance-shim .glance-collapse > summary",
+    ".glance-shim .glance-collapse > summary:focus-visible",
     ".glance-shim .monitor-site-icon",
     ".glance-shim .flat-icon",
     ".glance-shim a",

@@ -24,6 +24,9 @@ describe('Checkbox', () => {
     expect(checkbox.getAttribute('aria-checked')).toBe('false');
     expect(checkbox.getAttribute('data-size')).toBe('md');
     expect(checkbox.className).toContain('custom-checkbox');
+    expect(checkbox.className).not.toContain('duration-150');
+    expect(checkbox.className).toContain('motion-reduce:transition-none');
+    expect(checkbox.className).toContain('[[data-motion=reduced]_&]:transition-none');
 
     fireEvent.click(checkbox);
     expect(onCheckedChange).toHaveBeenCalledWith(true, expect.anything());
@@ -97,6 +100,9 @@ describe('Checkbox', () => {
     expect(email.className).toContain('data-[checked]:bg-accent-solid');
     const emailIndicator = email.querySelector('.i-checked');
     expect(emailIndicator?.className).toContain('inline-flex');
+    expect(emailIndicator?.className).not.toContain('duration-150');
+    expect(emailIndicator?.className).toContain('motion-reduce:transition-none');
+    expect(emailIndicator?.className).toContain('[[data-motion=reduced]_&]:transition-none');
     const emailIcon = emailIndicator?.querySelector('svg');
     expect(emailIcon?.getAttribute('data-name')).toBe('check');
     expect(emailIcon?.getAttribute('width')).toBe('14');

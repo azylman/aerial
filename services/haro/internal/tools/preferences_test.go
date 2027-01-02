@@ -81,7 +81,8 @@ func TestToolHandler_SetWatchStateAndUpdate(t *testing.T) {
 		NextRunAt: time.Now().UTC().Add(time.Hour),
 		Enabled:   true,
 	}
-	require.NoError(t, store.InsertCronSchedule(ctx, db, cron))
+	_, _, err := store.InsertOrGetCronSchedule(ctx, db, cron)
+	require.NoError(t, err)
 
 	out, err := h.SetWatchState(ctx, SetWatchStateArgs{
 		ScheduleID: cron.ID,

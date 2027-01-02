@@ -241,7 +241,8 @@ func TestHaro_MemoryBusIntegration(t *testing.T) {
 		Enabled:     true,
 		Silent:      true,
 	}
-	require.NoError(t, store.InsertCronSchedule(ctx, db, hb), "InsertCronSchedule failed")
+	_, _, err := store.InsertOrGetCronSchedule(ctx, db, hb)
+	require.NoError(t, err, "InsertOrGetCronSchedule failed")
 
 	run := model.ScheduleRun{
 		ID:           "run-bus-1",
@@ -255,7 +256,8 @@ func TestHaro_MemoryBusIntegration(t *testing.T) {
 		Status:       "running",
 		StartedAt:    now,
 	}
-	require.NoError(t, store.CreateScheduleRun(ctx, db, run), "CreateScheduleRun failed")
+	_, _, err = store.RecordScheduleRunAndOutcome(ctx, db, run, false)
+	require.NoError(t, err, "RecordScheduleRunAndOutcome failed")
 
 	memBus := pubsubtest.NewMemoryBus()
 	defer memBus.Close()

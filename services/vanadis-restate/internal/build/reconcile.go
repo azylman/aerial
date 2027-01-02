@@ -265,6 +265,21 @@ func (b *BuildObject) maxGlobalActiveWorkers() int {
 	return maxGlobalActiveWorkers
 }
 
+// workerSlotWaitPrefix identifies the transient ActiveStep note set on ready
+// pending chunks waiting for a global worker slot while no chunk is moving.
+const workerSlotWaitPrefix = "Waiting for worker slot ("
+
+func hasMovingChunk(chunks []model.VanadisChunk) bool {
+	for _, c := range chunks {
+		switch strings.ToLower(strings.TrimSpace(c.Status)) {
+		case "", statusPending, statusQueued, statusCompleted, statusFailed, statusCancelled:
+		default:
+			return true
+		}
+	}
+	return false
+}
+
 func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.VanadisBuild, chunks []model.VanadisChunk, launchedMap map[string]bool) ([]string, bool, error) {
 	var launchedChunks []string
 	var launchErrors []error
@@ -281,6 +296,7 @@ func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.Vana
 		}
 	}
 	throttledByGlobalCap := false
+	var throttledIndices map[int]bool
 
 	for idx, chunk := range chunks {
 		candidate, resuming := isLaunchCandidate(chunk, chunks, launchedMap)
@@ -297,6 +313,10 @@ func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.Vana
 			}
 			if globalActive >= globalLimit {
 				throttledByGlobalCap = true
+				if throttledIndices == nil {
+					throttledIndices = make(map[int]bool)
+				}
+				throttledIndices[idx] = true
 				continue
 			}
 			activeCount++
@@ -313,7 +333,26 @@ func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.Vana
 		launchedMap[key] = true
 		launchedChunks = append(launchedChunks, chunk.ID)
 	}
+
+	applyWorkerSlotWaitNotes(chunks, throttledIndices, throttledByGlobalCap, globalActive, globalLimit)
+
 	return launchedChunks, throttledByGlobalCap, errors.Join(launchErrors...)
+}
+
+func applyWorkerSlotWaitNotes(chunks []model.VanadisChunk, throttledIndices map[int]bool, throttledByGlobalCap bool, globalActive, globalLimit int) {
+	showSlotWait := throttledByGlobalCap && !hasMovingChunk(chunks)
+	slotWaitNote := fmt.Sprintf("Waiting for worker slot (%d/%d busy)", globalActive, globalLimit)
+	for idx := range chunks {
+		s := strings.ToLower(strings.TrimSpace(chunks[idx].Status))
+		if s != statusPending && s != statusQueued {
+			continue
+		}
+		if showSlotWait && throttledIndices[idx] {
+			chunks[idx].ActiveStep = slotWaitNote
+		} else if strings.HasPrefix(strings.TrimSpace(chunks[idx].ActiveStep), workerSlotWaitPrefix) {
+			chunks[idx].ActiveStep = ""
+		}
+	}
 }
 
 func completionWakePrompt(build *model.VanadisBuild) (header, msg, key string) {
@@ -382,41 +421,36 @@ func rolloutStateJobsEqual(a, b *prwire.PRRolloutState) bool {
 		maps.Equal(aStates, bStates)
 }
 
+func chunkWidgetEqual(pc, c model.VanadisChunk) bool {
+	return pc.ID == c.ID &&
+		pc.ChunkIndex == c.ChunkIndex &&
+		pc.Mode == c.Mode &&
+		pc.Repo == c.Repo &&
+		pc.Title == c.Title &&
+		pc.Status == c.Status &&
+		pc.PRNumber == c.PRNumber &&
+		pc.DeployRemediationCount == c.DeployRemediationCount &&
+		strings.TrimSpace(pc.ActiveStep) == strings.TrimSpace(c.ActiveStep) &&
+		executor.FormatChunkActiveStep(pc) == executor.FormatChunkActiveStep(c) &&
+		rolloutStateJobsEqual(pc.RolloutState, c.RolloutState)
+}
+
 func widgetStateEqual(prior *model.BuildObjectState, build model.VanadisBuild, chunks []model.VanadisChunk) bool {
 	if prior == nil || !prior.WidgetSynced {
 		return false
 	}
-	if prior.Build.StatusMessageID != build.StatusMessageID {
-		return false
-	}
-	if prior.Build.Status != build.Status {
-		return false
-	}
-	if prior.Build.Title != build.Title {
-		return false
-	}
-	if prior.Build.Tier != build.Tier {
-		return false
-	}
-	if prior.Build.ThreadID != build.ThreadID {
+	if prior.Build.StatusMessageID != build.StatusMessageID ||
+		prior.Build.Status != build.Status ||
+		prior.Build.Title != build.Title ||
+		prior.Build.Tier != build.Tier ||
+		prior.Build.ThreadID != build.ThreadID {
 		return false
 	}
 	if len(prior.Chunks) != len(chunks) {
 		return false
 	}
 	for i := range chunks {
-		pc := prior.Chunks[i]
-		c := chunks[i]
-		if pc.ID != c.ID ||
-			pc.ChunkIndex != c.ChunkIndex ||
-			pc.Mode != c.Mode ||
-			pc.Repo != c.Repo ||
-			pc.Title != c.Title ||
-			pc.Status != c.Status ||
-			pc.PRNumber != c.PRNumber ||
-			pc.DeployRemediationCount != c.DeployRemediationCount ||
-			executor.FormatChunkActiveStep(pc) != executor.FormatChunkActiveStep(c) ||
-			!rolloutStateJobsEqual(pc.RolloutState, c.RolloutState) {
+		if !chunkWidgetEqual(prior.Chunks[i], chunks[i]) {
 			return false
 		}
 	}

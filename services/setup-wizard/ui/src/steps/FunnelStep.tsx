@@ -395,6 +395,7 @@ export default function FunnelStep() {
         {!isCollapsedSaved ? (
           <ToggleGroup
             variant="segmented"
+            touchTarget
             value={[provider]}
             onValueChange={(next) => {
               const picked = next[0];
@@ -494,6 +495,7 @@ export default function FunnelStep() {
                   <Button
                     variant="ghost"
                     size="sm"
+                    touchTarget
                     onClick={() => {
                       webhookSync.cancel();
                       setAuthKey('');
@@ -567,9 +569,11 @@ export default function FunnelStep() {
                   <Text className="min-w-0">
                     Cloudflare Tunnel does not auto-update GitHub webhooks. Set your GitHub App
                     webhook URL to{' '}
-                    <InlineCode>
-                      https://{savedCloudflaredHostname || '<your-hostname>'}/webhooks/github
-                    </InlineCode>{' '}
+                    <span className="inline-block max-w-full min-w-0 break-all">
+                      <InlineCode>
+                        https://{savedCloudflaredHostname || '<your-hostname>'}/webhooks/github
+                      </InlineCode>
+                    </span>{' '}
                     using the same webhook secret configured in your cluster (
                     <InlineCode>GITHUB_WEBHOOK_SECRET</InlineCode>).
                   </Text>
@@ -633,9 +637,19 @@ export default function FunnelStep() {
                   placeholder="webhooks.example.com"
                   autoComplete="off"
                   aria-invalid={cloudflaredHostnameValidation.kind === 'invalid'}
+                  aria-describedby={
+                    cloudflaredHostnameValidation.kind === 'invalid'
+                      ? 'cloudflared-hostname-error'
+                      : undefined
+                  }
                 />
                 {cloudflaredHostnameValidation.kind === 'invalid' ? (
-                  <Banner tone="danger" role="alert" className="mt-1">
+                  <Banner
+                    id="cloudflared-hostname-error"
+                    tone="danger"
+                    role="alert"
+                    className="mt-1"
+                  >
                     {cloudflaredHostnameValidation.message}
                   </Banner>
                 ) : null}
@@ -667,9 +681,11 @@ export default function FunnelStep() {
                     <strong>Cloudflare Tunnel Token</strong> above. In the tunnel&apos;s{' '}
                     <strong>Public Hostname</strong> route, match the hostname above and set the
                     service URL to{' '}
-                    <InlineCode>
-                      http://edge-gateway-nginx.default.svc.cluster.local:4021
-                    </InlineCode>
+                    <span className="inline-block max-w-full min-w-0 break-all">
+                      <InlineCode>
+                        http://edge-gateway-nginx.default.svc.cluster.local:4021
+                      </InlineCode>
+                    </span>
                     .
                   </li>
                 </ol>
@@ -705,16 +721,34 @@ export default function FunnelStep() {
                       placeholder="tskey-auth-…"
                       autoComplete="off"
                       aria-invalid={keyValidation.kind === 'invalid'}
+                      aria-describedby={
+                        keyValidation.kind === 'invalid'
+                          ? 'tailscale-authkey-error'
+                          : keyValidation.kind === 'valid'
+                            ? 'tailscale-authkey-valid'
+                            : undefined
+                      }
                     />
                     <PasswordField.Toggle />
                   </PasswordField.Group>
                 </PasswordField.Root>
                 {keyValidation.kind === 'invalid' ? (
-                  <Banner tone="danger" role="alert" className="mt-1">
+                  <Banner
+                    id="tailscale-authkey-error"
+                    tone="danger"
+                    role="alert"
+                    className="mt-1"
+                  >
                     {keyValidation.message}
                   </Banner>
                 ) : keyValidation.kind === 'valid' ? (
-                  <Banner tone="ok" role="status" icon={CHECK_ICON} className="mt-1.5">
+                  <Banner
+                    id="tailscale-authkey-valid"
+                    tone="ok"
+                    role="status"
+                    icon={CHECK_ICON}
+                    className="mt-1.5"
+                  >
                     <Text as="span" weight="medium" tone="ok">
                       Auth key format looks good — click{' '}
                       {isConfigured ? 'Save Auth Key' : 'Enable Tailscale Funnel'} to save.
@@ -802,6 +836,7 @@ export default function FunnelStep() {
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
             <Button
               variant="ghost"
+              touchTarget
               onClick={() => setStep(4)}
             >
               <Icon name="arrow-left" size={14} />
@@ -811,6 +846,7 @@ export default function FunnelStep() {
               {isCollapsedSaved ? (
                 <Button
                   variant="primary"
+                  touchTarget
                   onClick={() => setStep(6)}
                 >
                   Continue
@@ -822,6 +858,7 @@ export default function FunnelStep() {
                   : authKey.trim() === '') ? (
                   <Button
                     variant="secondary"
+                    touchTarget
                     onClick={handleSkip}
                   >
                     Skip for now
@@ -831,6 +868,7 @@ export default function FunnelStep() {
                   <Button
                     type="submit"
                     variant="primary"
+                    touchTarget
                     disabled={
                       submitState.kind === 'submitting' ||
                       (provider === 'cloudflared'
@@ -849,6 +887,7 @@ export default function FunnelStep() {
                 <>
                   <Button
                     variant="ghost"
+                    touchTarget
                     onClick={() => {
                       setAuthKey('');
                       setTunnelToken('');
@@ -872,6 +911,7 @@ export default function FunnelStep() {
                   <Button
                     type="submit"
                     variant="primary"
+                    touchTarget
                     disabled={
                       submitState.kind === 'submitting' ||
                       (provider === 'cloudflared'

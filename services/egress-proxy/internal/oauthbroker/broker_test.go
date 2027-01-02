@@ -100,6 +100,38 @@ func TestConfig_ValidationTable(t *testing.T) {
 	}
 }
 
+func withTokenClient(c *http.Client) Option {
+	return func(b *Broker) {
+		if c != nil {
+			b.tokenClient = c
+		}
+	}
+}
+
+func withProxyClient(c *http.Client) Option {
+	return func(b *Broker) {
+		if c != nil {
+			b.proxyClient = c
+		}
+	}
+}
+
+func withAlertClient(c *http.Client) Option {
+	return func(b *Broker) {
+		if c != nil {
+			b.alertClient = c
+		}
+	}
+}
+
+func withClock(fn func() time.Time) Option {
+	return func(b *Broker) {
+		if fn != nil {
+			b.now = fn
+		}
+	}
+}
+
 func TestConfigHolder_ReloadAndDefaults(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -124,9 +156,10 @@ providers:
 	require.NoError(t, err)
 	assert.Equal(t, cfg, holder.Current())
 
-	// Bad reload preserves LKGC.
+	// Bad reload fails without overwriting LKGC.
 	require.NoError(t, os.WriteFile(path, []byte("providers: [invalid"), 0o600))
-	require.Error(t, holder.ReloadFile(path))
+	_, err = LoadConfig(path)
+	require.Error(t, err)
 	assert.Equal(t, cfg, holder.Current())
 
 	// Valid reload updates snapshot.
@@ -141,7 +174,9 @@ providers:
     refresh_leeway: 2m
 `
 	require.NoError(t, os.WriteFile(path, []byte(updatedYAML), 0o600))
-	require.NoError(t, holder.ReloadFile(path))
+	updatedCfg, err := LoadConfig(path)
+	require.NoError(t, err)
+	require.NoError(t, holder.Store(updatedCfg))
 	assert.Equal(t, "#ops", holder.Current().EffectiveSystemChannel())
 	assert.False(t, holder.Current().Providers["cloudflare"].ShouldScanEgress())
 	assert.Equal(t, 2*time.Minute, holder.Current().Providers["cloudflare"].EffectiveRefreshLeeway())
@@ -232,7 +267,7 @@ func TestBroker_StaticProviderDBLessOperation(t *testing.T) {
 	// Static-only config must work with nil Store and nil Cipher.
 	broker, err := NewBroker(holder, nil,
 		WithGetenv(envMap(map[string]string{"UBEREATS_TOKEN": "static-uber-tok"})),
-		WithProxyClient(upstream.Client()),
+		withProxyClient(upstream.Client()),
 	)
 	require.NoError(t, err)
 
@@ -319,8 +354,8 @@ func TestBroker_ConcurrentRefreshSerializationAndRotation(t *testing.T) {
 
 	broker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"X_ID": "cid", "X_SECRET": "csec"})),
-		WithTokenClient(tokenSrv.Client()),
-		WithClock(func() time.Time { return now }),
+		withTokenClient(tokenSrv.Client()),
+		withClock(func() time.Time { return now }),
 	)
 	require.NoError(t, err)
 
@@ -386,7 +421,7 @@ func TestBroker_CallerCancelPreservesRotatedRefreshToken(t *testing.T) {
 	}
 	holder, err := NewConfigHolder(cfg)
 	require.NoError(t, err)
-	broker, err := NewBroker(holder, st, WithGetenv(envMap(map[string]string{"X_ID": "cid", "X_SECRET": "csec"})), WithTokenClient(tokenSrv.Client()), WithClock(func() time.Time { return now }))
+	broker, err := NewBroker(holder, st, WithGetenv(envMap(map[string]string{"X_ID": "cid", "X_SECRET": "csec"})), withTokenClient(tokenSrv.Client()), withClock(func() time.Time { return now }))
 	require.NoError(t, err)
 
 	callerCtx, cancelCaller := context.WithCancel(t.Context())
@@ -447,8 +482,8 @@ func TestBroker_RefreshRetainsExistingRefreshTokenWhenOmitted(t *testing.T) {
 	require.NoError(t, err)
 	broker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"X_ID": "cid", "X_SECRET": "csec"})),
-		WithTokenClient(tokenSrv.Client()),
-		WithClock(func() time.Time { return now }),
+		withTokenClient(tokenSrv.Client()),
+		withClock(func() time.Time { return now }),
 	)
 	require.NoError(t, err)
 
@@ -518,9 +553,9 @@ func TestBroker_401CASReplayAndProxyRetry(t *testing.T) {
 	require.NoError(t, err)
 	broker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"X_ID": "cid"})),
-		WithTokenClient(srv.Client()),
-		WithProxyClient(srv.Client()),
-		WithClock(func() time.Time { return now }),
+		withTokenClient(srv.Client()),
+		withProxyClient(srv.Client()),
+		withClock(func() time.Time { return now }),
 	)
 	require.NoError(t, err)
 
@@ -598,9 +633,9 @@ func TestBroker_PermanentErrorSingleAlertAndTransientRollback(t *testing.T) {
 	require.NoError(t, err)
 	broker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"X_ID": "cid", "X_SECRET": "csec"})),
-		WithTokenClient(srv.Client()),
-		WithAlertClient(srv.Client()),
-		WithClock(func() time.Time { return now }),
+		withTokenClient(srv.Client()),
+		withAlertClient(srv.Client()),
+		withClock(func() time.Time { return now }),
 	)
 	require.NoError(t, err)
 
@@ -671,7 +706,7 @@ func TestOAuthHandler_FullPKCEFlowAndCSRFGuards(t *testing.T) {
 	require.NoError(t, err)
 	broker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"X_ID": "cid", "X_SECRET": "csec"})),
-		WithTokenClient(tokenSrv.Client()),
+		withTokenClient(tokenSrv.Client()),
 	)
 	require.NoError(t, err)
 	handler := OAuthHandler(broker)
@@ -817,7 +852,7 @@ func TestProxyHandler_BodyLimitAndEgressScan(t *testing.T) {
 	require.NoError(t, err)
 	broker, err := NewBroker(holder, nil,
 		WithGetenv(envMap(map[string]string{"TOK": "static-tok"})),
-		WithProxyClient(upstream.Client()),
+		withProxyClient(upstream.Client()),
 	)
 	require.NoError(t, err)
 	handler := ProxyHandler(broker)
@@ -1112,7 +1147,7 @@ func TestOAuthHandler_RateLimitAndExchangeFailure(t *testing.T) {
 	require.NoError(t, err)
 	broker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"X_ID": "cid", "X_SECRET": "csec"})),
-		WithTokenClient(badTokenSrv.Client()),
+		withTokenClient(badTokenSrv.Client()),
 	)
 	require.NoError(t, err)
 	handler := OAuthHandler(broker)
@@ -1334,7 +1369,7 @@ func TestBroker_InvalidURLAndNeedsReauthGuards(t *testing.T) {
 	}
 	alertFailHolder, err := NewConfigHolder(alertFailCfg)
 	require.NoError(t, err)
-	alertFailBroker, err := NewBroker(alertFailHolder, st, WithGetenv(envMap(map[string]string{"X_ID": "id", "X_SECRET": "sec"})), WithTokenClient(alertFailSrv.Client()), WithAlertClient(alertFailSrv.Client()))
+	alertFailBroker, err := NewBroker(alertFailHolder, st, WithGetenv(envMap(map[string]string{"X_ID": "id", "X_SECRET": "sec"})), withTokenClient(alertFailSrv.Client()), withAlertClient(alertFailSrv.Client()))
 	require.NoError(t, err)
 	_, err = alertFailBroker.GetAccessToken(t.Context(), "x", "")
 	assert.ErrorIs(t, err, ErrNeedsReauth)
@@ -1349,7 +1384,7 @@ func TestBroker_InvalidURLAndNeedsReauthGuards(t *testing.T) {
 	deadSrv.Close()
 	deadBroker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"X_ID": "id", "X_SECRET": "sec"})),
-		WithTokenClient(deadClient),
+		withTokenClient(deadClient),
 	)
 	require.NoError(t, err)
 	deadPC := oauthCfg.Providers["x"]
@@ -1388,8 +1423,8 @@ func TestBroker_ProactiveRefreshTransientFallback(t *testing.T) {
 	require.NoError(t, err)
 	broker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"X_ID": "id", "X_SECRET": "sec"})),
-		WithTokenClient(tokenSrv.Client()),
-		WithClock(func() time.Time { return now }),
+		withTokenClient(tokenSrv.Client()),
+		withClock(func() time.Time { return now }),
 	)
 	require.NoError(t, err)
 

@@ -60,4 +60,21 @@ describe('BrandMark', () => {
     expect(el.getAttribute('aria-hidden')).toBeNull();
     expect(el.getAttribute('class')).toContain('custom-mark');
   });
+
+  it('supports aria-labelledby and keeps whitespace-only aria-label decorative', () => {
+    render(
+      <>
+        <span id="brand-title">Aerial emblem</span>
+        <BrandMark aria-labelledby="brand-title" />
+        <BrandMark data-testid="blank-label" aria-label="   " />
+      </>,
+    );
+
+    const labelled = screen.getByRole('img', { name: 'Aerial emblem' });
+    expect(labelled.getAttribute('aria-hidden')).toBeNull();
+
+    const blank = screen.getByTestId('blank-label');
+    expect(blank.getAttribute('role')).toBeNull();
+    expect(blank.getAttribute('aria-hidden')).toBe('true');
+  });
 });

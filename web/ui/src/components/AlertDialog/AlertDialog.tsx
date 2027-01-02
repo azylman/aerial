@@ -35,13 +35,14 @@ const BACKDROP_CLASSES = cn(
   MODAL_BACKDROP_BASE_CLASSES,
   MODAL_BACKDROP_DIALOG_CLASSES,
   MODAL_BACKDROP_ANIMATED_CLASSES,
+  '[[data-motion=reduced]_&]:transition-none',
 );
 
 const POPUP_CLASSES = cn(
   MODAL_POPUP_BASE_CLASSES,
   MODAL_CENTERED_POPUP_CLASSES,
   MODAL_DIALOG_SURFACE_CLASSES,
-  'w-[min(460px,calc(100vw-2rem))] rounded-lg transition-[opacity,scale] ease-spring data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none',
+  'w-[min(460px,calc(100vw-2rem))] rounded-lg transition-[opacity,scale] ease-spring data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:scale-95 motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none',
 );
 
 const HEADER_CLASSES = cn(
@@ -49,9 +50,15 @@ const HEADER_CLASSES = cn(
   'sticky top-0 z-[var(--ae-z-sticky)] items-start border-[var(--ae-glass-dialog-border)] bg-transparent',
 );
 
-const CLOSE_ICON_CLASSES = cn(MODAL_CLOSE_ICON_BASE_CLASSES, 'rounded-full');
+const CLOSE_ICON_CLASSES = cn(
+  MODAL_CLOSE_ICON_BASE_CLASSES,
+  "rounded-full pointer-coarse:relative pointer-coarse:overflow-visible pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-[''] [[data-motion=reduced]_&]:transition-none",
+);
 
-const CLOSE_TEXT_CLASSES = cn(MODAL_CLOSE_TEXT_BASE_CLASSES, 'rounded-full');
+const CLOSE_TEXT_CLASSES = cn(
+  MODAL_CLOSE_TEXT_BASE_CLASSES,
+  'rounded-full pointer-coarse:min-h-11 [[data-motion=reduced]_&]:transition-none',
+);
 
 function AlertDialogRoot(props: AlertDialogRootProps) {
   return <BaseAlertDialog.Root {...props} />;

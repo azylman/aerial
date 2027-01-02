@@ -299,6 +299,11 @@ func renderDeployAlertFact(st *PRState, ev DeployAlertEvent, eventName, status s
 	}
 }
 
+func isDynamicWorkflowRun(event, workflowPath string) bool {
+	return strings.EqualFold(strings.TrimSpace(event), "dynamic") ||
+		strings.HasPrefix(strings.ToLower(strings.TrimSpace(workflowPath)), "dynamic/")
+}
+
 // HandleMainWorkflowRun owns main-branch workflow_run policy: release workflow
 // tracking, attempt-1 failed-job rerun via RepoObject.HandleWorkflowRerun,
 // later failure deploy_failed, build-metadata validation & image resolution,
@@ -314,7 +319,7 @@ func (s *PRObjectService) HandleMainWorkflowRun(ctx restate.ObjectContext, ev Ma
 	if ev.Repo == "" || ev.PRNumber <= 0 || ev.HeadSHA == "" || prwire.IsZeroSHA(ev.HeadSHA) {
 		return restate.ToTerminalError(errMainWorkflowInvalid, restate.WithErrorCode(http.StatusBadRequest))
 	}
-	if !ev.DefaultOwner {
+	if !ev.DefaultOwner || isDynamicWorkflowRun(ev.Event, ev.WorkflowPath) {
 		return nil
 	}
 

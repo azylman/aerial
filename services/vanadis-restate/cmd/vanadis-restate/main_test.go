@@ -67,7 +67,7 @@ func TestMain_Execution(t *testing.T) {
 	assert.True(t, exited)
 	assert.False(t, ran)
 
-	// 4. Config load error exits before RunApp (with valid service settings YAML so ReadServiceSettings would succeed)
+	// 4. Config load error exits before RunApp (with valid service settings YAML so ReadServiceSettingsWithFallback would succeed)
 	exited = false
 	ran = false
 	var exitArgs []any
