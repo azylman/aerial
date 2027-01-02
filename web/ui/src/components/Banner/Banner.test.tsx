@@ -18,12 +18,22 @@ describe('Banner', () => {
     ['accent', 'status'],
     ['info', 'status'],
     ['ok', 'status'],
-    ['warn', 'alert'],
+    ['warn', 'status'],
     ['danger', 'alert'],
   ])('maps tone=%s to role=%s', (tone, expectedRole) => {
     render(<Banner tone={tone}>{tone} message</Banner>);
     const banner = screen.getByRole(expectedRole);
     expect(banner.getAttribute('data-tone')).toBe(tone);
+  });
+
+  it('allows overriding default role on warn banners', () => {
+    render(
+      <Banner tone="warn" role="alert">
+        Urgent warning
+      </Banner>,
+    );
+    const banner = screen.getByRole('alert');
+    expect(banner.getAttribute('data-tone')).toBe('warn');
   });
 
   it('renders optional title, action slot, and dismiss button', () => {

@@ -33,7 +33,7 @@ const ProgressContext = createContext<ProgressContextValue>({
 export interface ProgressRootProps extends BaseProgress.Root.Props {
   size?: ProgressSize;
   tone?: ProgressTone;
-  /** Enables the active pulse and shimmer on determinate in-progress bars. Defaults to true. */
+  /** Enables the active pulse and shimmer on determinate in-progress bars. Defaults to false. */
   active?: boolean;
 }
 export type ProgressLabelProps = BaseProgress.Label.Props;
@@ -60,7 +60,7 @@ const INDICATOR_BASE_CLASSES = cn(
 function ProgressRoot({
   size = 'md',
   tone = 'accent',
-  active = true,
+  active = false,
   value,
   min = 0,
   max = 100,

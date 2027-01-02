@@ -175,6 +175,7 @@ test('aerial-tokens.css defines frosted glass, soft surface, and ambient backdro
     '--ae-control-switch-checked-bg',
     '--ae-control-switch-checked-border',
     '--ae-control-thumb-bg',
+    '--ae-control-thumb-checked-bg',
     '--ae-control-slider-thumb-bg',
     '--ae-control-slider-thumb-bg-drag',
     '--ae-control-slider-thumb-border',
@@ -232,6 +233,10 @@ const resolveRgbTriplet = (name, seen = new Set()) => {
 const parseColorExpr = (expr, mode) => {
   const hexMatch = /^#([0-9a-f]{6})$/i.exec(expr.trim());
   if (hexMatch) return { rgb: parseHexRgb(hexMatch[1]), alpha: 1 };
+  const varOnlyMatch = /^var\(--ae-([a-z-]+)\)$/i.exec(expr.trim());
+  if (varOnlyMatch) {
+    return { rgb: parseHexRgb(resolveHexToken(`--ae-${mode}-${varOnlyMatch[1]}`)), alpha: 1 };
+  }
   const rgbMatch = /^rgb\(\s*([^/]+?)\s*\/\s*([0-9.]+)\s*\)$/i.exec(expr.trim());
   assert.ok(rgbMatch, `unsupported color expression: ${expr}`);
   const ch = rgbMatch[1].trim();
@@ -310,18 +315,18 @@ test('aerial-tokens.css switch thumb meets WCAG 1.4.11 3:1 contrast against trac
   const blocks = semanticBlocks();
 
   for (const [mode, block] of Object.entries(blocks)) {
-    const thumb = parseColorExpr(readBlockProp(block, '--ae-control-thumb-bg', mode), mode);
-    assert.equal(thumb.alpha, 1, `${mode} thumb colour must be opaque`);
     const bgs = {
       canvas: parseHexRgb(resolveHexToken(`--ae-${mode}-canvas`)),
       surface: parseHexRgb(resolveHexToken(`--ae-${mode}-surface`)),
       'surface-elevated': parseHexRgb(resolveHexToken(`--ae-${mode}-surface-elevated`)),
     };
-    for (const [state, prop] of [
-      ['unchecked', '--ae-control-switch-bg'],
-      ['checked', '--ae-control-switch-checked-bg'],
+    for (const [state, trackProp, thumbProp] of [
+      ['unchecked', '--ae-control-switch-bg', '--ae-control-thumb-bg'],
+      ['checked', '--ae-control-switch-checked-bg', '--ae-control-thumb-checked-bg'],
     ]) {
-      const trackSpec = parseColorExpr(readBlockProp(block, prop, mode), mode);
+      const thumb = parseColorExpr(readBlockProp(block, thumbProp, mode), mode);
+      assert.equal(thumb.alpha, 1, `${mode} ${state} thumb colour must be opaque`);
+      const trackSpec = parseColorExpr(readBlockProp(block, trackProp, mode), mode);
       for (const [bgName, bg] of Object.entries(bgs)) {
         const track = blendRgb(trackSpec.rgb, trackSpec.alpha, bg);
         const ratio = contrastRatioRgb(thumb.rgb, track);
