@@ -163,6 +163,7 @@ describe('ToggleGroup', () => {
     expect(week.className).not.toContain('after:min-h-12');
 
     const top = screen.getByRole('button', { name: 'Top' });
+    expect(top.className).toContain('min-h-11');
     expect(top.className).toContain('after:min-w-12');
     expect(top.className).toContain('after:inset-y-0');
     expect(top.className).not.toContain('after:min-h-12');

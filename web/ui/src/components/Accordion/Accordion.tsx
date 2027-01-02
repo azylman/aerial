@@ -11,8 +11,7 @@ export interface AccordionPanelProps extends BaseAccordion.Panel.Props {
   overflow?: AccordionPanelOverflow;
 }
 
-const ROOT_CLASSES =
-  'flex w-full min-w-0 flex-col divide-y divide-border rounded-lg border border-border bg-surface text-ink';
+const ROOT_CLASSES = 'flex w-full min-w-0 flex-col divide-y divide-border text-ink';
 
 const ITEM_CLASSES = 'min-w-0';
 

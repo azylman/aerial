@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { Button } from '../Button/Button';
 import { Toolbar } from './Toolbar';
 
 afterEach(cleanup);
@@ -127,5 +128,17 @@ describe('Toolbar', () => {
       expect(el.className).not.toContain('duration-150');
     }
     expect(input.className).toContain('pointer-coarse:text-base');
+  });
+
+  it('preserves data-touch-target on a render prop Button when Toolbar.Root touchTarget is false', () => {
+    render(
+      <Toolbar.Root aria-label="Zoom controls">
+        <Toolbar.Button render={<Button iconOnly touchTarget aria-label="Zoom in" />}>
+          +
+        </Toolbar.Button>
+      </Toolbar.Root>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Zoom in' }).getAttribute('data-touch-target')).toBe('true');
   });
 });

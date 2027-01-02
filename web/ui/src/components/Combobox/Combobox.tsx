@@ -157,7 +157,7 @@ function ComboboxInput({ size, touchTarget, className, ...props }: ComboboxInput
   return (
     <BaseCombobox.Input
       data-size={resolvedSize}
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
@@ -188,7 +188,7 @@ function ComboboxTrigger({
   return (
     <BaseCombobox.Trigger
       data-size={resolvedSize}
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       render={render}
       aria-label={ariaLabel ?? (isDefaultIcon ? 'Toggle options' : undefined)}
       className={mergeClassName(baseClasses, className)}
@@ -216,7 +216,7 @@ function ComboboxClear({
       : cn(CLEAR_CLASSES, resolvedTouchTarget && CONTROL_TOUCH_TARGET_CENTERED_CLASSES);
   return (
     <BaseCombobox.Clear
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       render={render}
       aria-label={ariaLabel ?? (isDefaultIcon ? 'Clear selection' : undefined)}
       className={mergeClassName(baseClasses, className)}
@@ -290,7 +290,7 @@ function ComboboxItem({ size, touchTarget, className, children, ...props }: Comb
   return (
     <BaseCombobox.Item
       data-size={resolvedSize}
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       className={mergeClassName(baseClasses, className)}
       {...props}
     >

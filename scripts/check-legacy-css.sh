@@ -35,7 +35,26 @@ if [ -f "$LOCAL_CLI" ] && [ -d "$REPO_ROOT/web/ui/node_modules/typescript" ]; th
 fi
 
 # 3. Globally or locally installed aerial-ui-lint binary.
-if command -v aerial-ui-lint >/dev/null 2>&1; then
+# Inside the aerial monorepo, bypass the prebuilt global binary when local lint,
+# token, or icon sources are modified so PRs always validate their own rules.
+SKIP_GLOBAL_LINT=0
+if [ -d "$REPO_ROOT/web/ui/src/lint" ] && command -v git >/dev/null 2>&1; then
+  LINT_WATCH_PATHS=(
+    "web/ui/src/lint/"
+    "web/ui/scripts/build-pkg.mjs"
+    "web/theme/aerial-tokens.css"
+    "web/ui/src/styles/theme.css"
+    "web/ui/src/components/Icon/Icon.tsx"
+  )
+  if [ -n "$(git -C "$REPO_ROOT" status --porcelain -- "${LINT_WATCH_PATHS[@]}" 2>/dev/null || true)" ]; then
+    SKIP_GLOBAL_LINT=1
+  elif git -C "$REPO_ROOT" rev-parse --verify origin/main >/dev/null 2>&1 && \
+       [ -n "$(git -C "$REPO_ROOT" diff --name-only origin/main...HEAD -- "${LINT_WATCH_PATHS[@]}" 2>/dev/null || true)" ]; then
+    SKIP_GLOBAL_LINT=1
+  fi
+fi
+
+if [ "$SKIP_GLOBAL_LINT" -eq 0 ] && command -v aerial-ui-lint >/dev/null 2>&1; then
   exec aerial-ui-lint "${LINT_ARGS[@]}" "$@"
 fi
 

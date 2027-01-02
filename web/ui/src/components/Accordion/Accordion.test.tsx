@@ -64,8 +64,11 @@ describe('Accordion', () => {
     const root = screen.getByTestId('acc-root');
     const item = screen.getByTestId('acc-item');
     expect(root.className).toContain('divide-y');
-    expect(root.className).toContain('border-border');
-    expect(root.className).toContain('bg-surface');
+    expect(root.className).toContain('divide-border');
+    expect(root.className).toContain('text-ink');
+    expect(root.className).not.toContain('border-border');
+    expect(root.className).not.toContain('rounded-lg');
+    expect(root.className).not.toContain('bg-surface');
     expect(item.className).toContain('min-w-0');
     const trigger = screen.getByRole('button', { name: 'One' });
     expect(trigger.className).toContain('focus-visible:ring-accent-ring');

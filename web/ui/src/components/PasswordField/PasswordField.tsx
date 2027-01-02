@@ -95,7 +95,7 @@ function PasswordFieldGroup({ size, touchTarget, className, ...props }: Password
   return (
     <BasePasswordField.Group
       data-size={resolvedSize}
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
@@ -114,7 +114,7 @@ function PasswordFieldInput({ size, touchTarget, className, ...props }: Password
   return (
     <BasePasswordField.Input
       data-size={resolvedSize}
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
@@ -146,7 +146,7 @@ function PasswordFieldToggle({
   return (
     <BasePasswordField.Toggle
       data-size={resolvedSize}
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       render={render}
       aria-label={ariaLabel ?? (isDefaultIcon ? 'Show password' : undefined)}
       className={mergeClassName(baseClasses, className)}

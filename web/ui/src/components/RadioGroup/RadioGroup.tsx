@@ -64,7 +64,7 @@ function RadioRoot<Value = unknown>({
   );
   return (
     <BaseRadio.Root
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       render={render}
       className={render !== undefined ? className : mergeClassName(baseClasses, className)}
       {...props}

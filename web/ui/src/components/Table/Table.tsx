@@ -12,7 +12,7 @@ export type TableCellProps = ComponentPropsWithRef<'td'>;
 export type TableCaptionProps = ComponentPropsWithRef<'caption'>;
 
 const CONTAINER_CLASSES =
-  'relative w-full overflow-x-auto overscroll-x-contain rounded-lg border border-border bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset';
+  'relative w-full overflow-x-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset';
 
 const TABLE_CLASSES =
   'w-full border-collapse text-left text-sm leading-normal text-ink tabular-nums [&_caption]:border-b [&_caption]:border-border [&_caption]:bg-surface-elevated [&_caption]:px-4 [&_caption]:py-2.5 [&_caption]:text-left [&_caption]:font-mono [&_caption]:text-xs [&_caption]:font-semibold [&_caption]:uppercase [&_caption]:tracking-wider [&_caption]:text-ink-muted [&_caption]:[caption-side:top]';

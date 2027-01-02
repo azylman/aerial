@@ -21,7 +21,7 @@ export const GlanceShimWidget = memo(function GlanceShimWidget({ widget, loading
   if (widget === null) {
     return (
       <div className="flex min-w-0 items-center px-3 py-2.5">
-        <Text as="span" size="xs" weight="semibold" tone="muted">
+        <Text as="span" size="xs" weight="semibold" tone="muted" className="break-words">
           No widget data
         </Text>
       </div>
@@ -29,7 +29,7 @@ export const GlanceShimWidget = memo(function GlanceShimWidget({ widget, loading
   }
   if (widget.status !== 'ok') {
     return (
-      <Banner tone="danger" role="alert">
+      <Banner tone="danger">
         {widget.error ?? 'Widget unavailable'}
       </Banner>
     );
@@ -38,16 +38,16 @@ export const GlanceShimWidget = memo(function GlanceShimWidget({ widget, loading
   if (html.trim() === '') {
     return (
       <div className="flex min-w-0 items-center px-3 py-2.5">
-        <Text as="span" size="xs" weight="semibold" tone="muted">
+        <Text as="span" size="xs" weight="semibold" tone="muted" className="break-words">
           No widget output
         </Text>
       </div>
     );
   }
   return (
-    <Text as="div" size="xs" className="min-w-0">
+    <Text as="div" size="xs" className="min-w-0 w-full">
       <div
-        className="glance-shim min-w-0 [&_a]:relative [&_a]:z-[var(--ae-z-sticky)] [&_[title]]:relative [&_[title]]:z-[var(--ae-z-sticky)] [&_pre]:relative [&_pre]:z-[var(--ae-z-sticky)] [&_details]:relative [&_details]:z-[var(--ae-z-sticky)] [&_summary]:relative [&_summary]:z-[var(--ae-z-sticky)]"
+        className="glance-shim min-w-0 w-full overflow-x-auto overscroll-contain [&_a]:relative [&_a]:z-[var(--ae-z-sticky)] [&_[title]]:relative [&_[title]]:z-[var(--ae-z-sticky)] [&_pre]:relative [&_pre]:z-[var(--ae-z-sticky)] [&_details]:relative [&_details]:z-[var(--ae-z-sticky)] [&_summary]:relative [&_summary]:z-[var(--ae-z-sticky)]"
         dangerouslySetInnerHTML={{ __html: html }}
       />
     </Text>

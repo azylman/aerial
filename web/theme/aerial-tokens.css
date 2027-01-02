@@ -12,7 +12,7 @@
  *     "no dark class" remap the semantic vars to --ae-light-* in their own stylesheet.
  */
 :root {
-    --ae-tracking: 0.04em;
+    --ae-tracking: 0em;
     --ae-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
     /* Radius scale */
     --ae-radius-md: 8px;
@@ -178,7 +178,8 @@ html.dark,
     --ae-scrim: rgb(var(--ae-canvas-rgb) / 0.80);
     --ae-backdrop: rgb(var(--ae-canvas-rgb) / 0.65);
     --ae-surface-muted: rgb(var(--ae-surface-elevated-rgb) / 0.65);
-    --ae-ink-subtle: rgb(var(--ae-ink-muted-rgb) / 0.65);
+    /* >= 4.5:1 composited contrast on --ae-canvas, --ae-surface, and --ae-surface-elevated. */
+    --ae-ink-subtle: rgb(var(--ae-ink-muted-rgb) / 0.85);
 
     --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.90);
     --ae-glass-hairline: rgb(255 255 255 / 0.17);
@@ -274,7 +275,8 @@ html.light,
     --ae-scrim: rgb(var(--ae-canvas-rgb) / 0.84);
     --ae-backdrop: rgb(var(--ae-canvas-rgb) / 0.65);
     --ae-surface-muted: rgb(var(--ae-surface-elevated-rgb) / 0.72);
-    --ae-ink-subtle: rgb(var(--ae-ink-muted-rgb) / 0.65);
+    /* >= 4.5:1 composited contrast on --ae-canvas, --ae-surface, and --ae-surface-elevated. */
+    --ae-ink-subtle: rgb(var(--ae-ink-muted-rgb) / 0.95);
 
     --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.78);
     --ae-glass-hairline: rgb(255 255 255 / 0.85);

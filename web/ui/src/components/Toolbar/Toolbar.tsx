@@ -93,7 +93,7 @@ function ToolbarButton({ touchTarget, className, ...props }: ToolbarButtonProps)
   const baseClasses = cn(BUTTON_CLASSES, resolvedTouchTarget && TOUCH_TARGET_CONTROL_CLASSES);
   return (
     <BaseToolbar.Button
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
@@ -106,7 +106,7 @@ function ToolbarLink({ touchTarget, className, ...props }: ToolbarLinkProps) {
   const baseClasses = cn(LINK_CLASSES, resolvedTouchTarget && TOUCH_TARGET_CONTROL_CLASSES);
   return (
     <BaseToolbar.Link
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
@@ -122,7 +122,7 @@ function ToolbarInput({ touchTarget, className, ...props }: ToolbarInputProps) {
   );
   return (
     <BaseToolbar.Input
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />

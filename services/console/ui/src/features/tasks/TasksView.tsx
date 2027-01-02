@@ -1,5 +1,5 @@
-import { Card, Heading, Icon, Text, type TextTone } from '@aerial/ui';
-import { memo, useMemo } from 'react';
+import { Card, Heading, Icon, Separator, Text, type TextTone } from '@aerial/ui';
+import { memo, useId, useMemo } from 'react';
 import type { ActiveTaskStatus, ServiceStatus } from '../../api/types';
 import { filterByAgent, permetScore } from '../../store/selectors';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
@@ -11,10 +11,10 @@ const EMPTY_TASKS: readonly ActiveTaskStatus[] = Object.freeze([]);
 const selectTasks = (s: ConsoleState): readonly ActiveTaskStatus[] => s.status.cluster.data?.active_tasks ?? EMPTY_TASKS;
 const selectServices = (s: ConsoleState): readonly ServiceStatus[] | null => s.status.cluster.data?.services ?? null;
 
-const SUMMARY_CARD_CLASS = 'gap-0';
+const SUMMARY_CARD_CLASS = 'min-w-0 gap-0';
 
-const SUMMARY_LABEL_CLASS = 'mb-2 block';
-const SUMMARY_SUB_CLASS = 'mt-1.5 block';
+const SUMMARY_LABEL_CLASS = 'mb-2 block break-words';
+const SUMMARY_SUB_CLASS = 'mt-1.5 block break-words';
 
 // Summary cards keep whitespace between their spans, so label, value and sub-label wrap and
 // space as separate words.
@@ -83,30 +83,35 @@ const RetryingTurnsKpi = memo(function RetryingTurnsKpi() {
 
 /** The ACTIVE TASKS dashboard (#tasks-view). */
 export default function TasksView() {
+  const streamHeadingId = useId();
   return (
     <>
       <section
         aria-label="Task metrics"
-        className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2"
+        className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1"
       >
         <QueueKpis />
         <ClusterHealthKpi />
         <RetryingTurnsKpi />
       </section>
 
-      <section className="active-tasks-section mb-10 border-b border-dashed border-border pb-6">
-        <div className="mb-4 flex items-center justify-between border-b border-border pb-2">
-          <div className="flex items-center gap-2.5">
+      <section aria-labelledby={streamHeadingId} className="active-tasks-section mb-10 min-w-0 pb-6">
+        <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
             <Icon name="bolt" size={16} />
-            <Heading level={2} size="lg">
+            <Heading id={streamHeadingId} level={2} size="lg" className="min-w-0 break-words">
               Live Dispatch Stream
             </Heading>
           </div>
-          <QueueBadge id="tasks-view-badge" />
+          <div className="shrink-0">
+            <QueueBadge id="tasks-view-badge" />
+          </div>
         </div>
-        <div className="active-tasks-container flex flex-col gap-4">
+        <Separator className="mb-4" />
+        <div className="active-tasks-container flex min-w-0 flex-col gap-4">
           <TaskQueue />
         </div>
+        <Separator className="mt-6" />
       </section>
     </>
   );

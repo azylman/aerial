@@ -113,7 +113,7 @@ function ToastAction({ touchTarget = false, className, render, ...props }: Toast
       : cn(ACTION_CLASSES, touchTarget && cn('min-h-12 min-w-12', CONTROL_TOUCH_MANIPULATION_CLASSES));
   return (
     <BaseToast.Action
-      data-touch-target={touchTarget ? 'true' : undefined}
+      {...(touchTarget ? { 'data-touch-target': 'true' } : {})}
       render={render}
       className={mergeClassName(baseClasses, className)}
       {...props}
@@ -137,7 +137,7 @@ function ToastClose({
       : cn(ACTION_CLASSES, touchTarget && cn('min-h-12 min-w-12', CONTROL_TOUCH_MANIPULATION_CLASSES));
   return (
     <BaseToast.Close
-      data-touch-target={touchTarget ? 'true' : undefined}
+      {...(touchTarget ? { 'data-touch-target': 'true' } : {})}
       render={render}
       aria-label={ariaLabel ?? (isIconOnly ? 'Close notification' : undefined)}
       className={mergeClassName(baseClasses, className)}

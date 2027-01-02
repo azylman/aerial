@@ -72,7 +72,7 @@ function TabsTab({ size, touchTarget, className, ...props }: TabsTabProps) {
   return (
     <BaseTabs.Tab
       data-size={resolvedSize}
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />

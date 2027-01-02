@@ -121,7 +121,7 @@ function MenuItem({ touchTarget, className, ...props }: MenuItemProps) {
   const baseClasses = cn(ITEM_CLASSES, resolvedTouchTarget && TOUCH_TARGET_ITEM_CLASSES);
   return (
     <BaseMenu.Item
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
@@ -154,7 +154,7 @@ function MenuRadioItem({ touchTarget, className, ...props }: MenuRadioItemProps)
   const baseClasses = cn(CHOICE_ITEM_CLASSES, resolvedTouchTarget && TOUCH_TARGET_ITEM_CLASSES);
   return (
     <BaseMenu.RadioItem
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
@@ -186,7 +186,7 @@ function MenuCheckboxItem({ touchTarget, className, ...props }: MenuCheckboxItem
   const baseClasses = cn(CHOICE_ITEM_CLASSES, resolvedTouchTarget && TOUCH_TARGET_ITEM_CLASSES);
   return (
     <BaseMenu.CheckboxItem
-      data-touch-target={resolvedTouchTarget ? 'true' : undefined}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
