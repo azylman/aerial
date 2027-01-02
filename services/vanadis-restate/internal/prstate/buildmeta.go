@@ -619,19 +619,6 @@ func MetadataPublishable(m prwire.BuildMetadata, r MetadataWorkflowRun) bool {
 	return true
 }
 
-// PRBuildRevision decides which producer revision a PR's cards follow: the
-// current head while open, or the merge commit once merged.
-func PRBuildRevision(lifecycle PRBuildLifecycle, sha string) (pullRequest, ok bool) {
-	switch lifecycle.Status {
-	case "open", "ci_failed", "conflict":
-		return true, lifecycle.HeadSHA != "" && lifecycle.HeadSHA == sha
-	case "merged", "synced":
-		return false, lifecycle.MergeSHA != "" && lifecycle.MergeSHA == sha
-	default:
-		return false, false
-	}
-}
-
 // ValidateMetadataExecution binds the execution revision: a branch build runs
 // its source commit; a PR build runs GitHub's merge of the source head.
 func ValidateMetadataExecution(ctx context.Context, gh GitHubEffector, repo string, r MetadataWorkflowRun, executionSHA string) error {

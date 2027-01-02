@@ -50,7 +50,8 @@ var (
 
 func mustInsertCron(ctx context.Context, t *testing.T, db *sql.DB, c model.CronSchedule) {
 	t.Helper()
-	require.NoError(t, InsertCronSchedule(ctx, db, c), "InsertCronSchedule")
+	_, _, err := InsertOrGetCronSchedule(ctx, db, c)
+	require.NoError(t, err, "InsertOrGetCronSchedule")
 }
 
 func mustInsertOneShot(ctx context.Context, t *testing.T, db *sql.DB, s model.OneShotSchedule) {
@@ -60,7 +61,8 @@ func mustInsertOneShot(ctx context.Context, t *testing.T, db *sql.DB, s model.On
 
 func mustCreateRun(ctx context.Context, t *testing.T, db *sql.DB, r model.ScheduleRun) {
 	t.Helper()
-	require.NoError(t, CreateScheduleRun(ctx, db, r), "CreateScheduleRun")
+	_, _, err := RecordScheduleRunAndOutcome(ctx, db, r, false)
+	require.NoError(t, err, "RecordScheduleRunAndOutcome")
 }
 
 func TestNormalizeScheduleEffort(t *testing.T) {
@@ -147,44 +149,6 @@ func TestOpenDBValidation(t *testing.T) {
 				return
 			}
 			assert.ErrorContains(t, err, tc.wantErr, "OpenDB")
-		})
-	}
-}
-
-func TestInsertCronSchedule(t *testing.T) {
-	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
-	tests := []struct {
-		name         string
-		row          model.CronSchedule
-		nilDB        bool
-		wantErr      string
-		wantTimezone string
-		wantEffort   string
-	}{
-		{"defaults applied", model.CronSchedule{ID: "c-default", TargetID: "t", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true}, false, "", "America/Los_Angeles", "medium"},
-		{"explicit preserved", model.CronSchedule{ID: "c-explicit", TargetID: "t", CronExpr: "0 0 * * *", Prompt: "p", Timezone: "UTC", NextRunAt: now, Enabled: true, Effort: "HIGH"}, false, "", "UTC", "high"},
-		{"invalid effort medium", model.CronSchedule{ID: "c-effort", TargetID: "t", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Effort: "bogus"}, false, "", "America/Los_Angeles", "medium"},
-		{"nil db errors", model.CronSchedule{ID: "c-nil"}, true, "database is nil", "", ""},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			db := openStoreTestDB(t)
-			ctx := context.Background()
-			database := db
-			if tc.nilDB {
-				database = nil
-			}
-			err := InsertCronSchedule(ctx, database, tc.row)
-			if tc.wantErr != "" {
-				require.ErrorContains(t, err, tc.wantErr, "InsertCronSchedule")
-				return
-			}
-			require.NoError(t, err, "InsertCronSchedule")
-			got, err := GetCronSchedule(ctx, db, tc.row.ID)
-			require.NoError(t, err, "GetCronSchedule")
-			assert.Equal(t, tc.wantTimezone, got.Timezone, "Timezone")
-			assert.Equal(t, tc.wantEffort, got.Effort, "Effort")
-			assert.False(t, got.CreatedAt.IsZero(), "CreatedAt is zero, want defaulted")
 		})
 	}
 }
