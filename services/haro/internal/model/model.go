@@ -108,10 +108,11 @@ func NormalizePreferenceScope(scope string) string {
 // DefaultAgent is the fallback agent tenancy identifier across haro schedules.
 const DefaultAgent = agent.Default
 
-// NormalizeAgent trims name and defaults empty strings to DefaultAgent.
+// NormalizeAgent normalizes name for tenant-scoped schedule storage via
+// agent.Normalize, defaulting empty strings to DefaultAgent.
 func NormalizeAgent(name string) string {
-	if trimmed := strings.TrimSpace(name); trimmed != "" {
-		return trimmed
+	if norm := agent.Normalize(name); norm != "" {
+		return norm
 	}
 	return DefaultAgent
 }

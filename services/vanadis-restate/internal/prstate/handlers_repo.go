@@ -11,6 +11,7 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/prwire"
+	"github.com/azylman/aerial/pkg/strutil"
 )
 
 // RepoObject logic: main-push SHA recording, the PRObject-fed SHA routing
@@ -299,7 +300,7 @@ func (h *RepoHandlers) replayOneHeld(ctx context.Context, st *RepoState, repo st
 		}
 		fwd := *ev.MainWorkflowRun
 		fwd.PRNumber = entry.PRNumber
-		fwd.Branch = firstNonEmptyString(fwd.Branch, entry.Branch)
+		fwd.Branch = strutil.FirstNonEmpty(fwd.Branch, entry.Branch)
 		if err := raw.SendRawPR(ctx, repo, entry.PRNumber, prwire.PRHandlerMainWorkflowRun, fwd); err != nil {
 			return oops.In(errDomain).With("repo", repo, "sha", ev.Event.SHA).Wrapf(err, "replay held main workflow run %s@%s", repo, ev.Event.SHA)
 		}

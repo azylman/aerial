@@ -20,19 +20,10 @@ import (
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
 )
-
-// ThreadSessionServiceName returns the Restate service name for ThreadSession Virtual Objects.
-func ThreadSessionServiceName(name string) string {
-	return eriwire.ThreadSessionServiceName(name)
-}
-
-// DispatchSessionServiceName returns the Restate service name for DispatchSession Virtual Objects.
-func DispatchSessionServiceName(name string) string {
-	return eriwire.DispatchSessionServiceName(name)
-}
 
 // StatusWidgetDeliverer is the optional direct Discord sender. RestateEriClient
 // probes it for agentMessageDeliverer and buildThreadResolver.
@@ -105,13 +96,6 @@ func (c *RestateEriClient) SetDiscordAuth(available bool) {
 	}
 }
 
-func restateRequestOpts(idempotencyKey string) []ingress.RequestOption {
-	if key := strings.TrimSpace(idempotencyKey); key != "" {
-		return []ingress.RequestOption{restate.WithIdempotencyKey(key)}
-	}
-	return nil
-}
-
 func mapRestateIngressError(opLabel string, err error) error {
 	if err == nil {
 		return nil
@@ -155,14 +139,11 @@ func (c *RestateEriClient) executeRestateDispatch(ctx context.Context, req eriwi
 	req.Agent = dispatchAgent
 	dispatchID := strings.TrimSpace(req.ID)
 	sessionKey := eriwire.ResolveDispatchSessionKey(req)
-	svc := DispatchSessionServiceName(dispatchAgent)
+	svc := eriwire.DispatchSessionServiceName(dispatchAgent)
 
-	res, err := ingress.Object[eriwire.BrainDispatchRequest, eriwire.RestateEnqueueEnvelope](
-		c.ingressClient,
-		url.PathEscape(svc),
-		url.PathEscape(sessionKey),
-		"Enqueue",
-	).Request(ctx, req, restateRequestOpts(dispatchID)...)
+	res, err := restatekit.CallObject[eriwire.BrainDispatchRequest, eriwire.RestateEnqueueEnvelope](
+		ctx, c.ingressClient, svc, sessionKey, "Enqueue", dispatchID, req,
+	)
 	if err != nil {
 		return eriwire.RestateEnqueueEnvelope{}, mapRestateIngressError("dispatch", err)
 	}
@@ -235,13 +216,10 @@ func (c *RestateEriClient) DispatchStatus(ctx context.Context, chunkID string) (
 		return DispatchSessionStatus{}, oops.In(errDomain).New("restate url not configured")
 	}
 	key := "vanadis-" + targetChunk
-	svc := DispatchSessionServiceName(c.effectiveAgent(ctx))
-	res, err := ingress.Object[restate.Void, restateDispatchStatus](
-		c.ingressClient,
-		url.PathEscape(svc),
-		url.PathEscape(key),
-		"Status",
-	).Request(ctx, restate.Void{})
+	svc := eriwire.DispatchSessionServiceName(c.effectiveAgent(ctx))
+	res, err := restatekit.CallObject[restate.Void, restateDispatchStatus](
+		ctx, c.ingressClient, svc, key, "Status", "", restate.Void{},
+	)
 	if err != nil {
 		return DispatchSessionStatus{}, mapRestateIngressError("dispatch status", err)
 	}
@@ -268,13 +246,10 @@ func (c *RestateEriClient) CancelDispatch(ctx context.Context, chunkID string) e
 		return oops.In(errDomain).New("restate url not configured")
 	}
 	key := "vanadis-" + targetChunk
-	svc := DispatchSessionServiceName(c.effectiveAgent(ctx))
-	_, err := ingress.Object[map[string]string, struct{}](
-		c.ingressClient,
-		url.PathEscape(svc),
-		url.PathEscape(key),
-		"Cancel",
-	).Request(ctx, map[string]string{"chunk_id": targetChunk})
+	svc := eriwire.DispatchSessionServiceName(c.effectiveAgent(ctx))
+	_, err := restatekit.CallObject[map[string]string, struct{}](
+		ctx, c.ingressClient, svc, key, "Cancel", "", map[string]string{"chunk_id": targetChunk},
+	)
 	return mapRestateIngressError("cancel dispatch", err)
 }
 
@@ -326,7 +301,7 @@ func (c *RestateEriClient) PromptKeyedWithContext(ctx context.Context, threadID,
 // enqueueThreadPrompt enqueues one prompt turn on agent's ThreadSession
 // Virtual Object keyed by the thread.
 func (c *RestateEriClient) enqueueThreadPrompt(ctx context.Context, agentName, threadID, prompt, promptContext, msgID, idempotencyKey string) error {
-	svc := ThreadSessionServiceName(agentName)
+	svc := eriwire.ThreadSessionServiceName(agentName)
 	type promptRequest struct {
 		ChannelID     string `json:"channel_id"`
 		Prompt        string `json:"prompt"`
@@ -339,12 +314,9 @@ func (c *RestateEriClient) enqueueThreadPrompt(ctx context.Context, agentName, t
 		PromptContext: strings.TrimSpace(promptContext),
 		MessageID:     msgID,
 	}
-	_, err := ingress.Object[promptRequest, struct{}](
-		c.ingressClient,
-		url.PathEscape(svc),
-		url.PathEscape(threadID),
-		"Enqueue",
-	).Request(ctx, reqBody, restateRequestOpts(idempotencyKey)...)
+	_, err := restatekit.CallObject[promptRequest, struct{}](
+		ctx, c.ingressClient, svc, threadID, "Enqueue", idempotencyKey, reqBody,
+	)
 	return mapRestateIngressError("prompt", err)
 }
 
@@ -451,13 +423,11 @@ func (c *RestateEriClient) ClaimChecklistHandoff(ctx context.Context, threadID, 
 	if c.ingressClient == nil {
 		return cardwire.ClaimChecklistHandoffResponse{}, errRestateNotConfigured
 	}
-	svc := ThreadSessionServiceName(c.effectiveAgent(ctx))
-	res, err := ingress.Object[cardwire.ClaimChecklistHandoffRequest, cardwire.ClaimChecklistHandoffResponse](
-		c.ingressClient,
-		url.PathEscape(svc),
-		url.PathEscape(cleanThreadID),
-		cardwire.HandlerClaimChecklistHandoff,
-	).Request(ctx, cardwire.ClaimChecklistHandoffRequest{BuildID: cleanBuildID}, restateRequestOpts("handoff:"+cleanBuildID)...)
+	svc := eriwire.ThreadSessionServiceName(c.effectiveAgent(ctx))
+	res, err := restatekit.CallObject[cardwire.ClaimChecklistHandoffRequest, cardwire.ClaimChecklistHandoffResponse](
+		ctx, c.ingressClient, svc, cleanThreadID, cardwire.HandlerClaimChecklistHandoff, "handoff:"+cleanBuildID,
+		cardwire.ClaimChecklistHandoffRequest{BuildID: cleanBuildID},
+	)
 	if err != nil {
 		return cardwire.ClaimChecklistHandoffResponse{}, mapRestateIngressError("claim checklist handoff", err)
 	}
