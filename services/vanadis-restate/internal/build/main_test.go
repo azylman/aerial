@@ -41,6 +41,7 @@ type fakeObjectRuntime struct {
 	stepsRun           []string
 	cleared            bool
 	reconcileScheduled bool
+	reconcilesDelayed  []sentReconcile
 	reconcilesSent     []sentCrossBuildDeploySuccess
 	prCheckRerunsSent  []sentPRCheckRerun
 
@@ -63,6 +64,12 @@ type fakeObjectRuntime struct {
 	attempts    map[string]deploygate.Attempt
 	attemptsErr error
 	scheduled   []deploygate.DeploymentDeadlineRequest
+}
+
+// sentReconcile records one delayed Reconcile self-send.
+type sentReconcile struct {
+	Delay  time.Duration
+	Reason string
 }
 
 // sentCrossBuildDeploySuccess records one cross-build Mutate(chunk_deploy_success) send.
@@ -360,15 +367,17 @@ func TestRestateObjectRuntime_SetLaunchedNil(t *testing.T) {
 	t.Parallel()
 	mc := mocks.NewMockContext(t)
 	mc.EXPECT().Set("launched", map[string]bool{}, mock.Anything).Return().Once()
-	mc.EXPECT().Key().Return("b1").Once()
+	mc.EXPECT().Key().Return("b1").Twice()
 	mClient := mocks.NewMockClient(t)
 	mInv := mocks.NewMockInvocation(t)
-	mc.EXPECT().Object("Build", "b1", "Reconcile").Return(mClient).Once()
+	mc.EXPECT().Object("Build", "b1", "Reconcile").Return(mClient).Twice()
 	mClient.EXPECT().Send(ReconcileBuildRequest{Reason: "active dispatch recovery"}, restate.WithDelay(time.Second)).Return(mInv).Once()
+	mClient.EXPECT().Send(ReconcileBuildRequest{Reason: "global active worker cap"}, restate.WithDelay(time.Duration(0))).Return(mInv).Once()
 	ctx := restate.WithMockContext(mc)
 	rt := restateObjectRuntime{ctx: ctx}
 	rt.SetLaunched(nil)
 	rt.ScheduleReconcile()
+	rt.ScheduleReconcileAfter(-time.Second, "global active worker cap")
 }
 
 func TestBuildObject_CreateAndCancelErrors(t *testing.T) {
@@ -501,6 +510,10 @@ func TestBuildObject_HandlersWithAuthorityAndMockContext(t *testing.T) {
 }
 
 func (f *fakeObjectRuntime) ScheduleReconcile() { f.reconcileScheduled = true }
+
+func (f *fakeObjectRuntime) ScheduleReconcileAfter(delay time.Duration, reason string) {
+	f.reconcilesDelayed = append(f.reconcilesDelayed, sentReconcile{Delay: delay, Reason: reason})
+}
 
 func (f *fakeObjectRuntime) SendCrossBuildDeploySuccess(service, buildID, chunkID string) {
 	f.reconcilesSent = append(f.reconcilesSent, sentCrossBuildDeploySuccess{Service: service, BuildID: buildID, ChunkID: chunkID})

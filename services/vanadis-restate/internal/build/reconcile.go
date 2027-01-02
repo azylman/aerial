@@ -130,14 +130,22 @@ func (b *BuildObject) executeObjectTransition(rt objectRuntime, stepName string,
 		if terminalNotificationRecorded(priorState) || terminalNotificationRecorded(stepOut.State) {
 			rt.SetState(model.BuildObjectState{TerminalNotified: true})
 		}
-	} else {
-		if stepOut.State != nil {
-			rt.SetState(*stepOut.State)
-		}
-		rt.SetLaunched(stepOut.LaunchedMap)
-		if err := b.syncDeploymentDeadlines(rt, stepOut.State, nil, nil); err != nil {
-			return ReconcileBuildResult{}, err
-		}
+		return ReconcileBuildResult{
+			BuildID:        buildID,
+			Status:         stepOut.BuildStatus,
+			LaunchedChunks: stepOut.LaunchedChunks,
+			Error:          stepOut.Error,
+		}, nil
+	}
+	if stepOut.State != nil {
+		rt.SetState(*stepOut.State)
+	}
+	rt.SetLaunched(stepOut.LaunchedMap)
+	if err := b.syncDeploymentDeadlines(rt, stepOut.State, nil, nil); err != nil {
+		return ReconcileBuildResult{}, err
+	}
+	if stepOut.ThrottledByGlobalCap && stepOut.BuildStatus == statusRunning {
+		rt.ScheduleReconcileAfter(30*time.Second, "global active worker cap")
 	}
 
 	return ReconcileBuildResult{
@@ -207,6 +215,18 @@ func countActiveChunks(chunks []model.VanadisChunk) int {
 	return activeCount
 }
 
+func countActiveWorkerChunks(chunks []model.VanadisChunk) int {
+	workerCount := 0
+	for _, c := range chunks {
+		s := strings.ToLower(strings.TrimSpace(c.Status))
+		mode := strings.ToLower(strings.TrimSpace(c.Mode))
+		if (s == statusRunning || s == "coding") && (mode == chunkModeAction || c.PRNumber == 0) {
+			workerCount++
+		}
+	}
+	return workerCount
+}
+
 func isLaunchCandidate(chunk model.VanadisChunk, chunks []model.VanadisChunk, launchedMap map[string]bool) (candidate bool, resuming bool) {
 	s := strings.ToLower(strings.TrimSpace(chunk.Status))
 	res := s == statusRunning && (chunk.Mode == chunkModeAction || chunk.Mode == "pr") && chunk.StallNudges > 0
@@ -220,9 +240,12 @@ func isLaunchCandidate(chunk model.VanadisChunk, chunks []model.VanadisChunk, la
 	return true, res || unlaunched
 }
 
-// launchEligibleChunks dispatches ready chunks. It returns the launched chunk IDs.
 // maxActiveChunks caps how many chunks of one build run at once by default.
 const maxActiveChunks = 6
+
+// maxGlobalActiveWorkers caps how many chunks actively consume a worker turn
+// across all running builds for one agent by default.
+const maxGlobalActiveWorkers = 6
 
 func (b *BuildObject) maxActiveChunks() int {
 	if b != nil && b.MaxActiveChunksFn != nil {
@@ -233,11 +256,31 @@ func (b *BuildObject) maxActiveChunks() int {
 	return maxActiveChunks
 }
 
-func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.VanadisBuild, chunks []model.VanadisChunk, launchedMap map[string]bool) ([]string, error) {
+func (b *BuildObject) maxGlobalActiveWorkers() int {
+	if b != nil && b.MaxGlobalActiveWorkersFn != nil {
+		if limit := b.MaxGlobalActiveWorkersFn(); limit >= 1 && limit <= maxGlobalActiveWorkers {
+			return limit
+		}
+	}
+	return maxGlobalActiveWorkers
+}
+
+func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.VanadisBuild, chunks []model.VanadisChunk, launchedMap map[string]bool) ([]string, bool, error) {
 	var launchedChunks []string
 	var launchErrors []error
 	limit := b.maxActiveChunks()
+	globalLimit := b.maxGlobalActiveWorkers()
 	activeCount := countActiveChunks(chunks)
+	globalActive := countActiveWorkerChunks(chunks)
+	if b.store != nil {
+		count, err := b.store.CountGlobalActiveWorkers(ctx, build.Agent)
+		if err != nil {
+			slog.WarnContext(ctx, "[vanadis-restate] count global active workers warning; falling back to local active worker count", "build_id", build.ID, "agent", build.Agent, "error", err)
+		} else {
+			globalActive = count
+		}
+	}
+	throttledByGlobalCap := false
 
 	for idx, chunk := range chunks {
 		candidate, resuming := isLaunchCandidate(chunk, chunks, launchedMap)
@@ -245,11 +288,19 @@ func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.Vana
 			continue
 		}
 		key := actionLaunchKey(chunk)
-		if (!resuming && activeCount >= limit) || launchedMap[key] || b.executor == nil {
+		if launchedMap[key] || b.executor == nil {
 			continue
 		}
 		if !resuming {
+			if activeCount >= limit {
+				continue
+			}
+			if globalActive >= globalLimit {
+				throttledByGlobalCap = true
+				continue
+			}
 			activeCount++
+			globalActive++
 		}
 		if err := b.executor.ExecuteLaunchChunk(ctx, b.store, build, chunks, idx, executor.FormatActionRepairDeployedNotice(chunk)); err != nil {
 			launchErrors = append(launchErrors, err)
@@ -262,7 +313,7 @@ func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.Vana
 		launchedMap[key] = true
 		launchedChunks = append(launchedChunks, chunk.ID)
 	}
-	return launchedChunks, errors.Join(launchErrors...)
+	return launchedChunks, throttledByGlobalCap, errors.Join(launchErrors...)
 }
 
 func completionWakePrompt(build *model.VanadisBuild) (header, msg, key string) {
@@ -726,7 +777,7 @@ func (b *BuildObject) executeAuthoritativeTransition(ctx context.Context, buildI
 	}
 
 	launchedMap := cloneLaunchedMap(priorLaunched)
-	launchedChunks, err := b.launchEligibleChunks(ctx, *build, chunks, launchedMap)
+	launchedChunks, throttledByGlobalCap, err := b.launchEligibleChunks(ctx, *build, chunks, launchedMap)
 	if err != nil {
 		return reconcileStepOutput{}, err
 	}
@@ -748,10 +799,11 @@ func (b *BuildObject) executeAuthoritativeTransition(ctx context.Context, buildI
 		WidgetSynced:     widgetSynced,
 	})
 	return reconcileStepOutput{
-		BuildStatus:    finalStatus,
-		LaunchedChunks: launchedChunks,
-		LaunchedMap:    launchedMap,
-		State:          &st,
+		BuildStatus:          finalStatus,
+		LaunchedChunks:       launchedChunks,
+		LaunchedMap:          launchedMap,
+		State:                &st,
+		ThrottledByGlobalCap: throttledByGlobalCap,
 	}, nil
 }
 
