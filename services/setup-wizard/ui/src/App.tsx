@@ -1,4 +1,4 @@
-import { Button, Card, Heading, Text, Tooltip } from '@aerial/ui';
+import { Button, Card, Heading, Spinner, Text, Tooltip } from '@aerial/ui';
 import { type ComponentType, lazy, startTransition, Suspense, useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from './components/StatusBanner';
@@ -83,6 +83,8 @@ export function App() {
   );
   const [displayedStep, setDisplayedStep] = useState<WizardStepId>(currentStep);
   const prepulledRef = useRef(false);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const lastFocusKeyRef = useRef<string | null>(null);
   const activeWebhookProvider = resolveActiveWebhookProvider(status, webhookProvider);
   const shouldContinueWebhookSync =
     view.kind === 'ready' &&
@@ -107,8 +109,38 @@ export function App() {
 
   useEffect(() => {
     if (view.kind !== 'ready') return;
+    if (activeView === 'step' && displayedStep !== currentStep) return;
     window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [view.kind, activeView, displayedStep]);
+    const focusKey = activeView === 'hub' ? 'hub' : `step-${displayedStep}`;
+    if (lastFocusKeyRef.current === null) {
+      lastFocusKeyRef.current = focusKey;
+      return;
+    }
+    if (lastFocusKeyRef.current === focusKey) return;
+    lastFocusKeyRef.current = focusKey;
+
+    const main = mainRef.current;
+    if (!main) return;
+    const focusHeading = (): boolean => {
+      const heading = main.querySelector('h1');
+      if (!(heading instanceof HTMLElement)) return false;
+      if (!heading.hasAttribute('tabindex')) {
+        heading.setAttribute('tabindex', '-1');
+      }
+      heading.focus({ preventScroll: true });
+      return true;
+    };
+    if (focusHeading()) return;
+    const observer = new MutationObserver(() => {
+      if (focusHeading()) {
+        observer.disconnect();
+      }
+    });
+    observer.observe(main, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+    };
+  }, [view.kind, activeView, currentStep, displayedStep]);
 
   useEffect(() => {
     if (view.kind !== 'ready') return;
@@ -185,9 +217,12 @@ export function App() {
 
   return (
     <Tooltip.Provider>
-    <div className="safe-px-4 safe-py-6 flex min-h-dvh flex-col">
+    <div className="safe-px-4 safe-py-6 flex min-h-dvh flex-col overflow-x-clip">
       <TopChrome />
-      <main className="mx-auto flex w-full max-w-2xl min-w-0 flex-1 flex-col items-center justify-center gap-4 [&>*]:w-full">
+      <main
+        ref={mainRef}
+        className="mx-auto flex w-full max-w-2xl min-w-0 flex-1 flex-col items-center justify-center gap-4 [&>*]:w-full"
+      >
         {banner ? (
           <StatusBanner
             variant={banner.variant}
@@ -197,7 +232,13 @@ export function App() {
         ) : null}
 
         {view.kind === 'loading' ? (
-          <div className="flex items-center justify-center px-4 py-12" role="status">
+          <div
+            className="flex items-center justify-center gap-2.5 px-4 py-12"
+            role="status"
+            aria-live="polite"
+            aria-busy="true"
+          >
+            <Spinner size="sm" />
             <Text size="base" tone="muted">
               Loading setup status…
             </Text>
@@ -211,6 +252,7 @@ export function App() {
             <div className="flex flex-wrap items-center gap-2.5">
               <Button
                 variant="primary"
+                touchTarget
                 onClick={() => void hydrate({ respectQueryStep: true })}
               >
                 Retry
@@ -221,7 +263,7 @@ export function App() {
           <Suspense fallback={null}>
             <div
               key={activeView === 'hub' ? 'hub' : displayedStep}
-              className="step-enter-forward data-[direction=backward]:step-enter-backward w-full motion-reduce:animate-none in-[[data-motion=reduced]]:animate-none data-[motion=reduced]:animate-none"
+              className="step-enter-forward data-[direction=backward]:step-enter-backward w-full motion-reduce:animate-none [[data-motion=reduced]_&]:animate-none data-[motion=reduced]:animate-none"
               data-direction={navigationDirection}
             >
               {activeView === 'hub' ? <Day2HubView /> : renderStep(displayedStep)}

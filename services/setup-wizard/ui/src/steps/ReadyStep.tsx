@@ -348,6 +348,7 @@ export default function ReadyStep() {
                 value={prompt}
                 label={prompt}
                 copiedLabel="Copied!"
+                touchTarget
               />
             ))}
           </div>
@@ -358,6 +359,7 @@ export default function ReadyStep() {
             {discordAppHref ? (
               <Button
                 variant="primary"
+                touchTarget
                 nativeButton={false}
                 role="link"
                 className="w-full sm:w-auto"
@@ -368,6 +370,7 @@ export default function ReadyStep() {
             ) : (
               <Button
                 variant="primary"
+                touchTarget
                 nativeButton={false}
                 role="link"
                 className="w-full sm:w-auto"
@@ -384,6 +387,7 @@ export default function ReadyStep() {
             )}
             <Button
               variant="secondary"
+              touchTarget
               nativeButton={false}
               role="link"
               className="w-full sm:w-auto"
@@ -407,6 +411,7 @@ export default function ReadyStep() {
             <Button
               variant="secondary"
               size="sm"
+              touchTarget
               onClick={handleRetry}
               disabled={introState.kind === 'pending' || routinesState.kind === 'pending'}
             >
@@ -428,7 +433,10 @@ export default function ReadyStep() {
             </Badge>
           </div>
 
-          <ul className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-3 p-0 sm:grid-cols-2">
+          <ul
+            aria-label="Active services summary"
+            className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-3 p-0 sm:grid-cols-2"
+          >
             <li className="flex min-w-0 items-start gap-2.5">
               <IconBadge
                 size="sm"
@@ -439,7 +447,7 @@ export default function ReadyStep() {
                 {introState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <Text as="span" weight="semibold">Discord Bot</Text>
+                <Text as="span" weight="semibold" className="break-words">Discord Bot</Text>
                 <Text as="span" size="xs" tone="muted" className="break-words">
                   {discordStatusCopy}
                 </Text>
@@ -451,7 +459,7 @@ export default function ReadyStep() {
                 {ITEM_CHECK_ICON}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <Text as="span" weight="semibold">AI Engine</Text>
+                <Text as="span" weight="semibold" className="break-words">AI Engine</Text>
                 <Text as="span" size="xs" tone="muted" className="break-words">
                   {activeEngineName}
                 </Text>
@@ -463,7 +471,7 @@ export default function ReadyStep() {
                 {ITEM_CHECK_ICON}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <Text as="span" weight="semibold">
+                <Text as="span" weight="semibold" className="break-words">
                   Settings Repository
                 </Text>
                 <Text as="span" size="xs" tone="muted" className="break-words">
@@ -481,7 +489,7 @@ export default function ReadyStep() {
                 {connectedApps.length > 0 ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <Text as="span" weight="semibold">
+                <Text as="span" weight="semibold" className="break-words">
                   Connected Apps
                 </Text>
                 <Text as="span" size="xs" tone="muted" className="break-words">
@@ -499,7 +507,7 @@ export default function ReadyStep() {
                 {isFunnelActive ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <Text as="span" weight="semibold">
+                <Text as="span" weight="semibold" className="break-words">
                   {publicWebhookLabel}
                 </Text>
                 <Text as="span" size="xs" tone="muted" className="break-words">
@@ -518,7 +526,7 @@ export default function ReadyStep() {
                 {routinesState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
               </IconBadge>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <Text as="span" weight="semibold">
+                <Text as="span" weight="semibold" className="break-words">
                   Starter Routines
                 </Text>
                 <Text as="span" size="xs" tone="muted" className="break-words">
@@ -537,15 +545,16 @@ export default function ReadyStep() {
           <Button
             variant="ghost"
             size="sm"
+            touchTarget
             onClick={() => void handleResendIntro()}
             disabled={!targetChannel || introState.kind === 'pending'}
           >
             Resend intro
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => setStep(6)}>
+          <Button variant="ghost" size="sm" touchTarget onClick={() => setStep(6)}>
             Connect more apps
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => setStep(1)}>
+          <Button variant="ghost" size="sm" touchTarget onClick={() => setStep(1)}>
             Re-run setup
           </Button>
         </div>

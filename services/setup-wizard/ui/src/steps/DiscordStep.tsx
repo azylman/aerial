@@ -50,8 +50,8 @@ const CHECKLIST_PENDING_ICON = <Icon name="circle" size={15} />;
 const CARD_SHELL_CLASS = 'w-full';
 const STEP_SECTION_CLASS =
   'flex flex-col gap-2.5 border-t border-border first:border-t-0 first:pt-0';
-const STEP_INPUT_CLASS = 'flex-1 min-w-0';
-const SECRET_GROUP_CLASS = 'flex-1 min-w-0';
+const STEP_INPUT_CLASS = 'min-w-0 sm:flex-1';
+const SECRET_GROUP_CLASS = 'min-w-0 sm:flex-1';
 const READINESS_ITEM_CLASS = 'flex min-w-0 flex-wrap items-center gap-2 px-3.5 py-2.5';
 
 export default function DiscordStep() {
@@ -461,7 +461,7 @@ export default function DiscordStep() {
             ) : null}
           </div>
         </div>
-        <div className="flex items-stretch gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
           <PasswordField.Root>
             <PasswordField.Group className={SECRET_GROUP_CLASS}>
               <PasswordField.Input
@@ -481,6 +481,7 @@ export default function DiscordStep() {
           <Button
             type="submit"
             variant="secondary"
+            touchTarget
             disabled={verifying}
           >
             {verifying ? 'Verifying…' : 'Verify'}
@@ -498,7 +499,7 @@ export default function DiscordStep() {
         </Field.Label>
         <Text as="span" size="xs" tone="muted">Required</Text>
       </div>
-      <div className="flex items-stretch gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
         <Field.Control
           id="discord-channel-id"
           type="text"
@@ -512,6 +513,7 @@ export default function DiscordStep() {
         />
         <Button
           variant="secondary"
+          touchTarget
           disabled={!hasValidChannelId || savingChannel}
           onClick={() => void persistChannel(trimmedChannelId, isFirstBoot)}
         >
@@ -578,6 +580,7 @@ export default function DiscordStep() {
               <Button
                 variant="secondary"
                 size="sm"
+                touchTarget
                 disabled={intentChecking || verifying}
                 onClick={() => void recheckIntent()}
               >
@@ -628,7 +631,7 @@ export default function DiscordStep() {
             </Field.Root>
             <Text as="span" size="xs" tone="muted">Required</Text>
           </div>
-          <div className="flex items-stretch gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
             <Combobox.Root
               items={channelGroups}
               value={selectedChannelOption}
@@ -642,12 +645,12 @@ export default function DiscordStep() {
                 }
               }}
             >
-              <div className="relative flex min-w-0 flex-1 items-center">
+              <div className="relative flex min-w-0 items-center sm:flex-1">
                 <Combobox.Input
                   id="discord-channel-select"
                   placeholder="Select a channel…"
                 />
-                <Combobox.Trigger className="absolute right-1" />
+                <Combobox.Trigger className="absolute right-1 after:content-[''] max-md:after:absolute max-md:after:-inset-2 pointer-coarse:after:absolute pointer-coarse:after:-inset-2" />
               </div>
               <Combobox.Portal>
                 <Combobox.Positioner>
@@ -673,6 +676,7 @@ export default function DiscordStep() {
             </Combobox.Root>
             <Button
               variant="secondary"
+              touchTarget
               disabled={channelsLoading}
               onClick={() => setChannelsNonce((n) => n + 1)}
             >
@@ -684,6 +688,7 @@ export default function DiscordStep() {
         <div
           className="mt-1.5 flex flex-wrap items-center gap-2"
           role="status"
+          aria-live="polite"
         >
           <Text tone="muted">Loading Discord servers and channels…</Text>
         </div>
@@ -702,6 +707,7 @@ export default function DiscordStep() {
               <Button
                 variant="secondary"
                 size="sm"
+                touchTarget
                 nativeButton={false}
                 role="link"
                 render={
@@ -718,6 +724,7 @@ export default function DiscordStep() {
               <Button
                 variant="secondary"
                 size="sm"
+                touchTarget
                 disabled={channelsLoading}
                 onClick={() => setChannelsNonce((n) => n + 1)}
               >
@@ -731,12 +738,13 @@ export default function DiscordStep() {
         <div
           className="mt-1.5 flex flex-wrap items-center gap-2"
           role="status"
+          aria-live="polite"
         >
           <Text tone="muted">Checking channel…</Text>
         </div>
       ) : channelLookup.kind === 'resolved' && isFirstBoot && !hasChannelOptions ? (
         <Banner tone="ok" role="status" icon={STRIP_CHECK_ICON} className="mt-2">
-          <Text as="span" weight="semibold" tone="ok">
+          <Text as="span" weight="semibold" tone="ok" className="break-words">
             #{channelLookup.name}
             {channelLookup.guildName ? ` in ${channelLookup.guildName}` : ''}
           </Text>
@@ -759,6 +767,7 @@ export default function DiscordStep() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  touchTarget
                   nativeButton={false}
                   role="link"
                   render={
@@ -776,6 +785,7 @@ export default function DiscordStep() {
               <Button
                 variant="secondary"
                 size="sm"
+                touchTarget
                 onClick={() => setLookupNonce((n) => n + 1)}
               >
                 Check again
@@ -832,10 +842,10 @@ export default function DiscordStep() {
                       </IconBadge>
                     )}
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <Text as="span" weight="semibold" tone="ok">
+                      <Text as="span" weight="semibold" tone="ok" className="break-words">
                         {activeBot.global_name || activeBot.username}
                       </Text>
-                      <Text as="span" weight="medium" tone="muted" mono>
+                      <Text as="span" weight="medium" tone="muted" mono className="break-all">
                         @{activeBot.username}
                       </Text>
                     </div>
@@ -870,6 +880,7 @@ export default function DiscordStep() {
                       <Button
                         variant="ghost"
                         size="sm"
+                        touchTarget
                         onClick={() => setChannelEditorOpen(true)}
                       >
                         Change
@@ -896,6 +907,7 @@ export default function DiscordStep() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          touchTarget
                           onClick={() => setChannelEditorOpen(false)}
                         >
                           Done
@@ -1004,14 +1016,16 @@ export default function DiscordStep() {
                 </Disclosure>
               </div>
 
-              <div className={`${STEP_SECTION_CLASS} px-4 py-3 opacity-75`}>
+              <div className={`${STEP_SECTION_CLASS} px-4 py-3`}>
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                     <IconBadge size="sm" tone="neutral" aria-hidden="true">
                       <Text as="span" size="xs" weight="bold" tone="muted" tabular>2</Text>
                     </IconBadge>
                     <Heading level={2} size="md">
-                      Choose your default channel
+                      <Text as="span" size="base" weight="semibold" tone="muted">
+                        Choose your default channel
+                      </Text>
                     </Heading>
                   </div>
                 </div>
@@ -1028,25 +1042,26 @@ export default function DiscordStep() {
           )}
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
-            <Button variant="ghost" onClick={() => setStep(1)}>
+            <Button variant="ghost" touchTarget onClick={() => setStep(1)}>
               <Icon name="arrow-left" size={14} />
               Back
             </Button>
             <Tooltip.Root disabled={!continueTitle}>
               <Tooltip.Trigger
                 render={
-                  <span className="inline-flex" tabIndex={continueTitle ? 0 : undefined} />
+                  <Button
+                    variant="primary"
+                    touchTarget
+                    className="data-[disabled]:pointer-events-auto"
+                    disabled={!canContinue}
+                    focusableWhenDisabled={!canContinue}
+                    onClick={() => setStep(3)}
+                  >
+                    Continue
+                    <Icon name="arrow-right" size={14} />
+                  </Button>
                 }
-              >
-                <Button
-                  variant="primary"
-                  disabled={!canContinue}
-                  onClick={() => setStep(3)}
-                >
-                  Continue
-                  <Icon name="arrow-right" size={14} />
-                </Button>
-              </Tooltip.Trigger>
+              />
               {continueTitle ? (
                 <Tooltip.Portal>
                   <Tooltip.Positioner>
