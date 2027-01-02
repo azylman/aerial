@@ -363,25 +363,6 @@ func TestNewHTTPPromptDispatcher(t *testing.T) {
 	}
 }
 
-func TestServiceNameHelpers(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		agent        string
-		wantThread   string
-		wantDispatch string
-	}{
-		{"", "ThreadSession", "DispatchSession"},
-		{"agent-alpha", "ThreadSession-agent-alpha", "DispatchSession-agent-alpha"},
-	}
-	for _, tc := range tests {
-		t.Run("agent_"+tc.agent, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.wantThread, ThreadSessionServiceName(tc.agent), "ThreadSessionServiceName(%q)", tc.agent)
-			assert.Equal(t, tc.wantDispatch, DispatchSessionServiceName(tc.agent), "DispatchSessionServiceName(%q)", tc.agent)
-		})
-	}
-}
-
 func TestRestateRequestError(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

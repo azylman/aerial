@@ -13,6 +13,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/prwire"
+	"github.com/azylman/aerial/pkg/strutil"
 )
 
 const (
@@ -64,7 +65,7 @@ func (s *PRObjectService) HandleDeployAlert(ctx restate.ObjectContext, ev Deploy
 		return err
 	}
 
-	targetID := firstNonEmptyString(ev.TargetID, st.TargetID)
+	targetID := strutil.FirstNonEmpty(ev.TargetID, st.TargetID)
 	if targetID == "" && (ev.Event == deployEventFailed || ev.Event == deployEventRollback || ev.Event == deployEventSyncFail) {
 		targetID = strings.TrimSpace(ev.SystemChannelID)
 	}
@@ -198,7 +199,7 @@ func (s *PRObjectService) startPRRollout(ctx restate.ObjectContext, st *PRState,
 			PRNumber:   prNum,
 			Branch:     st.Branch,
 			HeadSHA:    st.HeadSHA,
-			MergeSHA:   firstNonEmptyString(sha, st.MergeSHA),
+			MergeSHA:   strutil.FirstNonEmpty(sha, st.MergeSHA),
 			TargetID:   st.TargetID,
 			Status:     RegistryStatusDeploying,
 			Quiet:      isDependabotBranch(st.Branch),
@@ -264,7 +265,7 @@ func (s *PRObjectService) completeDirectDeploySuccess(ctx restate.ObjectContext,
 		Repo:     st.Repo,
 		PRNumber: st.PRNumber,
 		HeadSHA:  st.HeadSHA,
-		MergeSHA: firstNonEmptyString(sha, st.MergeSHA),
+		MergeSHA: strutil.FirstNonEmpty(sha, st.MergeSHA),
 		JobName:  jobName,
 	}
 	dec, decErr := ResolveDeployDispatchDecision(st, prEv)
@@ -289,7 +290,7 @@ func renderDeployAlertFact(st *PRState, ev DeployAlertEvent, eventName, status s
 		PRNumber:   ev.PRNumber,
 		Branch:     st.Branch,
 		HeadSHA:    st.HeadSHA,
-		MergeSHA:   firstNonEmptyString(ev.CommitSHA, st.MergeSHA),
+		MergeSHA:   strutil.FirstNonEmpty(ev.CommitSHA, st.MergeSHA),
 		JobName:    jobName,
 		Details:    ev.Details,
 		TargetID:   ev.TargetID,

@@ -76,19 +76,22 @@ func TestServer_PreferencesHTTP_Errors(t *testing.T) {
 	tests := []struct {
 		name       string
 		method     string
+		target     string
 		body       string
 		wantStatus int
 	}{
-		{name: "invalid json", method: http.MethodPost, body: "{bad", wantStatus: http.StatusBadRequest},
-		{name: "empty rule_text", method: http.MethodPost, body: `{"rule_text":"   "}`, wantStatus: http.StatusBadRequest},
-		{name: "invalid source", method: http.MethodPost, body: `{"rule_text":"ok","source":"bogus"}`, wantStatus: http.StatusBadRequest},
-		{name: "method not allowed", method: http.MethodDelete, body: "", wantStatus: http.StatusMethodNotAllowed},
+		{name: "invalid json", method: http.MethodPost, target: "/preferences", body: "{bad", wantStatus: http.StatusBadRequest},
+		{name: "empty rule_text", method: http.MethodPost, target: "/preferences", body: `{"rule_text":"   "}`, wantStatus: http.StatusBadRequest},
+		{name: "invalid source", method: http.MethodPost, target: "/preferences", body: `{"rule_text":"ok","source":"bogus"}`, wantStatus: http.StatusBadRequest},
+		{name: "invalid agent on post", method: http.MethodPost, target: "/preferences", body: `{"agent":"my.agent","rule_text":"ok"}`, wantStatus: http.StatusBadRequest},
+		{name: "invalid agent on get", method: http.MethodGet, target: "/preferences?agent=my.agent", body: "", wantStatus: http.StatusBadRequest},
+		{name: "method not allowed", method: http.MethodDelete, target: "/preferences", body: "", wantStatus: http.StatusMethodNotAllowed},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			req := httptest.NewRequest(tc.method, "/preferences", bytes.NewBufferString(tc.body))
+			req := httptest.NewRequest(tc.method, tc.target, bytes.NewBufferString(tc.body))
 			rec := httptest.NewRecorder()
 			routes.ServeHTTP(rec, req)
 			assert.Equal(t, tc.wantStatus, rec.Code)
@@ -192,6 +195,27 @@ func TestServer_PreferenceAndWatchStateMCPTools(t *testing.T) {
 	prefs, err := store.ListProactivePreferences(t.Context(), db, "aerial", "global")
 	require.NoError(t, err)
 	require.Len(t, prefs, 1)
+
+	// Invalid agent names must be rejected on list, upsert, and delete without touching aerial.
+	invalidAgentCalls := []struct {
+		name string
+		tool string
+		args map[string]any
+	}{
+		{name: "list", tool: "list_proactive_preferences", args: map[string]any{"agent": "my.agent"}},
+		{name: "upsert", tool: "upsert_proactive_preference", args: map[string]any{"agent": "my.agent", "rule_text": "Should not land in aerial"}},
+		{name: "delete", tool: "delete_proactive_preference", args: map[string]any{"agent": "my.agent", "id": prefs[0].ID}},
+	}
+	for _, tc := range invalidAgentCalls {
+		rec = callPreferenceMCPTool(t, routes, tc.tool, tc.args)
+		require.Equal(t, http.StatusOK, rec.Code, tc.name)
+		assert.Contains(t, rec.Body.String(), `"isError":true`, tc.name)
+		assert.Contains(t, rec.Body.String(), "invalid agent", tc.name)
+	}
+	stillThere, err := store.ListProactivePreferences(t.Context(), db, "aerial", "global")
+	require.NoError(t, err)
+	require.Len(t, stillThere, 1)
+	assert.Equal(t, "Keep summaries short", stillThere[0].RuleText)
 
 	rec = callPreferenceMCPTool(t, routes, "delete_proactive_preference", map[string]any{
 		"agent": "aerial",

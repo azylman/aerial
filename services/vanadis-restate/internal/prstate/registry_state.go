@@ -10,10 +10,10 @@ package prstate
 // I/O, reads clocks, or touches Restate.
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
@@ -49,13 +49,6 @@ const (
 	RegisterOwnerMismatch RegisterVerdict = "owner_mismatch"
 	RegisterBadTarget     RegisterVerdict = "bad_target"
 )
-
-var discordSnowflake = regexp.MustCompile(`^\d{17,20}$`)
-
-// IsValidDiscordSnowflake reports whether id is a 17-20 digit snowflake.
-func IsValidDiscordSnowflake(id string) bool {
-	return discordSnowflake.MatchString(strings.TrimSpace(id))
-}
 
 func statusIn(status string, set ...string) bool {
 	return slices.Contains(set, status)
@@ -104,7 +97,7 @@ func (s *PRState) ResolveRegister(req RegisterRequest) (RegisterVerdict, string)
 		}
 	}
 	for _, candidate := range []string{req.TargetID, s.TargetID, req.FallbackTargetID} {
-		if clean := strings.TrimSpace(candidate); IsValidDiscordSnowflake(clean) {
+		if clean := strings.TrimSpace(candidate); discordutil.IsSnowflake(clean) {
 			return RegisterOK, clean
 		}
 	}
@@ -174,7 +167,7 @@ func (s *PRState) ApplyIdentity(branch, title string) {
 // Returns true when the state changed.
 func (s *PRState) ApplySelfRegistration(branch, head, targetID, title, agent string) bool {
 	targetID = strings.TrimSpace(targetID)
-	if s == nil || !IsValidDiscordSnowflake(targetID) {
+	if s == nil || !discordutil.IsSnowflake(targetID) {
 		return false
 	}
 	changed := false

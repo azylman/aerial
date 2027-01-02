@@ -108,12 +108,25 @@ func NormalizePreferenceScope(scope string) string {
 // DefaultAgent is the fallback agent tenancy identifier across haro schedules.
 const DefaultAgent = agent.Default
 
-// NormalizeAgent trims name and defaults empty strings to DefaultAgent.
+// NormalizeAgent trims and lowercases name for tenant-scoped storage via
+// agent.Clean, defaulting empty strings to DefaultAgent. It intentionally does
+// not collapse invalid characters to DefaultAgent so distinct names never
+// merge into the default tenant; callers validate with ValidateAgent.
 func NormalizeAgent(name string) string {
-	if trimmed := strings.TrimSpace(name); trimmed != "" {
-		return trimmed
+	if clean := agent.Clean(name); clean != "" {
+		return clean
 	}
 	return DefaultAgent
+}
+
+// ValidateAgent trims and lowercases name via NormalizeAgent and rejects names
+// containing characters outside [a-z0-9_-].
+func ValidateAgent(name string) (string, error) {
+	clean := NormalizeAgent(name)
+	if agent.Normalize(clean) != clean {
+		return "", oops.In(errDomain).Errorf("invalid agent %q: must contain only [a-z0-9_-]", clean)
+	}
+	return clean, nil
 }
 
 // ScheduleSummaryMetrics aggregates active-schedule counts for /schedules.
