@@ -151,7 +151,7 @@ export interface SuccessRateModel {
 export function successRate(summary: ScheduleSummaryMetrics | null): SuccessRateModel {
   // The handler always sends a number; a partial payload falls back like updateScheduleMetrics.
   const reported: unknown = summary?.success_rate_24h;
-  const rate = typeof reported === 'number' ? reported : 100;
+  const rate = typeof reported === 'number' && Number.isFinite(reported) ? reported : 100;
   const text = `${rate.toFixed(1)}%`;
   if (rate >= 90) return { text, className: 'text-ok' };
   if (rate >= 75) return { text, className: 'text-warn' };

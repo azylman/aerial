@@ -614,6 +614,56 @@
             }
           ]
         }
+      },
+      "2_3": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Host CPU Anomaly Score (MAD)",
+            "description": "Robust z-score anomaly metric from vmalert recording rule aerial_anomaly_score:host_cpu."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "max",
+                  "last-number"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.1,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "decimal"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "aerial_anomaly_score:host_cpu",
+                    "seriesNameFormat": "Host CPU Anomaly Score"
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     },
     "layouts": [
@@ -741,6 +791,15 @@
               "height": 8,
               "content": {
                 "$ref": "#/spec/panels/2_2"
+              }
+            },
+            {
+              "x": 0,
+              "y": 31,
+              "width": 24,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/2_3"
               }
             }
           ]

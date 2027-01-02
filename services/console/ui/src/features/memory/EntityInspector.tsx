@@ -1,5 +1,5 @@
-import { Badge, type BadgeTone, Button, Card, Heading, Text } from '@aerial/ui';
-import { memo } from 'react';
+import { Badge, type BadgeTone, Button, Card, Heading, Separator, Text } from '@aerial/ui';
+import { memo, useId } from 'react';
 import type { EntityGraphNode } from '../../api/types';
 import { type EntityNeighborhood, normalizeEntityKind } from './graphLayout';
 
@@ -25,7 +25,7 @@ const INSPECTOR_CLASS =
   'entity-inspector min-w-0 gap-4';
 
 const INSPECTOR_SCROLL_CLASS =
-  'flex flex-col gap-4 overflow-y-auto overscroll-contain lg:max-h-160';
+  'flex min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain lg:max-h-160';
 
 const SECTION_TITLE_CLASS = 'm-0';
 
@@ -34,13 +34,19 @@ export const EntityInspector = memo(function EntityInspector({
   neighborhood,
   onNavigateEntity,
 }: EntityInspectorProps) {
+  const baseId = useId();
+  const aliasesHeadingId = `${baseId}-aliases`;
+  const outgoingHeadingId = `${baseId}-outgoing`;
+  const incomingHeadingId = `${baseId}-incoming`;
+  const factsHeadingId = `${baseId}-facts`;
+
   if (entity === null) {
     return (
       <Card
         render={<section role="complementary" aria-label="Entity inspector" />}
         className={INSPECTOR_CLASS}
       >
-        <div className="flex h-full min-w-0 flex-col items-start justify-center gap-3 px-4 py-3.5">
+        <div className="flex h-full min-w-0 flex-col items-start justify-center gap-3">
           <div className="min-w-0 space-y-1">
             <Heading level={3} size="md">Entity Inspector</Heading>
             <Text size="sm" tone="muted">
@@ -60,9 +66,9 @@ export const EntityInspector = memo(function EntityInspector({
       className={INSPECTOR_CLASS}
     >
       <div className={INSPECTOR_SCROLL_CLASS}>
-      <div className="entity-inspector-header flex flex-col gap-2 border-b border-border pb-3.5">
+      <div className="entity-inspector-header flex min-w-0 flex-col gap-2">
         <div className="entity-inspector-title-row flex min-w-0 items-center justify-between gap-2">
-          <Heading level={3} size="md" className="m-0 min-w-0 wrap-break-word">
+          <Heading level={3} size="md" className="min-w-0 wrap-break-word">
             {entity.canonical_name}
           </Heading>
           <Badge
@@ -73,24 +79,26 @@ export const EntityInspector = memo(function EntityInspector({
           </Badge>
         </div>
         {entity.source_agent !== '' ? (
-          <Text as="div" size="xs" tone="muted" tabular className="entity-inspector-meta flex gap-3">
-            <span>Agent: {entity.source_agent}</span>
-            <span>ID #{entity.id}</span>
+          <Text as="div" size="xs" tone="muted" tabular className="entity-inspector-meta flex flex-wrap gap-x-3 gap-y-1">
+            <span className="min-w-0 wrap-break-word">Agent: {entity.source_agent}</span>
+            <span className="shrink-0">ID #{entity.id}</span>
           </Text>
         ) : (
-          <Text as="div" size="xs" tone="muted" tabular className="entity-inspector-meta flex gap-3">
+          <Text as="div" size="xs" tone="muted" tabular className="entity-inspector-meta flex flex-wrap gap-x-3 gap-y-1">
             <span>ID #{entity.id}</span>
           </Text>
         )}
         {entity.summary !== '' ? (
-          <Text size="sm" className="entity-inspector-summary m-0">{entity.summary}</Text>
+          <Text size="sm" className="entity-inspector-summary min-w-0 wrap-break-word">{entity.summary}</Text>
         ) : null}
       </div>
 
+      <Separator />
+
       {entity.aliases.length > 0 ? (
-        <section className="flex flex-col gap-2">
-          <Heading level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
-            <Text as="span" size="xs" tone="muted" weight="bold" uppercase tabular>
+        <section className="flex min-w-0 flex-col gap-2" aria-labelledby={aliasesHeadingId}>
+          <Heading id={aliasesHeadingId} level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
+            <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
               Aliases ({entity.aliases.length})
             </Text>
           </Heading>
@@ -104,33 +112,35 @@ export const EntityInspector = memo(function EntityInspector({
         </section>
       ) : null}
 
-      <section className="flex flex-col gap-2">
-        <Heading level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
-          <Text as="span" size="xs" tone="muted" weight="bold" uppercase tabular>
+      <section className="flex min-w-0 flex-col gap-2" aria-labelledby={outgoingHeadingId}>
+        <Heading id={outgoingHeadingId} level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
+          <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
             Outgoing Relations ({neighborhood.outgoing.length})
           </Text>
         </Heading>
         {neighborhood.outgoing.length === 0 ? (
-          <Text size="sm" tone="muted" className="m-0">No outgoing relations.</Text>
+          <Text size="sm" tone="muted">No outgoing relations.</Text>
         ) : (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {neighborhood.outgoing.map((edge) => (
-              <li key={edge.id}>
+              <li key={edge.id} className="min-w-0">
                 <Card variant="recessed" className="gap-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     <Badge tone="info">
                       {edge.relation}
                     </Badge>
                     <Button
                       variant="secondary"
                       size="sm"
+                      touchTarget
+                      className="min-w-0 max-w-full"
                       onClick={() => onNavigateEntity(edge.target_entity_id)}
                     >
-                      {edge.target_name || `Entity #${edge.target_entity_id}`}
+                      <span className="truncate">{edge.target_name || `Entity #${edge.target_entity_id}`}</span>
                     </Button>
                   </div>
                   {edge.notes !== '' ? (
-                    <Text size="xs" tone="muted" className="m-0">{edge.notes}</Text>
+                    <Text size="xs" tone="muted" className="wrap-break-word">{edge.notes}</Text>
                   ) : null}
                 </Card>
               </li>
@@ -139,33 +149,35 @@ export const EntityInspector = memo(function EntityInspector({
         )}
       </section>
 
-      <section className="flex flex-col gap-2">
-        <Heading level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
-          <Text as="span" size="xs" tone="muted" weight="bold" uppercase tabular>
+      <section className="flex min-w-0 flex-col gap-2" aria-labelledby={incomingHeadingId}>
+        <Heading id={incomingHeadingId} level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
+          <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
             Incoming Relations ({neighborhood.incoming.length})
           </Text>
         </Heading>
         {neighborhood.incoming.length === 0 ? (
-          <Text size="sm" tone="muted" className="m-0">No incoming relations.</Text>
+          <Text size="sm" tone="muted">No incoming relations.</Text>
         ) : (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {neighborhood.incoming.map((edge) => (
-              <li key={edge.id}>
+              <li key={edge.id} className="min-w-0">
                 <Card variant="recessed" className="gap-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     <Button
                       variant="secondary"
                       size="sm"
+                      touchTarget
+                      className="min-w-0 max-w-full"
                       onClick={() => onNavigateEntity(edge.source_entity_id)}
                     >
-                      {edge.source_name || `Entity #${edge.source_entity_id}`}
+                      <span className="truncate">{edge.source_name || `Entity #${edge.source_entity_id}`}</span>
                     </Button>
                     <Badge tone="info">
                       {edge.relation}
                     </Badge>
                   </div>
                   {edge.notes !== '' ? (
-                    <Text size="xs" tone="muted" className="m-0">{edge.notes}</Text>
+                    <Text size="xs" tone="muted" className="wrap-break-word">{edge.notes}</Text>
                   ) : null}
                 </Card>
               </li>
@@ -174,23 +186,23 @@ export const EntityInspector = memo(function EntityInspector({
         )}
       </section>
 
-      <section className="flex flex-col gap-2">
-        <Heading level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
-          <Text as="span" size="xs" tone="muted" weight="bold" uppercase tabular>
+      <section className="flex min-w-0 flex-col gap-2" aria-labelledby={factsHeadingId}>
+        <Heading id={factsHeadingId} level={4} size="xs" tone="muted" className={SECTION_TITLE_CLASS}>
+          <Text as="span" size="xs" tone="muted" weight="semibold" tabular>
             Linked Facts ({entity.facts.length})
           </Text>
         </Heading>
         {entity.facts.length === 0 ? (
-          <Text size="sm" tone="muted" className="m-0">No linked facts.</Text>
+          <Text size="sm" tone="muted">No linked facts.</Text>
         ) : (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {entity.facts.map((fact) => (
-              <li key={fact.id}>
+              <li key={fact.id} className="min-w-0">
                 <Card variant="recessed" className="gap-1">
                   <Text as="span" size="xs" tone="muted" weight="bold" tabular>
                     #{fact.fact_id}
                   </Text>
-                  <Text as="span" size="sm" className="wrap-break-word">
+                  <Text as="span" size="sm" className="min-w-0 wrap-break-word">
                     {fact.fact_text}
                   </Text>
                 </Card>

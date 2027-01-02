@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	restate "github.com/restatedev/sdk-go"
-	ingress "github.com/restatedev/sdk-go/ingress"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
@@ -24,49 +22,19 @@ import (
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
 
-// BackfillHooks configures the Restate ingress hooks for /admin/email-backfill.
-type BackfillHooks struct {
-	Start  func(ctx context.Context, req StartBackfillRequest, requestID string) (EmailBackfillStatus, error)
-	Status func(ctx context.Context) (EmailBackfillStatus, error)
-	Cancel func(ctx context.Context, requestID string) (EmailBackfillStatus, error)
-}
-
-// RelationshipBackfillHooks configures the Restate ingress hooks for /admin/relationships-backfill.
-type RelationshipBackfillHooks struct {
-	Start  func(ctx context.Context, req StartRelationshipBackfillRequest, requestID string) (RelationshipBackfillState, error)
-	Status func(ctx context.Context) (RelationshipBackfillState, error)
-	Cancel func(ctx context.Context, requestID string) (RelationshipBackfillState, error)
-}
-
-// HindsightBackfillHooks configures the Restate ingress hooks for /admin/hindsight-backfill.
-type HindsightBackfillHooks struct {
-	Start  func(ctx context.Context, req StartHindsightBackfillRequest, requestID string) (HindsightBackfillStatus, error)
-	Status func(ctx context.Context) (HindsightBackfillStatus, error)
-	Cancel func(ctx context.Context, requestID string) (HindsightBackfillStatus, error)
-}
-
 // Server encapsulates the Streamable HTTP MCP server and auxiliary HTTP endpoints.
 type Server struct {
-	handler                   *ToolHandler
-	mcpServer                 *mcp.Server
-	opts                      *mcp.StreamableHTTPOptions
-	streamHandler             http.Handler
-	role                      string
-	stack                     string
-	auth                      *k8sauth.Authenticator
-	extractFn                 func(ctx context.Context, threadID, requestID string) error
-	llmClient                 LLMClientFunc
-	startBackfillFn           func(ctx context.Context, req StartBackfillRequest, requestID string) (EmailBackfillStatus, error)
-	statusBackfillFn          func(ctx context.Context) (EmailBackfillStatus, error)
-	cancelBackfillFn          func(ctx context.Context, requestID string) (EmailBackfillStatus, error)
-	startRelBackfillFn        func(ctx context.Context, req StartRelationshipBackfillRequest, requestID string) (RelationshipBackfillState, error)
-	statusRelBackfillFn       func(ctx context.Context) (RelationshipBackfillState, error)
-	cancelRelBackfillFn       func(ctx context.Context, requestID string) (RelationshipBackfillState, error)
-	startHindsightBackfillFn  func(ctx context.Context, req StartHindsightBackfillRequest, requestID string) (HindsightBackfillStatus, error)
-	statusHindsightBackfillFn func(ctx context.Context) (HindsightBackfillStatus, error)
-	cancelHindsightBackfillFn func(ctx context.Context, requestID string) (HindsightBackfillStatus, error)
-	metricsMu                 sync.Mutex
-	factsTotalUpdatedAt       time.Time
+	handler             *ToolHandler
+	mcpServer           *mcp.Server
+	opts                *mcp.StreamableHTTPOptions
+	streamHandler       http.Handler
+	role                string
+	stack               string
+	auth                *k8sauth.Authenticator
+	extractFn           func(ctx context.Context, threadID, requestID string) error
+	llmClient           LLMClientFunc
+	metricsMu           sync.Mutex
+	factsTotalUpdatedAt time.Time
 }
 
 // serverInstructions is sent on initialize so clients that defer tool schemas
@@ -130,27 +98,6 @@ func NewServer(handler *ToolHandler, extractFn func(ctx context.Context, threadI
 	}, s.opts)
 
 	return s
-}
-
-// SetBackfillHooks configures the Restate ingress hooks used by /admin/email-backfill.
-func (s *Server) SetBackfillHooks(hooks BackfillHooks) {
-	s.startBackfillFn = hooks.Start
-	s.statusBackfillFn = hooks.Status
-	s.cancelBackfillFn = hooks.Cancel
-}
-
-// SetRelationshipBackfillHooks configures the Restate ingress hooks used by /admin/relationships-backfill.
-func (s *Server) SetRelationshipBackfillHooks(hooks RelationshipBackfillHooks) {
-	s.startRelBackfillFn = hooks.Start
-	s.statusRelBackfillFn = hooks.Status
-	s.cancelRelBackfillFn = hooks.Cancel
-}
-
-// SetHindsightBackfillHooks configures the Restate ingress hooks used by /admin/hindsight-backfill.
-func (s *Server) SetHindsightBackfillHooks(hooks HindsightBackfillHooks) {
-	s.startHindsightBackfillFn = hooks.Start
-	s.statusHindsightBackfillFn = hooks.Status
-	s.cancelHindsightBackfillFn = hooks.Cancel
 }
 
 // SetLLMClient configures the LLM client used by admin consolidation endpoints.
@@ -244,9 +191,6 @@ func (s *Server) Routes() http.Handler {
 		return s.auth.Middleware(k8sauth.DefaultExemptPaths...)(mux)
 	}
 
-	mux.HandleFunc("/admin/email-backfill", s.handleAdminEmailBackfill)
-	mux.HandleFunc("/admin/relationships-backfill", s.handleAdminRelationshipsBackfill)
-	mux.HandleFunc("/admin/hindsight-backfill", s.handleAdminHindsightBackfill)
 	mux.HandleFunc("/admin/consolidate-edges", s.handleAdminConsolidateEdges)
 	mux.HandleFunc("/admin/consolidate-entities", s.handleAdminConsolidateEntities)
 	mux.HandleFunc("/admin/consolidate-entity-facts", s.handleAdminConsolidateEntityFacts)
@@ -523,135 +467,6 @@ func (s *Server) handleAdminConsolidateEntityFacts(w http.ResponseWriter, r *htt
 			MergedEntityFacts: count,
 		}, nil
 	})
-}
-
-type backfillEndpoint[StartReq, Resp any] struct {
-	label    string
-	start    func(ctx context.Context, req StartReq, requestID string) (Resp, error)
-	status   func(ctx context.Context) (Resp, error)
-	cancel   func(ctx context.Context, requestID string) (Resp, error)
-	validate func(StartReq) error
-}
-
-func (s *Server) serveBackfillEndpoint[StartReq, Resp any](w http.ResponseWriter, r *http.Request, ep backfillEndpoint[StartReq, Resp]) {
-	switch r.Method {
-	case http.MethodPost:
-		if !s.authorizeMemories(w, r, "update") {
-			return
-		}
-		var req StartReq
-		if r.Body != nil && r.ContentLength != 0 {
-			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, http.ErrBodyReadAfterClose) && err.Error() != "EOF" {
-				http.Error(w, `{"error":"invalid JSON body"}`, http.StatusBadRequest)
-				return
-			}
-		}
-		if ep.validate != nil {
-			if err := ep.validate(req); err != nil {
-				http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
-				return
-			}
-		}
-		requestID := strings.TrimSpace(r.Header.Get("X-Request-ID"))
-		s.invokeBackfillAction(w, r, ep.label, "start", ep.start != nil, func(ctx context.Context) (Resp, error) {
-			return ep.start(ctx, req, requestID)
-		})
-	case http.MethodGet:
-		if !s.authorizeMemories(w, r, "get") {
-			return
-		}
-		s.invokeBackfillAction(w, r, ep.label, "status", ep.status != nil, ep.status)
-	case http.MethodDelete:
-		if !s.authorizeMemories(w, r, "delete") {
-			return
-		}
-		requestID := strings.TrimSpace(r.Header.Get("X-Request-ID"))
-		s.invokeBackfillAction(w, r, ep.label, "cancel", ep.cancel != nil, func(ctx context.Context) (Resp, error) {
-			return ep.cancel(ctx, requestID)
-		})
-	default:
-		w.Header().Set("Allow", "GET, POST, DELETE")
-		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
-	}
-}
-
-func (*Server) invokeBackfillAction[Resp any](w http.ResponseWriter, r *http.Request, label, action string, configured bool, fn func(context.Context) (Resp, error)) {
-	if !configured {
-		http.Error(w, fmt.Sprintf(`{"error":"%s backfill is not configured"}`, label), http.StatusServiceUnavailable)
-		return
-	}
-	status, err := fn(r.Context())
-	if err != nil {
-		code := restateHTTPStatus(err)
-		log.Printf("[coven] admin %s backfill %s error (%d): %v", label, action, code, err)
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), code)
-		return
-	}
-	writeJSON(w, status)
-}
-
-func (s *Server) handleAdminEmailBackfill(w http.ResponseWriter, r *http.Request) {
-	s.serveBackfillEndpoint(w, r, backfillEndpoint[StartBackfillRequest, EmailBackfillStatus]{
-		label:  "email",
-		start:  s.startBackfillFn,
-		status: s.statusBackfillFn,
-		cancel: s.cancelBackfillFn,
-	})
-}
-
-func (s *Server) handleAdminRelationshipsBackfill(w http.ResponseWriter, r *http.Request) {
-	s.serveBackfillEndpoint(w, r, backfillEndpoint[StartRelationshipBackfillRequest, RelationshipBackfillState]{
-		label:  "relationship",
-		start:  s.startRelBackfillFn,
-		status: s.statusRelBackfillFn,
-		cancel: s.cancelRelBackfillFn,
-		validate: func(req StartRelationshipBackfillRequest) error {
-			_, err := normalizeStartRelationshipBackfillRequest(req)
-			return err
-		},
-	})
-}
-
-func (s *Server) handleAdminHindsightBackfill(w http.ResponseWriter, r *http.Request) {
-	s.serveBackfillEndpoint(w, r, backfillEndpoint[StartHindsightBackfillRequest, HindsightBackfillStatus]{
-		label:  "hindsight",
-		start:  s.startHindsightBackfillFn,
-		status: s.statusHindsightBackfillFn,
-		cancel: s.cancelHindsightBackfillFn,
-		validate: func(req StartHindsightBackfillRequest) error {
-			_, err := normalizeStartHindsightBackfillRequest(req)
-			return err
-		},
-	})
-}
-
-func (s *Server) authorizeMemories(w http.ResponseWriter, r *http.Request, verb string) bool {
-	if !s.authEnabled() {
-		return true
-	}
-	caller, _ := k8sauth.CallerFromContext(r.Context())
-	if err := s.auth.Authorize(r.Context(), caller, "memories", verb, ""); err != nil {
-		k8sauth.WriteError(w, err)
-		return false
-	}
-	return true
-}
-
-func restateHTTPStatus(err error) int {
-	if ie, ok := errors.AsType[ingress.Error](err); ok {
-		switch int(ie.Code()) {
-		case http.StatusBadRequest, http.StatusNotFound, http.StatusPreconditionFailed:
-			return int(ie.Code())
-		}
-	}
-	if te := restate.AsTerminalError(err); te != nil {
-		switch int(te.Code()) {
-		case http.StatusBadRequest, http.StatusNotFound, http.StatusPreconditionFailed:
-			return int(te.Code())
-		}
-	}
-	return http.StatusInternalServerError
 }
 
 func (s *Server) authorizeTargetAgent(w http.ResponseWriter, r *http.Request, verb, requestedAgent string) (string, bool) {

@@ -44,6 +44,7 @@ describe('ThemeToggle', () => {
     const button = screen.getByRole('button', { name: 'Switch to light theme' });
     expect(ref.current).toBe(button);
     expect(button.getAttribute('data-icon-only')).toBe('true');
+    expect(button.getAttribute('data-touch-target')).toBe('true');
     expect(button.getAttribute('data-variant')).toBe('secondary');
     expect(button.getAttribute('data-size')).toBe('sm');
     expect(button.getAttribute('data-theme-mode')).toBe('dark');
@@ -55,6 +56,12 @@ describe('ThemeToggle', () => {
     expect(button.getAttribute('data-theme-mode')).toBe('light');
     expect(button.querySelector('svg[data-slot="icon"]')?.getAttribute('data-name')).toBe('moon');
     expect(document.documentElement.dataset.theme).toBe('light');
+  });
+
+  it('allows opting out of touchTarget', () => {
+    render(<ThemeToggle touchTarget={false} />);
+    const button = screen.getByRole('button', { name: 'Switch to light theme' });
+    expect(button.getAttribute('data-touch-target')).toBeNull();
   });
 
   it('composes consumer onClick and respects defaultPrevented', () => {

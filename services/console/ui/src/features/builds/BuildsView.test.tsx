@@ -188,6 +188,7 @@ describe('BuildsView data', () => {
       await vi.waitFor(() => expect(useConsoleStore.getState().builds.list.error).toBe('vanadis down'));
     });
     expect(screen.getByText('Reconnecting — showing cached data')).toBeTruthy();
+    expect(screen.getByText('Reconnecting — showing cached data').closest('[data-tone="warn"]')?.getAttribute('role')).toBe('status');
   });
 });
 
@@ -229,6 +230,8 @@ describe('BuildCard expands inline DAG and opens chunk detail overlay', () => {
     const summary = target.querySelector('.build-card-summary') as HTMLElement;
     expect(summary.tagName).toBe('BUTTON');
     expect(summary.querySelector('h1, h2, h3, h4, h5, h6')).toBeNull();
+    expect(summary.querySelector('[role="progressbar"], .build-status-badge, .build-duration-badge, button, a')).toBeNull();
+    expect(summary.textContent?.trim()).toBe('Synapse hooks');
     expect(summary.getAttribute('aria-expanded')).toBe('false');
 
     fireEvent.click(summary);
@@ -276,11 +279,13 @@ describe('BuildCard expands inline DAG and opens chunk detail overlay', () => {
       fireEvent.click(target.querySelector('.build-card-summary') as HTMLElement);
     });
     expect(target.querySelector('.overview-build-loading')?.textContent).toContain('LOADING BUILD CHUNKS...');
+    expect(target.querySelector('.overview-build-loading [role="status"]')).not.toBeNull();
 
     await act(async () => {
       rejectDetail?.(new Error('detail failed'));
     });
     expect(target.querySelector('.overview-build-error')?.textContent).toContain('detail failed');
+    expect(target.querySelector('.overview-build-error')?.getAttribute('role')).toBe('alert');
 
     // Seed empty detail response to verify NO CHUNKS REGISTERED state
     act(() =>
@@ -482,9 +487,36 @@ describe('BuildCard expands inline DAG and opens chunk detail overlay', () => {
   it('a card without an id does not expand or open a drawer', () => {
     seed(payload([build('', 'queued', 'Anonymous', [])]));
     render(<BuildsView />);
-    fireEvent.click(screen.getByText('Anonymous'));
+    const trigger = screen.getByRole('button', { name: 'Anonymous' });
+    expect((trigger as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(trigger);
     expect(document.querySelector('.build-card.expanded')).toBeNull();
     expect(useConsoleStore.getState().drawer.kind).toBe('closed');
+  });
+
+  it('announces concise build results count instead of the whole grid and enables touch targets on filter pills', () => {
+    seed(payload());
+    render(<BuildsView />);
+    expect(document.getElementById('builds-grid')?.hasAttribute('aria-live')).toBe(false);
+    const results = document.getElementById('builds-results-count');
+    expect(results?.getAttribute('role')).toBe('status');
+    expect(results?.getAttribute('aria-live')).toBe('polite');
+    expect(screen.getByRole('group', { name: 'Build Queue Filter Pills' }).getAttribute('data-touch-target')).toBe('true');
+    expect(screen.getByRole('region', { name: 'Build metrics' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Build queue' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sync builds from Vanadis' })).toBeTruthy();
+    expect([...document.querySelectorAll('kbd')].map((k) => k.textContent)).toContain('Esc');
+  });
+
+  it('marks skeleton cards aria-hidden while exposing a single loading status announcement', () => {
+    render(<BuildsView />);
+    const skeletons = document.querySelectorAll('[data-slot="build-skeleton"]');
+    expect(skeletons).toHaveLength(4);
+    for (const el of skeletons) {
+      expect(el.getAttribute('aria-hidden')).toBe('true');
+    }
+    expect(document.getElementById('builds-grid')?.getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByText('Loading builds…').getAttribute('role')).toBe('status');
   });
 });
 
@@ -543,8 +575,16 @@ describe('BuildDetailPanel', () => {
     expect([...document.querySelectorAll('.chunk-status-badge')].map((b) => [...b.classList].filter((c) => c === 'chunk-status-badge' || c.startsWith('chunk-status-')).join(' '))).toEqual([
       'chunk-status-badge chunk-status-merged',
     ]);
-    expect(screen.getByRole('button', { name: 'Back to Build DAG' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /#41/ }).getAttribute('href')).toBe('https://github.com/acme/kiosk/pull/41');
+    expect(screen.getByRole('button', { name: 'Back to Build DAG' }).getAttribute('data-touch-target')).toBe('true');
+    const prLink = screen.getByRole('link', { name: 'Open pull request #41 in a new tab' });
+    expect(prLink.getAttribute('href')).toBe('https://github.com/acme/kiosk/pull/41');
+    expect(prLink.querySelector('.min-h-11')).not.toBeNull();
+    expect(document.querySelector('.chunk-instructions-details h5')).not.toBeNull();
+    expect(document.querySelector('.build-dag-node[data-chunk-id="r1"]')?.getAttribute('aria-current')).toBe('true');
+    expect(document.querySelector('.build-dag-node[data-chunk-id="r2"]')?.hasAttribute('aria-current')).toBe(false);
+    expect([...document.querySelectorAll('.dag-node-port')].every((p) => p.classList.contains('z-[var(--ae-z-sticky)]') && !p.classList.contains('z-10'))).toBe(true);
+    expect(screen.getByRole('region', { name: 'Build chunk dependency graph' }).getAttribute('tabindex')).toBe('0');
+    expect(screen.getByRole('region', { name: 'Shared build context content' }).getAttribute('tabindex')).toBe('0');
     expect(screen.getByRole('heading', { name: 'Objective', level: 2 })).toBeTruthy();
     expect([...document.querySelectorAll('.chunk-instructions-box li')].map((li) => li.textContent)).toEqual(['keep the budget', 'add tests']);
     expect(document.querySelector('.chunk-instructions-box pre code')?.textContent).toBe('const ok = true;');
@@ -655,5 +695,12 @@ describe('BuildDetailPanel', () => {
       expect(node.querySelector('.chunk-status-badge')).toBeNull();
       expect(node.querySelector('.chunk-index-badge')).toBeNull();
     }
+    const patternIds = [...container.querySelectorAll('pattern[id]')].map((p) => p.id);
+    expect(patternIds).toHaveLength(1);
+    const { container: second } = render(
+      <BuildDagGraph buildId="b-wide" chunks={wideChunks} />,
+    );
+    const secondPatternIds = [...second.querySelectorAll('pattern[id]')].map((p) => p.id);
+    expect(secondPatternIds[0]).not.toBe(patternIds[0]);
   });
 });

@@ -595,8 +595,8 @@ func TestShapeResponseBody(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			shaped, err := mcp.ShapeResponseBody(context.Background(), []byte(tc.respBody), tc.contentType, tc.rpcMethod, tc.tool, []byte(tc.reqBody), tc.policy)
-			require.NoError(t, err, "ShapeResponseBody")
+			shaped, err := mcp.ShapeResponseBodyForServer(context.Background(), []byte(tc.respBody), tc.contentType, "", tc.rpcMethod, tc.tool, []byte(tc.reqBody), tc.policy, time.Local)
+			require.NoError(t, err, "ShapeResponseBodyForServer")
 			s := string(shaped)
 			assert.Contains(t, s, tc.wantSub)
 			if tc.dontWantSub != "" {
@@ -609,7 +609,7 @@ func TestShapeResponseBody(t *testing.T) {
 func TestShapeSSEBody_ScannerError(t *testing.T) {
 	t.Parallel()
 	longLine := bytes.Repeat([]byte("a"), 17*1024*1024)
-	out, err := mcp.ShapeResponseBody(context.Background(), longLine, "text/event-stream", "tools/list", "", nil, env.ServerPolicy{})
+	out, err := mcp.ShapeResponseBodyForServer(context.Background(), longLine, "text/event-stream", "", "tools/list", "", nil, env.ServerPolicy{}, time.Local)
 	require.Error(t, err, "expected error for line exceeding max scan token size")
 	assert.Len(t, out, len(longLine), "expected out to equal longLine on error")
 }
@@ -618,7 +618,7 @@ func TestShapeSSEStream_Wrapper(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
 	in := strings.NewReader("data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"t1\"},{\"name\":\"t2\"}]}}\n\n")
-	err := mcp.ShapeSSEStream(context.Background(), in, &buf, "tools/list", "", nil, env.ServerPolicy{DisabledTools: map[string]bool{"t2": true}})
+	err := mcp.ShapeSSEStreamForServer(context.Background(), in, &buf, "", "tools/list", "", nil, env.ServerPolicy{DisabledTools: map[string]bool{"t2": true}}, time.Local)
 	require.NoError(t, err)
 	assert.NotContains(t, buf.String(), `"t2"`)
 }
@@ -987,7 +987,7 @@ func TestShapeResponseBody_FenceExternalContent(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := mcp.ShapeResponseBody(context.Background(), []byte(tc.respBody), tc.contentType, tc.rpcMethod, tc.tool, []byte(tc.reqBody), tc.policy)
+			got, err := mcp.ShapeResponseBodyForServer(context.Background(), []byte(tc.respBody), tc.contentType, "", tc.rpcMethod, tc.tool, []byte(tc.reqBody), tc.policy, time.Local)
 			require.NoError(t, err)
 			if tc.wantSub != "" {
 				assert.Contains(t, string(got), tc.wantSub)

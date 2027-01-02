@@ -91,7 +91,8 @@ describe('EntityGraphView', () => {
       useConsoleStore.getState().setEntityGraph({ entities: [], edges: [], status: 'ok' });
     });
     render(<EntityGraphView />);
-    expect(screen.getByText('No entities in memory graph yet')).toBeTruthy();
+    // Empty state uses a semantic heading and inspector exposes a complementary landmark.
+    expect(screen.getByRole('heading', { level: 3, name: 'No entities in memory graph yet' })).toBeTruthy();
   });
 
   it('renders error alert and recovers on Retry', async () => {
@@ -125,6 +126,11 @@ describe('EntityGraphView', () => {
     // Select Alex via node click
     const alexNode = screen.getByRole('button', { name: 'Alex (person)' });
     fireEvent.click(alexNode);
+    const inspector = screen.getByRole('complementary', { name: 'Inspector for Alex' });
+    expect(inspector).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Outgoing Relations (1)' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Incoming Relations (0)' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Linked Facts (1)' })).toBeTruthy();
     expect(screen.getByText('Alex Z')).toBeTruthy();
     expect(screen.getByText('Works in San Francisco')).toBeTruthy();
     expect(focusBtn.disabled).toBe(false);
@@ -652,8 +658,8 @@ describe('EntityGraphView', () => {
       />,
     );
 
-    // SVG aria-label preserves full graph totals even while off-screen elements are culled.
-    const svg = screen.getByRole('img', {
+    // SVG uses role="group" with full graph totals so focusable node descendants remain exposed.
+    const svg = screen.getByRole('group', {
       name: 'Entity relationship graph with 5 entities and 3 relationships',
     });
     expect(svg).toBeTruthy();

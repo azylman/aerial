@@ -1,5 +1,5 @@
-import { Banner, Card, Heading, Icon, IconBadge, Spinner, Text } from '@aerial/ui';
-import { memo, useMemo } from 'react';
+import { Banner, Card, Heading, Icon, Spinner, Text } from '@aerial/ui';
+import { memo, useId, useMemo } from 'react';
 import type { DocketTaskCommentDTO, DocketTaskDTO } from '../../api/types';
 import { useLiveNow } from '../../hooks/useLiveNow';
 import { usePollingSync } from '../../hooks/usePollingSync';
@@ -20,14 +20,14 @@ const selectDetailError = (s: ConsoleState): string | null => s.docket.detail.er
 /** A comment's age: the only part of the drawer on the shared 1s clock. */
 function CommentAge({ at }: { readonly at: string }) {
   const now = useLiveNow();
-  return <Text as="span" size="xs" tone="muted" mono tabular className="docket-comment-age whitespace-nowrap">{formatTimeAgo(at, now)}</Text>;
+  return <Text as="span" size="xs" tone="muted" mono tabular className="docket-comment-age shrink-0 whitespace-nowrap">{formatTimeAgo(at, now)}</Text>;
 }
 
 function Comment({ comment }: { readonly comment: DocketTaskCommentDTO }) {
   return (
     <li className="min-w-0">
-      <Card variant="recessed" className="docket-comment gap-0">
-        <Text as="div" size="xs" mono className="docket-comment-head mb-1.5 flex justify-between gap-2">
+      <Card variant="recessed" className="docket-comment min-w-0 gap-0">
+        <Text as="div" size="xs" mono className="docket-comment-head mb-1.5 flex min-w-0 items-baseline justify-between gap-2">
           <Text as="span" size="xs" tone="info" weight="bold" mono className="docket-comment-author min-w-0 wrap-anywhere">
             {comment.author || 'unknown'}
           </Text>
@@ -45,43 +45,47 @@ function Comment({ comment }: { readonly comment: DocketTaskCommentDTO }) {
 
 const TaskDetailContent = memo(function TaskDetailContent({ task }: { readonly task: DocketTaskDTO }) {
   const comments = task.comments ?? [];
+  const headingIdBase = useId();
+  const descHeadingId = `${headingIdBase}-desc`;
+  const depsHeadingId = `${headingIdBase}-deps`;
+  const commentsHeadingId = `${headingIdBase}-comments`;
   return (
     <div className="docket-detail flex min-w-0 flex-col gap-4">
-      <div className="docket-detail-head flex items-center gap-2">
+      <div className="docket-detail-head flex min-w-0 flex-wrap items-center gap-2">
         <StatusChip status={task.status} />
-        <Text as="span" size="xs" tone="accent" mono tabular className="docket-card-id">
+        <Text as="span" size="xs" tone="accent" mono tabular className="docket-card-id shrink-0">
           #{task.id}
         </Text>
       </div>
-      <Heading level={3} size="md" className="docket-detail-title min-w-0 wrap-anywhere">
+      <Heading level={3} size="md" className="docket-detail-title min-w-0 break-words wrap-anywhere">
         {task.title || 'Untitled task'}
       </Heading>
-      <section className="docket-detail-section flex min-w-0 flex-col gap-2">
-        <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="docket-section-label">
+      <section aria-labelledby={descHeadingId} className="docket-detail-section flex min-w-0 flex-col gap-2">
+        <Heading id={descHeadingId} level={4} size="xs" tone="muted" mono className="docket-section-label">
           DESCRIPTION
-        </Text>
+        </Heading>
         <div className="docket-markdown markdown-body min-w-0 leading-relaxed break-words wrap-anywhere [&>:last-child]:mb-0">
           <Text as="div" size="sm" tone="muted">
             <Markdown source={task.description || 'No description provided'} compact />
           </Text>
         </div>
       </section>
-      <section className="docket-detail-section flex min-w-0 flex-col gap-2">
-        <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="docket-section-label">
+      <section aria-labelledby={depsHeadingId} className="docket-detail-section flex min-w-0 flex-col gap-2">
+        <Heading id={depsHeadingId} level={4} size="xs" tone="muted" mono className="docket-section-label">
           DEPENDENCIES
-        </Text>
+        </Heading>
         <TaskGraph task={task} />
       </section>
-      <section className="docket-detail-section flex min-w-0 flex-col gap-2">
-        <Text as="span" size="xs" tone="muted" weight="bold" mono uppercase className="docket-section-label">
+      <section aria-labelledby={commentsHeadingId} className="docket-detail-section flex min-w-0 flex-col gap-2">
+        <Heading id={commentsHeadingId} level={4} size="xs" tone="muted" mono className="docket-section-label">
           COMMENTS ({comments.length})
-        </Text>
+        </Heading>
         {comments.length === 0 ? (
-          <Card variant="recessed" className="docket-empty items-center">
+          <Card variant="recessed" className="docket-empty items-center justify-center">
             <Text size="xs" tone="muted" mono align="center">NO COMMENTS</Text>
           </Card>
         ) : (
-          <ul className="docket-comments flex list-none flex-col gap-2.5">
+          <ul className="docket-comments flex min-w-0 list-none flex-col gap-2.5">
             {comments.map((c) => (
               <Comment key={c.id} comment={c} />
             ))}
@@ -103,23 +107,23 @@ function TaskDetail({ id }: { readonly id: number }) {
   if (task !== null) return <TaskDetailContent task={task} />;
   if (taskMissing(id, detail)) {
     return (
-      <Card variant="recessed" className="docket-state items-center gap-2">
-        <IconBadge tone="neutral" size="sm">
-          <Icon name="ban" size={16} />
-        </IconBadge>
-        <Text as="p" size="xs" weight="semibold" mono align="center">
-          TASK #{id} NOT FOUND
-        </Text>
-        <Text as="span" size="xs" tone="muted" mono align="center" className="docket-state-sub wrap-anywhere">
+      <Banner
+        tone="info"
+        role="status"
+        icon={<Icon name="ban" size={16} />}
+        title={`TASK #${id} NOT FOUND`}
+        className="docket-state"
+      >
+        <Text as="span" size="xs" mono className="docket-state-sub wrap-anywhere">
           It may have been deleted or moved out of the project.
         </Text>
-      </Card>
+      </Banner>
     );
   }
   if (error !== null) {
     return (
-      <Banner tone="danger" title="FAILED TO LOAD TASK">
-        <Text as="span" size="xs" tone="muted" mono className="docket-state-sub wrap-anywhere">
+      <Banner tone="danger" role="alert" title="FAILED TO LOAD TASK">
+        <Text as="span" size="xs" mono className="docket-state-sub wrap-anywhere">
           {error}
         </Text>
       </Banner>

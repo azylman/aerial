@@ -159,8 +159,8 @@ export function HandbookView({
           >
           <div className="py-1 lg:pr-3">
           <div className="mb-4 border-b border-border pb-2.5">
-            <Text as="div" size="xs" tone="muted" weight="semibold" mono uppercase>
-              Deep-Dive Docs
+            <Text as="div" size="xs" tone="muted" weight="semibold">
+              Deep-dive docs
             </Text>
           </div>
 
@@ -172,7 +172,7 @@ export function HandbookView({
                 data-testid={`handbook-category-${cat.id}`}
               >
                 <div className="px-2 py-1">
-                  <Text as="div" size="xs" tone="muted" weight="semibold" mono uppercase className="flex items-center gap-1.5">
+                  <Text as="div" size="xs" tone="muted" weight="semibold" className="flex items-center gap-1.5">
                     <span>{cat.number}.</span>
                     <span>{cat.title}</span>
                   </Text>
@@ -213,7 +213,7 @@ export function HandbookView({
             className="mb-4"
             data-testid="handbook-category-badge"
           >
-            {displayCategory.number}. {displayCategory.title.toUpperCase()}
+            {displayCategory.number}. {displayCategory.title}
           </Badge>
           <Heading level={1} size="3xl" className="mb-6">
             {displayPage.title}
@@ -229,8 +229,8 @@ export function HandbookView({
                 render={<nav aria-label="Section table of contents" />}
                 className="mt-6 mb-10 gap-3 xl:hidden"
               >
-                <Text as="div" size="xs" tone="accent" weight="semibold" mono uppercase>
-                  On This Page
+                <Text as="div" size="xs" tone="accent" weight="semibold">
+                  On this page
                 </Text>
                 <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
                   {displayPage.sections.map((sec) => {
@@ -404,8 +404,8 @@ export function HandbookView({
                       tone="ok"
                       role="note"
                       title={
-                        <Text as="span" size="xs" tone="ok" weight="semibold" mono uppercase>
-                          Expected Result
+                        <Text as="span" size="xs" tone="ok" weight="semibold">
+                          Expected result
                         </Text>
                       }
                       className="my-6"
@@ -431,8 +431,8 @@ export function HandbookView({
               className="mt-10 gap-3"
               data-testid="handbook-related"
             >
-              <Text as="div" size="xs" tone="accent" weight="semibold" mono uppercase>
-                Related Pages
+              <Text as="div" size="xs" tone="accent" weight="semibold">
+                Related pages
               </Text>
               <ul className="m-0 flex list-none flex-wrap gap-2.5 p-0">
                 {displayPage.relatedPages.map((link) => (
@@ -519,8 +519,8 @@ export function HandbookView({
               data-testid="handbook-toc-rail"
             >
             <div className="py-1 pl-3.5 pr-1">
-            <Text as="div" size="xs" tone="muted" weight="semibold" mono uppercase className="mb-2.5">
-              On This Page
+            <Text as="div" size="xs" tone="muted" weight="semibold" className="mb-2.5">
+              On this page
             </Text>
             <ul className="m-0 flex list-none flex-col gap-1 p-0">
               {displayPage.sections.map((sec) => {

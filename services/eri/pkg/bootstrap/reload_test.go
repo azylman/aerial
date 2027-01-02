@@ -236,7 +236,7 @@ func TestCreateReloadConfigFunc(t *testing.T) {
 			reload := CreateReloadConfigFunc(cfg,
 				nil,
 				WithDiscordSession(session),
-				WithProvisioner(t.Context(), tc.prov),
+				WithProvisionerFactory(t.Context(), tc.prov, nil),
 				WithDirtyPools(pool, nil),
 				WithOnReload(func(string) { reloads.Add(1) }),
 				withSupplier(func(candidate *config.Config) error {
