@@ -65,24 +65,32 @@ func makeTarBundle(t *testing.T, html string) []byte {
 	return buf.Bytes()
 }
 
+func runForTest(ctx context.Context, getenv func(string) string, onListen func(net.Addr)) error {
+	cfg, err := loadConfig(getenv)
+	if err != nil {
+		return err
+	}
+	return runWithConfig(ctx, cfg, onListen)
+}
+
 func TestRun_BadConfigAndPort(t *testing.T) {
 	t.Parallel()
 
-	err := run(t.Context(), mapGetenv(map[string]string{"CONFIG_PATH": filepath.Join(t.TempDir(), "missing.yaml")}), nil)
+	err := runForTest(t.Context(), mapGetenv(map[string]string{"CONFIG_PATH": filepath.Join(t.TempDir(), "missing.yaml")}), nil)
 	assert.ErrorContains(t, err, "load preview config")
 
 	cfgPath := writeConfigFile(t, t.TempDir(), 4033)
-	err = run(t.Context(), mapGetenv(map[string]string{"CONFIG_PATH": cfgPath, "PORT": "notaport"}), nil)
+	err = runForTest(t.Context(), mapGetenv(map[string]string{"CONFIG_PATH": cfgPath, "PORT": "notaport"}), nil)
 	assert.ErrorContains(t, err, "invalid PORT")
 
-	err = run(t.Context(), mapGetenv(map[string]string{"CONFIG_PATH": cfgPath, "PORT": "70000"}), nil)
+	err = runForTest(t.Context(), mapGetenv(map[string]string{"CONFIG_PATH": cfgPath, "PORT": "70000"}), nil)
 	assert.ErrorContains(t, err, "invalid PORT")
 
 	// Unwritable data dir (regular file in place of directory).
 	blocker := filepath.Join(t.TempDir(), "blocker")
 	require.NoError(t, os.WriteFile(blocker, []byte("x"), 0o600))
 	badDataCfg := writeConfigFile(t, blocker, freePort(t))
-	err = run(t.Context(), mapGetenv(map[string]string{"CONFIG_PATH": badDataCfg}), nil)
+	err = runForTest(t.Context(), mapGetenv(map[string]string{"CONFIG_PATH": badDataCfg}), nil)
 	assert.ErrorContains(t, err, "init preview store")
 }
 
@@ -98,7 +106,7 @@ func TestRun_OccupiedPort(t *testing.T) {
 	require.True(t, ok)
 	port := tcpAddr.Port
 	cfgPath := writeConfigFile(t, t.TempDir(), port)
-	err = run(t.Context(), mapGetenv(map[string]string{"CONFIG_PATH": cfgPath}), nil)
+	err = runForTest(t.Context(), mapGetenv(map[string]string{"CONFIG_PATH": cfgPath}), nil)
 	assert.ErrorContains(t, err, "listen tcp")
 }
 
@@ -162,7 +170,7 @@ func TestRun_ServesAndShutsDownCleanly(t *testing.T) {
 	addrCh := make(chan net.Addr, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- run(ctx, mapGetenv(map[string]string{
+		errCh <- runForTest(ctx, mapGetenv(map[string]string{
 			"CONFIG_PATH": cfgPath,
 			"PORT":        strconv.Itoa(port),
 		}), func(addr net.Addr) {

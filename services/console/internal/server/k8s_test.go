@@ -381,6 +381,13 @@ func writeTestCA(t *testing.T, srv *httptest.Server) string {
 	return path
 }
 
+func (c *k8sClusterStateCache) reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.entries)
+	clear(c.inFlight)
+}
+
 func runFetchK8sClusterStateCase(t *testing.T, tc fetchK8sClusterStateTestCase, tempDir string, k8sAPI *fakeK8sAPI) {
 	t.Helper()
 	k8sStateCache.reset()

@@ -44,7 +44,7 @@ func TestMiddleware_SafeMethodsHostValidation(t *testing.T) {
 		{name: "malformed ipv6 split", method: http.MethodGet, host: "[::1]:bad:port", wantStatus: http.StatusForbidden},
 	}
 
-	handler := guard.Middleware(okHandler())
+	handler := guard.NewMiddleware(guard.Options{})(okHandler())
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -153,7 +153,7 @@ func TestMiddleware_MutationsCSRFAndOrigin(t *testing.T) {
 		},
 	}
 
-	handler := guard.Middleware(okHandler())
+	handler := guard.NewMiddleware(guard.Options{})(okHandler())
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
