@@ -235,6 +235,29 @@ func (s *fakeStore) ReserveChunkForLaunch(_ context.Context, chunkID string) err
 	return s.done(s.fault("ReserveChunkForLaunch", chunkID), "ReserveChunkForLaunch", chunkID)
 }
 
+func (s *fakeStore) CountGlobalActiveWorkers(_ context.Context, agentName string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.fault("CountGlobalActiveWorkers", ""); err != nil {
+		return 0, s.done(err, "CountGlobalActiveWorkers", agentName)
+	}
+	wantAgent := store.NormalizeRunnerAgent(agentName)
+	count := 0
+	for _, c := range s.chunks {
+		b := s.build(c.BuildID)
+		if b == nil || b.Status != statusRunning {
+			continue
+		}
+		if store.NormalizeRunnerAgent(b.Agent) != wantAgent {
+			continue
+		}
+		if (c.Status == statusRunning || c.Status == "coding") && (c.Mode == "action" || c.PRNumber == 0) {
+			count++
+		}
+	}
+	return count, s.done(nil, "CountGlobalActiveWorkers", agentName)
+}
+
 func (s *fakeStore) UpdateBuildStatus(_ context.Context, buildID, status string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
