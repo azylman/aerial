@@ -90,14 +90,14 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
   return (
     <section className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
       <Card className={SUMMARY_CARD_CLASS}>
-        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>TOTAL MEMORY NODES</Text>{' '}
+        <Text as="span" size="xs" tone="muted" weight="semibold" className={SUMMARY_LABEL_CLASS}>Total memory nodes</Text>{' '}
         <Text as="span" size="lg" weight="bold" tabular id="memory-total-count">
           {metrics.total}
         </Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>{metrics.reinforced}</Text>
       </Card>
       <Card className={SUMMARY_CARD_CLASS}>
-        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>PERMET SYNAPSE STORE</Text>{' '}
+        <Text as="span" size="xs" tone="muted" weight="semibold" className={SUMMARY_LABEL_CLASS}>Permet synapse store</Text>{' '}
         <Text as="span" size="lg" weight="bold" tone={failed ? 'danger' : 'ok'} tabular id="memory-store-status">
           {failed ? 'DEGRADED' : 'OPTIMAL'}
         </Text>{' '}
@@ -106,14 +106,14 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
         </Text>
       </Card>
       <Card className={SUMMARY_CARD_CLASS}>
-        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>AVG REINFORCEMENTS</Text>{' '}
+        <Text as="span" size="xs" tone="muted" weight="semibold" className={SUMMARY_LABEL_CLASS}>Avg reinforcements</Text>{' '}
         <Text as="span" size="lg" weight="bold" tabular id="memory-avg-importance">
           {metrics.average}
         </Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>EMPIRICAL ACTIVATION</Text>
       </Card>
       <Card className={SUMMARY_CARD_CLASS}>
-        <Text as="span" size="xs" tone="muted" weight="bold" uppercase className={SUMMARY_LABEL_CLASS}>VECTOR EMBEDDING MODEL</Text>{' '}
+        <Text as="span" size="xs" tone="muted" weight="semibold" className={SUMMARY_LABEL_CLASS}>Vector embedding model</Text>{' '}
         <Text as="span" size="lg" weight="bold" tabular>SENSES</Text>{' '}
         <Text as="span" size="xs" tone="muted" className={SUMMARY_SUB_CLASS}>bge-small-en-v1.5 (384d)</Text>
       </Card>
@@ -139,7 +139,7 @@ const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh,
         id="memory-search-input"
         size="md"
         shortcut="/"
-        placeholder="Search facts or node IDs (press '/' to focus)..."
+        placeholder="Search facts or node IDs (press '/' to focus)…"
         aria-label="Search memory facts"
         autoComplete="off"
         spellCheck={false}
@@ -388,10 +388,10 @@ export default function MemoryView() {
           <CategoryPills index={index} loaded={data !== null} category={category} onSelect={setCategory} />
 
           <div className="mb-3 flex items-center justify-between px-1">
-            <Text as="span" size="xs" tone="muted" mono tabular id="memory-results-count" aria-live="polite">
+            <Text as="span" size="xs" tone="muted" tabular id="memory-results-count" aria-live="polite">
               {resultsLabel(visible.length, index.length)}
             </Text>
-            <Text as="span" size="xs" tone="subtle" mono tabular>
+            <Text as="span" size="xs" tone="subtle">
               Press Esc to clear search
             </Text>
           </div>
