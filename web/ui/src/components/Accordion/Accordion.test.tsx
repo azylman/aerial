@@ -71,7 +71,8 @@ describe('Accordion', () => {
     expect(root.className).not.toContain('bg-surface');
     expect(item.className).toContain('min-w-0');
     const trigger = screen.getByRole('button', { name: 'One' });
-    expect(trigger.className).toContain('focus-visible:ring-accent-ring');
+    expect(trigger.className).toContain('focus-visible:ring-accent');
+    expect(trigger.className).not.toContain('focus-visible:ring-accent-ring');
     expect(trigger.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(trigger.className).toContain('pointer-coarse:min-h-11');
     const chevron = trigger.querySelector('svg');
