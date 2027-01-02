@@ -117,25 +117,6 @@ func WithProcessPool(pool EphemeralProcessPool) Option {
 	}
 }
 
-// WithBotName configures a static assistant name for classifier wake prompts.
-func WithBotName(name string) Option {
-	trimmed := strings.TrimSpace(name)
-	return func(c *Classifier) {
-		if trimmed != "" {
-			c.BotNameFunc = func() string { return trimmed }
-		}
-	}
-}
-
-// WithBotNameFunc configures a dynamic resolver for the assistant name used in classifier wake prompts.
-func WithBotNameFunc(fn func() string) Option {
-	return func(c *Classifier) {
-		if fn != nil {
-			c.BotNameFunc = fn
-		}
-	}
-}
-
 // New constructs a Classifier with pure *config.Config dependency injection.
 func New(cfg *config.Config, opts ...Option) *Classifier {
 	if cfg == nil {
@@ -345,20 +326,9 @@ func (c *Classifier) resolveBotName() string {
 	return DefaultBotName
 }
 
-// BuildPrompt constructs the classification prompt for a single target message using the default assistant name.
-func BuildPrompt(target db.Message, recentContext []db.Message) string {
-	return BuildBurstPromptForBot("", []db.Message{target}, recentContext)
-}
-
 // BuildPromptForBot constructs the classification prompt for a single target message addressed to botName.
 func BuildPromptForBot(botName string, target db.Message, recentContext []db.Message) string {
 	return BuildBurstPromptForBot(botName, []db.Message{target}, recentContext)
-}
-
-// BuildBurstPrompt constructs the classification prompt with trailing context and target burst using the default assistant name.
-// It implements sandwich defense by placing security directives and evaluation rubric after the untrusted content.
-func BuildBurstPrompt(targetBurst []db.Message, recentContext []db.Message) string {
-	return BuildBurstPromptForBot("", targetBurst, recentContext)
 }
 
 // BuildBurstPromptForBot constructs the classification prompt for botName with trailing context and target burst.
