@@ -13,6 +13,12 @@ export interface CardProps extends ComponentPropsWithRef<'div'> {
   render?: ReactElement;
 }
 
+export type CardHeaderProps = ComponentPropsWithRef<'div'>;
+export type CardTitleProps = ComponentPropsWithRef<'div'>;
+export type CardDescriptionProps = ComponentPropsWithRef<'div'>;
+export type CardBodyProps = ComponentPropsWithRef<'div'>;
+export type CardFooterProps = ComponentPropsWithRef<'div'>;
+
 const VARIANT_CLASSES: Record<CardVariant, string> = {
   default: 'rounded-lg border-border bg-surface text-ink shadow-none',
   recessed: 'rounded-md border-border bg-canvas text-ink shadow-none',
@@ -23,7 +29,7 @@ const PADDING_CLASSES: Record<CardPadding, string> = {
   default: 'gap-4 p-5',
 };
 
-export function Card({
+function CardBase({
   variant = 'default',
   padding = 'default',
   interactive = false,
@@ -65,3 +71,61 @@ export function Card({
     },
   });
 }
+
+function CardHeader({ className, ...props }: CardHeaderProps) {
+  return (
+    <div
+      data-slot="card-header"
+      className={cn('flex items-start justify-between gap-3 border-b border-border pb-3', className)}
+      {...props}
+    />
+  );
+}
+
+function CardTitle({ className, ...props }: CardTitleProps) {
+  return (
+    <div
+      data-slot="card-title"
+      className={cn('text-sm font-semibold leading-5 text-ink', className)}
+      {...props}
+    />
+  );
+}
+
+function CardDescription({ className, ...props }: CardDescriptionProps) {
+  return (
+    <div
+      data-slot="card-description"
+      className={cn('text-xs leading-5 text-ink-muted', className)}
+      {...props}
+    />
+  );
+}
+
+function CardBody({ className, ...props }: CardBodyProps) {
+  return (
+    <div
+      data-slot="card-body"
+      className={cn('min-w-0 flex-1', className)}
+      {...props}
+    />
+  );
+}
+
+function CardFooter({ className, ...props }: CardFooterProps) {
+  return (
+    <div
+      data-slot="card-footer"
+      className={cn('flex items-center justify-end gap-2 border-t border-border pt-3', className)}
+      {...props}
+    />
+  );
+}
+
+export const Card = Object.assign(CardBase, {
+  Header: CardHeader,
+  Title: CardTitle,
+  Description: CardDescription,
+  Body: CardBody,
+  Footer: CardFooter,
+});

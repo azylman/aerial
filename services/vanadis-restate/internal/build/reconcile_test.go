@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -698,6 +699,11 @@ func withDeployRemediations(c model.VanadisChunk, count int) model.VanadisChunk 
 	return c
 }
 
+func withActiveStep(c model.VanadisChunk, step string) model.VanadisChunk {
+	c.ActiveStep = step
+	return c
+}
+
 func TestWidgetStateEqual(t *testing.T) {
 	t.Parallel()
 
@@ -737,6 +743,9 @@ func TestWidgetStateEqual(t *testing.T) {
 		{"chunk pr number mismatch", syncedState(b, ck("c1", "running", "pr", 20)), base, false},
 		{"chunk deploy remediation count mismatch", base, syncedState(b, withDeployRemediations(c, 1)), false},
 		{"chunk active step mismatch", syncedState(b, ciChunk("pr_opened", "passed", 10, nil)), syncedState(b, ciChunk("pr_opened", "pending", 10, nil)), false},
+		{"pending chunk enters worker slot wait", syncedState(b, ck("c1", "pending", "pr", 0)), syncedState(b, withActiveStep(ck("c1", "pending", "pr", 0), "Waiting for worker slot (6/6 busy)")), false},
+		{"pending chunk exits worker slot wait", syncedState(b, withActiveStep(ck("c1", "pending", "pr", 0), "Waiting for worker slot (6/6 busy)")), syncedState(b, ck("c1", "pending", "pr", 0)), false},
+		{"pending chunk steady worker slot wait", syncedState(b, withActiveStep(ck("c1", "pending", "pr", 0), "Waiting for worker slot (6/6 busy)")), syncedState(b, withActiveStep(ck("c1", "pending", "pr", 0), "Waiting for worker slot (6/6 busy)")), true},
 		{"chunk rollout mismatch", syncedState(b, withRollout(c, rolloutA)), syncedState(b, withRollout(c, rollout("job-b"))), false},
 		{"chunk rollout dropped", syncedState(b, withRollout(c, rolloutA)), base, false},
 		{"same rollout pointer", syncedState(b, withRollout(c, rolloutA)), syncedState(b, withRollout(c, rolloutA)), true},
@@ -747,6 +756,81 @@ func TestWidgetStateEqual(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.want, widgetStateEqual(tc.prior, tc.cur.Build, tc.cur.Chunks))
+		})
+	}
+}
+
+func TestLaunchEligibleChunks_WorkerSlotWait(t *testing.T) {
+	t.Parallel()
+
+	otherBuild := model.VanadisBuild{ID: "b-other", Status: "running", Agent: "aerial"}
+	busyChunks := make([]model.VanadisChunk, 0, maxGlobalActiveWorkers)
+	for i := range maxGlobalActiveWorkers {
+		busyChunks = append(busyChunks, model.VanadisChunk{
+			ID:         fmt.Sprintf("busy-%d", i),
+			BuildID:    "b-other",
+			ChunkIndex: i,
+			Status:     "running",
+			Mode:       "action",
+		})
+	}
+
+	tests := []struct {
+		name      string
+		chunks    []model.VanadisChunk
+		wantSteps map[string]string
+	}{
+		{
+			name: "zero moving chunks marks only ready throttled chunk",
+			chunks: []model.VanadisChunk{
+				{ID: "c-ready", BuildID: "b-wait", ChunkIndex: 0, Status: "pending", Mode: "pr"},
+				{ID: "c-blocked", BuildID: "b-wait", ChunkIndex: 1, Status: "pending", Mode: "pr", DependsOn: []string{"c-ready"}},
+			},
+			wantSteps: map[string]string{
+				"c-ready":   "Waiting for worker slot (6/6 busy)",
+				"c-blocked": "",
+			},
+		},
+		{
+			name: "running chunk suppresses worker slot wait and clears stale note",
+			chunks: []model.VanadisChunk{
+				{ID: "c-run", BuildID: "b-wait", ChunkIndex: 0, Status: "running", Mode: "pr", PRNumber: 12},
+				{ID: "c-ready", BuildID: "b-wait", ChunkIndex: 1, Status: "pending", Mode: "pr", ActiveStep: "Waiting for worker slot (6/6 busy)"},
+			},
+			wantSteps: map[string]string{
+				"c-run":   "",
+				"c-ready": "",
+			},
+		},
+		{
+			name: "pr_opened chunk suppresses worker slot wait",
+			chunks: []model.VanadisChunk{
+				{ID: "c-open", BuildID: "b-wait", ChunkIndex: 0, Status: "pr_opened", Mode: "pr", PRNumber: 34},
+				{ID: "c-ready", BuildID: "b-wait", ChunkIndex: 1, Status: "pending", Mode: "pr", ActiveStep: "Waiting for worker slot (6/6 busy)"},
+			},
+			wantSteps: map[string]string{
+				"c-open":  "",
+				"c-ready": "",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			waitBuild := model.VanadisBuild{ID: "b-wait", Status: "running", Agent: "aerial"}
+			allChunks := append(slices.Clone(busyChunks), tc.chunks...)
+			st := seededStoreOnly(t, []model.VanadisBuild{otherBuild, waitBuild}, allChunks)
+			eri := &eritest.Client{}
+			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor(t.TempDir(), eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
+			chunks := slices.Clone(tc.chunks)
+			launched, throttled, err := bo.launchEligibleChunks(context.Background(), waitBuild, chunks, map[string]bool{})
+			require.NoError(t, err)
+			assert.Empty(t, launched)
+			assert.True(t, throttled)
+			for _, c := range chunks {
+				assert.Equal(t, tc.wantSteps[c.ID], c.ActiveStep, "chunk %s", c.ID)
+			}
 		})
 	}
 }
