@@ -302,15 +302,6 @@ COPY --link --from=npm-aerial-ui-lint /opt/aerial-ui-lint /opt/aerial-ui-lint
 RUN ln -s /opt/aerial-ui-lint/node_modules/.bin/aerial-ui-lint /usr/local/bin/aerial-ui-lint && \
     /usr/local/bin/aerial-ui-lint --help
 
-ENV GOCACHE=/data/cache/go-build \
-    GOPATH=/data/cache/go \
-    GOMODCACHE=/data/cache/go/pkg/mod \
-    GOLANGCI_LINT_CACHE=/data/cache/golangci-lint \
-    PNPM_STORE_DIR=/data/cache/pnpm/store \
-    XDG_CACHE_HOME=/data/cache \
-    GOFLAGS=-trimpath \
-    PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome
-
 # --- amd64 base toolchain (Rust Blaze only; no Java Bazel / bazelisk) ----
 FROM base-toolchain-common AS base-toolchain-amd64
 
@@ -359,6 +350,15 @@ RUN --mount=type=bind,from=repo,source=.bazelversion,target=/tmp/.bazelversion \
     test -x /usr/local/bin/bazel-real
 
 FROM base-toolchain-${TARGETARCH} AS base-toolchain
+
+ENV GOCACHE=/data/cache/go-build \
+    GOPATH=/data/cache/go \
+    GOMODCACHE=/data/cache/go/pkg/mod \
+    GOLANGCI_LINT_CACHE=/data/cache/golangci-lint \
+    PNPM_STORE_DIR=/data/cache/pnpm/store \
+    XDG_CACHE_HOME=/data/cache \
+    GOFLAGS=-trimpath \
+    PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome
 
 # --- Shared eri-restate runtime stage (no Rust, no agent CLIs) ------------
 FROM base-toolchain AS eri-common
