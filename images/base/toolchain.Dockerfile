@@ -120,8 +120,10 @@ RUN MISE_DATA_DIR=/opt/mise \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which bazelisk)" /out-shared/usr/local/bin/bazelisk && \
     ln -s bazelisk /out-shared/usr/local/bin/bazel && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which buildifier)" /out-shared/usr/local/bin/buildifier && \
+    install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which pnpm)" /out-shared/usr/local/bin/pnpm && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which vl-convert)" /out-shared/usr/local/bin/vl-convert && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which d2)" /out-shared/usr/local/bin/d2 && \
+    /out-shared/usr/local/bin/pnpm --version && \
     /out-shared/usr/local/bin/vl-convert --version && \
     /out-shared/usr/local/bin/d2 --version && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which helm)" /out-eri/usr/local/bin/helm && \
@@ -284,7 +286,6 @@ COPY --link --from=node:26-bookworm-slim /usr/local/bin/node /usr/local/bin/node
 COPY --link --from=node:26-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
-    ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack && \
     node --version && \
     npm --version
 COPY --link --chmod=0755 --from=arigaio/atlas:1.4.8 /atlas /usr/local/bin/atlas
@@ -335,6 +336,7 @@ ENV GOCACHE=/data/cache/go-build \
     GOPATH=/data/cache/go \
     GOMODCACHE=/data/cache/go/pkg/mod \
     GOLANGCI_LINT_CACHE=/data/cache/golangci-lint \
+    PNPM_STORE_DIR=/data/cache/pnpm/store \
     XDG_CACHE_HOME=/data/cache \
     GOFLAGS=-trimpath \
     PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome
