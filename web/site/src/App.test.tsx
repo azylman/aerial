@@ -250,9 +250,9 @@ describe('App component', () => {
       'Architecture & Closed-Loop Thesis'
     );
 
-    // First page has no previous page button, but has next page button
-    expect(screen.queryByLabelText('Previous page')).toBeNull();
-    const nextBtn = screen.getByLabelText('Next page');
+    // First page has no previous page button, but has next page button with page title in accessible name
+    expect(screen.queryByLabelText(/^Previous page:/)).toBeNull();
+    const nextBtn = screen.getByLabelText(/^Next page: /);
     expect(nextBtn).toBeTruthy();
     expect(nextBtn.getAttribute('href')).toBe('#/docs/getting-started/cluster-bootstrap');
 
@@ -268,8 +268,8 @@ describe('App component', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Tiered Complexity & Code Review Panel'
     );
-    expect(screen.getByLabelText('Previous page')).toBeTruthy();
-    expect(screen.getByLabelText('Next page')).toBeTruthy();
+    expect(screen.getByLabelText(/^Previous page: /)).toBeTruthy();
+    expect(screen.getByLabelText(/^Next page: /)).toBeTruthy();
 
     // Switch to last page (reference / config-yaml-reference)
     act(() => {
@@ -278,8 +278,8 @@ describe('App component', () => {
     });
 
     expect(screen.getByTestId('handbook-category-badge').textContent).toBe('6. Reference');
-    expect(screen.getByLabelText('Previous page')).toBeTruthy();
-    expect(screen.queryByLabelText('Next page')).toBeNull();
+    expect(screen.getByLabelText(/^Previous page: /)).toBeTruthy();
+    expect(screen.queryByLabelText(/^Next page:/)).toBeNull();
   });
 
   it('falls back to first page if unknown categoryId is requested in docs view', () => {
@@ -827,6 +827,51 @@ describe('App component', () => {
       expect(screen.getByTestId('navbar-search-btn').textContent).toContain('⌘K');
     } finally {
       platformSpy.mockRestore();
+    }
+  });
+
+  it('uses auto scroll behavior when prefers-reduced-motion or data-motion="reduced" is set', () => {
+    const scrollSpy = vi.fn();
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    const originalMatchMedia = window.matchMedia;
+    Element.prototype.scrollIntoView = function (this: Element, ...args: unknown[]) {
+      scrollSpy(this, ...args);
+    };
+
+    try {
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }));
+
+      window.location.hash = '#faq';
+      render(<App />);
+      expect(scrollSpy).toHaveBeenCalledWith(screen.getByTestId('section-faq'), {
+        behavior: 'auto',
+      });
+
+      scrollSpy.mockClear();
+      window.matchMedia = originalMatchMedia;
+      document.documentElement.dataset.motion = 'reduced';
+      const skipLink = screen.getByRole('link', { name: 'Skip to main content' });
+      fireEvent.click(skipLink);
+      expect(scrollSpy).toHaveBeenCalledWith(document.getElementById('main-content'), {
+        behavior: 'auto',
+      });
+    } finally {
+      delete document.documentElement.dataset.motion;
+      window.matchMedia = originalMatchMedia;
+      if (originalScrollIntoView) {
+        Element.prototype.scrollIntoView = originalScrollIntoView;
+      } else {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
     }
   });
 });

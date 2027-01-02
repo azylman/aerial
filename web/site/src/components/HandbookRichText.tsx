@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { InlineCode, Link, Text } from '@aerial/ui';
+import { InlineCode, Link } from '@aerial/ui';
 
 const ALLOWED_HREF_PREFIXES = ['#/', '#', 'https://', 'http://'] as const;
 const INLINE_TOKEN_RE = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)]+)\)/g;
@@ -79,7 +79,7 @@ export function RichInlineText({ text, boldLeadIn = false }: RichInlineTextProps
         const remainder = text.slice(colonIdx + 2);
         return (
           <>
-            <Text as="strong" size="base" weight="bold">{leadLabel}:</Text>{' '}
+            <strong className="font-bold text-ink">{leadLabel}:</strong>{' '}
             {parseInlineNodes(remainder, 'lead')}
           </>
         );
@@ -241,18 +241,5 @@ export function HighlightedTokens({ code, language }: HighlightedCodeProps) {
         </Fragment>
       ))}
     </>
-  );
-}
-
-export function HighlightedCode({ code, language }: HighlightedCodeProps) {
-  const rule = selectRule(language);
-  if (!rule) {
-    return <InlineCode>{code}</InlineCode>;
-  }
-
-  return (
-    <InlineCode data-language={(language ?? '').trim().toLowerCase()}>
-      <HighlightedTokens code={code} language={language} />
-    </InlineCode>
   );
 }

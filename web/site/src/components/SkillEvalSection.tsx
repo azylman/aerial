@@ -175,12 +175,12 @@ export function SkillEvalSection() {
   const [activeCategory, setActiveCategory] = useState<SkillCategoryId>('all');
 
   return (
-    <div className="flex flex-col gap-7" data-testid="skill-eval-section">
+    <div className="flex min-w-0 flex-col gap-7" data-testid="skill-eval-section">
       <div>
         <Text as="div" size="sm" tone="accent" weight="semibold" className="mb-2">
           Engineering Skills &amp; RRSI
         </Text>
-        <Heading level={2} size="3xl" className="mb-3">
+        <Heading level={2} id="heading-skill-refinement" size="3xl" className="mb-3">
           Engineering Skills, Refined via RRSI
         </Heading>
         <Text size="base" tone="muted" className="mb-8 max-w-3xl">
@@ -233,7 +233,7 @@ export function SkillEvalSection() {
             <Tabs.List
               activateOnFocus
               aria-label="Filter engineering skills by discipline"
-              className="max-w-full overflow-x-auto"
+              className="max-w-full overflow-x-auto overscroll-x-contain"
             >
               {SKILL_CATEGORIES.map((category) => {
                 const count =
@@ -245,6 +245,7 @@ export function SkillEvalSection() {
                   <Tabs.Tab
                     key={category.id}
                     value={category.id}
+                    aria-label={`${category.label} (${count} skills)`}
                     data-testid={`skill-filter-${category.id}`}
                   >
                     <span>{category.label}</span>
@@ -272,11 +273,11 @@ export function SkillEvalSection() {
                   <Card
                     key={skill.id}
                     variant="recessed"
-                    role="article"
+                    render={<article />}
                     className="gap-2.5"
                     data-testid={`skill-card-${skill.id}`}
                   >
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="flex min-w-0 flex-col gap-0.5">
                         <Text as="span" size="xs" tone="accent" weight="semibold">
                           {skill.categoryLabel}
@@ -296,21 +297,23 @@ export function SkillEvalSection() {
                       <Link
                         href={skill.skillUrl}
                         external
+                        aria-label={`Read SKILL.md for ${skill.name}`}
                         data-testid={`skill-doc-link-${skill.id}`}
                       >
                         <span className="inline-flex items-center gap-1">
                           <Text as="span" size="xs" tone="accent">Read SKILL.md</Text>
-                          <Icon name="arrow-up-right" size={13} />
+                          <Icon name="arrow-up-right" size={14} />
                         </span>
                       </Link>
                       <Link
                         href={skill.benchmarksUrl}
                         external
+                        aria-label={`Benchmark suites for ${skill.name}`}
                         data-testid={`skill-bench-link-${skill.id}`}
                       >
                         <span className="inline-flex items-center gap-1">
                           <Text as="span" size="xs" tone="accent">Benchmark suites</Text>
-                          <Icon name="arrow-up-right" size={13} />
+                          <Icon name="arrow-up-right" size={14} />
                         </span>
                       </Link>
                     </div>
@@ -349,7 +352,7 @@ export function SkillEvalSection() {
           {SKILL_EVAL_STAGES.map((stage) => (
             <Card
               key={stage.id}
-              role="article"
+              render={<article />}
               className="gap-3.5"
               data-testid={`skill-eval-stage-${stage.id}`}
             >

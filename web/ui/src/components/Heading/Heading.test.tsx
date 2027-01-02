@@ -117,7 +117,12 @@ describe('Heading', () => {
 
     const mono = screen.getByText('Mono Title');
     expect(mono.className).toContain('text-center');
+    expect(mono.className).toContain('min-w-0');
     expect(mono.className).toContain('truncate');
     expect(mono.className).toContain('font-mono');
+    expect(mono.className).not.toContain('text-balance');
+
+    const balanced = screen.getByText('tone-default');
+    expect(balanced.className).toContain('text-balance');
   });
 });

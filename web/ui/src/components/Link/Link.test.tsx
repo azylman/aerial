@@ -23,6 +23,7 @@ describe('Link', () => {
     expect(el.getAttribute('target')).toBeNull();
     expect(el.getAttribute('rel')).toBeNull();
     expect(el.className).toContain('text-accent');
+    expect(el.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(el.className).toContain('custom-link');
   });
 

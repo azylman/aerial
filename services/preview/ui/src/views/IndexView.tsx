@@ -101,20 +101,16 @@ export function IndexView() {
   }, []);
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 py-6 pb-12 sm:px-6">
-      <AppHeader
-        sticky={false}
-        maxWidth="full"
-        className="-mx-4 mb-6 w-auto max-w-none sm:-mx-5"
-      >
-        <div className="flex w-full flex-wrap items-start justify-between gap-4">
+    <div className="flex min-h-dvh w-full flex-col safe-pb">
+      <AppHeader sticky={false} maxWidth="full">
+        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-start justify-between gap-4 py-2">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <Heading level={1} size="2xl">
                 Previews
               </Heading>
               {state.status === 'ready' ? (
-                <Badge tone="neutral">
+                <Badge tone="neutral" className="shrink-0">
                   {state.data.items.length} active
                 </Badge>
               ) : null}
@@ -130,6 +126,7 @@ export function IndexView() {
                   render={
                     <Button
                       iconOnly
+                      touchTarget
                       variant="secondary"
                       size="sm"
                       aria-label="Refresh previews"
@@ -146,125 +143,128 @@ export function IndexView() {
                 </Tooltip.Portal>
               </Tooltip.Root>
             </Tooltip.Provider>
-            <ThemeToggle title="Toggle color theme" />
+            <ThemeToggle className="shrink-0" />
           </div>
         </div>
       </AppHeader>
 
-      {state.status === 'loading' ? (
-        <div role="status" aria-live="polite" className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
-          {[0, 1, 2].map((slot) => (
-            <Card key={slot} aria-hidden="true">
-              <Skeleton variant="line" className="w-2/3" />
-              <Skeleton variant="line" className="w-1/3" />
-              <div className="mt-auto flex justify-between pt-2">
-                <Skeleton variant="line" className="w-16" />
-                <Skeleton variant="line" className="w-20" />
-              </div>
-            </Card>
-          ))}
-          <span className="sr-only">Loading previews</span>
-        </div>
-      ) : null}
-
-      {state.status === 'error' ? (
-        <Banner
-          tone="danger"
-          title="Could not load previews"
-          action={
-            <Button variant="secondary" size="sm" onClick={handleRetry}>
-              Retry
-            </Button>
-          }
-        >
-          {state.message}
-        </Banner>
-      ) : null}
-
-      {state.status === 'ready' ? (
-        <div className="space-y-4">
-          {state.data.has_storybook ? (
-            <Card
-              selected
-              interactive
-              render={<a href="/preview/storybook/" />}
-              className="group"
-            >
-              <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3">
-                <Text as="span" size="base" weight="semibold" truncate className="min-w-0">
-                  Component Library
-                </Text>
-                <Badge tone="accent">
-                  Storybook
-                </Badge>
-              </div>
-              <div className="min-w-0 flex-1">
-                <Text size="xs" tone="info" mono>
-                  /preview/storybook/
-                </Text>
-              </div>
-              <footer className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-3">
-                <Text as="span" size="xs" tone="muted">
-                  @aerial/ui primitives &amp; stories
-                </Text>
-                <Badge tone="neutral">
-                  Built-in
-                </Badge>
-              </footer>
-            </Card>
+      <main className="w-full min-w-0 flex-1 px-4 pt-6 pb-12 sm:px-5">
+        <div className="mx-auto w-full max-w-5xl">
+          {state.status === 'loading' ? (
+            <div role="status" aria-live="polite" className="grid grid-cols-[repeat(auto-fill,minmax(min(260px,100%),1fr))] gap-3">
+              {[0, 1, 2].map((slot) => (
+                <Card key={slot} aria-hidden="true">
+                  <Skeleton variant="line" className="w-2/3" />
+                  <Skeleton variant="line" className="w-1/3" />
+                  <div className="mt-auto flex justify-between pt-2">
+                    <Skeleton variant="line" className="w-16" />
+                    <Skeleton variant="line" className="w-20" />
+                  </div>
+                </Card>
+              ))}
+              <span className="sr-only">Loading previews</span>
+            </div>
           ) : null}
 
-          {state.data.items.length > 0 ? (
-            <section aria-label="Active previews" className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
-              {state.data.items.map((item) => {
-                const age = formatAge(item.created_at, nowMs);
-                const remaining = formatRemaining(item.expires_at, nowMs);
-                return (
-                  <Card
-                    key={item.slug}
-                    interactive
-                    render={<a href={item.url} />}
-                    className="group h-full"
-                  >
-                    <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3">
-                      <Text as="span" size="sm" weight="semibold" truncate className="min-w-0">
-                        {item.title}
-                      </Text>
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <Text size="xs" tone="info" mono truncate>
-                        {item.slug}
-                      </Text>
-                    </div>
-                    <footer className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-3">
-                      <Badge tone="neutral">
-                        {age || 'unknown'}
-                      </Badge>
-                      <Badge tone={remaining.expired ? 'danger' : 'info'}>
-                        {remaining.label || 'active'}
-                      </Badge>
-                    </footer>
-                  </Card>
-                );
-              })}
-            </section>
-          ) : (
-            <Card variant="recessed" className="items-center justify-center gap-3 text-center">
-              <IconBadge tone="neutral" size="md" aria-hidden="true">
-                {PREVIEW_ICON}
-              </IconBadge>
-              <div className="max-w-md min-w-0 space-y-1">
-                <Text as="div" size="sm" weight="semibold">
-                  No active previews
-                </Text>
-                <Text size="sm" tone="muted">
-                  Published mockups will appear here until they expire.
-                </Text>
-              </div>
-            </Card>
-          )}
+          {state.status === 'error' ? (
+            <Banner
+              tone="danger"
+              title="Could not load previews"
+              action={
+                <Button variant="secondary" size="sm" onClick={handleRetry}>
+                  Retry
+                </Button>
+              }
+            >
+              {state.message}
+            </Banner>
+          ) : null}
+
+          {state.status === 'ready' ? (
+            <div className="space-y-4">
+              {state.data.has_storybook ? (
+                <Card
+                  selected
+                  interactive
+                  render={<a href="/preview/storybook/" />}
+                >
+                  <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3">
+                    <Text as="span" size="base" weight="semibold" truncate className="min-w-0">
+                      Component Library
+                    </Text>
+                    <Badge tone="accent" className="shrink-0">
+                      Storybook
+                    </Badge>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <Text size="xs" tone="info" mono truncate>
+                      /preview/storybook/
+                    </Text>
+                  </div>
+                  <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-3">
+                    <Text as="span" size="xs" tone="muted" truncate className="min-w-0">
+                      @aerial/ui primitives &amp; stories
+                    </Text>
+                    <Badge tone="neutral" className="shrink-0">
+                      Built-in
+                    </Badge>
+                  </div>
+                </Card>
+              ) : null}
+
+              {state.data.items.length > 0 ? (
+                <section aria-label="Active previews" className="grid grid-cols-[repeat(auto-fill,minmax(min(260px,100%),1fr))] gap-3">
+                  {state.data.items.map((item) => {
+                    const age = formatAge(item.created_at, nowMs);
+                    const remaining = formatRemaining(item.expires_at, nowMs);
+                    return (
+                      <Card
+                        key={item.slug}
+                        interactive
+                        render={<a href={item.url} />}
+                        className="h-full"
+                      >
+                        <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3">
+                          <Text as="span" size="sm" weight="semibold" truncate className="min-w-0">
+                            {item.title}
+                          </Text>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <Text size="xs" tone="info" mono truncate>
+                            {item.slug}
+                          </Text>
+                        </div>
+                        <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-3">
+                          <Badge tone="neutral" className="shrink-0">
+                            {age || 'unknown'}
+                          </Badge>
+                          <Badge tone={remaining.expired ? 'danger' : 'info'} className="shrink-0">
+                            {remaining.label || 'active'}
+                          </Badge>
+                        </div>
+                      </Card>
+                    );
+                  })}
+                </section>
+              ) : (
+                <Card variant="recessed" className="items-center justify-center gap-3 text-center">
+                  <IconBadge tone="neutral" size="md" aria-hidden="true">
+                    {PREVIEW_ICON}
+                  </IconBadge>
+                  <div className="max-w-md min-w-0 space-y-1">
+                    <Text as="div" size="sm" weight="semibold">
+                      No active previews
+                    </Text>
+                    <Text size="sm" tone="muted">
+                      Published mockups will appear here until they expire.
+                    </Text>
+                  </div>
+                </Card>
+              )}
+            </div>
+          ) : null}
         </div>
-      ) : null}
-    </main>
+      </main>
+    </div>
   );
 }

@@ -72,8 +72,11 @@ describe('Accordion', () => {
     expect(item.className).toContain('min-w-0');
     const trigger = screen.getByRole('button', { name: 'One' });
     expect(trigger.className).toContain('focus-visible:ring-accent-ring');
+    expect(trigger.className).toContain('[[data-motion=reduced]_&]:transition-none');
+    expect(trigger.className).toContain('pointer-coarse:min-h-11');
     const chevron = trigger.querySelector('svg');
     expect(chevron?.getAttribute('data-name')).toBe('chevron-down');
+    expect(chevron?.getAttribute('class')).toContain('[[data-motion=reduced]_&]:transition-none');
   });
 
   it('disables height animation when overflow="visible" on Accordion.Panel', () => {

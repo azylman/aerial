@@ -32,17 +32,6 @@ export interface TopNavStep {
   shortLabel: string;
 }
 
-export const WIZARD_STEPS: readonly WizardStepMeta[] = [
-  { id: 1, label: 'Welcome', shortLabel: 'Welcome' },
-  { id: 2, label: 'Discord Bot', shortLabel: 'Discord' },
-  { id: 3, label: 'Config Repository', shortLabel: 'Repo' },
-  { id: 4, label: 'AI Engines', shortLabel: 'Engines' },
-  { id: 5, label: 'Public Webhooks', shortLabel: 'Webhooks' },
-  { id: 6, label: 'Add-ons', shortLabel: 'Add-ons' },
-  { id: 7, label: 'Configure Add-ons', shortLabel: 'Configure' },
-  { id: 8, label: 'Ready', shortLabel: 'Ready' },
-] as const;
-
 export const TOP_NAV_STEPS: readonly TopNavStep[] = [
   { displayIndex: 1, targetStep: 1, matchSteps: [1], label: 'Welcome', shortLabel: 'Welcome' },
   { displayIndex: 2, targetStep: 2, matchSteps: [2], label: 'Discord Bot', shortLabel: 'Discord' },

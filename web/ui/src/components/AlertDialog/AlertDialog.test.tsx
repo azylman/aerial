@@ -110,9 +110,11 @@ describe('AlertDialog', () => {
     expect(defaultBd.className).toContain('ease-out');
     expect(defaultBd.className).toContain('data-[starting-style]:');
     expect(defaultBd.className).toContain('data-[ending-style]:');
+    expect(defaultBd.className).toContain('[[data-motion=reduced]_&]:transition-none');
 
     const defaultPopup = screen.getByTestId('alert-popup');
     expect(defaultPopup.className).toContain('data-[starting-style]:');
     expect(defaultPopup.className).toContain('data-[ending-style]:');
+    expect(defaultPopup.className).toContain('[[data-motion=reduced]_&]:transition-none');
   });
 });

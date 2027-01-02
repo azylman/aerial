@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Banner, Button, Card, CodeBlock, CopyButton, Heading, Icon, InlineCode, Tabs, Text } from '@aerial/ui';
+import { Badge, Banner, Button, Card, CodeBlock, CopyButton, Heading, Icon, InlineCode, Separator, Tabs, Text } from '@aerial/ui';
 
 export type QuickstartPlatformId = 'macos' | 'windows' | 'linux' | 'gcp';
 export type CliQuickstartPlatformId = Exclude<QuickstartPlatformId, 'gcp'>;
@@ -51,11 +51,7 @@ export const GCP_LAUNCH_COMMAND = './deploy/gcp/cloudshell/launch.sh';
 export const CLOUD_SHELL_URL =
   'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt';
 
-export const COPY_ICON = <Icon name="copy" size={14} />;
-
 export const CHECK_ICON = <Icon name="check" size={14} />;
-
-export const ALERT_ICON = <Icon name="alert" size={14} />;
 
 const LIGHTBULB_ICON = <Icon name="lightbulb" size={20} />;
 
@@ -156,7 +152,7 @@ const GCP_QUICKSTART_PLATFORM: QuickstartPlatform = {
       Click{' '}
       <Text as="strong" size="sm" weight="semibold" className="inline-flex items-center gap-1 align-middle">
         <span>Web Preview</span>
-        <Icon name="arrow-right" size={13} />
+        <Icon name="arrow-right" size={14} />
         <span>Preview on port 8080</span>
       </Text>{' '}
       in Cloud Shell (or open the printed Setup Wizard link) once the tunnel opens.
@@ -221,12 +217,12 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
   const activePlatform = PLATFORM_BY_ID[activePlatformId];
 
   return (
-    <div className="flex flex-col gap-6" data-testid="quickstart-steps">
+    <div className="flex min-w-0 flex-col gap-6" data-testid="quickstart-steps">
       <div>
         <Text as="div" size="sm" tone="accent" weight="semibold" className="mb-2">
           Local & Cloud Deployment
         </Text>
-        <Heading level={2} size="3xl" className="mb-3">
+        <Heading level={2} id="heading-quickstart" size="3xl" className="mb-3">
           Setup Guide
         </Heading>
         <Text size="base" tone="muted" className="mb-8 max-w-3xl">
@@ -264,7 +260,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                   loopFocus
                   aria-label="Deployment platforms"
                   data-testid="quickstart-platform-tablist"
-                  className="max-w-full overflow-x-auto"
+                  className="max-w-full overflow-x-auto overscroll-x-contain"
                 >
                   {QUICKSTART_PLATFORMS.map((platform) => (
                     <Tabs.Tab
@@ -333,7 +329,8 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                             }
                           >
                             <span>{platform.ctaLabel}</span>
-                            <Icon name="arrow-up-right" size={15} />
+                            <span className="sr-only"> (opens in a new tab)</span>
+                            <Icon name="arrow-up-right" size={16} />
                           </Button>
                         </div>
                       )}
@@ -347,25 +344,27 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                         />
                       )}
 
-                      <div className="flex flex-col gap-1.5 border-t border-border pt-4">
+                      <Separator />
+                      <div className="flex flex-col gap-1.5">
                         <Text as="span" size="xs" tone="muted" weight="semibold">What it automates:</Text>
                         <ul className="m-0 flex list-none flex-col gap-1 p-0">
                           {platform.automates.map((item, idx) => (
                             <li key={idx} className="flex items-start gap-2">
                               <Text as="span" size="sm" tone="accent" weight="bold" aria-hidden="true">•</Text>
-                              <Text as="span" size="sm" className="min-w-0 flex-1">{item}</Text>
+                              <Text as="span" size="sm" className="min-w-0 flex-1 break-words">{item}</Text>
                             </li>
                           ))}
                         </ul>
                       </div>
 
-                      <div className="flex flex-col gap-1.5 border-t border-border pt-4">
+                      <Separator />
+                      <div className="flex flex-col gap-1.5">
                         <Text as="span" size="xs" tone="muted" weight="semibold">Next steps:</Text>
                         <ul className="m-0 flex list-none flex-col gap-1 p-0">
                           {platform.nextSteps.map((item, idx) => (
                             <li key={idx} className="flex items-start gap-2">
                               <Text as="span" size="sm" tone="accent" weight="bold" aria-hidden="true">•</Text>
-                              <Text as="span" size="sm" className="min-w-0 flex-1">{item}</Text>
+                              <Text as="span" size="sm" className="min-w-0 flex-1 break-words">{item}</Text>
                             </li>
                           ))}
                         </ul>
@@ -376,7 +375,8 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
               </Tabs.Root>
             )}
 
-            <div className="flex flex-col gap-1.5 border-t border-border pt-4">
+            <Separator />
+            <div className="flex flex-col gap-1.5">
               <Text as="span" size="xs" tone="muted" weight="semibold">
                 {step.hasPlatformSelector ? 'After the Setup Wizard opens:' : 'Notes:'}
               </Text>
@@ -384,22 +384,25 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                 {step.notes.map((note, idx) => (
                   <li key={idx} className="flex items-start gap-2">
                     <Text as="span" size="sm" tone="accent" weight="bold" aria-hidden="true">•</Text>
-                    <Text as="span" size="sm" className="min-w-0 flex-1">{note}</Text>
+                    <Text as="span" size="sm" className="min-w-0 flex-1 break-words">{note}</Text>
                   </li>
                 ))}
               </ul>
             </div>
 
             {step.verify && (
-              <div className="flex flex-col gap-1.5 border-t border-border pt-4">
-                <Text as="span" size="xs" tone="muted" weight="semibold">Verify:</Text>
-                <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                  <li className="flex items-start gap-2">
-                    <Text as="span" size="sm" tone="accent" weight="bold" aria-hidden="true">•</Text>
-                    <Text as="span" size="sm" className="min-w-0 flex-1">{step.verify}</Text>
-                  </li>
-                </ul>
-              </div>
+              <>
+                <Separator />
+                <div className="flex flex-col gap-1.5">
+                  <Text as="span" size="xs" tone="muted" weight="semibold">Verify:</Text>
+                  <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                    <li className="flex items-start gap-2">
+                      <Text as="span" size="sm" tone="accent" weight="bold" aria-hidden="true">•</Text>
+                      <Text as="span" size="sm" className="min-w-0 flex-1 break-words">{step.verify}</Text>
+                    </li>
+                  </ul>
+                </div>
+              </>
             )}
           </Card>
         ))}
@@ -408,6 +411,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
       {/* Scaling Callout */}
       <Banner
         tone="info"
+        role="note"
         icon={LIGHTBULB_ICON}
         className="items-center"
         data-testid="scaling-callout"

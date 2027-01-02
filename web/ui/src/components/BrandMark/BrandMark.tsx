@@ -32,22 +32,26 @@ export function BrandMark({
   className,
   role,
   'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
   'aria-hidden': ariaHidden,
   ...props
 }: BrandMarkProps) {
   const id = useId();
   const bgId = `${id}-bg`;
   const accentId = `${id}-accent`;
-  const isLabeled = Boolean(ariaLabel);
+  const isLabeled = Boolean(ariaLabel?.trim() || ariaLabelledBy?.trim());
+  const resolvedRole = role ?? (isLabeled ? 'img' : undefined);
+  const resolvedAriaHidden = ariaHidden ?? (isLabeled || role === 'img' ? undefined : true);
 
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 128 128"
       fill="none"
-      role={role ?? (isLabeled ? 'img' : undefined)}
+      role={resolvedRole}
       aria-label={ariaLabel}
-      aria-hidden={ariaHidden ?? (isLabeled ? undefined : true)}
+      aria-labelledby={ariaLabelledBy}
+      aria-hidden={resolvedAriaHidden}
       data-variant={variant}
       data-size={size}
       className={cn('block shrink-0', SIZE_CLASSES[size], className)}

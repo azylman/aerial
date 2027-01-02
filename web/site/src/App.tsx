@@ -10,12 +10,14 @@ import {
   Kbd,
   Link,
   MaskIcon,
+  Separator,
   Text,
   ThemeToggle,
   Toggle,
   ToggleGroup,
 } from '@aerial/ui';
 import '@aerial-theme/aerial-theme.js';
+import { getScrollBehavior } from './scrollBehavior';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
 import { type ChangelogFilter, ChangelogView } from './components/ChangelogView';
@@ -47,8 +49,6 @@ export const LANDING_SECTIONS = [
   'quickstart',
   'faq',
 ] as const;
-
-export type LandingSectionId = (typeof LANDING_SECTIONS)[number];
 
 /**
  * Parses location hash into RouteState.
@@ -260,7 +260,7 @@ export function App() {
       const target = document.getElementById(route.entryId);
       if (target) {
         if (typeof target.scrollIntoView === 'function') {
-          target.scrollIntoView({ behavior: 'smooth' });
+          target.scrollIntoView({ behavior: getScrollBehavior() });
         }
         return;
       }
@@ -271,7 +271,7 @@ export function App() {
         document.getElementById(`section-${route.sectionId}`);
       if (target) {
         if (typeof target.scrollIntoView === 'function') {
-          target.scrollIntoView({ behavior: 'smooth' });
+          target.scrollIntoView({ behavior: getScrollBehavior() });
         }
         return;
       }
@@ -324,7 +324,7 @@ export function App() {
     }
     const target = document.getElementById(sectionId);
     if (target && typeof target.scrollIntoView === 'function') {
-      target.scrollIntoView({ behavior: 'smooth' });
+      target.scrollIntoView({ behavior: getScrollBehavior() });
     }
   };
 
@@ -334,7 +334,7 @@ export function App() {
     if (main) {
       main.focus();
       if (typeof main.scrollIntoView === 'function') {
-        main.scrollIntoView({ behavior: 'smooth' });
+        main.scrollIntoView({ behavior: getScrollBehavior() });
       }
     }
   };
@@ -356,8 +356,8 @@ export function App() {
   }, [route.view, activeSection, activeCategoryId]);
 
   return (
-    <div className="flex min-h-screen flex-col" data-testid="site-shell">
-      <div className="sr-only focus-within:not-sr-only focus-within:fixed focus-within:top-3 focus-within:left-3 focus-within:z-[var(--ae-z-tooltip)] focus-within:inline-flex focus-within:items-center focus-within:rounded-md focus-within:border focus-within:border-border focus-within:bg-surface-elevated focus-within:px-3 focus-within:py-2 focus-within:shadow-sm">
+    <div className="flex min-h-dvh flex-col" data-testid="site-shell">
+      <div className="sr-only focus-within:not-sr-only focus-within:fixed focus-within:top-[max(0.75rem,env(safe-area-inset-top,0px))] focus-within:left-[max(0.75rem,env(safe-area-inset-left,0px))] focus-within:z-[var(--ae-z-tooltip)] focus-within:inline-flex focus-within:items-center focus-within:rounded-md focus-within:border focus-within:border-border focus-within:bg-surface-elevated focus-within:px-3 focus-within:py-2 focus-within:shadow-sm">
         <Link
           variant="subtle"
           href="#main-content"
@@ -391,10 +391,14 @@ export function App() {
               </Badge>
             </Link>
 
-            <nav className="flex min-w-0 items-center gap-1" aria-label="Main Navigation">
+            <nav
+              className="-m-1 flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              aria-label="Main Navigation"
+            >
               <Link
                 variant="subtle"
                 active={route.view === 'landing'}
+                aria-current={route.view === 'landing' ? 'page' : undefined}
                 href="#/"
                 className={cn('whitespace-nowrap', route.view === 'landing' && 'active')}
                 onClick={() => handleLandingNavClick()}
@@ -404,6 +408,7 @@ export function App() {
               <Link
                 variant="subtle"
                 active={route.view === 'docs'}
+                aria-current={route.view === 'docs' ? 'page' : undefined}
                 href="#/docs"
                 className={cn('whitespace-nowrap', route.view === 'docs' && 'active')}
                 data-testid="nav-link-handbook"
@@ -413,6 +418,7 @@ export function App() {
               <Link
                 variant="subtle"
                 active={route.view === 'changelog'}
+                aria-current={route.view === 'changelog' ? 'page' : undefined}
                 href="#/changelog"
                 className={cn('whitespace-nowrap', route.view === 'changelog' && 'active')}
                 data-testid="nav-link-changelog"
@@ -424,6 +430,7 @@ export function App() {
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               <Button
                 iconOnly
+                touchTarget
                 variant="secondary"
                 size="sm"
                 className="sm:hidden"
@@ -448,6 +455,7 @@ export function App() {
               </Button>
               <Button
                 iconOnly
+                touchTarget
                 variant="secondary"
                 size="sm"
                 className="sm:hidden"
@@ -487,10 +495,11 @@ export function App() {
           </div>
 
           {/* Contextual Sub-Bar */}
-          <div className="border-t border-border">
+          <Separator />
+          <div>
             <div
               ref={subbarRef}
-              className="mx-auto w-full max-w-screen-2xl overflow-x-auto px-3 py-1 [scrollbar-width:none] sm:px-5 sm:py-1.5 [&::-webkit-scrollbar]:hidden"
+              className="mx-auto w-full max-w-screen-2xl overflow-x-auto overscroll-x-contain px-3 py-1 [scrollbar-width:none] sm:px-5 sm:py-1.5 [&::-webkit-scrollbar]:hidden"
             >
               {route.view === 'landing' ? (
                 <nav className="flex min-w-max items-center gap-1" aria-label="Overview sections">
@@ -555,6 +564,7 @@ export function App() {
                         key={cat.id}
                         variant="subtle"
                         active={isActive}
+                        aria-current={isActive ? 'page' : undefined}
                         href={`#/docs/${cat.id}/${cat.pages[0]!.id}`}
                         className={cn('subbar-tab whitespace-nowrap', isActive && 'active')}
                         data-testid={`subbar-cat-${cat.id}`}
@@ -573,7 +583,7 @@ export function App() {
       {/* Main Content Area */}
       <main
         className={cn(
-          'site-main mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-8 sm:px-6 sm:py-10',
+          'site-main mx-auto w-full min-w-0 max-w-7xl flex-1 px-4 pt-5 pb-8 sm:px-6 sm:py-10',
           route.view === 'docs' && 'site-main-docs max-w-screen-2xl',
         )}
         id="main-content"
@@ -594,12 +604,12 @@ export function App() {
 
       {/* Site Footer */}
       <footer
-        className="border-t border-border bg-surface px-6 py-10 text-center shadow-sm"
+        className="border-t border-border bg-surface px-6 py-10 text-center"
         role="contentinfo"
       >
-        <div className="mx-auto flex max-w-7xl flex-col items-center gap-3">
+        <div className="safe-pb mx-auto flex max-w-7xl flex-col items-center gap-3">
           <Text tone="muted">Aerial — Self-Hosted Personal AI Agent in Discord (Apache-2.0)</Text>
-          <div className="flex gap-6">
+          <div className="flex flex-wrap justify-center gap-x-6 gap-y-2">
             <Link variant="subtle" href="#/" onClick={() => handleLandingNavClick()}>
               Overview
             </Link>
