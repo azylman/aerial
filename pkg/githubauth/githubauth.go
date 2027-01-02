@@ -519,3 +519,35 @@ func NewTokenSourceFromValues(appID, installationID, privateKeyPEM, pat string, 
 	}
 	return src
 }
+
+// NewTrustedBotLoginResolver builds a cached App bot login resolver from
+// startup GitHub App credentials, warms it best-effort with a 5s timeout, and
+// returns nil when App credentials are not configured.
+func NewTrustedBotLoginResolver(ctx context.Context, appIDRaw, privateKeyPEM, apiURL string, client *http.Client, logger *slog.Logger) func(context.Context) string {
+	appID, err := strconv.ParseInt(strings.TrimSpace(appIDRaw), 10, 64)
+	if err != nil || appID <= 0 || strings.TrimSpace(privateKeyPEM) == "" {
+		return nil
+	}
+	logger = loggerOrDefault(logger)
+	resolver := NewAppBotLoginResolver(AppConfig{
+		AppID:         appID,
+		PrivateKeyPEM: privateKeyPEM,
+		APIURL:        apiURL,
+		Logger:        logger,
+	}, client, nil)
+	warmCtx, warmCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer warmCancel()
+	if login, err := resolver.Resolve(warmCtx); err != nil {
+		logger.WarnContext(ctx, "initial github app bot login lookup failed; will retry lazily", "error", err)
+	} else {
+		logger.InfoContext(ctx, "resolved configured github app bot login", "login", login)
+	}
+	return func(callCtx context.Context) string {
+		login, err := resolver.Resolve(callCtx)
+		if err != nil {
+			logger.WarnContext(callCtx, "github app bot login lookup failed", "error", err)
+			return ""
+		}
+		return login
+	}
+}

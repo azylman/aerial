@@ -176,17 +176,7 @@ var ErrInvalidBuildInput = errors.New("invalid vanadis build input")
 
 // IsValidVanadisChunkID reports whether id is a valid chunk identifier.
 func IsValidVanadisChunkID(id string) bool {
-	id = strings.TrimSpace(id)
-	if len(id) < 1 || len(id) > 120 {
-		return false
-	}
-	for i := range len(id) {
-		c := id[i]
-		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_' {
-			return false
-		}
-	}
-	return true
+	return prwire.IsValidChunkID(id)
 }
 
 // ScopeChunkID deterministically scopes a chunk ID to buildID while

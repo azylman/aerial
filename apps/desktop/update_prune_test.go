@@ -11,6 +11,7 @@ import (
 
 	"github.com/azylman/aerial/apps/desktop/internal/installer"
 	"github.com/azylman/aerial/apps/desktop/internal/vm"
+	"github.com/azylman/aerial/pkg/updatewire"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -135,7 +136,7 @@ func TestUpdateQueue_PruneDiskStandaloneAndErrorResilience(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		action     string
+		action     updatewire.SystemUpdateAction
 		coreInfo   string
 		vmUpd      bool
 		pruneErr   error
