@@ -647,3 +647,66 @@ func TestPostgresVanadisStore_MarkActionDeployFailed(t *testing.T) {
 		})
 	}
 }
+
+func TestPostgresVanadisStore_CountGlobalActiveWorkers(t *testing.T) {
+	t.Parallel()
+	bAerial := model.VanadisBuild{ID: "b-aerial", Agent: "aerial", ThreadID: "t", Status: "running"}
+	bDefault := model.VanadisBuild{ID: "b-default", Agent: "", ThreadID: "t", Status: "running"}
+	bAlpha := model.VanadisBuild{ID: "b-alpha", Agent: "alpha", ThreadID: "t", Status: "running"}
+	bFailed := model.VanadisBuild{ID: "b-failed", Agent: "aerial", ThreadID: "t", Status: "failed"}
+	bDone := model.VanadisBuild{ID: "b-done", Agent: "aerial", ThreadID: "t", Status: "completed"}
+	bCancelled := model.VanadisBuild{ID: "b-cancelled", Agent: "aerial", ThreadID: "t", Status: "cancelled"}
+
+	mixedChunks := []model.VanadisChunk{
+		// Counted for aerial (pr_number NULL on newly launched PR, action with/without PR, coding):
+		{ID: "c-pr-null", BuildID: "b-aerial", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "PR null", Instructions: "I", Status: "running", PRNumber: 0},
+		{ID: "c-act-run", BuildID: "b-aerial", ChunkIndex: 1, Mode: "action", Title: "Act run", Instructions: "I", Status: "running", PRNumber: 0},
+		{ID: "c-act-pr", BuildID: "b-aerial", ChunkIndex: 2, Mode: "action", Repo: "aerial", Title: "Act PR", Instructions: "I", Status: "coding", PRNumber: 42},
+		{ID: "c-def-code", BuildID: "b-default", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "Default coding", Instructions: "I", Status: "coding", PRNumber: 0},
+		// Excluded for aerial:
+		{ID: "c-pr-open", BuildID: "b-aerial", ChunkIndex: 3, Mode: "pr", Repo: "aerial", Title: "PR open", Instructions: "I", Status: "running", PRNumber: 99},
+		{ID: "c-pr-pending", BuildID: "b-aerial", ChunkIndex: 4, Mode: "pr", Repo: "aerial", Title: "PR pending", Instructions: "I", Status: "pending"},
+		{ID: "c-pr-queued", BuildID: "b-aerial", ChunkIndex: 5, Mode: "pr", Repo: "aerial", Title: "PR queued", Instructions: "I", Status: "queued"},
+		{ID: "c-pr-opened", BuildID: "b-aerial", ChunkIndex: 6, Mode: "pr", Repo: "aerial", Title: "PR opened", Instructions: "I", Status: "pr_opened", PRNumber: 100},
+		{ID: "c-pr-deploy", BuildID: "b-aerial", ChunkIndex: 7, Mode: "pr", Repo: "aerial", Title: "PR deploying", Instructions: "I", Status: "deploying", PRNumber: 101},
+		{ID: "c-pr-done", BuildID: "b-aerial", ChunkIndex: 8, Mode: "pr", Repo: "aerial", Title: "PR done", Instructions: "I", Status: "completed"},
+		{ID: "c-failed-b", BuildID: "b-failed", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "Failed build", Instructions: "I", Status: "running"},
+		{ID: "c-done-b", BuildID: "b-done", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "Done build", Instructions: "I", Status: "running"},
+		{ID: "c-cancel-b", BuildID: "b-cancelled", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "Cancel build", Instructions: "I", Status: "running"},
+		// Sibling agent:
+		{ID: "c-alpha-1", BuildID: "b-alpha", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "Alpha 1", Instructions: "I", Status: "running"},
+		{ID: "c-alpha-2", BuildID: "b-alpha", ChunkIndex: 1, Mode: "action", Title: "Alpha 2", Instructions: "I", Status: "coding"},
+	}
+
+	allBuilds := []model.VanadisBuild{bAerial, bDefault, bAlpha, bFailed, bDone, bCancelled}
+	tests := []struct {
+		name      string
+		agentName string
+		db        paFixture
+		wantCount int
+		wantErr   bool
+	}{
+		{name: "nil receiver", agentName: "aerial", db: paFixture{nilReceiver: true}, wantErr: true},
+		{name: "nil db", agentName: "aerial", db: paFixture{nilDB: true}, wantErr: true},
+		{name: "closed db query error", agentName: "aerial", db: paFixture{closed: true}, wantErr: true},
+		{name: "empty db returns zero", agentName: "aerial", wantCount: 0},
+		{name: "counts aerial and empty-agent active workers only", agentName: "aerial", db: paFixture{builds: allBuilds, chunks: mixedChunks}, wantCount: 4},
+		{name: "empty agent query maps to aerial", agentName: "", db: paFixture{builds: allBuilds, chunks: mixedChunks}, wantCount: 4},
+		{name: "whitespace and uppercase agent query normalized", agentName: "  ALPHA  ", db: paFixture{builds: allBuilds, chunks: mixedChunks}, wantCount: 2},
+		{name: "unknown sibling agent returns zero", agentName: "beta", db: paFixture{builds: allBuilds, chunks: mixedChunks}, wantCount: 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st, pool := tc.db.open(t)
+			got, err := st.CountGlobalActiveWorkers(context.Background(), tc.agentName)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.NotNil(t, pool)
+			assert.Equal(t, tc.wantCount, got)
+		})
+	}
+}

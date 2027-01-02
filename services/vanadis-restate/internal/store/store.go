@@ -129,6 +129,7 @@ type VanadisStore interface {
 	CreateBuild(ctx context.Context, build model.VanadisBuild, chunks []model.VanadisChunk) error
 	ApplyChecklistHandoff(ctx context.Context, buildID, statusMessageID, cardKey string, prepSteps []progresscard.Step, createdAt time.Time) error
 	GetBuild(ctx context.Context, buildID string) (*model.VanadisBuild, []model.VanadisChunk, error)
+	CountGlobalActiveWorkers(ctx context.Context, agentName string) (int, error)
 	ReserveChunkForLaunch(ctx context.Context, chunkID string) error
 	UpdateBuildStatus(ctx context.Context, buildID, status string) error
 	CompareAndSwapBuildStatusMessageID(ctx context.Context, buildID, oldID, newID string) (bool, error)
