@@ -7,6 +7,7 @@ import {
   CONTROL_INTERACTIVE_BASE_CLASSES,
   CONTROL_SEGMENT_PRESSED_CLASSES,
   CONTROL_SPRING_TRANSITION_CLASSES,
+  CONTROL_TOUCH_MANIPULATION_CLASSES,
   CONTROL_TOUCH_TARGET_BASE_CLASSES,
   CONTROL_TOUCH_TARGET_CENTERED_CLASSES,
   CONTROL_TRACK_SURFACE_CLASSES,
@@ -20,6 +21,7 @@ interface ToggleGroupContextValue {
   size: ToggleSize;
   touchTarget: boolean;
   orientation: 'horizontal' | 'vertical';
+  scrollable: boolean;
 }
 
 const ToggleGroupContext = createContext<ToggleGroupContextValue | null>(null);
@@ -34,6 +36,7 @@ export interface ToggleGroupProps extends BaseToggleGroup.Props {
   variant?: ToggleVariant;
   size?: ToggleSize;
   touchTarget?: boolean;
+  scrollable?: boolean;
 }
 
 const GROUP_BASE_CLASSES =
@@ -66,9 +69,17 @@ const TOGGLE_SIZE_CLASSES: Record<ToggleSize, string> = {
   md: 'h-9 px-3 text-sm',
 };
 
+const SCROLLABLE_HORIZONTAL_GROUP_CLASSES =
+  'max-w-full overflow-x-auto overflow-y-hidden overscroll-x-contain ae-scrollbar-none';
+
 const TOUCH_TARGET_HORIZONTAL_GROUP_CLASSES = cn(
   CONTROL_TOUCH_TARGET_BASE_CLASSES,
   'after:inset-x-0 after:top-1/2 after:min-h-12 after:-translate-y-1/2',
+);
+
+const TOUCH_TARGET_SCROLLABLE_HORIZONTAL_GROUP_CLASSES = cn(
+  'min-h-11',
+  CONTROL_TOUCH_MANIPULATION_CLASSES,
 );
 
 const TOUCH_TARGET_VERTICAL_GROUP_CLASSES = cn(
@@ -80,18 +91,25 @@ export function ToggleGroup({
   variant = 'segmented',
   size = 'md',
   touchTarget = false,
+  scrollable = false,
   orientation = 'horizontal',
   className,
   ...props
 }: ToggleGroupProps) {
-  const baseClasses = cn(GROUP_BASE_CLASSES, GROUP_VARIANT_CLASSES[variant]);
+  const isScrollableHorizontal = scrollable && orientation === 'horizontal';
+  const baseClasses = cn(
+    GROUP_BASE_CLASSES,
+    GROUP_VARIANT_CLASSES[variant],
+    isScrollableHorizontal && SCROLLABLE_HORIZONTAL_GROUP_CLASSES,
+  );
   return (
-    <ToggleGroupContext.Provider value={{ variant, size, touchTarget, orientation }}>
+    <ToggleGroupContext.Provider value={{ variant, size, touchTarget, orientation, scrollable }}>
       <BaseToggleGroup
         orientation={orientation}
         data-variant={variant}
         data-size={size}
         data-touch-target={touchTarget ? 'true' : undefined}
+        data-scrollable={isScrollableHorizontal ? 'true' : undefined}
         className={mergeClassName(baseClasses, className)}
         {...props}
       />
@@ -116,7 +134,9 @@ export function Toggle({
       ? CONTROL_TOUCH_TARGET_CENTERED_CLASSES
       : group.orientation === 'vertical'
         ? TOUCH_TARGET_VERTICAL_GROUP_CLASSES
-        : TOUCH_TARGET_HORIZONTAL_GROUP_CLASSES;
+        : group.scrollable
+          ? TOUCH_TARGET_SCROLLABLE_HORIZONTAL_GROUP_CLASSES
+          : TOUCH_TARGET_HORIZONTAL_GROUP_CLASSES;
   const baseClasses = cn(
     TOGGLE_BASE_CLASSES,
     TOGGLE_VARIANT_CLASSES[resolvedVariant],
