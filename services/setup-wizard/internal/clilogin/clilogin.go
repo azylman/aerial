@@ -309,15 +309,6 @@ type StartRequest struct {
 // Option customizes a Manager.
 type Option func(*Manager)
 
-// WithTTL overrides the default 5-minute session timeout.
-func WithTTL(ttl time.Duration) Option {
-	return func(m *Manager) {
-		if ttl > 0 {
-			m.ttl = ttl
-		}
-	}
-}
-
 // WithMaxActive overrides the default maximum concurrent active sessions (4).
 func WithMaxActive(n int) Option {
 	return func(m *Manager) {
@@ -332,25 +323,6 @@ func WithTempDir(dir string) Option {
 	return func(m *Manager) {
 		if strings.TrimSpace(dir) != "" {
 			m.tempDir = dir
-		}
-	}
-}
-
-// WithNow overrides the clock used for timestamps.
-func WithNow(fn func() time.Time) Option {
-	return func(m *Manager) {
-		if fn != nil {
-			m.now = fn
-		}
-	}
-}
-
-// WithPTYSubmitDelay overrides the pause between pasting an authorization code
-// and sending CR on PTY-backed sessions.
-func WithPTYSubmitDelay(d time.Duration) Option {
-	return func(m *Manager) {
-		if d >= 0 {
-			m.ptySubmitDelay = d
 		}
 	}
 }

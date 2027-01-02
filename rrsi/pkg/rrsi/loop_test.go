@@ -204,7 +204,7 @@ func TestRoundRunner_RunRound_AcceptedAndParetoUpdate(t *testing.T) {
 		},
 	}
 
-	runner := NewRoundRunner(client, prop)
+	runner := NewRoundRunnerWithCritic(client, prop, nil)
 	runner.now = func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC) }
 
 	res, err := runner.RunRound(context.Background(), RoundConfig{
@@ -276,7 +276,7 @@ func TestRoundRunner_RunRound_RRSIRejectionSkipsMatrix(t *testing.T) {
 		},
 	}
 
-	runner := NewRoundRunner(NewEvaluatorClient(srv.URL, srv.Client()), prop)
+	runner := NewRoundRunnerWithCritic(NewEvaluatorClient(srv.URL, srv.Client()), prop, nil)
 	res, err := runner.RunRound(context.Background(), RoundConfig{
 		ForbiddenTokens: []string{"pulse-chaos"},
 		LedgerPath:      ledgerPath,
@@ -310,7 +310,7 @@ func TestRoundRunner_RunRound_RRSIRejectionSkipsMatrix(t *testing.T) {
 			Diff:        "   \n",
 		},
 	}
-	emptyRes, err := NewRoundRunner(NewEvaluatorClient(srv.URL, srv.Client()), emptyProp).RunRound(context.Background(), RoundConfig{
+	emptyRes, err := NewRoundRunnerWithCritic(NewEvaluatorClient(srv.URL, srv.Client()), emptyProp, nil).RunRound(context.Background(), RoundConfig{
 		ForbiddenTokens: []string{"pulse-chaos"},
 		LedgerPath:      ledgerPath,
 		Domain:          "evals/specs/demo.md",
@@ -355,7 +355,7 @@ func TestRoundRunner_RunRound_IncompleteMatrixNotAccepted(t *testing.T) {
 		},
 	}
 
-	res, err := NewRoundRunner(NewEvaluatorClient(srv.URL, srv.Client()), prop).RunRound(context.Background(), RoundConfig{
+	res, err := NewRoundRunnerWithCritic(NewEvaluatorClient(srv.URL, srv.Client()), prop, nil).RunRound(context.Background(), RoundConfig{
 		ForbiddenTokens: []string{"pulse-chaos"},
 		LedgerPath:      ledgerPath,
 		Domain:          "evals/specs/demo.md",
@@ -407,7 +407,7 @@ func TestRoundRunner_RunRound_ValidationErrors(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			runner := NewRoundRunner(tc.launcher, tc.proposer)
+			runner := NewRoundRunnerWithCritic(tc.launcher, tc.proposer, nil)
 			if _, err := runner.RunRound(context.Background(), tc.cfg); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				require.FailNowf(t, "test failed", "expected error containing %q for %s, got %v", tc.wantErr, tc.name, err)
 			}
@@ -416,7 +416,7 @@ func TestRoundRunner_RunRound_ValidationErrors(t *testing.T) {
 
 	// Proposer error path.
 	errProp := &fakeProposer{err: errors.New("proposer failed")}
-	if _, err := NewRoundRunner(nil, errProp).RunRound(context.Background(), RoundConfig{
+	if _, err := NewRoundRunnerWithCritic(nil, errProp, nil).RunRound(context.Background(), RoundConfig{
 		ForbiddenTokens: []string{"pulse-chaos"},
 		LedgerPath:      filepath.Join(tmp, "l3.jsonl"),
 		Domain:          "evals/specs/demo.md",
@@ -430,7 +430,7 @@ func TestRoundRunner_RunRound_ValidationErrors(t *testing.T) {
 	if err := os.WriteFile(badLedger, []byte("{bad\n"), 0o644); err != nil {
 		require.FailNowf(t, "test failed", "write bad ledger: %v", err)
 	}
-	if _, err := NewRoundRunner(nil, prop).RunRound(context.Background(), RoundConfig{
+	if _, err := NewRoundRunnerWithCritic(nil, prop, nil).RunRound(context.Background(), RoundConfig{
 		ForbiddenTokens: []string{"pulse-chaos"},
 		LedgerPath:      badLedger,
 		Domain:          "evals/specs/demo.md",
@@ -444,7 +444,7 @@ func TestRoundRunner_RunRound_ValidationErrors(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(failSrv.Close)
-	if _, err := NewRoundRunner(NewEvaluatorClient(failSrv.URL, failSrv.Client()), prop).RunRound(context.Background(), RoundConfig{
+	if _, err := NewRoundRunnerWithCritic(NewEvaluatorClient(failSrv.URL, failSrv.Client()), prop, nil).RunRound(context.Background(), RoundConfig{
 		ForbiddenTokens: []string{"pulse-chaos"},
 		LedgerPath:      filepath.Join(tmp, "l4.jsonl"),
 		Domain:          "evals/specs/demo.md",
@@ -464,7 +464,7 @@ func TestRoundRunner_RunRound_ValidationErrors(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(RunStatus{ID: "r1", Phase: "Succeeded"})
 	}))
 	t.Cleanup(okSrv.Close)
-	if _, err := NewRoundRunner(NewEvaluatorClient(okSrv.URL, okSrv.Client()), prop).RunRound(context.Background(), RoundConfig{
+	if _, err := NewRoundRunnerWithCritic(NewEvaluatorClient(okSrv.URL, okSrv.Client()), prop, nil).RunRound(context.Background(), RoundConfig{
 		ForbiddenTokens: []string{"pulse-chaos"},
 		LedgerPath:      filepath.Join(tmp, "l5.jsonl"),
 		ArtifactsDir:    filepath.Join(tmp, "missing-artifacts"),
@@ -588,7 +588,7 @@ func TestRoundRunner_RunRound_ArtifactsRootMappingFourEngines(t *testing.T) {
 		},
 	}
 
-	res, err := NewRoundRunner(NewEvaluatorClient(srv.URL, srv.Client()), prop).RunRound(context.Background(), RoundConfig{
+	res, err := NewRoundRunnerWithCritic(NewEvaluatorClient(srv.URL, srv.Client()), prop, nil).RunRound(context.Background(), RoundConfig{
 		ForbiddenTokens: []string{"pulse-chaos"},
 		RunPrefix:       "cand-map",
 		ArtifactsDir:    artifactsRoot,
@@ -656,7 +656,7 @@ func TestRoundRunner_RunRound_BaselinePrefix(t *testing.T) {
 		},
 	}
 
-	res, err := NewRoundRunner(NewEvaluatorClient(srv.URL, srv.Client()), prop).RunRound(context.Background(), RoundConfig{
+	res, err := NewRoundRunnerWithCritic(NewEvaluatorClient(srv.URL, srv.Client()), prop, nil).RunRound(context.Background(), RoundConfig{
 		ForbiddenTokens: []string{"pulse-chaos"},
 		BaselineDir:     artifactsRoot,
 		BaselinePrefix:  "base-run",
@@ -892,7 +892,7 @@ func TestRoundRunner_RunRound_InitRetryGuard(t *testing.T) {
 				},
 			}
 
-			res, err := NewRoundRunner(client, prop).RunRound(context.Background(), RoundConfig{
+			res, err := NewRoundRunnerWithCritic(client, prop, nil).RunRound(context.Background(), RoundConfig{
 				ForbiddenTokens: []string{"pulse-chaos"},
 				RunPrefix:       "cand-r1",
 				ArtifactsDir:    artifactsRoot,
@@ -1055,5 +1055,25 @@ func TestRoundRunner_CriticGateAndStallAndSkillBytes(t *testing.T) {
 		}); err == nil || !strings.Contains(err.Error(), "critic review") {
 			require.FailNowf(t, "test failed", "expected critic review error, got %v", err)
 		}
+	})
+}
+
+func TestResolveRoundForbiddenTokens(t *testing.T) {
+	t.Parallel()
+
+	t.Run("loads_from_forbidden_file_when_unset", func(t *testing.T) {
+		t.Parallel()
+		forbiddenPath := filepath.Join(t.TempDir(), "forbidden.txt")
+		require.NoError(t, os.WriteFile(forbiddenPath, []byte("secret-token\n# comment\nother-token\n"), 0o600))
+
+		cfg := RoundConfig{ForbiddenFile: forbiddenPath}
+		require.NoError(t, resolveRoundForbiddenTokens(&cfg))
+		require.Equal(t, []string{"secret-token", "other-token"}, cfg.ForbiddenTokens)
+	})
+
+	t.Run("returns_error_for_missing_forbidden_file", func(t *testing.T) {
+		t.Parallel()
+		cfg := RoundConfig{ForbiddenFile: filepath.Join(t.TempDir(), "missing.txt")}
+		require.Error(t, resolveRoundForbiddenTokens(&cfg))
 	})
 }

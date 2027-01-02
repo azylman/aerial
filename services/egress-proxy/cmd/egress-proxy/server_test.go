@@ -158,7 +158,7 @@ func TestNewProxyMuxRoutes(t *testing.T) {
 	sanitizer.RegisterSensitiveTokens("proxy-secret-value-999")
 
 	appCfg := config.NewFromData(&config.ConfigData{})
-	mux := NewProxyMux(appCfg, nil, nil, nil)
+	mux := newProxyMuxWithOAuth(appCfg, nil, nil, nil)
 
 	tests := []struct {
 		name       string
@@ -251,7 +251,7 @@ func TestNewProxyMuxRoutes(t *testing.T) {
 		t.Cleanup(upstream.Close)
 		t.Setenv("AERIAL_GITHUB_MCP_UPSTREAM", upstream.URL+"/mcp")
 
-		authedMux := NewProxyMux(config.NewFromData(&config.ConfigData{GitHubPAT: "ghp_proxy_test"}), nil, nil, nil)
+		authedMux := newProxyMuxWithOAuth(config.NewFromData(&config.ConfigData{GitHubPAT: "ghp_proxy_test"}), nil, nil, nil)
 		req := httptest.NewRequest(http.MethodPost, githubproxy.MCPPrefix, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 		rec := httptest.NewRecorder()
 		authedMux.ServeHTTP(rec, req)
@@ -272,7 +272,7 @@ func TestNewProxyMuxRoutes(t *testing.T) {
 		broker, err := oauthbroker.NewBroker(holder, nil, oauthbroker.WithGetenv(func(string) string { return "" }))
 		require.NoError(t, err)
 
-		brokerMux := NewProxyMux(config.NewFromData(&config.ConfigData{}), nil, broker, nil)
+		brokerMux := newProxyMuxWithOAuth(config.NewFromData(&config.ConfigData{}), nil, newReloadableOAuth(broker, nil, false, nil, nil), nil)
 		req := httptest.NewRequest(http.MethodPost, oauthbroker.ProxyPrefix+"unknown", strings.NewReader(`{}`))
 		rec := httptest.NewRecorder()
 		brokerMux.ServeHTTP(rec, req)
@@ -286,7 +286,7 @@ func TestNewOAuthMuxIsolation(t *testing.T) {
 
 	t.Run("nil broker returns empty providers on status and 404 elsewhere", func(t *testing.T) {
 		t.Parallel()
-		mux := NewOAuthMux(nil, nil)
+		mux := newOAuthMuxWithState(newReloadableOAuth(nil, nil, false, nil, nil))
 
 		req := httptest.NewRequest(http.MethodGet, "/oauth/status", http.NoBody)
 		rec := httptest.NewRecorder()
@@ -302,7 +302,7 @@ func TestNewOAuthMuxIsolation(t *testing.T) {
 
 	t.Run("init error returns 503 on status and 404 elsewhere", func(t *testing.T) {
 		t.Parallel()
-		mux := NewOAuthMux(nil, errors.New("bad oauth config"))
+		mux := newOAuthMuxWithState(newReloadableOAuth(nil, nil, false, nil, errors.New("bad oauth config")))
 
 		req := httptest.NewRequest(http.MethodGet, "/oauth/status", http.NoBody)
 		rec := httptest.NewRecorder()
@@ -336,7 +336,7 @@ func TestNewOAuthMuxIsolation(t *testing.T) {
 		}))
 		require.NoError(t, err)
 
-		mux := NewOAuthMux(broker, nil)
+		mux := newOAuthMuxWithState(newReloadableOAuth(broker, nil, false, nil, nil))
 
 		statusReq := httptest.NewRequest(http.MethodGet, "/oauth/status", http.NoBody)
 		statusRec := httptest.NewRecorder()
@@ -358,7 +358,7 @@ func TestNewOAuthMux_ServesAssetsWhenBrokerNil(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, "oauth.css"), []byte(":root{--ae-canvas:#181825}"), 0o600))
 	t.Setenv("OAUTH_ASSETS_DIR", assetsDir)
 
-	mux := NewOAuthMux(nil, nil)
+	mux := newOAuthMuxWithState(newReloadableOAuth(nil, nil, false, nil, nil))
 	req := httptest.NewRequest(http.MethodGet, "/oauth/assets/oauth.css", http.NoBody)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
@@ -507,12 +507,12 @@ func TestInitOAuthBroker_DegradedFallback(t *testing.T) {
 		require.NoError(t, tokErr)
 		assert.Equal(t, "cf-live-static", tok)
 
-		proxyMux := NewProxyMux(config.NewFromData(&config.ConfigData{}), getenv, broker, nil)
+		proxyMux := newProxyMuxWithOAuth(config.NewFromData(&config.ConfigData{}), getenv, newReloadableOAuth(broker, nil, false, nil, nil), nil)
 		oauthRec := httptest.NewRecorder()
 		proxyMux.ServeHTTP(oauthRec, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/x/", strings.NewReader(`{}`)))
 		assert.Equal(t, http.StatusServiceUnavailable, oauthRec.Code)
 
-		oauthMux := NewOAuthMux(broker, err)
+		oauthMux := newOAuthMuxWithState(newReloadableOAuth(broker, nil, false, nil, err))
 		statusRec := httptest.NewRecorder()
 		oauthMux.ServeHTTP(statusRec, httptest.NewRequest(http.MethodGet, "/oauth/status", http.NoBody))
 		assert.Equal(t, http.StatusOK, statusRec.Code)
