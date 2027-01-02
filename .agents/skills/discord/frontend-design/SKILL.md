@@ -76,20 +76,11 @@ Default stack: **Vite + React 19 + strict TypeScript + Zustand v5 + Vitest** wit
 - **Zero-Reparenting & Legacy Cleanup**: Keep persistent `<video>`, `<canvas>`, `<iframe>` mounted in stable DOM slots (swap layout via `data-*` + CSS). Delete legacy imperative JS/DOM/OOP controller classes and files completely when migrating.
 - **User Chrome & Wizards**: No `window.prompt()`/`alert()`/`confirm()`; no internal SRE jargon (`First-Boot`, `Day-2`, unlabeled readiness fractions); hydrate server-recoverable state from the API (never `sessionStorage`-only). Multi-step wizards: green checkmarks on completed/locked steps, auto-advance, explicit submit loading states.
 
-## 2. Preview Server & Visual/Runtime Verification
+## 2. Preview Service & Visual/Runtime Verification
 
-Invoke via `python3` relative to the `frontend-design` skill directory (isolated `os.setsid` process group, polls HTTP readiness, prints URL to `stdout`, stops exact `pgid`):
+**Gate**: No visible UI change is complete until screenshotted over live HTTP, inspected via vision (`read_file` / `view_file`), and attached in Discord (and PR body when applicable). When proposing UI, layout, palette, or theme options, visual redesigns, or interactive mockups for user review, also build and publish a live interactive preview from the real components (Section 2.1) and share its verified HTTP 200 OK `https://<public-host>/preview/<slug>/` link alongside the Discord screenshots by default—not only when asked.
 
-```bash
-URL=$(python3 scripts/preview_server.py serve ./web/ui)
-python3 scripts/preview_server.py list
-python3 scripts/preview_server.py stop --all
-python3 scripts/preview_server.py selftest
-```
-
-**Gate**: No visible UI change is complete until screenshotted over live HTTP, inspected via vision (`read_file` / `view_file`), and attached in Discord (and PR body when applicable). When proposing UI, layout, palette, or theme options, visual redesigns, or interactive mockups for user review, also build and publish a live single-file interactive preview from the real components (Section 2.1) and share its verified HTTP 200 OK `https://<public-host>/preview/<slug>/` link alongside the Discord screenshots by default—not only when asked.
-
-1. **Serve Over HTTP**: Point Playwright (`PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome`), raw CDP, or browser tools at `preview_server.py serve`—never `file://`. Pair built `dist/` with a local mock HTTP/SSE fixture server when the backend is absent.
+1. **Serve Over HTTP**: Publish the built `dist/` bundle to `http://preview.aerial/api/v1/previews/<slug>` and point Playwright (`PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome`), raw CDP, or browser tools at `http://preview.aerial/preview/<slug>/app/`—never `file://`. Clean up scratch verification slugs afterward via `DELETE http://preview.aerial/api/v1/previews/<slug>`. When a local mock HTTP/SSE fixture server is needed because the backend is absent, use Vite or Playwright's built-in `webServer`.
 2. **Crop to Target**: Shoot at target viewport/DPR and crop (`locator.screenshot()` or CDP `clip`); save under `/tmp/` or `scratch/`.
 3. **Runtime Audit**: Confirm zero console errors/404s (incl. `/favicon.ico`), zero eager secondary-route data fetches on cold boot, instant adjacent-pane paint with zero `<Suspense>`/loading flash after idle warming, and Tier 2 deferred `.js` chunk(s) fetched only when opened. Exercise `loading`, domain `empty`, `error` + Retry, `ready`/live updates, `overflow`, button + Pointer/Touch swipe, modals, keyboard nav, `prefers-reduced-motion: reduce`, hidden-tab pause, and `before`/`mid`/`after` frames under CDP `Emulation.setCPUThrottlingRate({ rate: 4 })` + `PerformanceObserver({ type: 'longtask' })` (`< 50ms` Long Tasks, no forced reflows). Assert large-table DOM rows stay bounded to the visible window + overscan; on fitted dense SVG graphs, assert compound background `<path>` batching (`O(N)` shapes) with zero zoomed-out `<text>` labels, and on node click assert the modeless inspector opens (canvas non-`inert`) with distinct computed `stroke`, `stroke-width`, and `opacity` on `path[data-highlighted="true"]` vs. dimmed background `path[data-dimmed="true"]` elements—even when a generic `svg path` rule is present. Before claiming a UI is live, verify interactive flows, mobile viewport, `401`, and reload.
 4. **Vision Self-Read**: Inspect every screenshot via `read_file` / `view_file`; clipping, overflow, wrapping, or broken states block completion.
@@ -98,22 +89,20 @@ python3 scripts/preview_server.py selftest
 
 When proposing UI, layout, palette, or theme options, visual redesigns, or interactive mockups for user review, **build and publish a single-file interactive preview from the real production/Storybook components** (never hand-built standalone HTML from grepped content) and include its live link alongside Discord screenshots by default—not only when asked.
 
-Mockups render in an opaque-origin sandboxed iframe, so subresource requests carry no cookies and fail behind Cloudflare Access. Build a single self-contained file (e.g. `vite-plugin-singlefile`, JS and CSS inlined, `base: './'`), then publish it (idempotent: republishing the same slug atomically swaps the version and live-reloads open viewers):
+Mockups render in an opaque-origin sandboxed iframe, so subresource requests carry no cookies and fail behind Cloudflare Access. `services/preview` automatically inlines local JS, CSS, and font assets from the uploaded `dist/` tarball into `index.html` server-side—no `vite-plugin-singlefile` or manual Python inliner is needed (set Rollup `inlineDynamicImports: true` only when dynamic imports must collapse into the entry bundle). Publish with `base: './'` (idempotent: republishing the same slug atomically swaps the version and live-reloads open viewers):
 
 ```bash
 npm run build && tar -czf - -C dist . | curl -fsS -X PUT --data-binary @- "http://preview.aerial/api/v1/previews/<slug>?title=<url-encoded-title>"
 ```
 
-Verify HTTP 200 OK on `http://preview.aerial/api/v1/previews/<slug>` / `https://<public-host>/preview/<slug>/` after publishing (note that `/data/previews` is an ephemeral `emptyDir` wiped on pod rollout, so republish if a link stops serving). Share the deployment's own live `https://<public-host>/preview/<slug>/` link (host supplied by the deployment config) alongside the Discord screenshots. Multi-file bundles are only reliable on the LAN. The iframe has no `allow-same-origin`, so mockups cannot reach cookies or `/console/` APIs.
+Verify HTTP 200 OK on `http://preview.aerial/api/v1/previews/<slug>` / `https://<public-host>/preview/<slug>/` after publishing. Published previews persist across pod rollouts on the `preview-data` PVC. Share the deployment's own live `https://<public-host>/preview/<slug>/` link (host supplied by the deployment config) alongside the Discord screenshots. The iframe has no `allow-same-origin`, so mockups cannot reach cookies or `/console/` APIs.
 
 ## 3. Chart & Dashboard Design Method
 
 - **Question-First Form**: *change over time* (line/area), *category comparison* (bar), *part of a whole* (stacked bar), *headline metric* (stat card).
-- **Palette & Contrast**: Light mode (`#f6f5f1`/`#ffffff` surfaces, `#141413`/`#575652` text, `#15803d`, `#c2410c`, `#b45309`, `#b91c1c` accents); dark mode (`#0f172a`/`#1e293b` surfaces, `#f8fafc`/`#cbd5e1` text, `#fca5a5` on `#3b1d24`, `#fde68a` on `#362b14`, `#86efac` on `#132f23`). Avoid dim grays or mid-tone reds on translucent dark pills. Verify every composited pair:
+- **Palette & Contrast**: Light mode (`#f6f5f1`/`#ffffff` surfaces, `#141413`/`#575652` text, `#15803d`, `#c2410c`, `#b45309`, `#b91c1c` accents); dark mode (`#0f172a`/`#1e293b` surfaces, `#f8fafc`/`#cbd5e1` text, `#fca5a5` on `#3b1d24`, `#fde68a` on `#362b14`, `#86efac` on `#132f23`). Avoid dim grays or mid-tone reds on translucent dark pills. Verify every composited pair against WCAG 2.1 luminance ratios:
   ```bash
-  python3 scripts/preview_server.py contrast "#141413" "#f6f5f1" --min 4.5
-  python3 scripts/preview_server.py contrast "#fca5a5" "#3b1d24" --min 4.5
-  python3 scripts/preview_server.py contrast "#c2410c" "#f6f5f1" --min 3.0
+  node -e 'const lum=(h)=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(c=>c<=0.03928?c/12.92:((c+0.055)/1.055)**2.4).reduce((a,c,i)=>a+c*[0.2126,0.7152,0.0722][i],0); const [a,b,min=4.5]=process.argv.slice(1); const [l1,l2]=[lum(a),lum(b)].sort((x,y)=>y-x); const r=(l1+0.05)/(l2+0.05); console.log(`${r.toFixed(2)}:1 (min ${min})`); if(r<Number(min)) process.exit(1);' "#141413" "#f6f5f1" 4.5
   ```
 - **Shared Tokens**: Lock stroke widths, label sizes, gridlines, legends, and tooltip/focus rules once across panels.
 
@@ -144,7 +133,7 @@ Re-verify after the final edit:
 
 ## 5. High-Risk Traps to Avoid
 
-- `file://` URLs, fixed `sleep` waits, or broad `pkill`/`killall` instead of `preview_server.py`.
+- `file://` URLs, fixed `sleep` waits, or broad `pkill`/`killall`.
 - Over-strict boundary guards rejecting numeric IDs, `null`/omitted metadata, or non-ISO display timestamps.
 - Strictly gating Tier 1 adjacent panes on `hasVisited` (causes swipe `<Suspense>` flash), eagerly fetching heavy secondary-route data at boot, preloading/statically importing runtime values from Tier 2 lazy modules, or listing fetch `status` inside an `AbortController` `useEffect` dependency array.
 - 1Hz polling for minute-resolution views, parent subscriptions to mutable maps, `transition: all` / `0.01ms` reduced-motion hacks, `<div onClick>`, `role="tab"` on screen nav buttons, astral emoji, or `window.alert`/`confirm`/`prompt`.
