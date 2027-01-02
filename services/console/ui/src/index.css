@@ -27,8 +27,13 @@
     background-color: var(--ae-canvas);
     color: var(--ae-ink);
     font-family: var(--font-sans);
-    min-height: 100vh;
+    min-height: 100dvh;
     overflow-x: hidden;
+  }
+
+  .glance-shim .glance-collapse > summary:focus-visible {
+    box-shadow: 0 0 0 2px var(--ae-accent);
+    border-radius: var(--ae-radius-md);
   }
 }
 

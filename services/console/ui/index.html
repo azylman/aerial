@@ -42,6 +42,13 @@
             var resolved = theme === 'light' ? 'light' : 'dark';
             document.documentElement.dataset.theme = resolved;
             document.documentElement.style.colorScheme = resolved;
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (!meta && document.head) {
+                meta = document.createElement('meta');
+                meta.name = 'theme-color';
+                document.head.appendChild(meta);
+            }
+            if (meta) meta.content = resolved === 'light' ? '#eff1f5' : '#181825';
         })();
     </script>
 </head>

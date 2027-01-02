@@ -227,7 +227,8 @@ export function VirtualList<T>({
   const end = Math.min(range.end, rows.length);
   const start = Math.min(range.start, end);
   const pad = spacers(layout, { start, end });
-  const template = minItemWidth === undefined ? undefined : `repeat(${columns}, minmax(${minItemWidth}px, 1fr))`;
+  const template =
+    minItemWidth === undefined ? undefined : `repeat(${columns}, minmax(min(${minItemWidth}px, 100%), 1fr))`;
 
   const renderRow = (r: number, detached: boolean): ReactNode => {
     const key = rows[r] as string;
@@ -257,12 +258,14 @@ export function VirtualList<T>({
   };
 
   // The row holding keyboard focus stays mounted (out of flow, at its offset) while scrolled out
-  // of the window, so focus is never dropped to <body>.
+  // of the window, so focus is never dropped to <body>. Insert it on the side matching its index
+  // so React never reorders the focused DOM node mid-scroll.
   const focusedIndex = focusedRow === null ? -1 : rows.indexOf(focusedRow);
   const detached = focusedIndex >= 0 && (focusedIndex < start || focusedIndex >= end) ? focusedIndex : -1;
   const mounted: ReactNode[] = [];
+  if (detached >= 0 && detached < start) mounted.push(renderRow(detached, true));
   for (let r = start; r < end; r++) mounted.push(renderRow(r, false));
-  if (detached >= 0) mounted.push(renderRow(detached, true));
+  if (detached >= end) mounted.push(renderRow(detached, true));
 
   return (
     <div
