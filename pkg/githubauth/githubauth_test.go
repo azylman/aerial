@@ -748,3 +748,52 @@ func TestNewTokenSourceFromValues(t *testing.T) {
 		})
 	}
 }
+
+func TestNewTrustedBotLoginResolver(t *testing.T) {
+	t.Parallel()
+	keyPEM := pemFixture("pkcs1")
+
+	t.Run("missing or invalid app credentials returns nil", func(t *testing.T) {
+		t.Parallel()
+		assert.Nil(t, NewTrustedBotLoginResolver(t.Context(), "", keyPEM, "", nil, nil))
+		assert.Nil(t, NewTrustedBotLoginResolver(t.Context(), "not-a-number", keyPEM, "", nil, nil))
+		assert.Nil(t, NewTrustedBotLoginResolver(t.Context(), "0", keyPEM, "", nil, nil))
+		assert.Nil(t, NewTrustedBotLoginResolver(t.Context(), "7", "", "", nil, nil))
+	})
+
+	t.Run("valid credentials warm and resolve app slug", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int64
+		gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			assert.Equal(t, "/app", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"slug":"custom-synapse"}`))
+		}))
+		t.Cleanup(gh.Close)
+
+		logger, logs := newTestLogger()
+		fn := NewTrustedBotLoginResolver(t.Context(), "7", keyPEM, gh.URL, gh.Client(), logger)
+		require.NotNil(t, fn)
+		assert.Equal(t, "custom-synapse[bot]", fn(t.Context()))
+		assert.Equal(t, int64(1), calls.Load())
+		assert.Contains(t, logs.String(), "custom-synapse[bot]")
+	})
+
+	t.Run("transient lookup failure returns empty login without failing startup", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int64
+		gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			w.WriteHeader(http.StatusBadGateway)
+		}))
+		t.Cleanup(gh.Close)
+
+		logger, logs := newTestLogger()
+		fn := NewTrustedBotLoginResolver(t.Context(), "7", keyPEM, gh.URL, gh.Client(), logger)
+		require.NotNil(t, fn)
+		assert.Empty(t, fn(t.Context()))
+		assert.Equal(t, int64(1), calls.Load())
+		assert.Contains(t, logs.String(), "github app bot login lookup failed")
+	})
+}

@@ -4,7 +4,9 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "prwire",
     srcs = [
+        "branch.go",
         "checks.go",
+        "flux.go",
         "imagetag.go",
         "keys.go",
         "lifecycle.go",
@@ -12,7 +14,10 @@ go_library(
     ],
     importpath = "github.com/azylman/aerial/pkg/prwire",
     visibility = ["//visibility:public"],
-    deps = ["//pkg/strutil"],
+    deps = [
+        "//pkg/discordutil",
+        "//pkg/strutil",
+    ],
 )
 
 go_test(

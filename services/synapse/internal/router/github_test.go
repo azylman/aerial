@@ -487,62 +487,6 @@ func TestParseAerialPRMetadata(t *testing.T) {
 
 const testChunkTag = "van" + "adis"
 
-func TestExtractChunkIDFromBranch(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name, repo, branch, want string
-	}{
-		{name: "empty repo", repo: "", branch: "feat/aerial-pr-" + testChunkTag + "-c1-012345", want: ""},
-		{name: "empty branch", repo: "aerial", branch: "", want: ""},
-		{name: "standalone branch without chunk tag", repo: "aerial", branch: "feat/aerial-pr-20261116-123456", want: ""},
-		{name: "valid with refs/heads", repo: "azylman/aerial", branch: "refs/heads/feat/aerial-pr-" + testChunkTag + "-chunk-1-router-a1b2c3", want: "chunk-1-router"},
-		{name: "valid bare branch", repo: "aerial", branch: "feat/aerial-pr-" + testChunkTag + "-c1-012345", want: "c1"},
-		{name: "valid with target id", repo: "azylman/aerial", branch: "feat/aerial-pr-" + testChunkTag + "-chunk-1-t111111111111111111-a1b2c3", want: "chunk-1"},
-		{name: "valid uppercase hex", repo: "aerial", branch: "feat/aerial-pr-" + testChunkTag + "-c1-ABCDEF", want: "c1"},
-		{name: "git suffix repo", repo: "aerial.git", branch: "feat/aerial-pr-" + testChunkTag + "-c1-012345", want: "c1"},
-		{name: "repo and chunk containing delimiter", repo: "owner/demo-pr-" + testChunkTag + "-tools", branch: "feat/demo-pr-" + testChunkTag + "-tools-pr-" + testChunkTag + "-c1-pr-" + testChunkTag + "-2-a1b2c3", want: "c1-pr-" + testChunkTag + "-2"},
-		{name: "invalid suffix too short", repo: "aerial", branch: "feat/aerial-pr-" + testChunkTag + "-c1-12345", want: ""},
-		{name: "invalid suffix too long", repo: "aerial", branch: "feat/aerial-pr-" + testChunkTag + "-c1-1234567", want: ""},
-		{name: "invalid suffix non-hex", repo: "aerial", branch: "feat/aerial-pr-" + testChunkTag + "-c1-12345g", want: ""},
-		{name: "no separator after chunk tag", repo: "aerial", branch: "feat/aerial-pr-" + testChunkTag + "-c1", want: ""},
-		{name: "empty chunk id", repo: "aerial", branch: "feat/aerial-pr-" + testChunkTag + "--123456", want: ""},
-		{name: "invalid chunk characters", repo: "aerial", branch: "feat/aerial-pr-" + testChunkTag + "-c1!-012345", want: ""},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tc.want, ExtractChunkIDFromBranch(tc.repo, tc.branch), "ExtractChunkIDFromBranch(%q, %q)", tc.repo, tc.branch)
-		})
-	}
-}
-
-func TestExtractTargetIDFromBranch(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name, repo, branch, want string
-	}{
-		{name: "empty repo", repo: "", branch: "feat/aerial-pr-t111111111111111111-012345", want: ""},
-		{name: "empty branch", repo: "aerial", branch: "", want: ""},
-		{name: "standalone branch with target id", repo: "aerial", branch: "feat/aerial-pr-t111111111111111111-a1b2c3", want: "111111111111111111"},
-		{name: "standalone branch with timestamp before target id", repo: "aerial", branch: "feat/aerial-pr-20261124203346-t1574989632892829757-8bb0f1", want: "1574989632892829757"},
-		{name: "legacy standalone branch with target id before timestamp rejected", repo: "aerial", branch: "feat/aerial-pr-t1574989632892829757-20261124203346-8bb0f1", want: ""},
-		{name: "standalone branch with refs/heads and target id", repo: "azylman/aerial", branch: "refs/heads/feat/aerial-pr-t111111111111111111-a1b2c3", want: "111111111111111111"},
-		{name: "standalone branch timestamp without target", repo: "aerial", branch: "feat/aerial-pr-20261116-123456", want: ""},
-		{name: "chunk branch with target id", repo: "aerial", branch: "feat/aerial-pr-" + testChunkTag + "-chunk-1-t111111111111111111-a1b2c3", want: "111111111111111111"},
-		{name: "chunk branch without target id", repo: "aerial", branch: "feat/aerial-pr-" + testChunkTag + "-chunk-1-a1b2c3", want: ""},
-		{name: "target id too short (16 digits)", repo: "aerial", branch: "feat/aerial-pr-t1111111111111111-a1b2c3", want: ""},
-		{name: "target id too long (21 digits)", repo: "aerial", branch: "feat/aerial-pr-t111111111111111111111-a1b2c3", want: ""},
-		{name: "target id non digits", repo: "aerial", branch: "feat/aerial-pr-tabcdefabcdefabcde-a1b2c3", want: ""},
-		{name: "invalid suffix non-hex", repo: "aerial", branch: "feat/aerial-pr-t111111111111111111-12345g", want: ""},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tc.want, ExtractTargetIDFromBranch(tc.repo, tc.branch), "ExtractTargetIDFromBranch(%q, %q)", tc.repo, tc.branch)
-		})
-	}
-}
-
 func TestResolveAerialPRMetadata(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -935,45 +879,5 @@ func TestConfiguredBotTrust(t *testing.T) {
 		assert.True(t, srv.isTrustedRoboRevCommentAuthor(t.Context(), "custom-bot[bot]"))
 		assert.True(t, srv.isAutomatedDepAuthorForBranch(t.Context(), "renovate/deps", "custom-bot[bot]"))
 		assert.False(t, srv.isTrustedSelfRegistrationAuthor(t.Context(), "stranger"))
-	})
-}
-
-func TestNewTrustedBotLoginResolver(t *testing.T) {
-	t.Parallel()
-	keyPEM := testAppKeyPEM(t)
-
-	t.Run("missing or invalid app credentials returns nil", func(t *testing.T) {
-		t.Parallel()
-		assert.Nil(t, newTrustedBotLoginResolver(t.Context(), "", keyPEM, "", nil))
-		assert.Nil(t, newTrustedBotLoginResolver(t.Context(), "not-a-number", keyPEM, "", nil))
-		assert.Nil(t, newTrustedBotLoginResolver(t.Context(), "7", "", "", nil))
-	})
-
-	t.Run("valid credentials warm and resolve app slug", func(t *testing.T) {
-		t.Parallel()
-		var calls atomic.Int64
-		gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			calls.Add(1)
-			assert.Equal(t, "/app", r.URL.Path)
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"slug":"custom-synapse"}`))
-		}))
-		t.Cleanup(gh.Close)
-
-		fn := newTrustedBotLoginResolver(t.Context(), "7", keyPEM, gh.URL, gh.Client())
-		require.NotNil(t, fn)
-		assert.Equal(t, "custom-synapse[bot]", fn(t.Context()))
-		assert.Equal(t, int64(1), calls.Load())
-	})
-
-	t.Run("transient lookup failure returns empty login without failing startup", func(t *testing.T) {
-		t.Parallel()
-		var calls atomic.Int64
-		gh := githubBodyServer(t, http.StatusBadGateway, `{}`, &calls)
-
-		fn := newTrustedBotLoginResolver(t.Context(), "7", keyPEM, gh.URL, gh.Client())
-		require.NotNil(t, fn)
-		assert.Equal(t, "", fn(t.Context()))
-		assert.Equal(t, int64(1), calls.Load())
 	})
 }

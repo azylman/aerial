@@ -105,7 +105,7 @@ func TestServer_MissingCallerInContext(t *testing.T) {
 			name:       "create build missing caller",
 			method:     http.MethodPost,
 			path:       "/builds",
-			body:       `{"thread_id":"1234567890","objective":"o","chunks":[{"mode":"action","title":"c","instructions":"i","depends_on":[]}]}`,
+			body:       `{"thread_id":"123456789012345678","objective":"o","chunks":[{"mode":"action","title":"c","instructions":"i","depends_on":[]}]}`,
 			wantCode:   http.StatusUnauthorized,
 			wantSubstr: errMissingCallerIdentity,
 		},

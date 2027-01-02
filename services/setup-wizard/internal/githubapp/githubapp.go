@@ -17,6 +17,7 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/githubauth"
+	"github.com/azylman/aerial/pkg/updatewire"
 )
 
 const (
@@ -320,12 +321,7 @@ type ConfigPROptions struct {
 }
 
 // PRResult describes the created or updated Pull Request.
-type PRResult struct {
-	Number       int    `json:"number"`
-	HTMLURL      string `json:"html_url"`
-	Branch       string `json:"branch"`
-	DirectCommit bool   `json:"direct_commit,omitempty"`
-}
+type PRResult = updatewire.CorePinPRResult
 
 // Installation describes a GitHub App installation discovered via GET /app/installations.
 type Installation struct {

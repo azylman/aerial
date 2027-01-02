@@ -3,10 +3,15 @@ package discordutil
 
 import "strings"
 
-// IsSnowflake reports whether id is a non-empty string of ASCII digits.
+const (
+	minSnowflakeLen = 17
+	maxSnowflakeLen = 20
+)
+
+// IsSnowflake reports whether id is a 17-20 character string of ASCII digits.
 // It does not trim; callers that accept padded input trim first.
 func IsSnowflake(id string) bool {
-	if id == "" {
+	if len(id) < minSnowflakeLen || len(id) > maxSnowflakeLen {
 		return false
 	}
 	for i := range len(id) {

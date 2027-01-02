@@ -365,8 +365,8 @@ func routesMetricsStore() *memoryVanadisStore {
 
 const (
 	routesToken      = "Bearer valid-token"
-	routesCreate     = `{"thread_id":"1234567890","objective":"obj","chunks":[{"mode":"action","title":"c","instructions":"i","depends_on":[]}]}`
-	routesCreateFull = `{"thread_id":"stateful_medium:discord-1555999","title":"Feature X","objective":"Implement feature X","chunks":[` +
+	routesCreate     = `{"thread_id":"123456789012345678","objective":"obj","chunks":[{"mode":"action","title":"c","instructions":"i","depends_on":[]}]}`
+	routesCreateFull = `{"thread_id":"stateful_medium:discord-123456789012345678","title":"Feature X","objective":"Implement feature X","chunks":[` +
 		`{"repo":"aerial","title":"Part 1","instructions":"Do part 1","effort":"low","depends_on":[]},` +
 		`{"repo":"aerial","id":"custom-chunk-2","title":"Part 2","instructions":"Do part 2","target_files":["a.go"],"effort":"high","depends_on":["0"]}]}`
 	routesMCPBanner = "Aerial Vanadis MCP Server (Streamable HTTP) Ready\n"
@@ -436,9 +436,9 @@ var routeCases = []routeCase{
 	{name: "create body read error", method: http.MethodPost, path: "/builds", errBody: true, store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "failed to read request body"},
 	{name: "create invalid json", method: http.MethodPost, path: "/builds", body: `{invalid`, store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "invalid json payload"},
 	{name: "create bad thread id", method: http.MethodPost, path: "/builds", body: `{"thread_id":"not-numeric"}`, store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "thread_id is required"},
-	{name: "create missing objective", method: http.MethodPost, path: "/builds", body: `{"thread_id":"123","objective":""}`, store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "objective is required"},
-	{name: "create no chunks", method: http.MethodPost, path: "/builds", body: `{"thread_id":"123","objective":"obj","chunks":[]}`, store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "at least one chunk"},
-	{name: "create invalid chunk", method: http.MethodPost, path: "/builds", body: `{"thread_id":"123","objective":"obj","chunks":[{"repo":"aerial","title":"","instructions":"i"}]}`, store: routesSeeded, wantStatus: http.StatusBadRequest},
+	{name: "create missing objective", method: http.MethodPost, path: "/builds", body: `{"thread_id":"123456789012345678","objective":""}`, store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "objective is required"},
+	{name: "create no chunks", method: http.MethodPost, path: "/builds", body: `{"thread_id":"123456789012345678","objective":"obj","chunks":[]}`, store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "at least one chunk"},
+	{name: "create invalid chunk", method: http.MethodPost, path: "/builds", body: `{"thread_id":"123456789012345678","objective":"obj","chunks":[{"repo":"aerial","title":"","instructions":"i"}]}`, store: routesSeeded, wantStatus: http.StatusBadRequest},
 	{name: "create without auth accepts", method: http.MethodPost, path: "/builds", body: routesCreateFull, store: routesSeeded, wantStatus: http.StatusAccepted, wantSubstr: `"chunk_count":2`},
 	{name: "create allowed", method: http.MethodPost, path: "/builds", body: routesCreate, store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusAccepted, wantSubstr: `"status":"accepted"`},
 	{name: "create forbidden", method: http.MethodPost, path: "/builds", body: routesCreate, store: routesSeeded, auth: routesDeny, token: routesToken, wantStatus: http.StatusForbidden},
@@ -543,7 +543,7 @@ func TestHandleCreateBuild_SendsScopedChunkIDsToRestate(t *testing.T) {
 	t.Cleanup(restateSrv.Close)
 
 	srv := NewVanadisServer(Config{}, RestateConfig{RestateIngressURL: restateSrv.URL}, newMemoryVanadisStore(), restateSrv.Client())
-	body := `{"id":"b1","thread_id":"1234567890","objective":"obj","chunks":[{"id":"c1","repo":"aerial","title":"t1","instructions":"i1","target_files":["a.go"],"depends_on":[]},{"id":"c2","repo":"aerial","title":"t2","instructions":"i2","target_files":["b.go"],"depends_on":["c1"]}]}`
+	body := `{"id":"b1","thread_id":"123456789012345678","objective":"obj","chunks":[{"id":"c1","repo":"aerial","title":"t1","instructions":"i1","target_files":["a.go"],"depends_on":[]},{"id":"c2","repo":"aerial","title":"t2","instructions":"i2","target_files":["b.go"],"depends_on":["c1"]}]}`
 	rec := httptest.NewRecorder()
 	srv.handleCreateBuild(rec, httptest.NewRequest(http.MethodPost, "/builds", strings.NewReader(body)))
 	require.Equal(t, http.StatusAccepted, rec.Code, "body: %s", rec.Body.String())
