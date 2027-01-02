@@ -84,7 +84,7 @@ describe('ServiceCard states', () => {
   ])('$name renders badge $wantText', ({ name, wantDot, wantStatus, wantText, wantUptime }) => {
     render(<ServicesGrid />);
     seed(cluster());
-    const card = screen.getByRole('button', { name: `${name} diagnostics` });
+    const card = screen.getByRole('button', { name: `${name}: ${wantStatus ?? 'healthy'}, uptime ${wantUptime}, open diagnostics` });
     expect(card.querySelector('.title')?.textContent).toBe(name);
     expect(card.querySelector('[aria-hidden="true"][data-tone]')?.getAttribute('data-tone')).toBe(wantDot);
     const badge = card.querySelector('[data-status]');
@@ -108,6 +108,15 @@ describe('ServicesGrid and HealthyCount', () => {
     if (data !== null) seed(data);
     expect(container.querySelectorAll('.service-card')).toHaveLength(wantCards);
     expect(container.querySelector('#active-count')?.textContent).toBe(wantCount);
+    expect(container.querySelector('#active-count')?.getAttribute('aria-label')).toBe(
+      wantCount.toLowerCase().includes('healthy') ? wantCount : `${wantCount} healthy`,
+    );
+  });
+
+  it('shows empty state when cluster snapshot loads with zero services', () => {
+    render(<ServicesGrid />);
+    seed(cluster({ services: [] }));
+    expect(screen.getByText('No cluster services reported')).toBeTruthy();
   });
 });
 
@@ -162,7 +171,7 @@ describe('opening the service drawer', () => {
   it('card click opens the service drawer', () => {
     render(<ServicesGrid />);
     seed(cluster());
-    const card = screen.getByRole('button', { name: 'aerial-vision diagnostics' });
+    const card = screen.getByRole('button', { name: 'aerial-vision: degraded, uptime 12h 11m, open diagnostics' });
     expect(card.tagName).toBe('BUTTON');
     expect(card.getAttribute('type')).toBe('button');
     act(() => {
@@ -201,6 +210,9 @@ describe('ServiceDiagnostics', () => {
   ])('$name', ({ target, want, wantHealthClass, wantLog }) => {
     seed(cluster());
     const { container } = render(<ServiceDiagnostics target={{ name: target }} />);
+    expect(container.querySelector('dl.diag-grid')).not.toBeNull();
+    expect(container.querySelectorAll('dl.diag-grid dt')).toHaveLength(4);
+    expect(container.querySelectorAll('dl.diag-grid dd')).toHaveLength(4);
     expect([...container.querySelectorAll('.diag-item .lbl')].map((e) => e.textContent)).toEqual([
       'SERVICE NAME',
       'HEALTH STATUS',
@@ -250,6 +262,11 @@ describe('Deployments', () => {
     expect(container.querySelectorAll('.deploy-card')).toHaveLength(wantFull);
     expect(container.querySelectorAll('.deploy-card-compact')).toHaveLength(wantCompact);
     expect(container.querySelectorAll('.deploy-idle-card')).toHaveLength(wantIdle);
+    if (data === null) {
+      const box = container.querySelector('.deployments-container');
+      expect(box?.getAttribute('role')).toBe('status');
+      expect(box?.getAttribute('aria-busy')).toBe('true');
+    }
   });
 
   it('renders the full pipeline card', () => {
@@ -259,11 +276,13 @@ describe('Deployments', () => {
     expect(card.classList.contains('stage-swapping')).toBe(true);
     expect(card.querySelector('.deploy-card-laser')).toBeNull();
     expect(card.querySelector('.deploy-repo-badge')?.textContent?.trim()).toBe('acme/aerial');
+    expect(card.querySelector('.deploy-repo-badge')?.parentElement?.getAttribute('tabindex')).toBe('0');
     expect(within(card).getByRole('link', { name: 'a1b2c3d' }).getAttribute('href')).toBe('https://github.com/acme/aerial/commit/a1b2c3d');
     expect(card.querySelector('.timer-text')?.textContent?.trim()).toBe('03:00s');
     expect(card.querySelector('.deploy-stage-badge')?.textContent?.trim()).toBe('SWAPPING');
     expect([...card.querySelectorAll('.step-name')].map((e) => e.textContent)).toEqual(['CI Build & GHCR', 'Container Swap']);
     expect([...card.querySelectorAll('.step-icon')].map((e) => e.textContent)).toEqual(['⚙️', '🔄']);
+    expect([...card.querySelectorAll('.step-icon')].every((e) => e.getAttribute('aria-hidden') === 'true')).toBe(true);
     expect([...card.querySelectorAll('.matrix-chip')].map((e) => e.textContent?.trim())).toEqual(['lint (31s)', 'aerial-console']);
     expect((card.querySelector('.deploy-progress-fill') as HTMLElement).style.width).toBe('90%');
     expect(card.querySelector('.deploy-progress-fill')?.hasAttribute('data-active')).toBe(true);
@@ -271,6 +290,44 @@ describe('Deployments', () => {
     expect(within(card).getByText('"feat: shell"')).toBeTruthy();
     expect([...container.querySelectorAll('.compact-title')].map((e) => e.textContent)).toEqual(['eri • fix(eri): retry', 'coven']);
     expect([...container.querySelectorAll('.compact-badge')].map((e) => e.textContent?.trim())).toEqual(['LIVE', 'FAILED']);
+  });
+
+  it('expands and collapses CompactDeployCard via semantic Accordion button with aria-expanded', () => {
+    const { container } = render(<Deployments />);
+    seed(cluster());
+    const compactRows = container.querySelectorAll('.deploy-card-compact');
+    expect(compactRows).toHaveLength(2);
+    const trigger = compactRows[0]?.querySelector('button.compact-toggle') as HTMLButtonElement;
+    expect(trigger).toBeTruthy();
+    expect(trigger.tagName).toBe('BUTTON');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelectorAll('.deploy-card')).toHaveLength(1);
+
+    act(() => fireEvent.click(trigger));
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelectorAll('.deploy-card')).toHaveLength(2);
+
+    act(() => fireEvent.click(trigger));
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelectorAll('.deploy-card')).toHaveLength(1);
+  });
+
+  it('renders pending deployment steps without opacity-50 dimming', () => {
+    const { container } = render(<Deployments />);
+    seed(cluster({
+      deployments: [{
+        id: 'dep-pending-step',
+        service: 'console',
+        commit: 'a1b2c3d',
+        stage: 'building',
+        progress: 20,
+        started_at: '2026-11-08T11:57:00Z',
+        steps: [{ name: 'Health Check', icon: '🩺', status: 'pending' }],
+      }],
+    }));
+    const pendingPanel = container.querySelector('.step-panel.step-pending') as HTMLElement;
+    expect(pendingPanel.innerHTML).not.toContain('opacity-50');
+    expect(pendingPanel.querySelector('.step-name')?.className).toContain('text-ink-muted');
   });
 
   it.each([
@@ -358,12 +415,13 @@ describe('Deployments', () => {
     const runLink = within(container).getByRole('link', { name: 'Run logs' });
     expect(runLink.getAttribute('href')).toBe('https://github.com/acme/aerial/actions/runs/42');
     expect(container.querySelector('.deploy-commit-time')?.textContent?.trim()).toBe(expectedCommitTime);
+    expect(container.querySelector('.deploy-commit-time')?.parentElement?.getAttribute('tabindex')).toBe('0');
   });
 
   it('falls back to neutral badge tone for an unknown service status', () => {
     render(<ServicesGrid />);
     seed(cluster({ services: [svc('aerial-mystery', 'starting', 10)] }));
-    const card = screen.getByRole('button', { name: 'aerial-mystery diagnostics' });
+    const card = screen.getByRole('button', { name: 'aerial-mystery: starting, uptime 10s, open diagnostics' });
     expect(card.querySelector('[aria-hidden="true"][data-tone]')?.getAttribute('data-tone')).toBe('neutral');
     expect(card.querySelector('[data-status]')?.getAttribute('data-tone')).toBe('neutral');
     expect(card.querySelector('[data-status]')?.textContent).toBe('STARTING');
@@ -924,9 +982,13 @@ describe('TelemetryView', () => {
     expect(renders).toEqual({ turns: 1, builds: 1, schedules: 1, permet: 1 });
   });
 
-  it('renders idle empty state for active agent turns inside the secondary column', () => {
-    render(<TelemetryView />);
+  it('renders idle empty state for active agent turns inside the secondary column without 1s live-region spam', () => {
+    const { container } = render(<TelemetryView />);
     seed(cluster());
     expect(screen.getByText('ALL WORKERS IDLE // NO PENDING TURNS')).toBeTruthy();
+    expect(container.querySelector('.active-tasks-section')?.getAttribute('aria-live')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Cluster Service Matrix' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Deployment Pipeline' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Active Agent Turns' })).toBeTruthy();
   });
 });

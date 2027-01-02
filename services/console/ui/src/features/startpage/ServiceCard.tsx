@@ -39,29 +39,35 @@ function HealthDot({
     const healthy = isHealthyStatus(health.status);
     const label = describeHealth(name, health);
     return (
-      <StatusDot
-        role="status"
-        tone={healthy ? 'ok' : 'danger'}
-        ring
-        aria-label={label}
-        title={label}
-        className="relative z-[var(--ae-z-sticky)]"
-      />
+      <span className="relative z-[var(--ae-z-sticky)] inline-flex shrink-0">
+        <StatusDot
+          role="status"
+          tone={healthy ? 'ok' : 'danger'}
+          ring
+          aria-label={label}
+          title={label}
+        />
+      </span>
     );
   }
   if (loading) {
-    return <Spinner size="sm" label={`Checking ${name} health`} />;
+    return (
+      <span className="relative z-[var(--ae-z-sticky)] inline-flex shrink-0">
+        <Spinner size="sm" label={`Checking ${name} health`} />
+      </span>
+    );
   }
   const unavailableLabel = `${name}: unavailable`;
   return (
-    <StatusDot
-      role="status"
-      tone="danger"
-      ring
-      aria-label={unavailableLabel}
-      title={unavailableLabel}
-      className="relative z-[var(--ae-z-sticky)]"
-    />
+    <span className="relative z-[var(--ae-z-sticky)] inline-flex shrink-0">
+      <StatusDot
+        role="status"
+        tone="danger"
+        ring
+        aria-label={unavailableLabel}
+        title={unavailableLabel}
+      />
+    </span>
   );
 }
 
@@ -106,7 +112,7 @@ function NativeWidgetBody({
   if (widget === null) {
     return (
       <div className="flex min-w-0 items-center px-3 py-2.5">
-        <Text as="span" size="xs" weight="semibold" tone="muted">
+        <Text as="span" size="xs" weight="semibold" tone="muted" className="break-words">
           No widget data
         </Text>
       </div>
@@ -114,7 +120,7 @@ function NativeWidgetBody({
   }
   if (widget.status !== 'ok') {
     return (
-      <Banner tone="danger" role="alert">
+      <Banner tone="danger">
         {widget.error ?? 'Widget unavailable'}
       </Banner>
     );
@@ -123,7 +129,7 @@ function NativeWidgetBody({
   if (rows.length === 0) {
     return (
       <div className="flex min-w-0 items-center px-3 py-2.5">
-        <Text as="span" size="xs" weight="semibold" tone="muted">
+        <Text as="span" size="xs" weight="semibold" tone="muted" className="break-words">
           No metrics reported
         </Text>
       </div>
@@ -132,7 +138,7 @@ function NativeWidgetBody({
   return (
     <dl
       className={cn(
-        'grid grid-cols-2 gap-x-3 gap-y-1.5',
+        'grid min-w-0 grid-cols-2 gap-x-3 gap-y-1.5',
         featured && 'sm:grid-cols-3',
       )}
     >
@@ -250,7 +256,7 @@ export const ServiceCard = memo(function ServiceCard({
           <Separator />
           <div className="flex min-w-0 flex-1 flex-col gap-2.5">
             {showDescription ? (
-              <Text size="xs" tone="muted">{card.description}</Text>
+              <Text size="xs" tone="muted" className="min-w-0 break-words">{card.description}</Text>
             ) : null}
             {hasWidget ? (
               card.widget_type === 'glance_custom_api' ? (
