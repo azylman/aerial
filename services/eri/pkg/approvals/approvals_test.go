@@ -208,19 +208,12 @@ func TestDeterministicIDsAndCustomID(t *testing.T) {
 	assert.Equal(t, nonce, CardNonce(id1))
 	assert.Equal(t, strings.ToLower(nonce), nonce)
 
-	formatted, err := FormatCustomID(id1, "approve_now")
-	require.NoError(t, err)
-	assert.Equal(t, "act:choose:"+id1+":approve_now", formatted)
+	formatted := "act:choose:" + id1 + ":approve_now"
 
 	gotAppr, gotOpt, ok := ParseCustomID(formatted)
 	assert.True(t, ok)
 	assert.Equal(t, id1, gotAppr)
 	assert.Equal(t, "approve_now", gotOpt)
-
-	_, err = FormatCustomID("bad/id", "approve")
-	assert.Error(t, err)
-	_, err = FormatCustomID(id1, "BAD")
-	assert.Error(t, err)
 
 	invalidIDs := []string{
 		"",
@@ -240,14 +233,6 @@ func TestDeterministicIDsAndCustomID(t *testing.T) {
 
 func TestStatusAndStyleHelpers(t *testing.T) {
 	t.Parallel()
-
-	assert.False(t, IsTerminalStatus(StatusPending))
-	assert.False(t, IsTerminalStatus(StatusScheduled))
-	assert.False(t, IsTerminalStatus(StatusExecuting))
-	assert.True(t, IsTerminalStatus(StatusCompleted))
-	assert.True(t, IsTerminalStatus(StatusFailed))
-	assert.True(t, IsTerminalStatus(StatusCancelled))
-	assert.True(t, IsTerminalStatus(StatusExpired))
 
 	assert.True(t, IsValidStyle(StylePrimary))
 	assert.True(t, IsValidStyle(StyleSecondary))
@@ -297,7 +282,7 @@ func TestRenderCard_MultiRowAndRedaction(t *testing.T) {
 		Generation: 1,
 	}
 
-	send := RenderCard(appr)
+	send := RenderCardWithEmojis(appr, nil)
 	assert.Equal(t, discordgo.MessageFlagsIsComponentsV2, send.Flags)
 	assert.Nil(t, send.Embeds)
 	require.Len(t, send.Components, 1)
@@ -336,7 +321,7 @@ func TestRenderCard_MultiRowAndRedaction(t *testing.T) {
 	assert.Equal(t, discordgo.PrimaryButton, btn0.Style)
 	assert.Nil(t, btn0.Emoji)
 
-	// Transition to failed and verify buttons disabled, results redacted, and RenderCardEdit works.
+	// Transition to failed and verify buttons disabled, results redacted, and RenderCardEditWithEmojis works.
 	appr.Status = StatusFailed
 	appr.ChosenOptionID = "opt_a"
 	appr.ChosenLabel = "Option A"
@@ -347,7 +332,7 @@ func TestRenderCard_MultiRowAndRedaction(t *testing.T) {
 		{Server: "ha", Tool: "verify", OK: false, Error: "err " + fakeToken},
 	}
 
-	edit := RenderCardEdit(appr)
+	edit := RenderCardEditWithEmojis(appr, nil)
 	assert.Equal(t, "ch-1", edit.Channel)
 	assert.Equal(t, "msg-1", edit.ID)
 	assert.Equal(t, discordgo.MessageFlagsIsComponentsV2, edit.Flags)
@@ -517,7 +502,7 @@ func TestRenderCard_StatusColorsAndLabels(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.status, func(t *testing.T) {
 			t.Parallel()
-			send := RenderCard(Approval{ID: "id-1", Status: tc.status})
+			send := RenderCardWithEmojis(Approval{ID: "id-1", Status: tc.status}, nil)
 			require.Len(t, send.Components, 1)
 			container, ok := send.Components[0].(*discordgo.Container)
 			require.True(t, ok)
@@ -628,7 +613,7 @@ func TestRenderCard_ScheduledTimestamp(t *testing.T) {
 		},
 	}
 
-	send := RenderCard(appr)
+	send := RenderCardWithEmojis(appr, nil)
 	require.Len(t, send.Components, 1)
 	container, ok := send.Components[0].(*discordgo.Container)
 	require.True(t, ok)
@@ -654,7 +639,7 @@ func TestRenderCard_ScheduledTimestamp(t *testing.T) {
 
 	// Non-scheduled status must not render Scheduled for timestamp.
 	appr.Status = StatusExecuting
-	execSend := RenderCard(appr)
+	execSend := RenderCardWithEmojis(appr, nil)
 	execContainer, ok := execSend.Components[0].(*discordgo.Container)
 	require.True(t, ok)
 	execBody, ok := execContainer.Components[1].(*discordgo.TextDisplay)
@@ -777,7 +762,7 @@ func TestRenderCard_MultibyteTruncationAndErrorPriority(t *testing.T) {
 		}
 	}
 
-	send := RenderCard(Approval{
+	send := RenderCardWithEmojis(Approval{
 		ID:           "appr-utf8-1",
 		Status:       StatusFailed,
 		Title:        strings.Repeat("漢", MaxTitleLen+100),
@@ -785,7 +770,7 @@ func TestRenderCard_MultibyteTruncationAndErrorPriority(t *testing.T) {
 		ErrorMessage: "overall execution failed",
 		Results:      longResults,
 		Options:      []ApprovalOption{{ID: "ok", Label: strings.Repeat("🎉", MaxLabelLen+10)}},
-	})
+	}, nil)
 	require.Len(t, send.Components, 1)
 	container, ok := send.Components[0].(*discordgo.Container)
 	require.True(t, ok)

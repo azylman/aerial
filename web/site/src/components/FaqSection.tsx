@@ -55,7 +55,7 @@ export function FaqSection() {
   return (
     <div className="flex flex-col gap-8" data-testid="faq-section">
       <div>
-        <Text as="span" size="sm" tone="accent" weight="bold" uppercase className="mb-2 block">
+        <Text as="span" size="sm" tone="accent" weight="semibold" className="mb-2 block">
           Technical FAQ
         </Text>
         <Heading level={2} size="3xl" className="mb-3">

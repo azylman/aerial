@@ -32,10 +32,10 @@ describe('queueCounts', () => {
 
 describe('queueBadge', () => {
   it.each([
-    { running: 3, pending: 2, want: { icon: 'bolt', text: '3 RUNNING (+2 QUEUED)', className: 'active' } },
-    { running: 1, pending: 0, want: { icon: 'bolt', text: '1 RUNNING', className: 'active' } },
-    { running: 0, pending: 4, want: { icon: 'hourglass', text: '4 IN QUEUE', className: 'building' } },
-    { running: 0, pending: 0, want: { icon: null, text: '0 IN PROGRESS', className: '' } },
+    { running: 3, pending: 2, want: { icon: 'bolt', text: '3 RUNNING (+2 QUEUED)', tone: 'accent' } },
+    { running: 1, pending: 0, want: { icon: 'bolt', text: '1 RUNNING', tone: 'accent' } },
+    { running: 0, pending: 4, want: { icon: 'hourglass', text: '4 IN QUEUE', tone: 'warn' } },
+    { running: 0, pending: 0, want: { icon: null, text: '0 IN PROGRESS', tone: 'neutral' } },
   ])('$running running / $pending pending', ({ running, pending, want }) => {
     expect(queueBadge({ running, pending })).toEqual(want);
   });
@@ -70,8 +70,10 @@ describe('taskCardModel', () => {
       task: task({ session_id: 'session-1', retry_count: 2 }),
       want: {
         processing: true,
+        status: 'processing',
         cardClass: 'task-card status-processing processing',
         pillClass: 'task-status-pill processing',
+        pillTone: 'accent',
         pillIcon: 'bolt',
         pillText: 'RUNNING',
         author: 'pilot',
@@ -86,8 +88,10 @@ describe('taskCardModel', () => {
       task: task({ started_at: '', session_id: '  ' }),
       want: {
         processing: true,
+        status: 'processing',
         cardClass: 'task-card status-processing processing',
         pillClass: 'task-status-pill processing',
+        pillTone: 'accent',
         pillIcon: 'bolt',
         pillText: 'RUNNING',
         author: 'pilot',
@@ -102,8 +106,10 @@ describe('taskCardModel', () => {
       task: task({ status: 'PENDING', summary: '', author_name: '' }),
       want: {
         processing: false,
+        status: 'pending',
         cardClass: 'task-card status-pending pending',
         pillClass: 'task-status-pill pending',
+        pillTone: 'warn',
         pillIcon: 'hourglass',
         pillText: 'QUEUED',
         author: 'System',
@@ -118,8 +124,10 @@ describe('taskCardModel', () => {
       task: task({ status: 'retrying', summary: '', prompt: '' }),
       want: {
         processing: false,
+        status: 'unknown',
         cardClass: 'task-card status-unknown',
         pillClass: 'task-status-pill pending',
+        pillTone: 'neutral',
         pillIcon: null,
         pillText: 'RETRYING',
         author: 'pilot',
@@ -134,8 +142,10 @@ describe('taskCardModel', () => {
       task: task({ status: '' }),
       want: {
         processing: false,
+        status: 'unknown',
         cardClass: 'task-card status-unknown',
         pillClass: 'task-status-pill pending',
+        pillTone: 'neutral',
         pillIcon: null,
         pillText: 'UNKNOWN',
         author: 'pilot',

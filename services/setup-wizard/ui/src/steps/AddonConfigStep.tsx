@@ -1795,7 +1795,7 @@ export default function AddonConfigStep() {
                       id="ha-token"
                       value={haToken}
                       onChange={(e) => setHaToken(e.target.value)}
-                      placeholder="http://homeassistant.local:8086/..."
+                      placeholder="http://homeassistant.local:8086/…"
                       autoComplete="off"
                       required
                     />
@@ -2253,7 +2253,7 @@ export default function AddonConfigStep() {
                     disabled={submitState.kind === 'submitting' || progressionBlocker !== null}
                   >
                     {submitState.kind === 'submitting' ? (
-                      'Saving...'
+                      'Saving…'
                     ) : (
                       <>
                         {isLastInQueue ? 'Save & Finish' : 'Save & Continue'}

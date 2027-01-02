@@ -1,5 +1,5 @@
 import type { ActiveTaskStatus } from '../../api/types';
-import type { IconName } from '@aerial/ui';
+import type { BadgeTone, IconName } from '@aerial/ui';
 
 // Pure view models for the active task queue.
 // Components select primitives or reconciled task objects and derive everything else here.
@@ -25,17 +25,23 @@ export interface BadgeModel {
   readonly className: string;
 }
 
+export interface QueueBadgeModel {
+  readonly icon: IconName | null;
+  readonly text: string;
+  readonly tone: BadgeTone;
+}
+
 /** The `N RUNNING (+M QUEUED)` section badge shared by the telemetry and tasks views. */
-export function queueBadge({ running, pending }: QueueCounts): BadgeModel {
+export function queueBadge({ running, pending }: QueueCounts): QueueBadgeModel {
   if (running > 0) {
     return {
       icon: 'bolt',
       text: `${running} RUNNING${pending > 0 ? ` (+${pending} QUEUED)` : ''}`,
-      className: 'active',
+      tone: 'accent',
     };
   }
-  if (pending > 0) return { icon: 'hourglass', text: `${pending} IN QUEUE`, className: 'building' };
-  return { icon: null, text: '0 IN PROGRESS', className: '' };
+  if (pending > 0) return { icon: 'hourglass', text: `${pending} IN QUEUE`, tone: 'warn' };
+  return { icon: null, text: '0 IN PROGRESS', tone: 'neutral' };
 }
 
 export interface QueueKpis {
@@ -57,8 +63,10 @@ export function queueKpis({ running, pending }: QueueCounts): QueueKpis {
 
 export interface TaskCardModel {
   readonly processing: boolean;
+  readonly status: 'processing' | 'pending' | 'unknown';
   readonly cardClass: string;
   readonly pillClass: string;
+  readonly pillTone: BadgeTone;
   readonly pillIcon: IconName | null;
   readonly pillText: string;
   readonly author: string;
@@ -73,16 +81,19 @@ export interface TaskCardModel {
 export function taskCardModel(task: ActiveTaskStatus): TaskCardModel {
   const processing = task.status === 'PROCESSING';
   const pending = task.status === 'PENDING';
+  const status = processing ? 'processing' : pending ? 'pending' : 'unknown';
   const session = typeof task.session_id === 'string' && task.session_id.trim() !== '' ? task.session_id : null;
   const start = task.started_at || task.created_at;
   return {
     processing,
+    status,
     cardClass: processing
       ? 'task-card status-processing processing'
       : pending
         ? 'task-card status-pending pending'
         : 'task-card status-unknown',
     pillClass: processing ? 'task-status-pill processing' : 'task-status-pill pending',
+    pillTone: processing ? 'accent' : pending ? 'warn' : 'neutral',
     pillIcon: processing ? 'bolt' : pending ? 'hourglass' : null,
     pillText: processing ? 'RUNNING' : pending ? 'QUEUED' : (task.status || 'UNKNOWN').toUpperCase(),
     author: task.author_name || 'System',

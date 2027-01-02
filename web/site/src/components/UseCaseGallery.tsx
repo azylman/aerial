@@ -27,6 +27,7 @@ export interface UseCaseScenario {
   pill: string;
   kind: 'errand' | 'platform';
   channel: string;
+  threadTitle: string;
   cardTitle: string;
   duration: string;
   category: string;
@@ -42,7 +43,8 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     id: 'portal-watch-phone',
     pill: 'Track a City Permit',
     kind: 'errand',
-    channel: '#errands · City Permit Follow-Up',
+    channel: '#errands',
+    threadTitle: 'City Permit Follow-Up',
     cardTitle: 'City Permit Follow-Up',
     duration: '1m 48s',
     category: 'Everyday AI Agent',
@@ -78,7 +80,8 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     id: 'web-checkout',
     pill: 'Reorder Espresso Beans',
     kind: 'errand',
-    channel: '#errands · Espresso Bean Reorder',
+    channel: '#errands',
+    threadTitle: 'Espresso Bean Reorder',
     cardTitle: 'Espresso Bean Reorder',
     duration: '1m 22s',
     category: 'Everyday AI Agent',
@@ -115,12 +118,13 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     id: 'proactive-email-restock',
     pill: 'Catch Backorder Restock',
     kind: 'errand',
-    channel: '#errands · Backordered Item Restocked',
+    channel: '#errands',
+    threadTitle: 'Backordered Item Restocked',
     cardTitle: 'Backorder Restock Checkout',
     duration: '1m 04s',
     category: 'Everyday AI Agent',
     proactive: {
-      badge: 'PROACTIVE',
+      badge: 'Proactive',
       meta: 'Detected via Gmail Watch',
       options: [
         { id: 'buy-now', label: 'Order Now with Virtual Card ($149) (Rec)', selected: true },
@@ -162,10 +166,11 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     id: 'self-modify-agent',
     pill: 'Quiet a Noisy Channel',
     kind: 'platform',
-    channel: '#dev · Quiet #ops Channel',
+    channel: '#dev',
+    threadTitle: 'Quiet #ops Channel',
     cardTitle: 'Quiet #ops Channel',
     duration: '2m 14s',
-    category: 'Cross-Pillar · Agent + Factory',
+    category: 'Cross-pillar: Agent + Factory',
     prompt:
       'Stop waking up in #ops unless someone mentions you or a production alert fires.',
     steps: [
@@ -205,10 +210,11 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     id: 'ship-homelab-app',
     pill: 'Ship a Homelab App',
     kind: 'platform',
-    channel: '#dev · Zero-to-Live Homelab App',
+    channel: '#dev',
+    threadTitle: 'Zero-to-Live Homelab App',
     cardTitle: 'Zero-to-Live Homelab App',
     duration: '6m 42s',
-    category: 'Cross-Pillar · Agent + Factory + Platform',
+    category: 'Cross-pillar: Agent + Factory + Platform',
     prompt:
       'Build a self-hosted bookmark tracker with full-text search, Postgres storage, and a dark-mode UI.',
     steps: [
@@ -249,12 +255,13 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     id: 'proactive-cluster-triage',
     pill: 'Catch Disk I/O Stall',
     kind: 'platform',
-    channel: '#ops · Storage Node Disk I/O Stall',
+    channel: '#ops',
+    threadTitle: 'Storage Node Disk I/O Stall',
     cardTitle: 'Disk I/O Remediation',
     duration: '2m 08s',
-    category: 'Cross-Pillar · Platform + Factory',
+    category: 'Cross-pillar: Platform + Factory',
     proactive: {
-      badge: 'PROACTIVE',
+      badge: 'Proactive',
       meta: 'Detected via Telemetry',
       options: [
         { id: 'throttle-stagger', label: 'Throttle Cache & Stagger Compaction (Rec)', selected: true },
@@ -301,10 +308,11 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     id: 'refine-skill-evals',
     pill: 'Evolve a Skill with RRSI',
     kind: 'platform',
-    channel: '#dev · RRSI Skill Evolution Loop',
+    channel: '#dev',
+    threadTitle: 'RRSI Skill Evolution Loop',
     cardTitle: 'RRSI Skill Evolution Loop',
     duration: '8m 15s',
-    category: 'Cross-Pillar · Agent + Factory + Platform',
+    category: 'Cross-pillar: Agent + Factory + Platform',
     prompt:
       'Run a 3-round RRSI eval sweep to evolve our system design skill across all 4 engines and open a PR if a candidate wins.',
     steps: [
@@ -367,7 +375,7 @@ export function UseCaseGallery() {
   return (
     <div className="flex flex-col gap-6" data-testid="use-case-gallery">
       <div>
-        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
+        <Text as="div" size="sm" tone="accent" weight="semibold" className="mb-2">
           Day-in-the-Life Workflows
         </Text>
         <Heading level={2} size="3xl" className="mb-3">
@@ -417,7 +425,10 @@ export function UseCaseGallery() {
             >
               {/* (a) Thread header */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-elevated px-4 py-3 sm:px-5 sm:py-3.5">
-                <Text as="span" size="sm" weight="semibold" mono>{scenario.channel}</Text>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <Text as="span" size="sm" weight="semibold" mono>{scenario.channel}</Text>
+                  <Text as="span" size="sm" tone="muted">{scenario.threadTitle}</Text>
+                </div>
                 <Badge
                   tone={scenario.kind === 'errand' ? 'ok' : 'accent'}
                 >
@@ -436,13 +447,13 @@ export function UseCaseGallery() {
                         className="mt-0.5"
                         aria-hidden="true"
                       >
-                        <Text as="span" size="xs" tone="accent" weight="bold" mono>A</Text>
+                        <Text as="span" size="xs" tone="accent" weight="bold">A</Text>
                       </IconBadge>
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <div className="flex items-center gap-2">
                           <Text as="span" size="sm" weight="bold">Aerial</Text>
                           <Badge tone="accent">
-                            AGENT
+                            Agent
                           </Badge>
                           <Badge tone="ok">
                             {scenario.proactive.badge}
@@ -487,7 +498,7 @@ export function UseCaseGallery() {
                         className="mt-0.5"
                         aria-hidden="true"
                       >
-                        <Text as="span" size="xs" tone="muted" weight="bold" mono>Y</Text>
+                        <Text as="span" size="xs" tone="muted" weight="bold">Y</Text>
                       </IconBadge>
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <div className="flex items-center gap-2">
@@ -513,7 +524,7 @@ export function UseCaseGallery() {
                       className="mt-0.5"
                       aria-hidden="true"
                     >
-                      <Text as="span" size="xs" tone="muted" weight="bold" mono>Y</Text>
+                      <Text as="span" size="xs" tone="muted" weight="bold">Y</Text>
                     </IconBadge>
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                       <div className="flex items-center gap-2">
@@ -540,13 +551,13 @@ export function UseCaseGallery() {
                     className="mt-0.5"
                     aria-hidden="true"
                   >
-                    <Text as="span" size="xs" tone="accent" weight="bold" mono>A</Text>
+                    <Text as="span" size="xs" tone="accent" weight="bold">A</Text>
                   </IconBadge>
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                     <div className="flex items-center gap-2">
                       <Text as="span" size="sm" weight="bold">Aerial</Text>
                       <Badge tone="accent">
-                        AGENT
+                        Agent
                       </Badge>
                     </div>
                     <Card
@@ -558,8 +569,8 @@ export function UseCaseGallery() {
                           <CircleCheckIcon />
                           <Text as="span" size="sm" weight="bold">{scenario.cardTitle}</Text>
                         </div>
-                        <Text as="div" size="xs" tone="muted" mono>
-                          Done · {scenario.steps.length} of {scenario.steps.length} completed
+                        <Text as="div" size="xs" tone="muted" tabular>
+                          Done — {scenario.steps.length} of {scenario.steps.length} completed
                         </Text>
                       </div>
 
@@ -588,8 +599,8 @@ export function UseCaseGallery() {
                                   </span>
                                 ) : null}
                                 {step.duration ? (
-                                  <Text as="em" size="sm" tone="muted" className="whitespace-nowrap">
-                                    {' '}· {step.duration}
+                                  <Text as="span" size="xs" tone="muted" mono tabular className="ml-1.5 whitespace-nowrap">
+                                    ({step.duration})
                                   </Text>
                                 ) : null}
                               </Text>
@@ -607,7 +618,10 @@ export function UseCaseGallery() {
                       </ul>
 
                       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                        <Text as="span" size="xs" tone="ok" weight="bold" mono>Duration {scenario.duration}</Text>
+                        <Text as="span" size="xs" tone="ok" weight="semibold" tabular>
+                          Duration{' '}
+                          <Text as="span" size="xs" tone="ok" weight="bold" mono tabular>{scenario.duration}</Text>
+                        </Text>
                         <div className="flex flex-wrap gap-1.5">
                           {scenario.stackBadges.map((badge, idx) => (
                             <Badge key={idx} tone="neutral">
@@ -628,13 +642,13 @@ export function UseCaseGallery() {
                     className="mt-0.5"
                     aria-hidden="true"
                   >
-                    <Text as="span" size="xs" tone="accent" weight="bold" mono>A</Text>
+                    <Text as="span" size="xs" tone="accent" weight="bold">A</Text>
                   </IconBadge>
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                     <div className="flex items-center gap-2">
                       <Text as="span" size="sm" weight="bold">Aerial</Text>
                       <Badge tone="accent">
-                        AGENT
+                        Agent
                       </Badge>
                     </div>
                     <Banner
