@@ -69,8 +69,8 @@ export function TechStackSection() {
   return (
     <div className="flex flex-col gap-7" data-testid="tech-stack-section">
       <div>
-        <Text as="div" size="sm" tone="accent" weight="bold" uppercase className="mb-2">
-          Under the Hood · Tech Stack
+        <Text as="div" size="sm" tone="accent" weight="semibold" className="mb-2">
+          Under the Hood — Tech Stack
         </Text>
         <Heading level={2} size="3xl" className="mb-3">
           Built on Proven Open-Source Infrastructure
