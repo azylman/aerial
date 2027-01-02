@@ -65,17 +65,17 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
       ) : isPending ? (
         <Card variant="recessed" className="overview-build-loading items-center justify-center">
-          <Spinner size="sm" label="LOADING BUILD CHUNKS..." srOnly={false} />
+          <Spinner size="sm" label="Loading build chunks…" srOnly={false} />
         </Card>
       ) : hasFailed ? (
         <Banner tone="danger" role="alert" className="overview-build-error">
           <Text as="span" size="xs" mono className="min-w-0 wrap-anywhere">
-            FAILED TO LOAD BUILD CHUNKS // {failed}
+            Failed to load build chunks: {failed}
           </Text>
         </Banner>
       ) : (
         <Card variant="recessed" className="overview-build-empty items-center justify-center">
-          <Text as="span" size="xs" tone="muted" mono align="center">NO CHUNKS REGISTERED</Text>
+          <Text as="span" size="xs" tone="muted" mono align="center">No chunks registered</Text>
         </Card>
       )}
     </div>
@@ -193,11 +193,11 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
         </Accordion.Root>
         <Text as="div" size="xs" tone="muted" mono tabular className="build-timing-meta flex min-w-0 flex-wrap gap-x-3.5 gap-y-1.5">
           <span className="build-time-item min-w-0">
-            <Text as="strong" size="xs" tone="muted" weight="bold" mono uppercase>START:</Text> {timing.startText}
+            <Text as="strong" size="xs" tone="muted" weight="bold">Start:</Text> {timing.startText}
           </span>
           {timing.endText ? (
             <span className="build-time-item min-w-0">
-              <Text as="strong" size="xs" tone="muted" weight="bold" mono uppercase>END:</Text> {timing.endText}
+              <Text as="strong" size="xs" tone="muted" weight="bold">End:</Text> {timing.endText}
             </span>
           ) : null}
         </Text>
