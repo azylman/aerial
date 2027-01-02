@@ -5,6 +5,11 @@ on:
     branches: [ main ]
     paths:
       - 'apps/desktop/**'
+      - 'pkg/agent/**'
+      - 'pkg/discordutil/**'
+      - 'pkg/updatewire/**'
+      - 'go.mod'
+      - 'go.sum'
       - 'web/ui/**'
       - 'web/theme/**'
       - 'pnpm-workspace.yaml'

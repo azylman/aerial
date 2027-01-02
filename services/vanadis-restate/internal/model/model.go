@@ -4,7 +4,6 @@ package model
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/discordutil"
@@ -71,80 +70,15 @@ func NormalizeDiscordThreadID(s string) string {
 	return discordutil.NormalizeThreadID(s)
 }
 
-func isHexDigit(c byte) bool {
-	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
-}
-
-func isDiscordSnowflake(s string) bool {
-	if len(s) < 17 || len(s) > 20 {
-		return false
-	}
-	for i := range len(s) {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-// splitAerialBranchSuffix strips the feat/<repo>-pr-<infix> prefix and the trailing
-// -<6hex> build tag from branch, returning the middle remainder.
-func splitAerialBranchSuffix(repo, branch, infix string) (string, bool) {
-	repoName := strings.TrimSuffix(CleanRepoName(repo), ".git")
-	if repoName == "" {
-		return "", false
-	}
-	branch = strings.TrimSpace(branch)
-	branch = strings.TrimPrefix(branch, "refs/heads/")
-	after, ok := strings.CutPrefix(branch, "feat/"+repoName+"-pr-"+infix)
-	if !ok {
-		return "", false
-	}
-	remainder, suffix, hasSuffix := strings.CutLast(after, "-")
-	if !hasSuffix || len(suffix) != 6 {
-		return "", false
-	}
-	for i := range suffix {
-		if !isHexDigit(suffix[i]) {
-			return "", false
-		}
-	}
-	return remainder, true
-}
-
 // ExtractChunkIDFromBranch recovers the Vanadis chunk ID encoded in a
 // feat/<repo>-pr-vanadis-<chunk>-<6hex> branch name, or "" when absent.
 func ExtractChunkIDFromBranch(repo, branch string) string {
-	chunkID, ok := splitAerialBranchSuffix(repo, branch, "vanadis-")
-	if !ok {
-		return ""
-	}
-	if prefix, candidate, cut := strings.CutLast(chunkID, "-t"); cut {
-		if isDiscordSnowflake(candidate) {
-			chunkID = prefix
-		}
-	}
-	if !buildplan.IsValidVanadisChunkID(chunkID) {
-		return ""
-	}
-	return chunkID
+	return prwire.ExtractChunkIDFromBranch(repo, branch)
 }
 
 // ExtractTargetIDFromBranch recovers the 17-20 digit Discord snowflake encoded
 // in a feat/<repo>-pr-t<target_id>-<6hex>, feat/<repo>-pr-vanadis-<chunk>-t<target_id>-<6hex>,
 // or feat/<repo>-pr-...-t<target_id>-<6hex> branch name, or "" when absent.
 func ExtractTargetIDFromBranch(repo, branch string) string {
-	remainder, ok := splitAerialBranchSuffix(repo, branch, "")
-	if !ok {
-		return ""
-	}
-	if rest, found := strings.CutPrefix(remainder, "t"); found && isDiscordSnowflake(rest) {
-		return rest
-	}
-	if _, candidate, cut := strings.CutLast(remainder, "-t"); cut {
-		if isDiscordSnowflake(candidate) {
-			return candidate
-		}
-	}
-	return ""
+	return prwire.ExtractTargetIDFromBranch(repo, branch)
 }

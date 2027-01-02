@@ -91,6 +91,8 @@ GO_DEADCODE_TARGETS = [
     "//pkg/tracing:tracing_test",
     "//pkg/transcriptwire:transcriptwire",
     "//pkg/transcriptwire:transcriptwire_test",
+    "//pkg/updatewire:updatewire",
+    "//pkg/updatewire:updatewire_test",
     "//rrsi/cmd/rrsi-trial:rrsi-trial_lib",
     "//rrsi/cmd/rrsi-trial:rrsi-trial_test",
     "//rrsi/cmd/rrsi:rrsi_lib",
