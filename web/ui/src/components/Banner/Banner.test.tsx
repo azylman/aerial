@@ -45,6 +45,7 @@ describe('Banner', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
 
     const dismissButton = screen.getByRole('button', { name: 'Close warning' });
+    expect(dismissButton.getAttribute('data-touch-target')).toBe('true');
     fireEvent.click(dismissButton);
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
