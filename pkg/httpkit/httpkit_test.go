@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -119,6 +120,55 @@ func TestWriteJSON_TableDriven(t *testing.T) {
 			WriteJSON(rec, tc.status, tc.data)
 			assert.Equal(t, tc.wantStatus, rec.Code, "WriteJSON code")
 			assert.Contains(t, rec.Body.String(), tc.wantBodySubstr, "WriteJSON body")
+		})
+	}
+}
+
+func TestWriteError(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	WriteError(rec, http.StatusBadRequest, "bad input")
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	assert.JSONEq(t, `{"error":"bad input"}`, rec.Body.String())
+}
+
+func TestParseRetryAfter(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name     string
+		header   string
+		minDelay time.Duration
+		maxDelay time.Duration
+		fallback time.Duration
+		want     time.Duration
+	}{
+		{name: "empty uses fallback", header: "", minDelay: 100 * time.Millisecond, maxDelay: 5 * time.Minute, fallback: time.Second, want: time.Second},
+		{name: "whitespace uses fallback", header: "   ", minDelay: 100 * time.Millisecond, maxDelay: 5 * time.Minute, fallback: time.Second, want: time.Second},
+		{name: "int seconds", header: "7", minDelay: 100 * time.Millisecond, maxDelay: 5 * time.Minute, fallback: time.Second, want: 7 * time.Second},
+		{name: "float seconds", header: "0.25", minDelay: 100 * time.Millisecond, maxDelay: 5 * time.Minute, fallback: time.Second, want: 250 * time.Millisecond},
+		{name: "below min clamped", header: "0.01", minDelay: 100 * time.Millisecond, maxDelay: 5 * time.Minute, fallback: time.Second, want: 100 * time.Millisecond},
+		{name: "negative clamped to min", header: "-5", minDelay: 100 * time.Millisecond, maxDelay: 5 * time.Minute, fallback: time.Second, want: 100 * time.Millisecond},
+		{name: "above max clamped", header: "9999", minDelay: 100 * time.Millisecond, maxDelay: 5 * time.Minute, fallback: time.Second, want: 5 * time.Minute},
+		{name: "huge float with zero max caps at max int64 duration", header: "1e30", minDelay: time.Second, maxDelay: 0, fallback: time.Second, want: time.Duration(1<<63 - 1)},
+		{name: "nan falls back", header: "NaN", minDelay: 100 * time.Millisecond, maxDelay: 5 * time.Minute, fallback: time.Second, want: time.Second},
+		{name: "inf falls back", header: "+Inf", minDelay: 100 * time.Millisecond, maxDelay: 5 * time.Minute, fallback: time.Second, want: time.Second},
+		{name: "http date within bounds", header: now.Add(5 * time.Second).UTC().Format(http.TimeFormat), minDelay: 100 * time.Millisecond, maxDelay: 5 * time.Minute, fallback: time.Second, want: 5 * time.Second},
+		{name: "http date in past clamped to min", header: now.Add(-10 * time.Second).UTC().Format(http.TimeFormat), minDelay: 100 * time.Millisecond, maxDelay: 5 * time.Minute, fallback: time.Second, want: 100 * time.Millisecond},
+		{name: "http date beyond max clamped to max", header: now.Add(10 * time.Minute).UTC().Format(http.TimeFormat), minDelay: 100 * time.Millisecond, maxDelay: 5 * time.Minute, fallback: time.Second, want: 5 * time.Minute},
+		{name: "invalid header uses fallback", header: "not-a-date", minDelay: 100 * time.Millisecond, maxDelay: 5 * time.Minute, fallback: time.Second, want: time.Second},
+		{name: "unbounded max ignores upper clamp for int seconds", header: "600", minDelay: time.Second, maxDelay: 0, fallback: time.Second, want: 10 * time.Minute},
+		{name: "unbounded max ignores upper clamp for http date", header: now.Add(10 * time.Minute).UTC().Format(http.TimeFormat), minDelay: time.Second, maxDelay: 0, fallback: time.Second, want: 10 * time.Minute},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := ParseRetryAfter(tc.header, now, tc.minDelay, tc.maxDelay, tc.fallback)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }

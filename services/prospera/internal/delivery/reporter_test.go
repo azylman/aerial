@@ -324,7 +324,7 @@ func TestProsperaReport_DeliverReport_ErrorClassification(t *testing.T) {
 
 	tests := []deliverReportFaultCase{
 		{name: "call deleted mid-report is terminal 404", key: "c-gone", transcriptCodes: []int{http.StatusBadGateway}, deleteOnRetry: true, wantRetries: 1, wantTerminal: http.StatusNotFound},
-		{name: "schema error loading the call mid-report is terminal 400", key: "c-schema", transcriptCodes: []int{http.StatusBadGateway}, retryGetErr: &pgconn.PgError{Code: "42P01"}, wantRetries: 1, wantTerminal: http.StatusBadRequest},
+		{name: "schema race loading the call mid-report stays retryable", key: "c-schema", transcriptCodes: []int{http.StatusBadGateway}, retryGetErr: &pgconn.PgError{Code: "42P01"}, wantRetries: maxTestAttempts},
 		{name: "cursor advance constraint violation is terminal 400", key: "c-adv-23", advanceErr: &pgconn.PgError{Code: "23514"}, wantTerminal: http.StatusBadRequest},
 		{name: "cursor advance failure retries without re-posting transcript", key: "c-adv-fail", advanceErr: errors.New("conn reset"), wantRetries: maxTestAttempts},
 		{name: "mark delivered failure retries without re-posting summary", key: "c-mark-fail", failTransitions: []string{"delivered"}, wantRetries: maxTestAttempts},
@@ -333,7 +333,9 @@ func TestProsperaReport_DeliverReport_ErrorClassification(t *testing.T) {
 		{name: "store not-found error is terminal 404", key: "c-nf", getErr: store.ErrCallNotFound, wantTerminal: http.StatusNotFound},
 		{name: "unique violation is terminal 400", key: "c-23505", getErr: &pgconn.PgError{Code: "23505"}, wantTerminal: http.StatusBadRequest},
 		{name: "invalid text representation is terminal 400", key: "c-22p02", getErr: &pgconn.PgError{Code: "22P02"}, wantTerminal: http.StatusBadRequest},
-		{name: "undefined table is terminal 400", key: "c-42p01", getErr: &pgconn.PgError{Code: "42P01"}, wantTerminal: http.StatusBadRequest},
+		{name: "syntax error is terminal 400", key: "c-42601", getErr: &pgconn.PgError{Code: "42601"}, wantTerminal: http.StatusBadRequest},
+		{name: "undefined table stays retryable", key: "c-42p01", getErr: &pgconn.PgError{Code: "42P01"}, wantRetries: maxTestAttempts},
+		{name: "undefined column stays retryable", key: "c-42703", getErr: &pgconn.PgError{Code: "42703"}, wantRetries: maxTestAttempts},
 		{name: "deadlock stays retryable", key: "c-40p01", getErr: &pgconn.PgError{Code: "40P01"}, wantRetries: maxTestAttempts},
 		{name: "serialization failure stays retryable", key: "c-40001", getErr: &pgconn.PgError{Code: "40001"}, wantRetries: maxTestAttempts},
 		{name: "connection failure stays retryable", key: "c-08006", getErr: &pgconn.PgError{Code: "08006"}, wantRetries: maxTestAttempts},
