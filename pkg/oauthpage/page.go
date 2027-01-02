@@ -569,7 +569,6 @@ const pageHTML = `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#181825">
   <meta name="color-scheme" content="dark light">
   <title>{{.PageTitle}}</title>
   <link rel="stylesheet" href="{{.AssetBasePath}}/oauth.css">
@@ -604,13 +603,12 @@ const pageHTML = `<!doctype html>
   var mode = theme === 'light' ? 'light' : 'dark';
   document.documentElement.dataset.theme = mode;
   document.documentElement.style.colorScheme = mode;
-  var meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = mode === 'light' ? '#eff1f5' : '#181825';
 })();
   </script>
 </head>
 <body>
   <div id="root"></div>
+  <noscript><p>JavaScript is required to complete authorization.</p></noscript>
   <script id="oauth-state" type="application/json">{{.StateJSON}}</script>
   <script type="module" src="{{.AssetBasePath}}/oauth.js" defer></script>
 </body>

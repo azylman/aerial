@@ -33,7 +33,7 @@ export function App() {
   const [sidebarNodes, setSidebarNodes] = useState<readonly SidebarNode[]>([]);
   const [docState, setDocState] = useState<DocViewState>(() => ({
     status: 'loading',
-    filePath: parseHashRoute(window.location.hash).filePath,
+    filePath: route.filePath,
   }));
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -158,7 +158,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="flex min-h-screen text-ink">
+    <div className="flex min-h-dvh min-w-0 text-ink">
       <DocsSidebar
         nodes={sidebarNodes}
         activeFilePath={route.filePath}

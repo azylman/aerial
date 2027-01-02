@@ -68,7 +68,7 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
 
   return (
     <Card padding="none" role="figure" aria-label="Mermaid diagram" className="my-5">
-      <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-elevated px-3.5 py-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-elevated px-3.5 py-2">
         <Text as="span" size="xs" weight="semibold" tone="muted">
           Mermaid
         </Text>
@@ -117,7 +117,7 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
           </div>
         ) : (
           <div
-            className="overflow-x-auto [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:max-w-full"
+            className="min-w-0 overflow-x-auto overscroll-contain [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:max-w-full"
             data-theme={theme}
             role="img"
             aria-label="Mermaid diagram"
@@ -135,9 +135,9 @@ export function MermaidBlock({ code, theme }: MermaidBlockProps) {
                 <Dialog.Title>Mermaid Diagram</Dialog.Title>
                 <Dialog.Close aria-label="Close expanded diagram" />
               </Dialog.Header>
-              <Dialog.Body className="flex items-center justify-center">
+              <Dialog.Body className="flex min-w-0 flex-col">
                 <div
-                  className="w-full overflow-x-auto [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:max-w-full"
+                  className="m-auto w-full min-w-0 overflow-x-auto overscroll-contain [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:max-w-full"
                   data-theme={theme}
                   role="img"
                   aria-label="Expanded Mermaid diagram"

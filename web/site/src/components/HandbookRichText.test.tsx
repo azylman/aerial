@@ -1,6 +1,6 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { HighlightedCode, RichInlineText } from './HandbookRichText';
+import { HighlightedTokens, RichInlineText } from './HandbookRichText';
 
 afterEach(() => {
   cleanup();
@@ -65,10 +65,10 @@ describe('RichInlineText', () => {
   });
 });
 
-describe('HighlightedCode', () => {
+describe('HighlightedTokens', () => {
   it('highlights bash/sh comments, strings, vars, flags, keywords, and numbers', () => {
     const { container } = render(
-      <HighlightedCode
+      <HighlightedTokens
         language="bash"
         code={'# comment\nexport FOO="bar" $HOME --staged 42\nif true; then exit 0; fi'}
       />
@@ -84,7 +84,7 @@ describe('HighlightedCode', () => {
 
   it('highlights yaml/yml keys, strings, booleans, numbers, and comments', () => {
     const { container } = render(
-      <HighlightedCode
+      <HighlightedTokens
         language="yml"
         code={'# config\nkind: "ConfigMap"\n  - enabled: true\nreplicas: 3'}
       />
@@ -98,7 +98,7 @@ describe('HighlightedCode', () => {
 
   it('highlights json keys, strings, keywords, and numbers', () => {
     const { container } = render(
-      <HighlightedCode language="json" code={'{\n  "ok": true,\n  "count": 7,\n  "name": "aerial"\n}'} />
+      <HighlightedTokens language="json" code={'{\n  "ok": true,\n  "count": 7,\n  "name": "aerial"\n}'} />
     );
 
     expect(container.querySelectorAll('.tok-key')).toHaveLength(3);
@@ -109,7 +109,7 @@ describe('HighlightedCode', () => {
 
   it('highlights sql/logsql comments, strings, keywords, and numbers', () => {
     const { container } = render(
-      <HighlightedCode
+      <HighlightedTokens
         language="logsql"
         code={"-- query\nSELECT count FROM logs WHERE status = 'ok' LIMIT 10"}
       />
@@ -123,7 +123,7 @@ describe('HighlightedCode', () => {
 
   it('highlights go comments, strings, keywords, and numbers', () => {
     const { container } = render(
-      <HighlightedCode
+      <HighlightedTokens
         language="go"
         code={'// main\npackage main\nfunc run() int { return 1 }\nconst s = "hi"'}
       />
@@ -135,9 +135,9 @@ describe('HighlightedCode', () => {
     expect(container.querySelector('.tok-string')?.textContent).toBe('"hi"');
   });
 
-  it('falls back to plain code for unknown or omitted languages', () => {
-    const { container } = render(<HighlightedCode code="plain text output" />);
-    expect(container.querySelector('code')?.textContent).toBe('plain text output');
+  it('falls back to plain text for unknown or omitted languages', () => {
+    const { container } = render(<HighlightedTokens code="plain text output" />);
+    expect(container.textContent).toBe('plain text output');
     expect(container.querySelectorAll('span')).toHaveLength(0);
   });
 });

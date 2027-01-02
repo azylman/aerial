@@ -40,8 +40,25 @@ describe('StatusDot', () => {
     expect(el.className).toContain('bg-(--ae-status-dot-color)');
     expect(el.className).toContain('animate-pulse');
     expect(el.className).toContain('motion-reduce:animate-none');
+    expect(el.className).toContain('[[data-motion=reduced]_&]:animate-none');
     expect(el.className).toContain('ring-2');
     expect(el.className).toContain('custom-dot');
     expect(el.className).not.toContain('bg-ok');
+  });
+
+  it('supports aria-labelledby and keeps whitespace-only aria-label decorative', () => {
+    render(
+      <>
+        <span id="dot-label">Node healthy</span>
+        <StatusDot tone="ok" aria-labelledby="dot-label" />
+        <StatusDot data-testid="blank-dot" aria-label="   " />
+      </>,
+    );
+
+    const labelled = screen.getByRole('img', { name: 'Node healthy' });
+    expect(labelled.getAttribute('aria-hidden')).toBeNull();
+    const blank = screen.getByTestId('blank-dot');
+    expect(blank.getAttribute('role')).toBeNull();
+    expect(blank.getAttribute('aria-hidden')).toBe('true');
   });
 });

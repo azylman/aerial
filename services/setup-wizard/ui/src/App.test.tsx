@@ -157,6 +157,44 @@ describe('App', () => {
     });
   });
 
+  it('moves focus to the new step heading when navigating between steps', async () => {
+    window.history.replaceState(null, '', '/setup/?step=4');
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(
+          JSON.stringify({
+            mode: 'day2',
+            configured_keys: { DISCORD_BOT_TOKEN: true, GITHUB_APP_PRIVATE_KEY: true },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    });
+    useWizardStore.getState().setApiClient(client);
+
+    render(<App />);
+    await waitFor(
+      () => {
+        expect(screen.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
+
+    const initialHeading = screen.getByRole('heading', { name: 'Choose Your AI Brain' });
+    expect(document.activeElement).not.toBe(initialHeading);
+
+    const nav = screen.getByRole('navigation');
+    fireEvent.click(within(nav).getByRole('button', { name: /Discord/i }));
+    await waitFor(
+      () => {
+        const heading = screen.getByRole('heading', { name: 'Finish Discord Setup' });
+        expect(document.activeElement).toBe(heading);
+        expect(heading.getAttribute('tabindex')).toBe('-1');
+      },
+      { timeout: 5000 },
+    );
+  });
+
   it('syncs currentStep and clears banner on browser popstate without pushing duplicate history', async () => {
     window.history.replaceState(null, '', '/setup/?step=4');
     const client = createApiClient({

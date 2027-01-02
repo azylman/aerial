@@ -170,6 +170,8 @@ describe('Progress', () => {
     const indicator = document.querySelector('.sm-indicator');
     expect(indicator?.className).toContain('bg-info');
     expect(indicator?.className).toContain('--ae-info-rgb');
+    expect(indicator?.className).toContain('[[data-motion=reduced]_&]:animate-none');
+    expect(indicator?.className).toContain('[[data-motion=reduced]_&]:transition-none');
     const halo = indicator?.querySelector('.ae-progress-pulse-halo');
     expect(halo?.className).toContain('--ae-info-rgb');
   });

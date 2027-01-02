@@ -3,12 +3,17 @@ import { Combobox as BaseCombobox } from '@base-ui/react/combobox';
 import { cn, mergeClassName } from '../../lib/cn';
 import { usePortalContainer } from '../../lib/PortalContainer';
 import {
+  CONTROL_TOUCH_TARGET_BASE_CLASSES,
+  CONTROL_TOUCH_TARGET_CENTERED_CLASSES,
+} from '../../lib/styles/buttonStyles';
+import {
   INPUT_DISABLED_CLASSES,
   INPUT_FOCUS_VISIBLE_CLASSES,
   INPUT_ICON_BUTTON_CLASSES,
   INPUT_INVALID_CLASSES,
   INPUT_SIZE_CLASSES,
   INPUT_SURFACE_CLASSES,
+  INPUT_TOUCH_SIZE_CLASSES,
   INPUT_TRANSITION_CLASSES,
 } from '../../lib/styles/inputStyles';
 import {
@@ -26,7 +31,12 @@ import { Icon } from '../Icon/Icon';
 
 export type ComboboxSize = 'sm' | 'md';
 
-const ComboboxSizeContext = createContext<ComboboxSize>('md');
+interface ComboboxContextValue {
+  size: ComboboxSize;
+  touchTarget: boolean;
+}
+
+const ComboboxContext = createContext<ComboboxContextValue>({ size: 'md', touchTarget: false });
 
 export interface ComboboxRootProps<
   Value = unknown,
@@ -34,20 +44,26 @@ export interface ComboboxRootProps<
   Item = Value,
 > extends BaseCombobox.Root.Props<Value, Multiple, Item> {
   size?: ComboboxSize;
+  touchTarget?: boolean;
 }
 export interface ComboboxInputProps extends Omit<BaseCombobox.Input.Props, 'size'> {
   size?: ComboboxSize;
+  touchTarget?: boolean;
 }
 export interface ComboboxTriggerProps extends BaseCombobox.Trigger.Props {
   size?: ComboboxSize;
+  touchTarget?: boolean;
 }
-export type ComboboxClearProps = BaseCombobox.Clear.Props;
+export interface ComboboxClearProps extends BaseCombobox.Clear.Props {
+  touchTarget?: boolean;
+}
 export type ComboboxPortalProps = BaseCombobox.Portal.Props;
 export type ComboboxPositionerProps = BaseCombobox.Positioner.Props;
 export type ComboboxPopupProps = BaseCombobox.Popup.Props;
 export type ComboboxListProps = BaseCombobox.List.Props;
 export interface ComboboxItemProps extends BaseCombobox.Item.Props {
   size?: ComboboxSize;
+  touchTarget?: boolean;
 }
 export type ComboboxItemIndicatorProps = BaseCombobox.ItemIndicator.Props;
 export type ComboboxEmptyProps = BaseCombobox.Empty.Props;
@@ -58,18 +74,30 @@ export type ComboboxStatusProps = BaseCombobox.Status.Props;
 export type ComboboxValueProps = BaseCombobox.Value.Props;
 export type ComboboxIconProps = BaseCombobox.Icon.Props;
 
+const COARSE_ICON_TOUCH_TARGET_CLASSES =
+  "pointer-coarse:relative pointer-coarse:overflow-visible pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']";
+
+const ITEM_TOUCH_TARGET_CLASSES = cn(
+  CONTROL_TOUCH_TARGET_BASE_CLASSES,
+  'min-h-12 after:inset-x-0 after:top-1/2 after:min-h-12 after:-translate-y-1/2',
+);
+
+const COARSE_INPUT_CLASSES = 'pointer-coarse:min-h-11';
+
+const COARSE_ITEM_CLASSES = 'pointer-coarse:min-h-11';
+
 const INPUT_BASE_CLASSES = cn(
   INPUT_SURFACE_CLASSES,
   INPUT_TRANSITION_CLASSES,
   INPUT_FOCUS_VISIBLE_CLASSES,
   INPUT_INVALID_CLASSES,
   INPUT_DISABLED_CLASSES,
-  'w-full rounded-md placeholder:text-ink-muted pointer-coarse:text-base',
+  'w-full rounded-md placeholder:text-ink-muted pointer-coarse:text-base [[data-motion=reduced]_&]:transition-none',
 );
 
 const TRIGGER_BASE_CLASSES = cn(
   INPUT_ICON_BUTTON_CLASSES,
-  'rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:text-ink',
+  'rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:text-ink [[data-motion=reduced]_&]:transition-none',
 );
 
 const TRIGGER_SIZE_CLASSES: Record<ComboboxSize, string> = {
@@ -79,19 +107,24 @@ const TRIGGER_SIZE_CLASSES: Record<ComboboxSize, string> = {
 
 const CLEAR_CLASSES = cn(
   INPUT_ICON_BUTTON_CLASSES,
-  'size-7 rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
+  'size-7 rounded-md border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas [[data-motion=reduced]_&]:transition-none',
 );
 
 const POPUP_CLASSES = cn(
   POPUP_SURFACE_CLASSES,
   POPUP_OPEN_CLOSED_CLASSES,
   POPUP_ANIMATED_CLASSES,
-  'flex min-w-[var(--anchor-width)] flex-col overflow-hidden',
+  'flex min-w-[var(--anchor-width)] flex-col overflow-hidden [[data-motion=reduced]_&]:transition-none',
 );
 
-const LIST_CLASSES = 'min-h-0 max-h-72 flex-1 overflow-y-auto overscroll-contain p-1 outline-none';
+const LIST_CLASSES =
+  'min-h-0 max-h-72 flex-1 overflow-y-auto overscroll-contain p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset';
 
-const ITEM_BASE_CLASSES = cn(POPUP_ITEM_BASE_CLASSES, POPUP_LIST_ITEM_CLASSES);
+const ITEM_BASE_CLASSES = cn(
+  POPUP_ITEM_BASE_CLASSES,
+  POPUP_LIST_ITEM_CLASSES,
+  '[[data-motion=reduced]_&]:transition-none',
+);
 
 const EMPTY_CLASSES = 'shrink-0 px-3 py-2.5 text-center text-xs text-ink-muted empty:p-0';
 
@@ -107,21 +140,28 @@ function ComboboxRoot<
   Value = unknown,
   Multiple extends boolean | undefined = false,
   Item = Value,
->({ size = 'md', ...props }: ComboboxRootProps<Value, Multiple, Item>) {
+>({ size = 'md', touchTarget = false, ...props }: ComboboxRootProps<Value, Multiple, Item>) {
   return (
-    <ComboboxSizeContext.Provider value={size}>
+    <ComboboxContext.Provider value={{ size, touchTarget }}>
       <BaseCombobox.Root {...props} />
-    </ComboboxSizeContext.Provider>
+    </ComboboxContext.Provider>
   );
 }
 
-function ComboboxInput({ size, className, ...props }: ComboboxInputProps) {
-  const inheritedSize = useContext(ComboboxSizeContext);
-  const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(INPUT_BASE_CLASSES, INPUT_SIZE_CLASSES[resolvedSize]);
+function ComboboxInput({ size, touchTarget, className, ...props }: ComboboxInputProps) {
+  const ctx = useContext(ComboboxContext);
+  const resolvedSize = size ?? ctx.size;
+  const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
+  const baseClasses = cn(
+    INPUT_BASE_CLASSES,
+    resolvedTouchTarget
+      ? INPUT_TOUCH_SIZE_CLASSES
+      : cn(INPUT_SIZE_CLASSES[resolvedSize], COARSE_INPUT_CLASSES),
+  );
   return (
     <BaseCombobox.Input
       data-size={resolvedSize}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
@@ -130,19 +170,31 @@ function ComboboxInput({ size, className, ...props }: ComboboxInputProps) {
 
 function ComboboxTrigger({
   size,
+  touchTarget,
   className,
   children,
   render,
   'aria-label': ariaLabel,
   ...props
 }: ComboboxTriggerProps) {
-  const inheritedSize = useContext(ComboboxSizeContext);
-  const resolvedSize = size ?? inheritedSize;
+  const ctx = useContext(ComboboxContext);
+  const resolvedSize = size ?? ctx.size;
+  const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
   const isDefaultIcon = children === undefined && render === undefined;
-  const baseClasses = render !== undefined ? '' : cn(TRIGGER_BASE_CLASSES, TRIGGER_SIZE_CLASSES[resolvedSize]);
+  const baseClasses =
+    render !== undefined
+      ? ''
+      : cn(
+          TRIGGER_BASE_CLASSES,
+          TRIGGER_SIZE_CLASSES[resolvedSize],
+          resolvedTouchTarget
+            ? CONTROL_TOUCH_TARGET_CENTERED_CLASSES
+            : COARSE_ICON_TOUCH_TARGET_CLASSES,
+        );
   return (
     <BaseCombobox.Trigger
       data-size={resolvedSize}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       render={render}
       aria-label={ariaLabel ?? (isDefaultIcon ? 'Toggle options' : undefined)}
       className={mergeClassName(baseClasses, className)}
@@ -154,16 +206,28 @@ function ComboboxTrigger({
 }
 
 function ComboboxClear({
+  touchTarget,
   className,
   children,
   render,
   'aria-label': ariaLabel,
   ...props
 }: ComboboxClearProps) {
+  const ctx = useContext(ComboboxContext);
+  const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
   const isDefaultIcon = children === undefined && render === undefined;
-  const baseClasses = render !== undefined ? '' : CLEAR_CLASSES;
+  const baseClasses =
+    render !== undefined
+      ? ''
+      : cn(
+          CLEAR_CLASSES,
+          resolvedTouchTarget
+            ? CONTROL_TOUCH_TARGET_CENTERED_CLASSES
+            : COARSE_ICON_TOUCH_TARGET_CLASSES,
+        );
   return (
     <BaseCombobox.Clear
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       render={render}
       aria-label={ariaLabel ?? (isDefaultIcon ? 'Clear selection' : undefined)}
       className={mergeClassName(baseClasses, className)}
@@ -224,14 +288,20 @@ function splitItemChildren(children: ReactNode): {
   return { content, indicators };
 }
 
-function ComboboxItem({ size, className, children, ...props }: ComboboxItemProps) {
-  const inheritedSize = useContext(ComboboxSizeContext);
-  const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(ITEM_BASE_CLASSES, POPUP_LIST_ITEM_SIZE_CLASSES[resolvedSize]);
+function ComboboxItem({ size, touchTarget, className, children, ...props }: ComboboxItemProps) {
+  const ctx = useContext(ComboboxContext);
+  const resolvedSize = size ?? ctx.size;
+  const resolvedTouchTarget = touchTarget ?? ctx.touchTarget;
+  const baseClasses = cn(
+    ITEM_BASE_CLASSES,
+    POPUP_LIST_ITEM_SIZE_CLASSES[resolvedSize],
+    resolvedTouchTarget ? ITEM_TOUCH_TARGET_CLASSES : COARSE_ITEM_CLASSES,
+  );
   const { content, indicators } = splitItemChildren(children);
   return (
     <BaseCombobox.Item
       data-size={resolvedSize}
+      {...(resolvedTouchTarget ? { 'data-touch-target': 'true' } : {})}
       className={mergeClassName(baseClasses, className)}
       {...props}
     >

@@ -167,8 +167,17 @@ describe('CodeBlock', () => {
 
     const logEl = screen.getByRole('log', { name: 'Log output' });
     expect(logEl.tagName).toBe('PRE');
+    expect(logEl.getAttribute('tabindex')).toBe('0');
+    expect(logEl.className).toContain('focus-visible:ring-2');
     expect(preRef.current).toBe(logEl);
     fireEvent.scroll(logEl);
     expect(onScroll).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows overriding pre tabIndex via preProps', () => {
+    const { container } = render(
+      <CodeBlock code="echo ok" copyable={false} preProps={{ tabIndex: -1 }} />,
+    );
+    expect(container.querySelector('pre')?.getAttribute('tabindex')).toBe('-1');
   });
 });

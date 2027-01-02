@@ -24,18 +24,25 @@ export function Spinner({
   label,
   srOnly = true,
   role,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
+  'aria-hidden': ariaHidden,
   className,
   ...props
 }: SpinnerProps) {
-  const hasLabel = label !== undefined;
+  const hasLabel = Boolean(label?.trim());
+  const hasAriaName = Boolean(ariaLabel?.trim() || ariaLabelledBy?.trim());
   const showVisibleLabel = hasLabel && !srOnly;
-  const computedRole = role ?? (hasLabel ? 'status' : undefined);
+  const computedRole = role ?? (hasLabel || hasAriaName ? 'status' : undefined);
   const isLive = computedRole !== undefined;
+  const resolvedAriaHidden = ariaHidden ?? (isLive || hasAriaName ? undefined : true);
 
   return (
     <span
       role={computedRole}
-      aria-hidden={isLive ? undefined : true}
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledBy}
+      aria-hidden={resolvedAriaHidden}
       data-size={size}
       className={cn(
         showVisibleLabel
@@ -50,7 +57,7 @@ export function Spinner({
         viewBox="0 0 24 24"
         fill="none"
         className={cn(
-          'shrink-0 animate-spin motion-reduce:animate-none',
+          'shrink-0 animate-spin motion-reduce:animate-none [[data-motion=reduced]_&]:animate-none',
           showVisibleLabel ? SIZE_CLASSES[size] : 'size-full',
         )}
       >

@@ -365,17 +365,18 @@ export function DocView({
   };
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div className="flex min-w-0 flex-1 flex-col safe-pb">
       <AppHeader
         sticky
         maxWidth="default"
-        aria-label="Page navigation"
+        aria-label="Document header"
       >
-        <div className="flex w-full flex-col gap-2.5 py-2.5">
-          <div className="flex items-center justify-between gap-3">
+        <div className="flex w-full min-w-0 flex-col gap-2.5 py-2.5">
+          <div className="flex min-w-0 items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2.5">
               <Button
                 iconOnly
+                touchTarget
                 variant="secondary"
                 size="sm"
                 aria-label="Open navigation menu"
@@ -400,7 +401,14 @@ export function DocView({
                 <Text as="span" size="sm" tone="subtle" aria-hidden="true">
                   /
                 </Text>
-                <Text as="span" size="sm" weight="semibold" truncate className="min-w-0">
+                <Text
+                  as="span"
+                  size="sm"
+                  weight="semibold"
+                  truncate
+                  aria-current="page"
+                  className="min-w-0"
+                >
                   {pageTitle}
                 </Text>
               </nav>
@@ -409,6 +417,7 @@ export function DocView({
             <div className="flex shrink-0 items-center gap-2">
               <Button
                 iconOnly
+                touchTarget
                 variant="secondary"
                 size="sm"
                 aria-label="Search docs"
@@ -424,7 +433,7 @@ export function DocView({
           {h2Headings.length > 0 ? (
             <nav
               aria-label="On this page"
-              className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+              className="flex min-w-0 items-center gap-1.5 overflow-x-auto overscroll-contain pb-0.5"
             >
               {h2Headings.map((heading) => {
                 const isActive = heading.id === activeSectionId;
@@ -448,7 +457,7 @@ export function DocView({
         </div>
       </AppHeader>
 
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
+      <main className="mx-auto w-full min-w-0 max-w-4xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
         {state.status === 'loading' ? (
           <Card>
             <Skeleton variant="line" count={6} label="Loading documentation" />
@@ -472,11 +481,11 @@ export function DocView({
             className="block"
           >
             {state.notFound ? (
-              <div className="mb-4 flex items-center gap-2">
-                <Badge tone="warn">
+              <div className="mb-4 flex flex-wrap items-center gap-2">
+                <Badge tone="warn" className="shrink-0">
                   404
                 </Badge>
-                <Text as="span" size="xs" tone="muted" mono>
+                <Text as="span" size="xs" tone="muted" mono className="min-w-0 break-all">
                   {state.filePath}
                 </Text>
               </div>

@@ -17,7 +17,7 @@ export interface HeadingProps extends ComponentPropsWithRef<'h2'> {
   mono?: boolean;
 }
 
-const BASE_CLASSES = 'font-bold tracking-tight leading-tight text-balance';
+const BASE_CLASSES = 'font-bold tracking-tight leading-tight';
 
 const LEVEL_TO_TAG: Record<HeadingLevel, HeadingAs> = {
   1: 'h1',
@@ -85,7 +85,7 @@ export function Heading({
         BASE_CLASSES,
         TONE_CLASSES[tone],
         align !== undefined && ALIGN_CLASSES[align],
-        truncate && 'truncate',
+        truncate ? 'min-w-0 truncate' : 'text-balance',
         mono && 'font-mono',
         className,
       )}
