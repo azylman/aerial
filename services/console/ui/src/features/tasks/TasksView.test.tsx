@@ -45,75 +45,69 @@ describe('TaskQueue', () => {
     expect(screen.getByText('DISPATCH POLLING QUEUE (1s)')).toBeTruthy();
   });
 
-  it('renders one card per task, field for field with renderActiveTasks', () => {
+  it('renders one clean row per task, showing messages only for discord turns', () => {
     const { container } = render(<TaskQueue />);
     seed(TASKS);
     const cards = [...container.querySelectorAll('.task-card')];
     const row = (c: Element) => ({
       className: [...c.classList].filter((cls) => cls === 'task-card' || cls === 'status-processing' || cls === 'processing' || cls === 'status-pending' || cls === 'pending' || cls === 'status-unknown').join(' '),
-      laser: c.querySelector('.task-card-laser') !== null,
-      trigger: [c.querySelector('.task-trigger-badge')?.getAttribute('data-trigger'), c.querySelector('.task-trigger-badge')?.textContent?.trim()],
+      trigger: c.getAttribute('data-trigger'),
       author: c.querySelector('.task-author')?.textContent,
       retry: c.querySelector('.task-retry-badge')?.textContent?.trim() ?? null,
       timer: c.querySelector('.timer-text')?.textContent?.trim() ?? null,
-      pill: c.querySelector('.task-status-pill')?.textContent?.trim(),
-      prompt: c.querySelector('.task-prompt-box')?.textContent,
+      status: c.querySelector('.task-status-label')?.textContent?.trim() ?? null,
+      message: c.querySelector('.task-prompt-box')?.textContent ?? null,
     });
     expect(cards.map(row)).toEqual([
       {
         className: 'task-card status-processing processing',
-        laser: false,
-        trigger: ['discord', 'DISCORD'],
+        trigger: 'discord',
         author: 'pilot',
         retry: null,
         timer: '01:00s',
-        pill: 'RUNNING',
-        prompt: '> working',
+        status: null,
+        message: 'working',
       },
       {
         className: 'task-card status-processing processing',
-        laser: false,
-        trigger: ['cron', 'CRON'],
-        author: 'scheduler',
+        trigger: 'cron',
+        author: 'Schedule',
         retry: null,
         timer: '02:00s',
-        pill: 'RUNNING',
-        prompt: '> working',
+        status: null,
+        message: null,
       },
       {
         className: 'task-card status-processing processing',
-        laser: false,
-        trigger: ['reminder', 'REMINDER'],
-        author: 'pilot',
-        retry: 'RETRY #1',
+        trigger: 'reminder',
+        author: 'Reminder',
+        retry: 'Retry #1',
         timer: '01:00s',
-        pill: 'RUNNING',
-        prompt: '> working',
+        status: null,
+        message: null,
       },
       {
         className: 'task-card status-pending pending',
-        laser: false,
-        trigger: ['http', 'API'],
-        author: 'pilot',
+        trigger: 'http',
+        author: 'Webhook',
         retry: null,
         timer: null,
-        pill: 'QUEUED',
-        prompt: '> queued',
+        status: 'Queued',
+        message: null,
       },
       {
         className: 'task-card status-pending pending',
-        laser: false,
-        trigger: ['discord', 'DISCORD'],
+        trigger: 'discord',
         author: 'pilot',
         retry: null,
         timer: null,
-        pill: 'QUEUED',
-        prompt: '> queued',
+        status: 'Queued',
+        message: 'queued',
       },
     ]);
   });
 
-  it('renders agent badges and filters by selectedAgent', () => {
+  it('renders agent labels when viewing all and filters by selectedAgent', () => {
     const { container } = render(<TaskQueue />);
     const tasksWithAgents: readonly ActiveTaskStatus[] = [
       task('1', { agent: 'aerial' }),
@@ -122,12 +116,18 @@ describe('TaskQueue', () => {
     ];
     seed(tasksWithAgents);
 
-    const badges = [...container.querySelectorAll('[data-agent]')].map((el) => el.textContent?.trim());
-    expect(badges).toEqual(['aerial', 'agent-alpha', 'agent-beta']);
+    const agents = [...container.querySelectorAll('[data-agent]')].map((el) => el.getAttribute('data-agent'));
+    expect(agents).toEqual(['aerial', 'agent-alpha', 'agent-beta']);
+    expect([...container.querySelectorAll('.task-agent')].map((el) => el.textContent?.trim())).toEqual([
+      'Aerial',
+      'Agent-alpha',
+      'Agent-beta',
+    ]);
 
     act(() => useConsoleStore.getState().setSelectedAgent('agent-alpha'));
-    const filteredBadges = [...container.querySelectorAll('[data-agent]')].map((el) => el.textContent?.trim());
-    expect(filteredBadges).toEqual(['agent-alpha']);
+    const filteredAgents = [...container.querySelectorAll('[data-agent]')].map((el) => el.getAttribute('data-agent'));
+    expect(filteredAgents).toEqual(['agent-alpha']);
+    expect(container.querySelectorAll('.task-agent')).toHaveLength(0);
 
     act(() => useConsoleStore.getState().setSelectedAgent('all'));
     expect([...container.querySelectorAll('[data-agent]')]).toHaveLength(3);
@@ -141,8 +141,8 @@ describe('task render isolation', () => {
     {
       name: 'one changed task re-renders only its row',
       advanceMs: 0,
-      next: TASKS.map((t) => (t.id === '5' ? { ...t, summary: 'still queued' } : t)),
-      wantIcons: ['chat', 'hourglass'],
+      next: TASKS.map((t) => (t.id === '1' ? { ...t, started_at: '2026-11-08T11:59:30Z' } : t)),
+      wantIcons: ['timer'],
     },
   ])('$name', ({ advanceMs, next, wantIcons }) => {
     render(<TaskQueue />);

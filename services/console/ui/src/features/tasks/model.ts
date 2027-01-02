@@ -65,25 +65,53 @@ export interface TaskCardModel {
   readonly processing: boolean;
   readonly status: 'processing' | 'pending' | 'unknown';
   readonly cardClass: string;
-  readonly pillClass: string;
-  readonly pillTone: BadgeTone;
-  readonly pillIcon: IconName | null;
-  readonly pillText: string;
+  readonly statusLabel: string;
+  readonly triggerType: string;
+  readonly isDiscord: boolean;
+  readonly label: string;
   readonly author: string;
+  readonly agentNorm: string;
+  readonly agentLabel: string;
   readonly summary: string;
+  /** Message preview shown only for Discord turns; null for non-Discord turns. */
+  readonly message: string | null;
   /** Start time for the elapsed ticker; null when the task is not running. */
   readonly timerStart: string | null;
   readonly retry: number;
   readonly session: string | null;
 }
 
-/** One task card's display fields. */
+const TRIGGER_LABELS: Readonly<Record<string, string>> = {
+  discord: 'Discord',
+  vanadis: 'Vanadis',
+  cron: 'Schedule',
+  reminder: 'Reminder',
+  http: 'Webhook',
+};
+
+function nonDiscordLabel(triggerType: string, summary: string): string {
+  const kind = TRIGGER_LABELS[triggerType] ?? 'System';
+  const raw = summary.trim();
+  const quoted = /"([^"]+)"/.exec(raw);
+  if (quoted?.[1]) return `${kind} · ${quoted[1]}`;
+  const colonIdx = raw.indexOf(':');
+  if (colonIdx > 0 && colonIdx <= 32) return `${kind} · ${raw.slice(0, colonIdx)}`;
+  return kind;
+}
+
+/** One task row's display fields. */
 export function taskCardModel(task: ActiveTaskStatus): TaskCardModel {
   const processing = task.status === 'PROCESSING';
   const pending = task.status === 'PENDING';
   const status = processing ? 'processing' : pending ? 'pending' : 'unknown';
+  const triggerType = (task.trigger_type || '').trim().toLowerCase() || 'system';
+  const isDiscord = triggerType === 'discord';
   const session = typeof task.session_id === 'string' && task.session_id.trim() !== '' ? task.session_id : null;
   const start = task.started_at || task.created_at;
+  const author = task.author_name || 'System';
+  const summary = task.summary || task.prompt || 'Agent Task';
+  const agentNorm = (task.agent ?? '').trim().toLowerCase() || 'aerial';
+  const agentLabel = agentNorm.charAt(0).toUpperCase() + agentNorm.slice(1);
   return {
     processing,
     status,
@@ -92,12 +120,15 @@ export function taskCardModel(task: ActiveTaskStatus): TaskCardModel {
       : pending
         ? 'task-card status-pending pending'
         : 'task-card status-unknown',
-    pillClass: processing ? 'task-status-pill processing' : 'task-status-pill pending',
-    pillTone: processing ? 'accent' : pending ? 'warn' : 'neutral',
-    pillIcon: processing ? 'bolt' : pending ? 'hourglass' : null,
-    pillText: processing ? 'RUNNING' : pending ? 'QUEUED' : (task.status || 'UNKNOWN').toUpperCase(),
-    author: task.author_name || 'System',
-    summary: task.summary || task.prompt || 'Agent Task',
+    statusLabel: processing ? 'Running' : pending ? 'Queued' : (task.status || 'Unknown'),
+    triggerType,
+    isDiscord,
+    label: isDiscord ? (task.author_name || 'Discord') : nonDiscordLabel(triggerType, summary),
+    author,
+    agentNorm,
+    agentLabel,
+    summary,
+    message: isDiscord ? summary : null,
     timerStart: processing && start ? start : null,
     retry: Number(task.retry_count) || 0,
     session,
