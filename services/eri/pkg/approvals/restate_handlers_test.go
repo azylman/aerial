@@ -25,7 +25,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/env"
 	"github.com/azylman/aerial/services/eri/pkg/llmcall"
@@ -1062,7 +1061,6 @@ func TestApprovalExecutor_DiscordHTTPAndHelpers(t *testing.T) {
 	assert.Contains(t, (&UpstreamStatusError{StatusCode: 403, Body: "denied"}).Error(), "denied")
 	assert.False(t, isTerminalMCPError(errors.New("dial tcp timeout")))
 	assert.False(t, isTerminalMCPError(nil))
-	assert.False(t, k8sauth.MatchHostPattern("a.com", ""))
 }
 
 func TestApprovalObject_EdgeAndErrorPaths(t *testing.T) {

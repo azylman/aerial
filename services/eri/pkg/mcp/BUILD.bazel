@@ -64,7 +64,6 @@ go_test(
     embed = [":mcp"],
     deps = [
         "//pkg/eriwire",
-        "//pkg/k8sauth",
         "//pkg/mcpkit/server",
         "//services/eri/pkg/approvals",
         "//services/eri/pkg/config",

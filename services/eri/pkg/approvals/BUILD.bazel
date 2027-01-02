@@ -44,7 +44,6 @@ go_test(
     ],
     embed = [":approvals"],
     deps = [
-        "//pkg/k8sauth",
         "//pkg/pgtest",
         "//pkg/progresscard",
         "//services/eri/pkg/config",
