@@ -197,14 +197,20 @@ func TestServer_PreferenceAndWatchStateMCPTools(t *testing.T) {
 	require.Len(t, prefs, 1)
 
 	// Invalid agent names must be rejected on list, upsert, and delete without touching aerial.
-	for _, toolName := range []string{"list_proactive_preferences", "upsert_proactive_preference", "delete_proactive_preference"} {
-		rec = callPreferenceMCPTool(t, routes, toolName, map[string]any{
-			"agent":     "my.agent",
-			"id":        prefs[0].ID,
-			"rule_text": "Should not land in aerial",
-		})
-		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Contains(t, rec.Body.String(), `"isError":true`)
+	invalidAgentCalls := []struct {
+		name string
+		tool string
+		args map[string]any
+	}{
+		{name: "list", tool: "list_proactive_preferences", args: map[string]any{"agent": "my.agent"}},
+		{name: "upsert", tool: "upsert_proactive_preference", args: map[string]any{"agent": "my.agent", "rule_text": "Should not land in aerial"}},
+		{name: "delete", tool: "delete_proactive_preference", args: map[string]any{"agent": "my.agent", "id": prefs[0].ID}},
+	}
+	for _, tc := range invalidAgentCalls {
+		rec = callPreferenceMCPTool(t, routes, tc.tool, tc.args)
+		require.Equal(t, http.StatusOK, rec.Code, tc.name)
+		assert.Contains(t, rec.Body.String(), `"isError":true`, tc.name)
+		assert.Contains(t, rec.Body.String(), "invalid agent", tc.name)
 	}
 	stillThere, err := store.ListProactivePreferences(t.Context(), db, "aerial", "global")
 	require.NoError(t, err)

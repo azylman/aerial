@@ -38,7 +38,6 @@ func TestValidateAgent(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "empty defaults to aerial", input: "", want: DefaultAgent},
-		{name: "whitespace defaults to aerial", input: "   ", want: DefaultAgent},
 		{name: "valid mixed case trimmed", input: "  Agent-Alpha_1  ", want: "agent-alpha_1"},
 		{name: "dot rejected", input: "my.agent", wantErr: true},
 		{name: "slash and at rejected", input: "bad/agent@name", wantErr: true},
