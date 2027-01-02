@@ -50,8 +50,6 @@ export const LANDING_SECTIONS = [
   'faq',
 ] as const;
 
-export type LandingSectionId = (typeof LANDING_SECTIONS)[number];
-
 /**
  * Parses location hash into RouteState.
  * Supports:

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { PortalContainerProvider } from '@aerial/ui/portal-container';
 import type { Preview } from '@storybook/react-vite';
 import { themes } from 'storybook/theming';
@@ -36,20 +36,46 @@ function ThemePane({ theme, label, subtitle, panePadding, children }: ThemePaneP
     <section
       ref={setContainer}
       data-theme={theme}
+      aria-label={`${label} theme preview`}
       style={theme === 'light' ? LIGHT_SCOPED_STYLE : DARK_SCOPED_STYLE}
       className={`${theme} flex min-w-0 flex-col bg-canvas ae-ambient-backdrop text-ink antialiased`}
     >
-      <div className="flex items-center justify-between border-b border-border bg-surface px-4 py-2 text-xs font-medium text-ink-muted">
-        <span>{label}</span>
-        <span>{subtitle}</span>
+      <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2 text-xs font-medium text-ink-muted">
+        <span className="min-w-0 truncate">{label}</span>
+        <span className="min-w-0 truncate">{subtitle}</span>
       </div>
-      <div className={`flex-1 ${panePadding}`}>
+      <div className={`min-w-0 flex-1 ${panePadding}`}>
         <PortalContainerProvider container={container ?? undefined}>
           {children}
         </PortalContainerProvider>
       </div>
     </section>
   );
+}
+
+interface ThemeDocumentSyncProps {
+  readonly isSideBySide: boolean;
+  readonly rootTheme: 'dark' | 'light';
+  readonly children: ReactNode;
+}
+
+function ThemeDocumentSync({ isSideBySide, rootTheme, children }: ThemeDocumentSyncProps) {
+  useEffect(() => {
+    if (isSideBySide) {
+      // Leave <html> unthemed so dark: ancestor variants do not leak into the Light pane.
+      document.documentElement.removeAttribute('data-theme');
+      document.documentElement.classList.remove('dark', 'light');
+      document.documentElement.style.colorScheme = 'dark';
+    } else {
+      document.documentElement.setAttribute('data-theme', rootTheme);
+      document.documentElement.classList.toggle('dark', rootTheme === 'dark');
+      document.documentElement.classList.toggle('light', rootTheme === 'light');
+      document.documentElement.style.colorScheme = rootTheme;
+    }
+    document.body.classList.add('bg-canvas', 'text-ink', 'antialiased');
+  }, [isSideBySide, rootTheme]);
+
+  return <>{children}</>;
 }
 
 const preview: Preview = {
@@ -88,35 +114,21 @@ const preview: Preview = {
       const isFullscreen = layout === 'fullscreen';
       const isCentered = layout === 'centered';
 
-      if (isSideBySide) {
-        // Leave <html> unthemed so dark: ancestor variants do not leak into the Light pane.
-        document.documentElement.removeAttribute('data-theme');
-        document.documentElement.classList.remove('dark', 'light');
-        document.documentElement.style.colorScheme = 'dark';
-      } else {
-        document.documentElement.setAttribute('data-theme', rootTheme);
-        document.documentElement.classList.toggle('dark', rootTheme === 'dark');
-        document.documentElement.classList.toggle('light', rootTheme === 'light');
-        document.documentElement.style.colorScheme = rootTheme;
-      }
-      document.body.classList.add('bg-canvas', 'text-ink', 'antialiased');
-
+      let content: ReactNode;
       if (isDocs) {
-        return (
+        content = (
           <div
             data-theme={rootTheme}
             style={rootTheme === 'light' ? LIGHT_SCOPED_STYLE : DARK_SCOPED_STYLE}
-            className={`${rootTheme} bg-canvas ae-ambient-backdrop text-ink antialiased`}
+            className={`${rootTheme} min-w-0 bg-canvas ae-ambient-backdrop text-ink antialiased`}
           >
             <Story />
           </div>
         );
-      }
-
-      if (isSideBySide) {
+      } else if (isSideBySide) {
         const panePadding = isFullscreen ? '' : 'p-6 sm:p-8';
-        return (
-          <div className="grid min-h-screen grid-cols-1 divide-y divide-border xl:grid-cols-2 xl:divide-x xl:divide-y-0">
+        content = (
+          <div className="grid min-h-dvh grid-cols-1 divide-y divide-border xl:grid-cols-2 xl:divide-x xl:divide-y-0">
             <ThemePane
               theme="dark"
               label="Dark"
@@ -135,24 +147,26 @@ const preview: Preview = {
             </ThemePane>
           </div>
         );
-      }
-
-      if (isFullscreen) {
-        return <Story />;
-      }
-
-      if (isCentered) {
-        return (
-          <div className="flex min-h-screen items-center justify-center p-6 sm:p-8">
+      } else if (isFullscreen) {
+        content = <Story />;
+      } else if (isCentered) {
+        content = (
+          <div className="flex min-h-dvh items-center justify-center p-6 sm:p-8">
+            <Story />
+          </div>
+        );
+      } else {
+        content = (
+          <div className="p-6 sm:p-8">
             <Story />
           </div>
         );
       }
 
       return (
-        <div className="p-6 sm:p-8">
-          <Story />
-        </div>
+        <ThemeDocumentSync isSideBySide={isSideBySide} rootTheme={rootTheme}>
+          {content}
+        </ThemeDocumentSync>
       );
     },
   ],

@@ -1,4 +1,4 @@
-import { Badge, cn, Icon, type IconName, StatusDot, Tabs } from '@aerial/ui';
+import { Badge, cn, Icon, type IconName, StatusDot, Tabs, Tooltip } from '@aerial/ui';
 import { memo, useCallback } from 'react';
 import { buildsBadgeCount, memoryBadgeCount, schedulesBadgeCount, tasksBadgeCount } from '../store/selectors';
 import { type ConsoleState, type TabId, useConsoleStore } from '../store/store';
@@ -60,16 +60,17 @@ const TabButton = memo(function TabButton({
   const count = useConsoleStore(tab.badge ?? noBadge);
   const collapsedTitle = count === null ? tab.label : `${tab.label} (${count})`;
 
-  return (
+  const tabElement = (
     <Tabs.Tab
       value={tab.id}
       id={tabButtonId(tab.id, mobile)}
+      aria-controls={tabPanelId(tab.id)}
       onClick={() => {
         if (active && window.scrollY !== 0) {
           window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
         }
       }}
-      {...(!mobile && collapsed ? { title: collapsedTitle } : {})}
+      {...(mobile ? { style: { minHeight: '44px' } } : {})}
       className={cn(
         mobile
           ? 'min-w-0 flex-col gap-0.5'
@@ -112,6 +113,21 @@ const TabButton = memo(function TabButton({
       )}
     </Tabs.Tab>
   );
+
+  if (!mobile && collapsed) {
+    return (
+      <Tooltip.Root>
+        <Tooltip.Trigger render={tabElement} />
+        <Tooltip.Portal>
+          <Tooltip.Positioner side="right" sideOffset={8}>
+            <Tooltip.Popup>{collapsedTitle}</Tooltip.Popup>
+          </Tooltip.Positioner>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    );
+  }
+
+  return tabElement;
 });
 
 export interface TabBarProps {

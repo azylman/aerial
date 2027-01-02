@@ -24,15 +24,16 @@ func TestServer_ListScheduleRunsMCPTool(t *testing.T) {
 	routes := srv.Routes()
 
 	now := time.Now().UTC()
-	require.NoError(t, store.CreateScheduleRun(ctx, db, model.ScheduleRun{
+	_, _, err := store.RecordScheduleRunAndOutcome(ctx, db, model.ScheduleRun{
 		ID:           "mcp-run-1",
 		Agent:        "aerial",
 		ScheduleID:   "sched-mcp-1",
 		ScheduleType: model.ScheduleTypeCron,
 		Status:       model.StatusCompleted,
 		StartedAt:    now.Add(-2 * time.Minute),
-	}))
-	require.NoError(t, store.CreateScheduleRun(ctx, db, model.ScheduleRun{
+	}, false)
+	require.NoError(t, err)
+	_, _, err = store.RecordScheduleRunAndOutcome(ctx, db, model.ScheduleRun{
 		ID:           "mcp-run-2",
 		Agent:        "aerial",
 		ScheduleID:   "sched-mcp-2",
@@ -40,7 +41,8 @@ func TestServer_ListScheduleRunsMCPTool(t *testing.T) {
 		Status:       model.StatusFailed,
 		Error:        "upstream error",
 		StartedAt:    now.Add(-1 * time.Minute),
-	}))
+	}, false)
+	require.NoError(t, err)
 
 	rec := callPreferenceMCPTool(t, routes, "list_schedule_runs", map[string]any{
 		"schedule_id": "sched-mcp-2",

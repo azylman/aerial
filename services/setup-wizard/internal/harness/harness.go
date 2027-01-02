@@ -256,13 +256,6 @@ func SaveEngineCredentials(ctx context.Context, client SecretUpserter, projectID
 	return res, nil
 }
 
-// MergeConfigYAML updates the top-level engine, model, and credential_sources
-// keys in an existing aerial-config/config.yaml document, preserving all
-// unrelated settings and any explicitly configured non-empty credential paths.
-func MergeConfigYAML(existingYAML, engine, model string) (string, error) {
-	return MergeEngineConfigYAML(existingYAML, engine, model, true)
-}
-
 // MergeEngineConfigYAML updates credential_sources for engine in an existing
 // aerial-config/config.yaml document. When setDefault is true, it also updates
 // the top-level engine and model keys; when false, existing top-level engine

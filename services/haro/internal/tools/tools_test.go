@@ -314,7 +314,8 @@ func seedToolSchedules(t *testing.T, db *sql.DB) {
 		{ID: "hb-list", TargetID: "ch-hb-list", CronExpr: "0 0 * * *", Prompt: "hb-p", NextRunAt: now, Enabled: true, Silent: true},
 		{ID: "hb-get", TargetID: "ch-hb-get", CronExpr: "0 0 * * *", Prompt: "hb-p", NextRunAt: now, Enabled: true, Silent: true},
 	} {
-		require.NoError(t, store.InsertCronSchedule(context.Background(), db, hb), "InsertCronSchedule")
+		_, _, err := store.InsertOrGetCronSchedule(context.Background(), db, hb)
+		require.NoError(t, err, "InsertOrGetCronSchedule")
 	}
 }
 
@@ -422,7 +423,8 @@ func TestToolHandler_UpdateCronSchedule(t *testing.T) {
 		{ID: "c1", TargetID: "t1", CronExpr: "0 0 * * *", Prompt: "prompt", Timezone: "America/Los_Angeles", NextRunAt: now, Enabled: true, Effort: "medium"},
 		{ID: "c-tokyo", TargetID: "t1", CronExpr: "0 0 * * *", Prompt: "prompt", Timezone: "Asia/Tokyo", NextRunAt: now, Enabled: true, Effort: "medium"},
 	} {
-		require.NoError(t, store.InsertCronSchedule(ctx, db, c), "InsertCronSchedule %s", c.ID)
+		_, _, err := store.InsertOrGetCronSchedule(ctx, db, c)
+		require.NoError(t, err, "InsertOrGetCronSchedule %s", c.ID)
 	}
 
 	// Rows run sequentially and share the seeded schedules: later c-tokyo rows depend on the timezone stored by earlier ones.
@@ -477,15 +479,17 @@ func TestToolHandler_UpdateCronSchedule_ActiveConflict(t *testing.T) {
 	ctx := t.Context()
 	now := time.Now().UTC()
 
-	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+	_, _, err := store.InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 		ID: "c-active", TargetID: "123", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p1", NextRunAt: now, Enabled: true, Effort: "medium",
-	}))
-	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+	})
+	require.NoError(t, err)
+	_, _, err = store.InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 		ID: "c-dup-disabled", TargetID: "123", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p2", NextRunAt: now, Enabled: false, Effort: "medium",
-	}))
+	})
+	require.NoError(t, err)
 
 	enabled := true
-	_, err := h.UpdateCronSchedule(ctx, UpdateCronScheduleArgs{ScheduleID: "c-dup-disabled", Enabled: &enabled})
+	_, err = h.UpdateCronSchedule(ctx, UpdateCronScheduleArgs{ScheduleID: "c-dup-disabled", Enabled: &enabled})
 	require.ErrorIs(t, err, store.ErrActiveCronScheduleConflict)
 	assert.ErrorContains(t, err, "c-active")
 }
@@ -514,7 +518,8 @@ func TestToolHandler_CancelSchedule(t *testing.T) {
 
 	now := time.Now().UTC()
 	c := model.CronSchedule{ID: "c1", TargetID: "t1", CronExpr: "0 0 * * *", Prompt: "prompt", Timezone: "America/Los_Angeles", NextRunAt: now, Enabled: true, Effort: "medium"}
-	require.NoError(t, store.InsertCronSchedule(ctx, db, c), "InsertCronSchedule")
+	_, _, err := store.InsertOrGetCronSchedule(ctx, db, c)
+	require.NoError(t, err, "InsertOrGetCronSchedule")
 	s := model.OneShotSchedule{ID: "s1", ThreadID: "t1", Prompt: "prompt", RunAt: now, Effort: "medium"}
 	require.NoError(t, store.InsertOneShotSchedule(ctx, db, s), "InsertOneShotSchedule")
 
@@ -592,14 +597,15 @@ func TestToolHandler_RestateArmingAndCancelling(t *testing.T) {
 	require.Equal(t, "success", upOut.Status, "UpdateCronSchedule status")
 
 	// 4. UpdateCronSchedule on disabled schedule cancels, keyed by its armed tick
-	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+	_, _, err = store.InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
 		ID:        "c-disabled-1",
 		TargetID:  "100000000000000001",
 		CronExpr:  "0 * * * *",
 		Prompt:    "Disabled prompt",
 		NextRunAt: time.Date(2099, 1, 1, 10, 0, 0, 0, time.UTC),
 		Enabled:   false,
-	}), "InsertCronSchedule failed")
+	})
+	require.NoError(t, err, "InsertOrGetCronSchedule failed")
 	newPrompt := "Still disabled"
 	upDisOut, err := h.UpdateCronSchedule(ctx, UpdateCronScheduleArgs{
 		ScheduleID: "c-disabled-1",

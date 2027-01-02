@@ -137,7 +137,7 @@ function ThemePane({ theme, label, subtitle, panePadding, children }: ThemePaneP
         <span>{label}</span>
         <span>{subtitle}</span>
       </div>
-      <div className={`flex-1 ${panePadding}`}>
+      <div className={`min-w-0 flex-1 ${panePadding}`}>
         <PortalContainerProvider container={container ?? undefined}>
           {children}
         </PortalContainerProvider>
@@ -210,7 +210,7 @@ const preview: Preview = {
       } else if (isSideBySide) {
         const panePadding = isFullscreen ? '' : 'p-6 sm:p-8';
         content = (
-          <div className="grid min-h-screen grid-cols-1 divide-y divide-border xl:grid-cols-2 xl:divide-x xl:divide-y-0">
+          <div className="grid min-h-dvh grid-cols-1 divide-y divide-border xl:grid-cols-2 xl:divide-x xl:divide-y-0">
             <ThemePane
               theme="dark"
               label="Dark"
@@ -233,7 +233,7 @@ const preview: Preview = {
         content = <Story />;
       } else if (isCentered) {
         content = (
-          <div className="flex min-h-screen items-center justify-center p-6 sm:p-8">
+          <div className="flex min-h-dvh items-center justify-center p-6 sm:p-8">
             <Story />
           </div>
         );

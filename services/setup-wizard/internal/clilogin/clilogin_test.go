@@ -255,9 +255,10 @@ func TestManager_AgyFlow_PersistsAndCleansTempHome(t *testing.T) {
 		},
 	}
 
-	mgr := NewManager(runner, WithTempDir(t.TempDir()), WithNow(func() time.Time {
+	mgr := NewManager(runner, WithTempDir(t.TempDir()))
+	mgr.now = func() time.Time {
 		return time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
-	}))
+	}
 	t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
 
 	var savedEngine, savedKey, savedVal string
@@ -592,7 +593,8 @@ func TestManager_FailureModes(t *testing.T) {
 				return p, nil
 			},
 		}
-		mgr := NewManager(runner, WithTTL(20*time.Millisecond), WithTempDir(t.TempDir()))
+		mgr := NewManager(runner, WithTempDir(t.TempDir()))
+		mgr.ttl = 20 * time.Millisecond
 		t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
 
 		v, err := mgr.Start(t.Context(), StartRequest{Engine: "codex"})
@@ -1193,7 +1195,8 @@ func TestWriteSubmittedCode_NonPTYAndPTYBranches(t *testing.T) {
 	t.Run("non-pty writes single newline chunk", func(t *testing.T) {
 		t.Parallel()
 		proc := newFakeProcess()
-		mgr := NewManager(&fakeRunner{}, WithPTYSubmitDelay(0))
+		mgr := NewManager(&fakeRunner{})
+		mgr.ptySubmitDelay = 0
 		sess := &session{spec: CommandSpec{UsePTY: false}, proc: proc, done: t.Context().Done()}
 		require.NoError(t, mgr.writeSubmittedCode(sess, "s1", "abc"))
 		assert.Equal(t, []string{"abc\n"}, proc.stdinWrites())
@@ -1214,7 +1217,8 @@ func TestWriteSubmittedCode_NonPTYAndPTYBranches(t *testing.T) {
 		proc := newFakeProcess()
 		ctx, cancel := context.WithCancel(t.Context())
 		proc.onStdin = func(_ []byte) { cancel() }
-		mgr := NewManager(&fakeRunner{}, WithPTYSubmitDelay(time.Second))
+		mgr := NewManager(&fakeRunner{})
+		mgr.ptySubmitDelay = time.Second
 		sess := &session{spec: CommandSpec{UsePTY: true}, proc: proc, done: ctx.Done()}
 		err := mgr.writeSubmittedCode(sess, "s3", "abc")
 		assert.ErrorIs(t, err, ErrSessionNotActive)
@@ -1229,7 +1233,8 @@ func TestWriteSubmittedCode_NonPTYAndPTYBranches(t *testing.T) {
 			proc.stdinErr = errors.New("closed")
 			proc.mu.Unlock()
 		}
-		mgr := NewManager(&fakeRunner{}, WithPTYSubmitDelay(0))
+		mgr := NewManager(&fakeRunner{})
+		mgr.ptySubmitDelay = 0
 		sess := &session{spec: CommandSpec{UsePTY: true}, proc: proc, done: t.Context().Done()}
 		err := mgr.writeSubmittedCode(sess, "s4", "abc")
 		assert.ErrorContains(t, err, "submit authorization code enter")

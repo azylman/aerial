@@ -239,19 +239,6 @@ func newFactsResponseCache(nowFn func() time.Time) *factsResponseCache {
 	}
 }
 
-func (c *factsResponseCache) wait() {
-	c.wg.Wait()
-}
-
-func (c *factsResponseCache) reset() {
-	c.mu.Lock()
-	c.gen++
-	clear(c.entries)
-	clear(c.refreshing)
-	c.mu.Unlock()
-	c.wait()
-}
-
 // get returns the cached entry, whether a serveable entry was found (fresh or stale),
 // and whether that entry is past ttl and should trigger a background revalidation.
 func (c *factsResponseCache) get(key factsCacheKey) (factsCacheEntry, bool, bool) {

@@ -34,12 +34,6 @@ var (
 	}
 )
 
-// ClassifyTailscaleFunnelLog inspects tailscale-funnel container logs and returns
-// a structured error code and user-facing message when a known failure is detected.
-func ClassifyTailscaleFunnelLog(logText string) (string, string) {
-	return classifyTailscaleFunnelLogForFQDN(logText, "")
-}
-
 // lineTargetsOtherTSNetFQDN returns true when a log line names one or more
 // .ts.net hostnames and none of them match currentFQDN, preventing stale
 // errors emitted during a hostname rename from masking a healthy current node.
