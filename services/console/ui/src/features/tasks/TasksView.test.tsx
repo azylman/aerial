@@ -57,7 +57,7 @@ afterEach(() => {
 describe('TaskQueue', () => {
   it('renders the idle card without tasks', () => {
     render(<TaskQueue />);
-    expect(screen.getByText('ALL WORKERS IDLE // NO PENDING TURNS')).toBeTruthy();
+    expect(screen.getByText('All workers idle — no pending turns')).toBeTruthy();
     expect(screen.getByText('DISPATCH POLLING QUEUE (1s)')).toBeTruthy();
   });
 
