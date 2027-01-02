@@ -1,5 +1,5 @@
 import { Badge, Card, Dialog, SearchInput, Spinner, Text } from '@aerial/ui';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { buildSearchSnippet, extractSearchText } from '../markdown';
 import { fetchMarkdownFile, formatDocTitle, toDocHash, type SidebarDocLink } from '../sidebar';
 
@@ -26,12 +26,14 @@ interface SearchHit {
 }
 
 export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialogProps) {
+  const listboxId = useId();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const [indexing, setIndexing] = useState(false);
   const [indexedDocs, setIndexedDocs] = useState<readonly IndexedDoc[]>([]);
   const cacheRef = useRef<Map<string, IndexedDoc>>(new Map());
   const inputRef = useRef<HTMLInputElement>(null);
+  const optionRefs = useRef<Map<string, HTMLElement>>(new Map());
 
   const docsToIndex = useMemo(() => {
     const byPath = new Map<string, SidebarDocLink>();
@@ -145,6 +147,19 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
   }, [indexedDocs, query]);
 
   const clampedIndex = results.length === 0 ? 0 : Math.min(activeIndex, results.length - 1);
+  const isInitialIndexing = indexing && indexedDocs.length === 0;
+  const hasResults = !isInitialIndexing && results.length > 0;
+  const activeOptionId = hasResults ? `${listboxId}-option-${clampedIndex}` : undefined;
+
+  useEffect(() => {
+    if (!open || !activeOptionId) {
+      return;
+    }
+    const el = optionRefs.current.get(activeOptionId);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  }, [open, activeOptionId]);
 
   const selectDoc = (doc: IndexedDoc) => {
     onSelect(toDocHash(doc.filePath));
@@ -155,14 +170,18 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop />
-        <Dialog.Popup size="lg" aria-label="Search documentation">
+        <Dialog.Popup size="lg" initialFocus={inputRef}>
           <Dialog.Header className="items-center gap-3">
             <Dialog.Title className="sr-only">Search documentation</Dialog.Title>
             <SearchInput
               ref={inputRef}
-              autoFocus
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={hasResults}
+              aria-controls={hasResults ? listboxId : undefined}
+              aria-activedescendant={activeOptionId}
               aria-label="Search docs"
-              placeholder="Search documentation..."
+              placeholder="Search documentation…"
               value={query}
               onValueChange={(value) => {
                 setQuery(value);
@@ -177,6 +196,12 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                   setActiveIndex((prev) =>
                     results.length === 0 ? 0 : (prev - 1 + results.length) % results.length,
                   );
+                } else if (event.key === 'Home' && hasResults) {
+                  event.preventDefault();
+                  setActiveIndex(0);
+                } else if (event.key === 'End' && hasResults) {
+                  event.preventDefault();
+                  setActiveIndex(results.length - 1);
                 } else if (event.key === 'Enter') {
                   const chosen = results[clampedIndex];
                   if (chosen) {
@@ -185,26 +210,30 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                   }
                 }
               }}
-              className="flex-1"
+              className="min-w-0 flex-1"
             />
             <Dialog.Close aria-label="Close search" />
           </Dialog.Header>
 
           <Dialog.Body>
-            {indexing && indexedDocs.length === 0 ? (
+            {isInitialIndexing ? (
               <div className="flex items-center justify-center gap-2 py-8" role="status">
                 <Spinner size="sm" />
                 <Text as="span" size="xs" tone="muted">
-                  Indexing documentation...
+                  Indexing documentation…
                 </Text>
               </div>
             ) : results.length === 0 ? (
-              <div className="flex min-w-0 items-center gap-2.5 px-3 py-2.5 text-left">
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex min-w-0 items-center gap-2.5 px-3 py-2.5 text-left"
+              >
                 <div className="min-w-0 flex-1 space-y-1">
                   <Text as="div" size="xs" weight="semibold">
                     No matching documents
                   </Text>
-                  <Text size="xs" tone="muted">
+                  <Text size="xs" tone="muted" className="break-words">
                     {query.trim()
                       ? `No results found for "${query.trim()}".`
                       : 'No documentation pages are available to search.'}
@@ -212,24 +241,37 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                 </div>
               </div>
             ) : (
-              <ul role="listbox" aria-label="Search results" className="space-y-1">
+              <ul id={listboxId} role="listbox" aria-label="Search results" className="space-y-1">
                 {results.map((hit, idx) => {
                   const isActive = idx === clampedIndex;
+                  const optionId = `${listboxId}-option-${idx}`;
                   return (
-                    <li key={hit.doc.filePath} role="option" aria-selected={isActive}>
-                      <Card
-                        interactive
-                        selected={isActive}
-                        className="w-full gap-0.5"
-                        render={
-                          <button
-                            type="button"
-                            onMouseEnter={() => setActiveIndex(idx)}
-                            onClick={() => selectDoc(hit.doc)}
-                          />
+                    <Card
+                      key={hit.doc.filePath}
+                      id={optionId}
+                      role="option"
+                      aria-selected={isActive}
+                      interactive
+                      selected={isActive}
+                      padding="none"
+                      className="w-full"
+                      ref={(node) => {
+                        if (node) {
+                          optionRefs.current.set(optionId, node);
+                        } else {
+                          optionRefs.current.delete(optionId);
                         }
-                      >
-                        <div className="flex items-center gap-2">
+                      }}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onMouseDown={(event) => {
+                        // Keep keyboard focus on the combobox input when selecting with pointer.
+                        event.preventDefault();
+                      }}
+                      onClick={() => selectDoc(hit.doc)}
+                      render={<li />}
+                    >
+                      <div className="flex min-w-0 flex-col gap-0.5 px-4 py-3">
+                        <div className="flex min-w-0 items-center gap-2">
                           <Text as="span" size="sm" weight="medium" truncate className="min-w-0">
                             {hit.doc.title}
                           </Text>
@@ -244,8 +286,8 @@ export function SearchDialog({ open, onOpenChange, docs, onSelect }: SearchDialo
                             {hit.snippet}
                           </Text>
                         ) : null}
-                      </Card>
-                    </li>
+                      </div>
+                    </Card>
                   );
                 })}
               </ul>

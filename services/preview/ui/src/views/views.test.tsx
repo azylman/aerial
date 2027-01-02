@@ -83,6 +83,10 @@ describe('IndexView', () => {
 
     render(<IndexView />);
     expect(screen.getByText('Loading previews')).toBeTruthy();
+    // Banner landmark (<header>) must be a sibling of <main>, never nested inside it.
+    const banner = screen.getByRole('banner');
+    const main = screen.getByRole('main');
+    expect(main.contains(banner)).toBe(false);
 
     await act(async () => {
       await Promise.resolve();
@@ -192,7 +196,11 @@ describe('ShellView', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const { unmount } = render(<ShellView slug="demo" />);
-    expect(screen.getByText('Loading preview...')).toBeTruthy();
+    expect(screen.getByText('Loading preview…')).toBeTruthy();
+    expect(screen.getByRole('main')).toBeTruthy();
+    // Persistent live region is mounted before any pick banner arrives.
+    const initialLiveRegions = screen.getAllByRole('status');
+    expect(initialLiveRegions.some((el) => el.getAttribute('aria-atomic') === 'true')).toBe(true);
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Demo Mockup' })).toBeTruthy();
@@ -267,6 +275,8 @@ describe('ShellView', () => {
     await waitFor(() => {
       expect(screen.getByText('Saved: Option A')).toBeTruthy();
     });
+    const okRegion = screen.getByText('Saved: Option A').closest('[aria-atomic="true"]');
+    expect(okRegion?.getAttribute('role')).toBe('status');
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss pick status' }));
     expect(screen.queryByText('Saved: Option A')).toBeNull();
 
@@ -283,6 +293,8 @@ describe('ShellView', () => {
     await waitFor(() => {
       expect(screen.getByText('Pick failed (500)')).toBeTruthy();
     });
+    const errRegion = screen.getByText('Pick failed (500)').closest('[aria-atomic="true"]');
+    expect(errRegion?.getAttribute('role')).toBe('alert');
 
     // Network error displays generic failure.
     act(() => {
