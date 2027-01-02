@@ -71,6 +71,11 @@ func WriteJSON(w http.ResponseWriter, status int, data any) {
 	}
 }
 
+// WriteError writes a JSON error response {"error": msg} with the given HTTP status code.
+func WriteError(w http.ResponseWriter, status int, msg string) {
+	WriteJSON(w, status, map[string]string{"error": msg})
+}
+
 // CloseWarn closes c and logs a warning if Close returns a non-nil error.
 func CloseWarn(c io.Closer, resource string) {
 	if c != nil {

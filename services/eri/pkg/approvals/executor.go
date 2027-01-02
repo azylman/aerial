@@ -8,14 +8,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,6 +26,7 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	mcpclient "github.com/azylman/aerial/pkg/mcpkit/client"
 	"github.com/azylman/aerial/pkg/progresscard"
@@ -291,7 +290,7 @@ func (rt *approvalRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 		rt.onToolCallStatus(resp.StatusCode)
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
-		retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"), rt.now())
+		retryAfter := httpkit.ParseRetryAfter(resp.Header.Get("Retry-After"), rt.now(), minRetryAfter, maxRetryAfter, defaultRetryAfter)
 		if _, copyErr := io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBodyBytes)); copyErr != nil {
 			_ = resp.Body.Close()
 			return nil, &RateLimitError{RetryAfter: retryAfter}
@@ -316,21 +315,6 @@ func (rt *approvalRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 		}
 	}
 	return resp, nil
-}
-
-func parseRetryAfter(val string, now time.Time) time.Duration {
-	trimmed := strings.TrimSpace(val)
-	if trimmed == "" {
-		return defaultRetryAfter
-	}
-	if secs, err := strconv.ParseFloat(trimmed, 64); err == nil && !math.IsNaN(secs) && !math.IsInf(secs, 0) {
-		d := time.Duration(secs * float64(time.Second))
-		return clampRetryAfter(d)
-	}
-	if t, err := http.ParseTime(trimmed); err == nil {
-		return clampRetryAfter(t.Sub(now))
-	}
-	return defaultRetryAfter
 }
 
 func clampRetryAfter(d time.Duration) time.Duration {

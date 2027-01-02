@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/vanadis/internal/config"
@@ -88,18 +88,11 @@ func restateCallError(parent context.Context, err error) error {
 	return err
 }
 
-func requestOpts(idempotencyKey string) []ingress.RequestOption {
-	if strings.TrimSpace(idempotencyKey) == "" {
-		return nil
-	}
-	return []ingress.RequestOption{restate.WithIdempotencyKey(idempotencyKey)}
-}
-
 func callIngress[Resp any](
 	ctx context.Context,
 	c *Client,
-	label, idempotencyKey string,
-	invoke func(context.Context, *ingress.Client, []ingress.RequestOption) (Resp, error),
+	label string,
+	invoke func(context.Context, *ingress.Client) (Resp, error),
 ) (Resp, error) {
 	var zero Resp
 	ic, err := c.sdkClient()
@@ -111,7 +104,7 @@ func callIngress[Resp any](
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	resp, err := invoke(ctx, ic, requestOpts(idempotencyKey))
+	resp, err := invoke(ctx, ic)
 	if ie, ok := errors.AsType[ingress.Error](err); ok {
 		return zero, MapRestateError(int(ie.Code()), strutil.FirstNonEmpty(ie.Message(), ie.Error()))
 	}
@@ -129,10 +122,9 @@ func CallObject[Req, Resp any](ctx context.Context, c *Client, buildService, bui
 // CallObjectKeyed invokes a synchronous handler on a Restate Build Virtual Object
 // with an optional Idempotency-Key header.
 func CallObjectKeyed[Req, Resp any](ctx context.Context, c *Client, buildService, buildID, handler, idempotencyKey string, req Req) (Resp, error) {
-	escapedID := url.PathEscape(buildID)
-	label := "/" + buildService + "/" + escapedID + "/" + handler
-	return callIngress(ctx, c, label, idempotencyKey, func(ctx context.Context, ic *ingress.Client, opts []ingress.RequestOption) (Resp, error) {
-		return ingress.Object[Req, Resp](ic, url.PathEscape(buildService), escapedID, handler).Request(ctx, req, opts...)
+	label := "/" + buildService + "/" + url.PathEscape(buildID) + "/" + handler
+	return callIngress(ctx, c, label, func(ctx context.Context, ic *ingress.Client) (Resp, error) {
+		return restatekit.CallObject[Req, Resp](ctx, ic, buildService, buildID, handler, idempotencyKey, req)
 	})
 }
 
@@ -146,8 +138,8 @@ func CallRouter[Req, Resp any](ctx context.Context, c *Client, handler string, r
 func CallRouterKeyed[Req, Resp any](ctx context.Context, c *Client, handler, idempotencyKey string, req Req) (Resp, error) {
 	routerService := c.BuildRouterServiceName()
 	label := "/" + routerService + "/" + handler
-	return callIngress(ctx, c, label, idempotencyKey, func(ctx context.Context, ic *ingress.Client, opts []ingress.RequestOption) (Resp, error) {
-		return ingress.Service[Req, Resp](ic, url.PathEscape(routerService), handler).Request(ctx, req, opts...)
+	return callIngress(ctx, c, label, func(ctx context.Context, ic *ingress.Client) (Resp, error) {
+		return ingress.Service[Req, Resp](ic, url.PathEscape(routerService), handler).Request(ctx, req, restatekit.RequestOpts(idempotencyKey)...)
 	})
 }
 
@@ -163,9 +155,9 @@ func (c *Client) CallRetryAction(ctx context.Context, buildService, buildID stri
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	resp, err := ingress.Object[buildplan.RetryActionChunkRequest, buildplan.RetryActionChunkResult](
-		ic, url.PathEscape(buildService), url.PathEscape(buildID), "RetryActionChunk",
-	).Request(ctx, req, requestOpts(idempotencyKey)...)
+	resp, err := restatekit.CallObject[buildplan.RetryActionChunkRequest, buildplan.RetryActionChunkResult](
+		ctx, ic, buildService, buildID, "RetryActionChunk", idempotencyKey, req,
+	)
 	if ie, ok := errors.AsType[ingress.Error](err); ok {
 		switch int(ie.Code()) {
 		case http.StatusBadRequest:

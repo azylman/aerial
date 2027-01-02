@@ -8,11 +8,11 @@ go_library(
     visibility = ["//services/vanadis:__subpackages__"],
     deps = [
         "//pkg/buildplan",
+        "//pkg/restatekit",
         "//pkg/strutil",
         "//pkg/tracing",
         "//services/vanadis/internal/config",
         "//services/vanadis/internal/model",
-        "@com_github_restatedev_sdk_go//:go_default_library",
         "@com_github_restatedev_sdk_go//ingress:go_default_library",
         "@com_github_samber_oops//:go_default_library",
     ],
