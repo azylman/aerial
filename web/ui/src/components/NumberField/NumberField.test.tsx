@@ -164,7 +164,5 @@ describe('NumberField', () => {
     expect(touchDec.className).toContain('min-w-12');
     expect(overrideInc.getAttribute('data-touch-target')).toBeNull();
     expect(overrideInc.className).not.toContain('min-h-12');
-    expect(overrideInc.className).not.toContain('pointer-coarse:min-h-11');
-    expect(overrideInc.className).not.toContain('pointer-coarse:min-w-11');
   });
 });

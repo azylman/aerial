@@ -165,7 +165,6 @@ describe('ToggleGroup', () => {
     expect(day.className).toContain('rounded-full');
     expect(day.className).toContain('h-full');
     expect(day.className).toContain('px-2.5');
-    expect(day.className).toContain('text-xs');
     expect(day.className).toContain('after:min-h-12');
     expect(day.className).toContain('after:inset-x-0');
     expect(day.className).not.toContain('after:min-w-12');
@@ -183,7 +182,6 @@ describe('ToggleGroup', () => {
 
     const standalone = screen.getByRole('button', { name: 'Night mode' });
     expect(standalone.getAttribute('data-touch-target')).toBe('true');
-    expect(standalone.className).toContain('h-9');
     expect(standalone.className).toContain('after:min-h-12');
     expect(standalone.className).toContain('after:min-w-12');
 

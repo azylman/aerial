@@ -30,8 +30,8 @@ const LIST_CLASSES =
   'relative inline-flex w-fit max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-full border border-[var(--ae-control-track-border)] bg-[var(--ae-control-track-bg)] p-1 backdrop-blur-sm ae-scrollbar-none data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:overflow-x-visible data-[orientation=vertical]:overflow-y-visible data-[orientation=vertical]:rounded-lg';
 
 const LIST_SIZE_CLASSES: Record<TabsSize, string> = {
-  sm: 'h-8 data-[orientation=vertical]:h-auto',
-  md: 'h-9 data-[orientation=vertical]:h-auto',
+  sm: 'h-8 pointer-coarse:h-auto has-[[data-touch-target=true]]:h-auto data-[orientation=vertical]:h-auto',
+  md: 'h-9 pointer-coarse:h-auto has-[[data-touch-target=true]]:h-auto data-[orientation=vertical]:h-auto',
 };
 
 const TAB_BASE_CLASSES =
@@ -65,7 +65,10 @@ function TabsRoot({ size = 'md', touchTarget = false, className, ...props }: Tab
 
 function TabsList({ className, ...props }: TabsListProps) {
   const ctx = useContext(TabsContext);
-  const baseClasses = cn(LIST_CLASSES, LIST_SIZE_CLASSES[ctx.size]);
+  const baseClasses = cn(
+    LIST_CLASSES,
+    ctx.touchTarget ? 'h-auto' : LIST_SIZE_CLASSES[ctx.size],
+  );
   return <BaseTabs.List className={mergeClassName(baseClasses, className)} {...props} />;
 }
 
