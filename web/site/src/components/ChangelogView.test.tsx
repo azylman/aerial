@@ -27,6 +27,8 @@ describe('ChangelogView', () => {
   it('renders empty state for initial header-only changelog', () => {
     render(<ChangelogView raw={'# Changelog\n\nSubtitle.\n'} />);
     expect(screen.getByTestId('changelog-empty')).toBeTruthy();
+    expect(screen.getByTestId('changelog-empty').getAttribute('role')).toBe('status');
+    expect(screen.getByTestId('changelog-empty').getAttribute('aria-live')).toBe('polite');
     expect(screen.getByText('No changelog entries yet')).toBeTruthy();
   });
 
@@ -35,7 +37,9 @@ describe('ChangelogView', () => {
 
     const dailyEntry = screen.getByTestId('changelog-entry-2026-12-17');
     expect(dailyEntry.getAttribute('data-selected')).toBe('true');
-    expect(dailyEntry.querySelector('[data-variant="recessed"]')).toBeTruthy();
+    const breakingBanner = dailyEntry.querySelector('[data-tone="warn"]');
+    expect(breakingBanner).toBeTruthy();
+    expect(breakingBanner?.getAttribute('role')).toBe('note');
     expect(dailyEntry.querySelector('strong')?.textContent).toBe('Config Migration');
     expect(dailyEntry.querySelector('code')?.textContent).toBe('old_key');
 

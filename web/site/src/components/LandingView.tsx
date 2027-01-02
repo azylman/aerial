@@ -135,6 +135,7 @@ function InstallPill({
           <ToggleGroup
             variant="segmented"
             size="sm"
+            touchTarget
             value={[activePlatform.id]}
             onValueChange={(values) => {
               const next = values[0] as CliQuickstartPlatformId | undefined;
@@ -190,9 +191,14 @@ function InstallPill({
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
-                  <InlineCode className="min-w-0 flex-1 whitespace-normal break-words text-left">
-                    {activePlatform.shortLabel}
-                  </InlineCode>
+                  <span
+                    tabIndex={0}
+                    className="inline-flex min-w-0 flex-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+                  >
+                    <InlineCode className="min-w-0 flex-1 whitespace-normal break-words text-left">
+                      {activePlatform.shortLabel}
+                    </InlineCode>
+                  </span>
                 }
               />
               <Tooltip.Portal>
@@ -218,9 +224,14 @@ function InstallPill({
             <Tooltip.Root>
               <Tooltip.Trigger
                 render={
-                  <InlineCode className="min-w-0 flex-1 truncate whitespace-nowrap text-left">
-                    {activePlatform.shortLabel}
-                  </InlineCode>
+                  <span
+                    tabIndex={0}
+                    className="inline-flex min-w-0 flex-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+                  >
+                    <InlineCode className="min-w-0 flex-1 truncate whitespace-nowrap text-left">
+                      {activePlatform.shortLabel}
+                    </InlineCode>
+                  </span>
                 }
               />
               <Tooltip.Portal>
@@ -315,6 +326,7 @@ export function LandingView() {
             }
           >
             <span>GitHub Repository</span>
+            <span className="sr-only"> (opens in a new tab)</span>
             <Icon name="arrow-up-right" size={15} />
           </Button>
           <Button
@@ -333,6 +345,7 @@ export function LandingView() {
             }
           >
             <span>Deploy on Google Cloud</span>
+            <span className="sr-only"> (opens in a new tab)</span>
             <Icon name="arrow-up-right" size={15} />
           </Button>
           <Button
@@ -373,11 +386,11 @@ export function LandingView() {
                   data-testid={`pillar-spec-${spec.id}`}
                 >
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
-                    <Text as="span" size="xs" weight="bold" className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                      <span className="inline-flex text-ok">
+                    <Text as="span" size="xs" weight="bold" className="inline-flex min-w-0 items-center gap-1.5">
+                      <span className="inline-flex shrink-0 text-ok" aria-hidden="true">
                         <Icon name="check" size={13} />
                       </span>
-                      <span>{spec.capability}</span>
+                      <span className="min-w-0 break-words">{spec.capability}</span>
                     </Text>
                     <Badge tone="accent">
                       {spec.tech}
@@ -424,22 +437,22 @@ export function LandingView() {
       </Card>
 
       {/* Filterable Competitor Comparison Matrix */}
-      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="comparison" data-testid="section-comparison">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="comparison" aria-labelledby="heading-comparison" data-testid="section-comparison">
         <ComparisonMatrix />
       </section>
 
       {/* Interactive Use-Case Gallery */}
-      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="use-cases" data-testid="section-use-cases">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="use-cases" aria-labelledby="heading-use-cases" data-testid="section-use-cases">
         <UseCaseGallery />
       </section>
 
       {/* Interactive Factory Stepper */}
-      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="software-factory" data-testid="section-factory">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="software-factory" aria-labelledby="heading-software-factory" data-testid="section-factory">
         <FactoryStepper />
       </section>
 
       {/* Chaos-Benchmarked Skill Refinement */}
-      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="skill-refinement" data-testid="section-skill-refinement">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="skill-refinement" aria-labelledby="heading-skill-refinement" data-testid="section-skill-refinement">
         <SkillEvalSection />
       </section>
 
@@ -454,12 +467,12 @@ export function LandingView() {
       </section>
 
       {/* Platform Quickstart */}
-      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="quickstart" data-testid="section-quickstart">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="quickstart" aria-labelledby="heading-quickstart" data-testid="section-quickstart">
         <QuickstartSteps selectedPlatform={selectedPlatform} onSelectPlatform={handleSelectPlatform} />
       </section>
 
       {/* Frequently Asked Questions */}
-      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="faq" data-testid="section-faq">
+      <section className="mt-13 scroll-mt-24 sm:mt-20 sm:scroll-mt-28" id="faq" aria-labelledby="heading-faq" data-testid="section-faq">
         <FaqSection />
       </section>
 
@@ -501,6 +514,7 @@ export function LandingView() {
             }
           >
             <span>View on GitHub</span>
+            <span className="sr-only"> (opens in a new tab)</span>
             <Icon name="arrow-up-right" size={15} />
           </Button>
           <Button
