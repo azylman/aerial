@@ -29,7 +29,7 @@ function SidebarNavList({ nodes, activeFilePath, depth, onLinkClick }: NavListPr
           return (
             <li key={`section-${depth}-${index}-${node.title}`} className={cn(depth === 0 ? 'pt-3 first:pt-0' : 'pt-1.5')}>
               <div className="px-2.5 pb-1">
-                <Text as="div" size="xs" weight="semibold" tone="muted" uppercase>
+                <Text as="div" size="xs" weight="semibold" tone="muted">
                   {node.title}
                 </Text>
               </div>
@@ -126,7 +126,7 @@ function SidebarContent({
         >
           <span className="flex items-center gap-2 text-ink-muted">
             <Icon name="search" size={16} />
-            <span>Search docs...</span>
+            <span>Search docs…</span>
           </span>
           <Kbd>{shortcut}</Kbd>
         </Button>

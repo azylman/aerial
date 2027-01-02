@@ -27,7 +27,7 @@ export const BAR_TRACK_SIZE_CLASSES: Record<BarSize, string> = {
 export const BAR_INDICATOR_SHEEN_CLASSES = 'rounded-full bg-[image:var(--ae-control-fill-sheen)]';
 
 export const BAR_INDICATOR_TRANSITION_CLASSES =
-  'transition-[width,background-color] duration-150 ease-out motion-reduce:transition-none';
+  'transition-[width,background-color] ease-out motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
 
 export const BAR_TONE_BG_CLASSES: Record<BarTone, string> = {
   accent: 'bg-accent',

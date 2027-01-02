@@ -293,7 +293,7 @@ export default function FunnelStep() {
     }
     const trimmedKey = authKey.trim();
     if (!trimmedKey) {
-      setSubmitState({ kind: 'error', message: 'Enter a Tailscale auth key (tskey-auth-...) to continue.' });
+      setSubmitState({ kind: 'error', message: 'Enter a Tailscale auth key (tskey-auth-…) to continue.' });
       return;
     }
     const validation = validateTailscaleAuthKey(trimmedKey);
@@ -369,7 +369,7 @@ export default function FunnelStep() {
         <div className="my-2 mb-5 text-center">
           {!isConfigured ? (
             <Text as="span" size="xs" weight="semibold" tone="info">
-              Optional · Recommended
+              Optional — recommended
             </Text>
           ) : null}
           <IconBadge
@@ -593,7 +593,7 @@ export default function FunnelStep() {
                           setSubmitState({ kind: 'idle' });
                         }
                       }}
-                      placeholder="eyJ..."
+                      placeholder="eyJ…"
                       autoComplete="off"
                     />
                     <PasswordField.Toggle />
@@ -702,7 +702,7 @@ export default function FunnelStep() {
                           setSubmitState({ kind: 'idle' });
                         }
                       }}
-                      placeholder="tskey-auth-..."
+                      placeholder="tskey-auth-…"
                       autoComplete="off"
                       aria-invalid={keyValidation.kind === 'invalid'}
                     />
@@ -765,7 +765,7 @@ export default function FunnelStep() {
                 </ol>
               </Disclosure>
 
-              <Disclosure summary={`Advanced · ${effectiveHostname}`}>
+              <Disclosure summary={`Advanced — ${effectiveHostname}`}>
                 <div className="mt-3 flex flex-col gap-3">
                   <Field.Root className="gap-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -839,7 +839,7 @@ export default function FunnelStep() {
                     }
                   >
                     {submitState.kind === 'submitting'
-                      ? 'Enabling...'
+                      ? 'Enabling…'
                       : provider === 'cloudflared'
                         ? 'Enable Cloudflare Tunnel'
                         : 'Enable Tailscale Funnel'}
@@ -880,7 +880,7 @@ export default function FunnelStep() {
                     }
                   >
                     {submitState.kind === 'submitting'
-                      ? 'Enabling...'
+                      ? 'Enabling…'
                       : provider === 'cloudflared'
                         ? isCloudflaredConfigured
                           ? 'Save Tunnel Token'

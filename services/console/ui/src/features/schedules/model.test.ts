@@ -228,6 +228,8 @@ describe('successRate', () => {
     { name: 'amber', summary: summary(80.25, 50), want: { text: '80.3%', className: 'text-warn' } },
     { name: 'boundary 75', summary: summary(75, 50), want: { text: '75.0%', className: 'text-warn' } },
     { name: 'failing', summary: summary(40, 50), want: { text: '40.0%', className: 'text-danger' } },
+    { name: 'NaN falls back', summary: summary(Number.NaN, 50), want: { text: '100.0%', className: 'text-ok' } },
+    { name: 'Infinity falls back', summary: summary(Number.POSITIVE_INFINITY, 50), want: { text: '100.0%', className: 'text-ok' } },
   ])('$name', ({ summary: s, want }) => {
     expect(successRate(s)).toEqual(want);
   });

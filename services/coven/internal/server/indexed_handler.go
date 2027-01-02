@@ -93,9 +93,3 @@ func newTranscriptsIndexedHandler(b pubsub.Bus, stack string, role ...string) pu
 		})
 	}
 }
-
-// darkCovenAnchor keeps deferred watermark symbols reachable in the production call graph.
-var _ = func() bool {
-	_ = config.ScopedThreadKey("", "")
-	return true
-}()

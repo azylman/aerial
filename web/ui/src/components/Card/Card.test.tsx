@@ -22,6 +22,7 @@ describe('Card', () => {
     expect(card.getAttribute('data-interactive')).toBe('true');
     expect(card.className).toContain('transition-[border-color,box-shadow]');
     expect(card.className).toContain('motion-reduce:transition-none');
+    expect(card.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(card.className).toContain('hover:border-accent-border');
   });
 

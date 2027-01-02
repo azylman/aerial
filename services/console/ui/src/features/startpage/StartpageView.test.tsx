@@ -389,6 +389,9 @@ describe('icons registry and GlanceShimWidget', () => {
     expect(root?.textContent).toBe('Hello');
     expect(root?.getAttribute('style')).toBe('display: grid; margin-left: auto;');
     expect(root?.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 24 24');
+    const shim = container.querySelector('.glance-shim');
+    expect(shim?.className).toContain('overflow-x-auto');
+    expect(shim?.className).toContain('overscroll-contain');
   });
 });
 
@@ -416,6 +419,8 @@ describe('ServiceCard states', () => {
     const unavailableDot = screen.getByRole('status', { name: 'Service One: unavailable' });
     expect(unavailableDot.getAttribute('title')).toBe('Service One: unavailable');
     expect(unavailableDot.className).toContain('bg-danger');
+    expect(unavailableDot.className).not.toContain('z-[var(--ae-z-sticky)]');
+    expect(unavailableDot.parentElement?.className).toContain('z-[var(--ae-z-sticky)]');
     expect(unavailableDot.textContent).toBe('');
     expect(screen.getByText('No widget data')).toBeTruthy();
 
@@ -669,6 +674,7 @@ describe('StartpageView', () => {
     expect(screen.getByText('Loading weather')).toBeTruthy();
 
     act(() => useConsoleStore.getState().setStartpageWidgets(SAMPLE_WIDGETS));
+    expect(screen.getByRole('group', { name: 'Current weather' })).toBeTruthy();
     expect(screen.getByLabelText('Current weather').textContent).toContain('62°F');
     expect(screen.getByLabelText('Current weather').textContent).toContain('Partly cloudy');
     expect(screen.getByLabelText('Current weather').textContent).toContain('Wind 9 mph');
@@ -941,8 +947,9 @@ describe('StartpageView', () => {
     const dockCards = Array.from(servicesSection.querySelectorAll('[data-layout="tile"]'));
     expect(dockCards.map((el) => el.getAttribute('data-card-id'))).toEqual(['tile-a', 'tile-b']);
 
-    // External links ribbon: ordered by group.order with external rel protection.
+    // External links ribbon: ordered by group.order with external rel protection and no skipped heading level.
     const bookmarksSection = screen.getByRole('region', { name: 'External links' });
+    expect(within(bookmarksSection).getByRole('heading', { level: 2, name: 'External links' })).toBeTruthy();
     const bookmarkLinks = within(bookmarksSection).getAllByRole('link');
     expect(bookmarkLinks.map((a) => a.textContent)).toEqual(['Docs', 'Logs']);
     expect(bookmarkLinks[0]?.getAttribute('rel')).toBe('noopener noreferrer');

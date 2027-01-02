@@ -721,14 +721,14 @@ func TestBuildObject_GenerationRecoveryOrdering(t *testing.T) {
 			if tc.nudges > 0 {
 				launched["retry"] = true
 			}
-			_, err := bo.launchEligibleChunks(context.Background(), model.VanadisBuild{ID: "b"}, chunks, launched)
+			_, _, err := bo.launchEligibleChunks(context.Background(), model.VanadisBuild{ID: "b"}, chunks, launched)
 			assert.NoError(t, err)
 			assert.Equal(t, tc.wantDispatched, dispatched)
 			if len(tc.wantDispatched) > 0 {
 				// Repeated reconciliation after acceptance must leave the generation acknowledged
 				// and keep the 6-chunk cap intact against pending siblings.
 				dispatched = nil
-				_, err = bo.launchEligibleChunks(context.Background(), model.VanadisBuild{ID: "b"}, chunks, launched)
+				_, _, err = bo.launchEligibleChunks(context.Background(), model.VanadisBuild{ID: "b"}, chunks, launched)
 				assert.NoError(t, err)
 				assert.Empty(t, dispatched)
 			}
@@ -753,7 +753,7 @@ func TestBuildObject_MaxActiveChunksLoweringAllowsResuming(t *testing.T) {
 	bo.MaxActiveChunksFn = func() int { return 1 }
 
 	launched := map[string]bool{"resuming": true}
-	_, err := bo.launchEligibleChunks(context.Background(), model.VanadisBuild{ID: "b"}, chunks, launched)
+	_, _, err := bo.launchEligibleChunks(context.Background(), model.VanadisBuild{ID: "b"}, chunks, launched)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"vanadis-resuming-turn-1"}, dispatched)
 }
@@ -786,7 +786,7 @@ func TestBuildObject_MaxActiveChunksLimitEnforcement(t *testing.T) {
 			bo := NewBuildObject("", nil).WithAuthority(&fakeStore{}, executor.NewExecutor(t.TempDir(), eri, nil, "", "example-owner", nil))
 			bo.MaxActiveChunksFn = func() int { return tc.limit }
 
-			_, err := bo.launchEligibleChunks(context.Background(), model.VanadisBuild{ID: "b"}, chunks, map[string]bool{})
+			_, _, err := bo.launchEligibleChunks(context.Background(), model.VanadisBuild{ID: "b"}, chunks, map[string]bool{})
 			require.NoError(t, err)
 			assert.Len(t, dispatched, tc.wantDispatched)
 		})
@@ -977,7 +977,7 @@ func TestBuildObject_HTTPRecoverySiblingProgress(t *testing.T) {
 	}
 	bo := NewBuildObject("", nil).WithAuthority(&fakeStore{}, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(srv.URL, "", "aerial", srv.Client(), nil), nil, "", "example-owner", nil))
 	launched := map[string]bool{}
-	_, err := bo.launchEligibleChunks(context.Background(), build, chunks, launched)
+	_, _, err := bo.launchEligibleChunks(context.Background(), build, chunks, launched)
 	assert.ErrorIs(t, err, eriwire.ErrDispatchActive)
 	assert.False(t, launched["dispatch:vanadis-retry-turn-1"])
 	assert.True(t, launched["sibling"])

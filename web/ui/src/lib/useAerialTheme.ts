@@ -235,17 +235,27 @@ function parseSnapshot(snapshot: string): {
   };
 }
 
+function getServerSnapshot(): string {
+  return SERVER_SNAPSHOT;
+}
+
 function applyDocumentTheme(theme: ResolvedAerialTheme): void {
   if (typeof document === 'undefined') return;
-  document.documentElement.dataset.theme = theme;
-  document.documentElement.style.colorScheme = theme;
-  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (!meta && document.head) {
-    meta = document.createElement('meta');
+  const root = document.documentElement;
+  root.dataset.theme = theme;
+  root.style.colorScheme = theme;
+  // Clear an opposing class-based theme marker so html.light/html.dark and
+  // @custom-variant dark cannot override data-theme.
+  root.classList.remove(theme === 'light' ? 'dark' : 'light');
+  const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  if (metas.length === 0 && document.head) {
+    const meta = document.createElement('meta');
     meta.name = 'theme-color';
+    meta.content = AERIAL_THEME_COLORS[theme];
     document.head.appendChild(meta);
+    return;
   }
-  if (meta) {
+  for (const meta of metas) {
     meta.content = AERIAL_THEME_COLORS[theme];
   }
 }
@@ -396,7 +406,7 @@ function applyThemeMode(next: AerialThemeMode): void {
 }
 
 export function useAerialTheme(): UseAerialThemeResult {
-  const snapshot = useSyncExternalStore(subscribe, getSnapshot, () => SERVER_SNAPSHOT);
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const { mode, resolved } = parseSnapshot(snapshot);
 
   useEffect(() => {

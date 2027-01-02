@@ -897,3 +897,110 @@ func TestBuildObject_SinkWidget(t *testing.T) {
 		})
 	}
 }
+
+func foreignActiveWorkers(id, agent string, n int) ([]model.VanadisBuild, []model.VanadisChunk) {
+	builds := []model.VanadisBuild{{ID: id, Agent: agent, ThreadID: "th-other", Status: statusRunning}}
+	chunks := make([]model.VanadisChunk, 0, n)
+	for i := range n {
+		chunks = append(chunks, model.VanadisChunk{
+			ID: fmt.Sprintf("%s-c%d", id, i), BuildID: id, ChunkIndex: i,
+			Mode: "pr", Repo: "aerial", Status: statusRunning,
+		})
+	}
+	return builds, chunks
+}
+
+func TestExecuteObjectTransition_GlobalActiveWorkerCap(t *testing.T) {
+	t.Parallel()
+	capReconcile := []sentReconcile{{Delay: 30 * time.Second, Reason: "global active worker cap"}}
+	twoPending := []model.VanadisChunk{
+		{ID: "c1", BuildID: "b1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Status: statusPending},
+		{ID: "c2", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Status: statusPending},
+	}
+	oneResuming := model.VanadisChunk{ID: "c-res", BuildID: "b1", ChunkIndex: 0, Mode: "action", Status: statusRunning, StallNudges: 1}
+
+	tests := []struct {
+		name           string
+		buildAgent     string
+		foreignAgent   string
+		foreignWorkers int
+		localCap       int
+		globalCap      int
+		ownChunks      []model.VanadisChunk
+		countErr       error
+		wantLaunched   []string
+		wantDelayed    []sentReconcile
+	}{
+		{name: "global cap throttles remaining ready chunks and schedules delayed reconcile", buildAgent: "aerial", foreignAgent: "aerial", foreignWorkers: 5, ownChunks: twoPending, wantLaunched: []string{"c1"}, wantDelayed: capReconcile},
+		{name: "global cap already full launches nothing and schedules delayed reconcile", buildAgent: "aerial", foreignAgent: "aerial", foreignWorkers: 6, ownChunks: twoPending[:1], wantDelayed: capReconcile},
+		{name: "per-agent isolation ignores sibling agent workers", buildAgent: "alpha", foreignAgent: "aerial", foreignWorkers: 6, ownChunks: twoPending, wantLaunched: []string{"c1", "c2"}},
+		{name: "resuming chunk bypasses full global cap without throttling itself", buildAgent: "aerial", foreignAgent: "aerial", foreignWorkers: 6, ownChunks: []model.VanadisChunk{oneResuming}, wantLaunched: []string{"c-res"}},
+		{
+			name: "resuming chunk launches while pending sibling is throttled by global cap", buildAgent: "aerial", foreignAgent: "aerial", foreignWorkers: 6,
+			ownChunks:    []model.VanadisChunk{oneResuming, {ID: "c-pend", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Status: statusPending}},
+			wantLaunched: []string{"c-res"}, wantDelayed: capReconcile,
+		},
+		{
+			name: "local cap skips pending chunk without setting global throttle reconcile", buildAgent: "aerial", foreignAgent: "aerial", foreignWorkers: 6, localCap: 1,
+			ownChunks: []model.VanadisChunk{
+				{ID: "c-run", BuildID: "b1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Status: statusRunning, PRNumber: 12},
+				{ID: "c-pend", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Status: statusPending},
+			},
+		},
+		{name: "store count error falls back to local active worker count", buildAgent: "aerial", foreignAgent: "aerial", foreignWorkers: 6, countErr: errors.New("db hiccup"), ownChunks: twoPending, wantLaunched: []string{"c1", "c2"}},
+		{
+			name: "store count error excludes open and deploying pr chunks from worker fallback", buildAgent: "aerial", countErr: errors.New("db hiccup"), globalCap: 3,
+			ownChunks: []model.VanadisChunk{
+				{ID: "c-open", BuildID: "b1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Status: "open", PRNumber: 11},
+				{ID: "c-opened", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Status: statusPROpened, PRNumber: 12},
+				{ID: "c-deploy", BuildID: "b1", ChunkIndex: 2, Mode: "pr", Repo: "aerial", Status: statusDeploying, PRNumber: 13},
+				{ID: "c-run-pr", BuildID: "b1", ChunkIndex: 3, Mode: "pr", Repo: "aerial", Status: statusRunning, PRNumber: 14},
+				{ID: "c-pend", BuildID: "b1", ChunkIndex: 4, Mode: "pr", Repo: "aerial", Status: statusPending},
+			},
+			wantLaunched: []string{"c-pend"},
+		},
+		{
+			name: "store count error throttles when local active workers meet global cap", buildAgent: "aerial", countErr: errors.New("db hiccup"), globalCap: 2,
+			ownChunks: []model.VanadisChunk{
+				{ID: "c-pr-worker", BuildID: "b1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Status: "coding"},
+				{ID: "c-act-worker", BuildID: "b1", ChunkIndex: 1, Mode: "action", Status: statusRunning, PRNumber: 15},
+				{ID: "c-pend", BuildID: "b1", ChunkIndex: 2, Mode: "pr", Repo: "aerial", Status: statusPending},
+			},
+			wantDelayed: capReconcile,
+		},
+		{name: "custom global cap fn enforces valid limit", buildAgent: "aerial", foreignAgent: "aerial", foreignWorkers: 1, globalCap: 2, ownChunks: twoPending, wantLaunched: []string{"c1"}, wantDelayed: capReconcile},
+		{name: "invalid global cap fn falls back to default 6", buildAgent: "aerial", foreignAgent: "aerial", foreignWorkers: 5, globalCap: 99, ownChunks: twoPending, wantLaunched: []string{"c1"}, wantDelayed: capReconcile},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			builds := []model.VanadisBuild{{ID: "b1", Agent: tc.buildAgent, Title: "Build", Tier: 2, Status: statusRunning, ThreadID: "th-1"}}
+			chunks := append([]model.VanadisChunk(nil), tc.ownChunks...)
+			if tc.foreignWorkers > 0 {
+				fb, fc := foreignActiveWorkers("b-foreign", tc.foreignAgent, tc.foreignWorkers)
+				builds = append(builds, fb...)
+				chunks = append(chunks, fc...)
+			}
+			st := &fakeStore{builds: builds, chunks: chunks}
+			if tc.countErr != nil {
+				st.errs = map[string]error{"CountGlobalActiveWorkers": tc.countErr}
+			}
+			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor(t.TempDir(), &eritest.Client{}, pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
+			if tc.localCap != 0 {
+				capVal := tc.localCap
+				bo.MaxActiveChunksFn = func() int { return capVal }
+			}
+			if tc.globalCap != 0 {
+				capVal := tc.globalCap
+				bo.MaxGlobalActiveWorkersFn = func() int { return capVal }
+			}
+			rt := newFakeObjectRuntime("b1")
+			res, err := bo.executeObjectTransition(rt, "reconcile", nil)
+			require.NoError(t, err)
+			assert.Equal(t, statusRunning, res.Status)
+			assert.Equal(t, tc.wantLaunched, res.LaunchedChunks)
+			assert.Equal(t, tc.wantDelayed, rt.reconcilesDelayed)
+		})
+	}
+}

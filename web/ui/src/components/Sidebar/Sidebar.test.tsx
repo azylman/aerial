@@ -28,6 +28,8 @@ describe('Sidebar', () => {
     expect(aside.className).toContain('z-[var(--ae-z-sticky)]');
     expect(aside.className).toContain('border-r');
     expect(aside.className).toContain('bg-[var(--ae-glass-card)]');
+    expect(aside.className).toContain('motion-reduce:transition-none');
+    expect(aside.className).toContain('[[data-motion=reduced]_&]:transition-none');
     expect(aside.className).toContain('w-64');
     expect(aside.className).toContain('custom-sidebar');
   });
