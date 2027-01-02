@@ -745,14 +745,14 @@ describe('OverviewSchedulesSection', () => {
   it('renders idle empty state when no schedules exist', () => {
     const { container } = render(<OverviewSchedulesSection />);
     expect(screen.getByText('No upcoming schedules')).toBeTruthy();
-    expect(container.querySelector('#overview-schedules-badge')?.textContent).toBe('0 ACTIVE');
+    expect(container.querySelector('#overview-schedules-badge')).toBeNull();
     expect(container.querySelectorAll('.overview-schedule-row')).toHaveLength(0);
   });
 
   it('renders populated routine rows, toggles prompt expansion on click, and navigates to schedules tab', () => {
     const { container } = render(<OverviewSchedulesSection />);
     seedSchedules(sampleSchedules());
-    expect(container.querySelector('#overview-schedules-badge')?.textContent).toBe('4 ACTIVE');
+    expect(container.querySelector('#overview-schedules-badge')).toBeNull();
     const rows = container.querySelectorAll('.overview-schedule-row');
     expect(rows).toHaveLength(4);
     expect(within(rows[0] as HTMLElement).getByText('Morning standup')).toBeTruthy();
@@ -817,7 +817,7 @@ describe('OverviewSchedulesSection', () => {
     expect(allTitles).toEqual(['Other Agent One-Shot', 'Soon One-Shot', 'Late Cron']);
 
     act(() => useConsoleStore.getState().setSelectedAgent('calibarn'));
-    expect(container.querySelector('#overview-schedules-badge')?.textContent).toBe('1 ACTIVE');
+    expect(container.querySelector('#overview-schedules-badge')).toBeNull();
     expect([...container.querySelectorAll('.overview-row-title')].map((el) => el.textContent)).toEqual([
       'Other Agent One-Shot',
     ]);
