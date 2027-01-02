@@ -10,7 +10,7 @@ import {
 import { formatTimestamp } from '../../lib/formatters';
 import { buildsBadgeCount, filterByAgent, permetScore, schedulesBadgeCount, tasksBadgeCount } from '../../store/selectors';
 import { useConsoleStore } from '../../store/store';
-import { QueueBadge, TaskQueue } from '../tasks/TaskQueue';
+import { TaskQueue } from '../tasks/TaskQueue';
 import { BuildDagGraph } from '../builds/BuildDetail';
 import { resolveBuildDetail } from '../builds/model';
 import { syncBuildDetail } from '../builds/data';
@@ -551,7 +551,6 @@ export default function TelemetryView() {
                 <Heading level={2} size="lg" truncate className="min-w-0">Active Agent Turns</Heading>
               </div>
               <div className={SECTION_ACTIONS_CLASS}>
-                <QueueBadge id="tasks-count-badge" />
                 <Button variant="secondary" size="sm" touchTarget onClick={expandTasks}>
                   <span className="inline-flex items-center gap-1">
                     Tasks <Icon name="arrow-up-right" size={12} />

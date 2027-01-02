@@ -173,6 +173,22 @@ func TestExtractTerminalTurnResponse(t *testing.T) {
 			minQuiescence: 15 * time.Second,
 			wantResp:      "Tool is running as a background task with task id: 123",
 		},
+		{
+			name:          "pending background task stays pending after still-running SYSTEM_MESSAGE",
+			convID:        "s-term-bg-still-running",
+			transcript:    fmt.Sprintf("{\"type\":\"USER_INPUT\",\"content\":\"submit\",\"created_at\":%q}\n{\"type\":\"GENERIC\",\"content\":\"Tool is running as a background task with task id: task-1\",\"created_at\":%q}\n{\"type\":\"SYSTEM_MESSAGE\",\"content\":\"Background command is still running after 120s: aerial-pr.sh submit\",\"created_at\":%q}\n{\"type\":\"PLANNER_RESPONSE\",\"status\":\"DONE\",\"content\":\"Still running verification; waiting for completion.\",\"created_at\":%q,\"tool_calls\":[]}\n", tPast40.Format(time.RFC3339Nano), tPast30.Format(time.RFC3339Nano), tPast20.Format(time.RFC3339Nano), tPast20.Format(time.RFC3339Nano)),
+			since:         tPast40,
+			minQuiescence: 15 * time.Second,
+			wantResp:      "",
+		},
+		{
+			name:          "pending background task resolves after completion SYSTEM_MESSAGE following still-running notice",
+			convID:        "s-term-bg-completed-after-still-running",
+			transcript:    fmt.Sprintf("{\"type\":\"USER_INPUT\",\"content\":\"submit\",\"created_at\":%q}\n{\"type\":\"GENERIC\",\"content\":\"Tool is running as a background task with task id: task-1\",\"created_at\":%q}\n{\"type\":\"SYSTEM_MESSAGE\",\"content\":\"Background command is still running after 120s: aerial-pr.sh submit\",\"created_at\":%q}\n{\"type\":\"PLANNER_RESPONSE\",\"status\":\"DONE\",\"content\":\"Still running verification; waiting for completion.\",\"created_at\":%q,\"tool_calls\":[]}\n{\"type\":\"SYSTEM_MESSAGE\",\"content\":\"Task id \\\"task-1\\\" finished with result: PR opened\",\"created_at\":%q}\n{\"type\":\"PLANNER_RESPONSE\",\"status\":\"DONE\",\"content\":\"PR submitted\",\"created_at\":%q,\"tool_calls\":[]}\n", tPast40.Format(time.RFC3339Nano), tPast30.Format(time.RFC3339Nano), tPast30.Format(time.RFC3339Nano), tPast30.Format(time.RFC3339Nano), tPast20.Format(time.RFC3339Nano), tPast20.Format(time.RFC3339Nano)),
+			since:         tPast40,
+			minQuiescence: 15 * time.Second,
+			wantResp:      "PR submitted",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

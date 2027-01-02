@@ -7,12 +7,27 @@ import TasksView from './TasksView';
 import { task } from '../../test/fixtures';
 import { iconRenders } from '../../test/icon';
 
-// Every Icon render is recorded by name, which pins down exactly which components re-rendered:
-// only the elapsed-ticker leaf renders the `timer` glyph, rows render trigger/status/chat glyphs.
+const { rowRenders } = vi.hoisted(() => ({ rowRenders: [] as string[] }));
+
+// Every Icon render is recorded by name; within a task row only the ElapsedTicker leaf renders
+// the `timer` glyph, so this pins down ticker-leaf re-renders.
 vi.mock('@aerial/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@aerial/ui')>();
   const { Icon } = await import('../../test/icon');
   return { ...actual, Icon };
+});
+
+// Record every TaskCard render by task id via a call-through spy on taskCardModel so removing
+// memo from TaskCard or re-rendering untouched rows fails render-isolation tests.
+vi.mock('./model', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./model')>();
+  return {
+    ...actual,
+    taskCardModel: (t: ActiveTaskStatus) => {
+      rowRenders.push(t.id);
+      return actual.taskCardModel(t);
+    },
+  };
 });
 
 const TASKS: readonly ActiveTaskStatus[] = [
@@ -31,6 +46,7 @@ const seed = (tasks: readonly ActiveTaskStatus[]): void => act(() => useConsoleS
 beforeEach(() => {
   useConsoleStore.setState(useConsoleStore.getInitialState(), true);
   iconRenders.length = 0;
+  rowRenders.length = 0;
   vi.useFakeTimers({ now: Date.parse('2026-11-08T12:00:00Z'), toFake: ['setInterval', 'clearInterval', 'Date'] });
 });
 afterEach(() => {
@@ -45,75 +61,69 @@ describe('TaskQueue', () => {
     expect(screen.getByText('DISPATCH POLLING QUEUE (1s)')).toBeTruthy();
   });
 
-  it('renders one card per task, field for field with renderActiveTasks', () => {
+  it('renders one clean row per task, showing messages only for discord turns', () => {
     const { container } = render(<TaskQueue />);
     seed(TASKS);
     const cards = [...container.querySelectorAll('.task-card')];
     const row = (c: Element) => ({
       className: [...c.classList].filter((cls) => cls === 'task-card' || cls === 'status-processing' || cls === 'processing' || cls === 'status-pending' || cls === 'pending' || cls === 'status-unknown').join(' '),
-      laser: c.querySelector('.task-card-laser') !== null,
-      trigger: [c.querySelector('.task-trigger-badge')?.getAttribute('data-trigger'), c.querySelector('.task-trigger-badge')?.textContent?.trim()],
+      trigger: c.getAttribute('data-trigger'),
       author: c.querySelector('.task-author')?.textContent,
       retry: c.querySelector('.task-retry-badge')?.textContent?.trim() ?? null,
       timer: c.querySelector('.timer-text')?.textContent?.trim() ?? null,
-      pill: c.querySelector('.task-status-pill')?.textContent?.trim(),
-      prompt: c.querySelector('.task-prompt-box')?.textContent,
+      status: c.querySelector('.task-status-label')?.textContent?.trim() ?? null,
+      message: c.querySelector('.task-prompt-box')?.textContent ?? null,
     });
     expect(cards.map(row)).toEqual([
       {
         className: 'task-card status-processing processing',
-        laser: false,
-        trigger: ['discord', 'DISCORD'],
+        trigger: 'discord',
         author: 'pilot',
         retry: null,
         timer: '01:00s',
-        pill: 'RUNNING',
-        prompt: '> working',
+        status: null,
+        message: 'working',
       },
       {
         className: 'task-card status-processing processing',
-        laser: false,
-        trigger: ['cron', 'CRON'],
-        author: 'scheduler',
+        trigger: 'cron',
+        author: 'Schedule',
         retry: null,
         timer: '02:00s',
-        pill: 'RUNNING',
-        prompt: '> working',
+        status: null,
+        message: null,
       },
       {
         className: 'task-card status-processing processing',
-        laser: false,
-        trigger: ['reminder', 'REMINDER'],
-        author: 'pilot',
-        retry: 'RETRY #1',
+        trigger: 'reminder',
+        author: 'Reminder',
+        retry: 'Retry #1',
         timer: '01:00s',
-        pill: 'RUNNING',
-        prompt: '> working',
+        status: null,
+        message: null,
       },
       {
         className: 'task-card status-pending pending',
-        laser: false,
-        trigger: ['http', 'API'],
-        author: 'pilot',
+        trigger: 'http',
+        author: 'Webhook',
         retry: null,
         timer: null,
-        pill: 'QUEUED',
-        prompt: '> queued',
+        status: 'Queued',
+        message: null,
       },
       {
         className: 'task-card status-pending pending',
-        laser: false,
-        trigger: ['discord', 'DISCORD'],
+        trigger: 'discord',
         author: 'pilot',
         retry: null,
         timer: null,
-        pill: 'QUEUED',
-        prompt: '> queued',
+        status: 'Queued',
+        message: 'queued',
       },
     ]);
   });
 
-  it('renders agent badges and filters by selectedAgent', () => {
+  it('renders agent labels when viewing all and filters by selectedAgent', () => {
     const { container } = render(<TaskQueue />);
     const tasksWithAgents: readonly ActiveTaskStatus[] = [
       task('1', { agent: 'aerial' }),
@@ -122,12 +132,18 @@ describe('TaskQueue', () => {
     ];
     seed(tasksWithAgents);
 
-    const badges = [...container.querySelectorAll('[data-agent]')].map((el) => el.textContent?.trim());
-    expect(badges).toEqual(['aerial', 'agent-alpha', 'agent-beta']);
+    const agents = [...container.querySelectorAll('[data-agent]')].map((el) => el.getAttribute('data-agent'));
+    expect(agents).toEqual(['aerial', 'agent-alpha', 'agent-beta']);
+    expect([...container.querySelectorAll('.task-agent')].map((el) => el.textContent?.trim())).toEqual([
+      'Aerial',
+      'Agent-alpha',
+      'Agent-beta',
+    ]);
 
     act(() => useConsoleStore.getState().setSelectedAgent('agent-alpha'));
-    const filteredBadges = [...container.querySelectorAll('[data-agent]')].map((el) => el.textContent?.trim());
-    expect(filteredBadges).toEqual(['agent-alpha']);
+    const filteredAgents = [...container.querySelectorAll('[data-agent]')].map((el) => el.getAttribute('data-agent'));
+    expect(filteredAgents).toEqual(['agent-alpha']);
+    expect(container.querySelectorAll('.task-agent')).toHaveLength(0);
 
     act(() => useConsoleStore.getState().setSelectedAgent('all'));
     expect([...container.querySelectorAll('[data-agent]')]).toHaveLength(3);
@@ -136,22 +152,44 @@ describe('TaskQueue', () => {
 
 describe('task render isolation', () => {
   it.each([
-    { name: '1s tick re-renders only the ticker leaves', advanceMs: 1000, next: null, wantIcons: ['timer', 'timer', 'timer'] },
-    { name: 'identical poll renders nothing', advanceMs: 0, next: TASKS, wantIcons: [] },
     {
-      name: 'one changed task re-renders only its row',
-      advanceMs: 0,
-      next: TASKS.map((t) => (t.id === '5' ? { ...t, summary: 'still queued' } : t)),
-      wantIcons: ['chat', 'hourglass'],
+      name: '1s tick re-renders only the ticker leaves',
+      advanceMs: 1000,
+      next: null,
+      wantRows: [],
+      wantIcons: ['timer', 'timer', 'timer'],
     },
-  ])('$name', ({ advanceMs, next, wantIcons }) => {
+    {
+      name: 'identical poll renders nothing',
+      advanceMs: 0,
+      next: TASKS,
+      wantRows: [],
+      wantIcons: [],
+    },
+    {
+      name: 'non-ticker change re-renders only its row',
+      advanceMs: 0,
+      next: TASKS.map((t) => (t.id === '5' ? { ...t, summary: 'updated summary' } : t)),
+      wantRows: ['5'],
+      wantIcons: [],
+    },
+    {
+      name: 'ticker-field change re-renders only its row and ticker leaf',
+      advanceMs: 0,
+      next: TASKS.map((t) => (t.id === '1' ? { ...t, started_at: '2026-11-08T11:59:30Z' } : t)),
+      wantRows: ['1'],
+      wantIcons: ['timer'],
+    },
+  ])('$name', ({ advanceMs, next, wantRows, wantIcons }) => {
     render(<TaskQueue />);
     seed(TASKS);
     iconRenders.length = 0;
+    rowRenders.length = 0;
     act(() => {
       vi.advanceTimersByTime(advanceMs);
       if (next !== null) useConsoleStore.getState().setCluster(structuredClone(cluster(next)));
     });
+    expect(rowRenders).toEqual(wantRows);
     expect(iconRenders).toEqual(wantIcons);
   });
 });
