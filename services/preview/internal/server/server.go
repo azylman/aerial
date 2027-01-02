@@ -223,7 +223,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func handleSlugRedirect(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
 	if err := model.ValidateSlug(slug); err != nil {
-		httpkit.WriteJSONError(w, http.StatusBadRequest, "invalid preview slug")
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid preview slug")
 		return
 	}
 	w.Header().Set("Location", "/preview/"+slug+"/")
@@ -233,7 +233,7 @@ func handleSlugRedirect(w http.ResponseWriter, r *http.Request) {
 func handleAppRedirect(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
 	if err := model.ValidateSlug(slug); err != nil {
-		httpkit.WriteJSONError(w, http.StatusBadRequest, "invalid preview slug")
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid preview slug")
 		return
 	}
 	w.Header().Set("Location", "/preview/"+slug+"/app/")
@@ -268,7 +268,7 @@ func (s *Server) serveUIIndex(w http.ResponseWriter, r *http.Request, indexPath 
 	data, err := os.ReadFile(indexPath)
 	if err != nil {
 		s.logger.ErrorContext(r.Context(), "read preview ui index failed", "error", err)
-		httpkit.WriteJSONError(w, http.StatusInternalServerError, "failed to render page")
+		httpkit.WriteError(w, http.StatusInternalServerError, "failed to render page")
 		return
 	}
 	if theme := readThemeCookie(r); theme != "" {
@@ -377,7 +377,7 @@ func (s *Server) handleUIPreviews(w http.ResponseWriter, r *http.Request) {
 	previews, err := s.store.List()
 	if err != nil {
 		s.logger.ErrorContext(r.Context(), "list previews failed", "error", err)
-		httpkit.WriteJSONError(w, http.StatusInternalServerError, "failed to list previews")
+		httpkit.WriteError(w, http.StatusInternalServerError, "failed to list previews")
 		return
 	}
 	items := make([]uiPreviewListItem, 0, len(previews))
@@ -559,7 +559,7 @@ func serveComposedRefProbe(w http.ResponseWriter, r *http.Request, root *os.Root
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	indexPath, ok := s.uiIndexPath()
 	if !ok {
-		httpkit.WriteJSONError(w, http.StatusServiceUnavailable, "preview ui unavailable")
+		httpkit.WriteError(w, http.StatusServiceUnavailable, "preview ui unavailable")
 		return
 	}
 	s.serveUIIndex(w, r, indexPath)
@@ -573,7 +573,7 @@ func (s *Server) handleShell(w http.ResponseWriter, r *http.Request) {
 	}
 	indexPath, ok := s.uiIndexPath()
 	if !ok {
-		httpkit.WriteJSONError(w, http.StatusServiceUnavailable, "preview ui unavailable")
+		httpkit.WriteError(w, http.StatusServiceUnavailable, "preview ui unavailable")
 		return
 	}
 	s.serveUIIndex(w, r, indexPath)
@@ -644,11 +644,11 @@ type pickRequest struct {
 func (s *Server) handlePick(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
 	if err := model.ValidateSlug(slug); err != nil {
-		httpkit.WriteJSONError(w, http.StatusBadRequest, "invalid preview slug")
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid preview slug")
 		return
 	}
 	if !isJSONContentType(r.Header.Get("Content-Type")) {
-		httpkit.WriteJSONError(w, http.StatusUnsupportedMediaType, "content-type must be application/json")
+		httpkit.WriteError(w, http.StatusUnsupportedMediaType, "content-type must be application/json")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxPickBodyBytes)
@@ -657,21 +657,21 @@ func (s *Server) handlePick(w http.ResponseWriter, r *http.Request) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			httpkit.WriteJSONError(w, http.StatusRequestEntityTooLarge, "pick payload too large")
+			httpkit.WriteError(w, http.StatusRequestEntityTooLarge, "pick payload too large")
 			return
 		}
-		httpkit.WriteJSONError(w, http.StatusBadRequest, "invalid pick json")
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid pick json")
 		return
 	}
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		httpkit.WriteJSONError(w, http.StatusBadRequest, "unexpected trailing json")
+		httpkit.WriteError(w, http.StatusBadRequest, "unexpected trailing json")
 		return
 	}
 	req.OptionID = strings.TrimSpace(req.OptionID)
 	req.Label = strings.TrimSpace(req.Label)
 	req.Note = strings.TrimSpace(req.Note)
 	if req.OptionID == "" {
-		httpkit.WriteJSONError(w, http.StatusBadRequest, "option_id is required")
+		httpkit.WriteError(w, http.StatusBadRequest, "option_id is required")
 		return
 	}
 
@@ -698,7 +698,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 	select {
 	case <-s.broker.Done():
-		httpkit.WriteJSONError(w, http.StatusServiceUnavailable, "server shutting down")
+		httpkit.WriteError(w, http.StatusServiceUnavailable, "server shutting down")
 		return
 	default:
 	}
@@ -749,14 +749,14 @@ type publishResponse struct {
 func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
 	if err := model.ValidateSlug(slug); err != nil {
-		httpkit.WriteJSONError(w, http.StatusBadRequest, "invalid preview slug")
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid preview slug")
 		return
 	}
 	var ttl time.Duration
 	if rawTTL := strings.TrimSpace(r.URL.Query().Get("ttl")); rawTTL != "" {
 		parsed, err := time.ParseDuration(rawTTL)
 		if err != nil || parsed <= 0 {
-			httpkit.WriteJSONError(w, http.StatusBadRequest, "invalid ttl duration")
+			httpkit.WriteError(w, http.StatusBadRequest, "invalid ttl duration")
 			return
 		}
 		ttl = parsed
@@ -767,7 +767,7 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 	meta, err := s.store.PublishTar(r.Context(), slug, title, ttl, r.Body)
 	if err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			httpkit.WriteJSONError(w, http.StatusRequestEntityTooLarge, "preview bundle too large")
+			httpkit.WriteError(w, http.StatusRequestEntityTooLarge, "preview bundle too large")
 			return
 		}
 		s.writeStoreError(w, r, err)
@@ -786,7 +786,7 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	previews, err := s.store.List()
 	if err != nil {
 		s.logger.ErrorContext(r.Context(), "list previews failed", "error", err)
-		httpkit.WriteJSONError(w, http.StatusInternalServerError, "failed to list previews")
+		httpkit.WriteError(w, http.StatusInternalServerError, "failed to list previews")
 		return
 	}
 	if previews == nil {
@@ -820,18 +820,18 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 func (s *Server) writeStoreError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, model.ErrInvalidSlug):
-		httpkit.WriteJSONError(w, http.StatusBadRequest, "invalid preview slug")
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid preview slug")
 	case errors.Is(err, model.ErrInvalidArchive):
-		httpkit.WriteJSONError(w, http.StatusBadRequest, "invalid preview archive")
+		httpkit.WriteError(w, http.StatusBadRequest, "invalid preview archive")
 	case errors.Is(err, model.ErrNotFound):
-		httpkit.WriteJSONError(w, http.StatusNotFound, "preview not found")
+		httpkit.WriteError(w, http.StatusNotFound, "preview not found")
 	case errors.Is(err, model.ErrExpired):
-		httpkit.WriteJSONError(w, http.StatusGone, "preview expired")
+		httpkit.WriteError(w, http.StatusGone, "preview expired")
 	case errors.Is(err, model.ErrBundleTooLarge), errors.Is(err, model.ErrPickTooLarge):
-		httpkit.WriteJSONError(w, http.StatusRequestEntityTooLarge, "payload too large")
+		httpkit.WriteError(w, http.StatusRequestEntityTooLarge, "payload too large")
 	default:
 		s.logger.ErrorContext(r.Context(), "preview store operation failed", "error", err)
-		httpkit.WriteJSONError(w, http.StatusInternalServerError, "internal error")
+		httpkit.WriteError(w, http.StatusInternalServerError, "internal error")
 	}
 }
 

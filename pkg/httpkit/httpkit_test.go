@@ -124,33 +124,14 @@ func TestWriteJSON_TableDriven(t *testing.T) {
 	}
 }
 
-func TestWriteErrorAndWriteJSONError(t *testing.T) {
+func TestWriteError(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name   string
-		status int
-		msg    string
-		jsonFn bool
-	}{
-		{name: "WriteError writes json error body", status: http.StatusBadRequest, msg: "bad input"},
-		{name: "WriteJSONError writes json error body", status: http.StatusNotFound, msg: "missing item", jsonFn: true},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			rec := httptest.NewRecorder()
-			if tc.jsonFn {
-				WriteJSONError(rec, tc.status, tc.msg)
-			} else {
-				WriteError(rec, tc.status, tc.msg)
-			}
-			assert.Equal(t, tc.status, rec.Code)
-			assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
-			assert.JSONEq(t, `{"error":"`+tc.msg+`"}`, rec.Body.String())
-		})
-	}
+	rec := httptest.NewRecorder()
+	WriteError(rec, http.StatusBadRequest, "bad input")
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	assert.JSONEq(t, `{"error":"bad input"}`, rec.Body.String())
 }
 
 func TestParseRetryAfter(t *testing.T) {

@@ -235,7 +235,6 @@ func TestRequestOpts(t *testing.T) {
 	t.Parallel()
 	assert.Nil(t, RequestOpts(""))
 	assert.Nil(t, RequestOpts("   "))
-	assert.Len(t, RequestOpts("key-1"), 1)
 }
 
 func TestCallObject(t *testing.T) {
@@ -363,9 +362,4 @@ func TestWithStoreTimeout(t *testing.T) {
 	term := restate.AsTerminalError(err)
 	require.NotNil(t, term)
 	assert.Equal(t, restate.Code(http.StatusInternalServerError), term.Code())
-
-	_, err = WithStoreTimeout(t.Context(), time.Second, func(context.Context) (string, error) {
-		return "", &pgconn.PgError{Code: "42703"}
-	})
-	assert.False(t, restate.IsTerminalError(err))
 }

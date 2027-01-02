@@ -25,7 +25,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/env"
 	"github.com/azylman/aerial/services/eri/pkg/llmcall"
@@ -1049,14 +1048,7 @@ func TestApprovalExecutor_DiscordHTTPAndHelpers(t *testing.T) {
 	err = exec.editCard(t.Context(), Approval{ID: "a1"})
 	require.Error(t, err)
 
-	// Test ParseRetryAfter & matchHostPattern & shouldInjectBearer.
-	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
-	assert.Equal(t, defaultRetryAfter, httpkit.ParseRetryAfter("", now, minRetryAfter, maxRetryAfter, defaultRetryAfter))
-	assert.Equal(t, minRetryAfter, httpkit.ParseRetryAfter("0.01", now, minRetryAfter, maxRetryAfter, defaultRetryAfter))
-	assert.Equal(t, maxRetryAfter, httpkit.ParseRetryAfter("9999", now, minRetryAfter, maxRetryAfter, defaultRetryAfter))
-	assert.Equal(t, 5*time.Second, httpkit.ParseRetryAfter(now.Add(5*time.Second).UTC().Format(http.TimeFormat), now, minRetryAfter, maxRetryAfter, defaultRetryAfter))
-	assert.Equal(t, defaultRetryAfter, httpkit.ParseRetryAfter("not-a-date", now, minRetryAfter, maxRetryAfter, defaultRetryAfter))
-
+	// Test matchHostPattern & shouldInjectBearer.
 	u1, err := url.Parse("http://ha.aerial/mcp")
 	require.NoError(t, err)
 	u2, err := url.Parse("https://evil.com/mcp")

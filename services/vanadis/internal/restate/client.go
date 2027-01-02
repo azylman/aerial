@@ -91,8 +91,8 @@ func restateCallError(parent context.Context, err error) error {
 func callIngress[Resp any](
 	ctx context.Context,
 	c *Client,
-	label, idempotencyKey string,
-	invoke func(context.Context, *ingress.Client, []ingress.RequestOption) (Resp, error),
+	label string,
+	invoke func(context.Context, *ingress.Client) (Resp, error),
 ) (Resp, error) {
 	var zero Resp
 	ic, err := c.sdkClient()
@@ -104,7 +104,7 @@ func callIngress[Resp any](
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	resp, err := invoke(ctx, ic, restatekit.RequestOpts(idempotencyKey))
+	resp, err := invoke(ctx, ic)
 	if ie, ok := errors.AsType[ingress.Error](err); ok {
 		return zero, MapRestateError(int(ie.Code()), strutil.FirstNonEmpty(ie.Message(), ie.Error()))
 	}
@@ -123,7 +123,7 @@ func CallObject[Req, Resp any](ctx context.Context, c *Client, buildService, bui
 // with an optional Idempotency-Key header.
 func CallObjectKeyed[Req, Resp any](ctx context.Context, c *Client, buildService, buildID, handler, idempotencyKey string, req Req) (Resp, error) {
 	label := "/" + buildService + "/" + url.PathEscape(buildID) + "/" + handler
-	return callIngress(ctx, c, label, idempotencyKey, func(ctx context.Context, ic *ingress.Client, _ []ingress.RequestOption) (Resp, error) {
+	return callIngress(ctx, c, label, func(ctx context.Context, ic *ingress.Client) (Resp, error) {
 		return restatekit.CallObject[Req, Resp](ctx, ic, buildService, buildID, handler, idempotencyKey, req)
 	})
 }
@@ -138,8 +138,8 @@ func CallRouter[Req, Resp any](ctx context.Context, c *Client, handler string, r
 func CallRouterKeyed[Req, Resp any](ctx context.Context, c *Client, handler, idempotencyKey string, req Req) (Resp, error) {
 	routerService := c.BuildRouterServiceName()
 	label := "/" + routerService + "/" + handler
-	return callIngress(ctx, c, label, idempotencyKey, func(ctx context.Context, ic *ingress.Client, opts []ingress.RequestOption) (Resp, error) {
-		return ingress.Service[Req, Resp](ic, url.PathEscape(routerService), handler).Request(ctx, req, opts...)
+	return callIngress(ctx, c, label, func(ctx context.Context, ic *ingress.Client) (Resp, error) {
+		return ingress.Service[Req, Resp](ic, url.PathEscape(routerService), handler).Request(ctx, req, restatekit.RequestOpts(idempotencyKey)...)
 	})
 }
 

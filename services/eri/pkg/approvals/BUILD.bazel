@@ -44,7 +44,6 @@ go_test(
     ],
     embed = [":approvals"],
     deps = [
-        "//pkg/httpkit",
         "//pkg/pgtest",
         "//pkg/progresscard",
         "//services/eri/pkg/config",
