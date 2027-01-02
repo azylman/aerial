@@ -12,9 +12,10 @@ import (
 // DefaultTerminalStepQuiescence is the minimum time since a terminal PLANNER_RESPONSE step's
 // created_at timestamp and task log modifications before considering the turn quiescent and eligible for rescue.
 const (
-	DefaultTerminalStepQuiescence = 15 * time.Second
-	backgroundTaskRunningMarker   = "Tool is running as a background task with task id:"
-	backgroundTasksStoppedMarker  = "All your subagents and background tasks have been stopped due to server restart"
+	DefaultTerminalStepQuiescence       = 15 * time.Second
+	backgroundTaskRunningMarker         = "Tool is running as a background task with task id:"
+	backgroundTasksStoppedMarker        = "All your subagents and background tasks have been stopped due to server restart"
+	backgroundCommandStillRunningMarker = "Background command is still running after "
 )
 
 func hasRecentTaskLogActivity(sessDir string, minQuiescence time.Duration) bool {
@@ -63,6 +64,30 @@ type terminalStepLine struct {
 	} `json:"tool_calls"`
 }
 
+func updatePendingAsyncCount(pending int, step terminalStepLine) int {
+	for _, tc := range step.ToolCalls {
+		switch tc.Name {
+		case "invoke_subagent", "run_workflow", "schedule":
+			pending++
+		}
+	}
+
+	if step.Type != stepTypePlannerResponse && step.Type != stepTypeSystemMessage && step.Type != stepTypeUserInput && strings.Contains(step.Content, backgroundTaskRunningMarker) {
+		pending++
+	}
+
+	switch {
+	case step.Type == stepTypeSystemMessage && strings.Contains(step.Content, backgroundTasksStoppedMarker):
+		return 0
+	case step.Type == stepTypeSystemMessage && strings.Contains(step.Content, backgroundCommandStillRunningMarker):
+		return pending
+	case (step.Type == stepTypeSystemMessage || step.Type == stepTypeUserInput) && pending > 0:
+		return pending - 1
+	default:
+		return pending
+	}
+}
+
 func countPendingAsyncAndFinalStep(ctx context.Context, lines []string, startIdx, lastNonEmptyIdx int) (int, transcriptStepRecord, bool) {
 	var finalStep transcriptStepRecord
 	pendingAsyncCalls := 0
@@ -81,22 +106,7 @@ func countPendingAsyncAndFinalStep(ctx context.Context, lines []string, startIdx
 			continue
 		}
 
-		for _, tc := range step.ToolCalls {
-			switch tc.Name {
-			case "invoke_subagent", "run_workflow", "schedule":
-				pendingAsyncCalls++
-			}
-		}
-
-		if step.Type != stepTypePlannerResponse && step.Type != stepTypeSystemMessage && step.Type != stepTypeUserInput && strings.Contains(step.Content, backgroundTaskRunningMarker) {
-			pendingAsyncCalls++
-		}
-
-		if step.Type == stepTypeSystemMessage && strings.Contains(step.Content, backgroundTasksStoppedMarker) {
-			pendingAsyncCalls = 0
-		} else if (step.Type == stepTypeSystemMessage || step.Type == stepTypeUserInput) && pendingAsyncCalls > 0 {
-			pendingAsyncCalls--
-		}
+		pendingAsyncCalls = updatePendingAsyncCount(pendingAsyncCalls, step)
 
 		if i == lastNonEmptyIdx {
 			if err := json.Unmarshal([]byte(line), &finalStep); err != nil {
