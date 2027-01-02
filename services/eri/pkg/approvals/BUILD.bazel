@@ -15,6 +15,7 @@ go_library(
     deps = [
         "//pkg/agent",
         "//pkg/eriwire",
+        "//pkg/httpkit",
         "//pkg/k8sauth",
         "//pkg/mcpkit/client",
         "//pkg/progresscard",

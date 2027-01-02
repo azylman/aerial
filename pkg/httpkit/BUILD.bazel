@@ -10,6 +10,7 @@ go_library(
         "httpkit.go",
         "metrics.go",
         "reload.go",
+        "retry_after.go",
         "service.go",
     ],
     importpath = "github.com/azylman/aerial/pkg/httpkit",
