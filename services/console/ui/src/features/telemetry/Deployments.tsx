@@ -78,7 +78,6 @@ function MatrixChip({ chip }: { readonly chip: ChipModel }) {
                 as="span"
                 size="xs"
                 weight="bold"
-                uppercase
                 tone={CHIP_TEXT_TONE[styleKey] ?? 'muted'}
                 className="inline-flex items-center gap-1"
               >
@@ -205,8 +204,8 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
               <Tooltip.Trigger
                 render={
                   <Link href={m.runUrl} external className="deploy-run-link">
-                    <Text as="span" size="xs" weight="bold" mono className="inline-flex items-center gap-1">
-                      RUN LOGS <Icon name="arrow-up-right" size={12} />
+                    <Text as="span" size="xs" weight="semibold" className="inline-flex items-center gap-1">
+                      Run logs <Icon name="arrow-up-right" size={12} />
                     </Text>
                   </Link>
                 }
