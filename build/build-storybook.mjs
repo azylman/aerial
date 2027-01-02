@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-const require = createRequire(import.meta.url);
+// Resolve storybook from the consuming package's cwd (set by chdir in build/storybook.bzl),
+// not relative to this shared script's package.
+const require = createRequire(path.join(process.cwd(), 'package.json'));
 const outDir = process.argv[2] ?? 'storybook-static';
 const pkgPath = require.resolve('storybook/package.json');
 const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
@@ -17,9 +19,9 @@ if (res.status !== 0) {
   process.exit(res.status ?? 1);
 }
 
-// Storybook 11 calls fs.cp without dereference: true when copying sb-manager/,
-// leaving absolute symlinks into node_modules inside the output directory that
-// fail Bazel/Blaze tree-artifact validation on remote-cache/sandboxed CI builds.
+// Storybook 11 calls fs.cp without dereference: true when copying static assets (such as
+// sb-manager/ and favicon.svg), leaving absolute symlinks into node_modules inside the output
+// directory that fail Bazel/Blaze tree-artifact validation on remote-cache/sandboxed CI builds.
 // Use POSIX cp -RL because aspect_rules_js patches Node fs.readdir/lstat to hide execroot symlinks.
 const tmpDir = `${outDir}.deref-tmp`;
 fs.rmSync(tmpDir, { recursive: true, force: true });

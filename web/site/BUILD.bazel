@@ -1,10 +1,11 @@
-load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_run_binary")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@bazel_lib//lib:copy_file.bzl", "copy_file")
 load("@bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//web/site:typescript/package_json.bzl", tsc_bin = "bin")
 load("@npm//web/site:vite/package_json.bzl", vite_bin = "bin")
 load("@npm//web/site:vitest/package_json.bzl", vitest_bin = "bin")
+load("//build:storybook.bzl", "storybook_dist")
 
 npm_link_all_packages(name = "node_modules")
 
@@ -82,20 +83,7 @@ vite_bin.vite(
     out_dirs = ["vite_dist"],
 )
 
-js_binary(
-    name = "build_storybook_bin",
-    chdir = package_name(),
-    data = [
-        ":node_modules",
-        ":site_srcs_js",
-        "//:changelog_js",
-        "//web/theme:theme_js",
-        "//web/ui:ui_js",
-    ],
-    entry_point = "scripts/build-storybook.mjs",
-)
-
-js_run_binary(
+storybook_dist(
     name = "storybook_dist",
     srcs = [
         ":node_modules",
@@ -104,11 +92,6 @@ js_run_binary(
         "//web/theme:theme_js",
         "//web/ui:ui_js",
     ],
-    args = ["storybook-static"],
-    chdir = package_name(),
-    mnemonic = "Storybook",
-    out_dirs = ["storybook-static"],
-    tool = ":build_storybook_bin",
     visibility = ["//visibility:public"],
 )
 

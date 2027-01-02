@@ -25,7 +25,7 @@ const (
 	defaultUbuntuHome   = "/home/ubuntu"
 	defaultRunnerCmd    = "./run.sh"
 	defaultWorkDir      = "/actions-runner"
-	defaultBazelBin     = "/usr/local/bin/blaze"
+	defaultBazelBin     = "/usr/local/bin/bazel-real"
 	defaultRoborevBin   = "/usr/local/bin/roborev.real"
 	defaultAgyAuthSrc   = "/local/auth/antigravity-oauth-token"
 	bazelShutdownTTL    = 10 * time.Second
@@ -230,8 +230,9 @@ func releaseBazelSlot(cfg config, slot *bazelSlot) {
 	if slot == nil {
 		return
 	}
-	// Blaze runs in-process without a persistent daemon/server.pid.txt; keeping this guard
-	// ensures any legacy Java Bazel server holding the slot is still stopped before flock release.
+	// Blaze (amd64) runs in-process without a daemon/server.pid.txt and cannot shut down a Java
+	// Bazel server ("Blaze has no server protocol"); keep bazel-real so legacy Java Bazel servers
+	// (e.g. arm64) are stopped before flock release, while amd64 skips cleanly when absent.
 	pidFile := filepath.Join(slot.dir, "server", "server.pid.txt")
 	if _, err := os.Stat(pidFile); err == nil && isExecutable(cfg.bazelBin) {
 		ctx, cancel := context.WithTimeout(context.Background(), bazelShutdownTTL)
