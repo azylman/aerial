@@ -184,14 +184,6 @@ func (a *Authenticator) Enabled() bool {
 	return a != nil && a.cfg.Enabled
 }
 
-// Config returns a copy of the Authenticator's configuration.
-func (a *Authenticator) Config() Config {
-	if a == nil {
-		return Config{}
-	}
-	return a.cfg
-}
-
 func defaultK8sHTTPClient(apiServerURL, tokenPath string) *http.Client {
 	caPath := DefaultCAPath
 	if dir := filepath.Dir(tokenPath); dir != "." && dir != "/" {

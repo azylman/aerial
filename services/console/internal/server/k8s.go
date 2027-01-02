@@ -372,13 +372,6 @@ func newK8sClusterStateCache(nowFn func() time.Time) *k8sClusterStateCache {
 	}
 }
 
-func (c *k8sClusterStateCache) reset() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	clear(c.entries)
-	clear(c.inFlight)
-}
-
 func (c *k8sClusterStateCache) getOrFetch(ctx context.Context, key string, fetch func(context.Context) ([]ServiceStatus, error)) ([]ServiceStatus, error) {
 	return c.fetch(ctx, key, false, fetch)
 }

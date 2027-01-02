@@ -195,11 +195,10 @@ func TestAuthenticator_NilSafety(t *testing.T) {
 
 	var nilAuth *Authenticator
 	assert.False(t, nilAuth.Enabled(), "nil Authenticator.Enabled() should be false")
-	assert.False(t, nilAuth.Config().Enabled, "nil Authenticator.Config().Enabled should be false")
 
 	auth := NewAuthenticator(Config{Enabled: true})
 	assert.True(t, auth.Enabled(), "enabled Authenticator.Enabled() should be true")
-	assert.True(t, auth.Config().Enabled, "enabled Authenticator.Config().Enabled should be true")
+	assert.True(t, auth.cfg.Enabled, "enabled Authenticator.cfg.Enabled should be true")
 }
 
 func TestExtractBearerToken(t *testing.T) {
@@ -448,7 +447,7 @@ func TestAuthorizeTarget(t *testing.T) {
 
 // newTestAuth returns an enabled Authenticator that posts to https://k8s.local
 // through rt. The host token file exists only when hostToken is true; its
-// path is auth.Config().TokenPath.
+// path is auth.cfg.TokenPath.
 func newTestAuth(t *testing.T, rt http.RoundTripper, hostToken bool, cfg Config) *Authenticator {
 	t.Helper()
 	cfg.Enabled = true
@@ -466,8 +465,8 @@ func newTestAuth(t *testing.T, rt http.RoundTripper, hostToken bool, cfg Config)
 // authErrText returns err's text with the host token path (when set)
 // replaced by TOKEN, or "" for a nil error.
 func authErrText(auth *Authenticator, err error) string {
-	if path := auth.Config().TokenPath; path != "" {
-		return tokenErrText(err, path)
+	if auth != nil && auth.cfg.TokenPath != "" {
+		return tokenErrText(err, auth.cfg.TokenPath)
 	}
 	if err == nil {
 		return ""
@@ -823,10 +822,10 @@ func TestNewAuthenticator(t *testing.T) {
 			t.Setenv("KUBERNETES_SERVICE_HOST", tc.envHost)
 			t.Setenv("KUBERNETES_SERVICE_PORT", tc.envPort)
 
-			got := NewAuthenticator(tc.cfg).Config()
-			require.NotNil(t, got.Now, "NewAuthenticator() Config().Now = nil, want time.Now default")
+			got := NewAuthenticator(tc.cfg).cfg
+			require.NotNil(t, got.Now, "NewAuthenticator() cfg.Now = nil, want time.Now default")
 			got.Now = nil
-			require.Equal(t, tc.want, got, "NewAuthenticator() Config()")
+			require.Equal(t, tc.want, got, "NewAuthenticator() cfg")
 		})
 	}
 }

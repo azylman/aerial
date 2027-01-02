@@ -1174,7 +1174,7 @@ func TestClassifyTailscaleFunnelLog(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			code, msg := ClassifyTailscaleFunnelLog(tc.logText)
+			code, msg := classifyTailscaleFunnelLogForFQDN(tc.logText, "")
 			assert.Equal(t, tc.wantCode, code)
 			if tc.wantCode != "" {
 				assert.NotEmpty(t, msg)

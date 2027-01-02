@@ -54,7 +54,7 @@ func TestProxyHandler_EgressScanHardening(t *testing.T) {
 	require.NoError(t, err)
 	broker, err := NewBroker(holder, nil,
 		WithGetenv(envMap(map[string]string{"P_TOK": "tok"})),
-		WithProxyClient(upstream.Client()),
+		withProxyClient(upstream.Client()),
 	)
 	require.NoError(t, err)
 	h := ProxyHandler(broker)
@@ -211,7 +211,7 @@ func TestBroker_DegradedNilStore(t *testing.T) {
 
 	degraded, err := NewBroker(holder, nil,
 		WithGetenv(envMap(map[string]string{"STATIC_TOK": "static-live-token"})),
-		WithProxyClient(upstream.Client()),
+		withProxyClient(upstream.Client()),
 	)
 	require.NoError(t, err)
 
@@ -369,7 +369,7 @@ func TestProxyHandler_MultiAccountRouting(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	broker, err := NewBroker(holder, st, WithProxyClient(upstream.Client()))
+	broker, err := NewBroker(holder, st, withProxyClient(upstream.Client()))
 	require.NoError(t, err)
 	h := ProxyHandler(broker)
 
@@ -464,9 +464,9 @@ func TestProxyHandler_UpstreamFailureAndBadTokenResponse(t *testing.T) {
 
 	broker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"TOK": "t", "X_ID": "id", "X_SECRET": "sec"})),
-		WithTokenClient(tokenSrv.Client()),
-		WithProxyClient(deadClient),
-		WithAlertClient(deadClient),
+		withTokenClient(tokenSrv.Client()),
+		withProxyClient(deadClient),
+		withAlertClient(deadClient),
 	)
 	require.NoError(t, err)
 
@@ -492,9 +492,9 @@ func TestProxyHandler_UpstreamFailureAndBadTokenResponse(t *testing.T) {
 	}))
 	brokerLive, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"X_ID": "id", "X_SECRET": "sec"})),
-		WithTokenClient(tokenSrv.Client()),
-		WithProxyClient(tokenSrv.Client()),
-		WithAlertClient(deadClient),
+		withTokenClient(tokenSrv.Client()),
+		withProxyClient(tokenSrv.Client()),
+		withAlertClient(deadClient),
 	)
 	require.NoError(t, err)
 	recRetryFail := httptest.NewRecorder()
@@ -564,9 +564,9 @@ func TestBroker_InvalidRequestRefreshTokenLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	broker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"X_ID": "cid", "X_SECRET": "csec"})),
-		WithTokenClient(srv.Client()),
-		WithAlertClient(srv.Client()),
-		WithClock(func() time.Time { return now }),
+		withTokenClient(srv.Client()),
+		withAlertClient(srv.Client()),
+		withClock(func() time.Time { return now }),
 	)
 	require.NoError(t, err)
 
@@ -650,9 +650,9 @@ func TestProxyHandler_TokenErrorLogging(t *testing.T) {
 	require.NoError(t, err)
 	broker, err := NewBroker(holder, st,
 		WithGetenv(envMap(map[string]string{"X_ID": "id", "X_SECRET": "sec"})),
-		WithTokenClient(srv.Client()),
-		WithProxyClient(srv.Client()),
-		WithClock(func() time.Time { return now }),
+		withTokenClient(srv.Client()),
+		withProxyClient(srv.Client()),
+		withClock(func() time.Time { return now }),
 	)
 	require.NoError(t, err)
 
