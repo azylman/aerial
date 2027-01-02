@@ -13,7 +13,7 @@ import {
   CONTROL_TRACK_SURFACE_CLASSES,
 } from '../../lib/styles/buttonStyles';
 
-export type ToggleVariant = 'segmented' | 'media';
+export type ToggleVariant = 'segmented' | 'media' | 'tile';
 export type ToggleSize = 'sm' | 'md';
 
 interface ToggleGroupContextValue {
@@ -53,6 +53,7 @@ const GROUP_VARIANT_CLASSES: Record<ToggleVariant, string> = {
   segmented: cn(CONTROL_TRACK_SURFACE_CLASSES, 'rounded-full'),
   media:
     'gap-0.5 rounded-full border border-[var(--ae-media-border-subtle)] bg-[var(--ae-media-scrim-soft)] p-1 backdrop-blur-sm',
+  tile: 'gap-2.5',
 };
 
 const TOGGLE_BASE_CLASSES = cn(
@@ -69,7 +70,10 @@ const TOGGLE_VARIANT_CLASSES: Record<ToggleVariant, string> = {
   ),
   media:
     'rounded-full border border-[var(--ae-media-border)] bg-[var(--ae-media-scrim-soft)] text-media-ink backdrop-blur-sm hover:border-[var(--ae-media-border-hover)] hover:bg-[var(--ae-media-scrim-hover)] focus-visible:ring-offset-media-stage data-[pressed]:border-transparent data-[pressed]:bg-accent-solid data-[pressed]:text-accent-fg data-[pressed]:hover:bg-accent-solid-hover',
+  tile: 'rounded-md border border-border bg-canvas text-ink whitespace-normal hover:border-accent-border hover:bg-surface-muted data-[pressed]:border-accent data-[pressed]:bg-accent-soft data-[pressed]:text-ink',
 };
+
+const TOGGLE_TILE_SIZE_CLASSES = 'min-h-11 p-3.5 text-sm';
 
 const TOGGLE_SIZE_CLASSES: Record<ToggleSize, string> = {
   sm: 'h-8 px-2.5 text-xs',
@@ -110,7 +114,7 @@ export function ToggleGroup({
   ...props
 }: ToggleGroupProps) {
   const isScrollableHorizontal = scrollable && !wrap && orientation === 'horizontal';
-  const useFixedGroupHeight = !wrap && !(isScrollableHorizontal && touchTarget);
+  const useFixedGroupHeight = variant !== 'tile' && !wrap && !(isScrollableHorizontal && touchTarget);
   const baseClasses = cn(
     GROUP_BASE_CLASSES,
     GROUP_VARIANT_CLASSES[variant],
@@ -160,9 +164,12 @@ export function Toggle({
     group.orientation === 'horizontal' &&
     !group.wrap &&
     !(group.scrollable && group.touchTarget);
-  const sizeClasses = isHorizontalGroup
-    ? TOGGLE_GROUPED_HORIZONTAL_SIZE_CLASSES[resolvedSize]
-    : TOGGLE_SIZE_CLASSES[resolvedSize];
+  const sizeClasses =
+    resolvedVariant === 'tile'
+      ? TOGGLE_TILE_SIZE_CLASSES
+      : isHorizontalGroup
+        ? TOGGLE_GROUPED_HORIZONTAL_SIZE_CLASSES[resolvedSize]
+        : TOGGLE_SIZE_CLASSES[resolvedSize];
   const baseClasses = cn(
     TOGGLE_BASE_CLASSES,
     TOGGLE_VARIANT_CLASSES[resolvedVariant],

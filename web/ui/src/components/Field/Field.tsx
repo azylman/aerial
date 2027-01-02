@@ -12,6 +12,7 @@ import {
 } from '../../lib/styles/inputStyles';
 
 export type FieldSize = 'sm' | 'md';
+export type FieldLabelVariant = 'default' | 'option';
 
 interface FieldContextValue {
   inField: boolean;
@@ -25,6 +26,7 @@ export interface FieldRootProps extends BaseField.Root.Props {
 }
 export interface FieldLabelProps extends BaseField.Label.Props {
   size?: FieldSize;
+  variant?: FieldLabelVariant;
 }
 export interface FieldControlProps extends Omit<BaseField.Control.Props, 'size'> {
   size?: FieldSize;
@@ -41,6 +43,9 @@ const LABEL_SIZE_CLASSES: Record<FieldSize, string> = {
   sm: 'text-xs',
   md: 'text-sm',
 };
+
+const LABEL_OPTION_CLASSES =
+  'flex w-full min-w-0 cursor-pointer flex-row items-center justify-between gap-3 border-l-2 border-transparent px-3 py-3 transition-[background-color,border-color] ease-out hover:bg-canvas data-[selected]:border-accent data-[selected]:bg-accent-soft motion-reduce:transition-none [[data-motion=reduced]_&]:transition-none';
 
 const CONTROL_BASE_CLASSES = cn(
   INPUT_SURFACE_CLASSES,
@@ -73,13 +78,18 @@ function FieldRoot({ size = 'md', className, ...props }: FieldRootProps) {
   );
 }
 
-function FieldLabel({ size, className, ...props }: FieldLabelProps) {
+function FieldLabel({ size, variant = 'default', className, ...props }: FieldLabelProps) {
   const { size: inheritedSize } = useContext(FieldContext);
   const resolvedSize = size ?? inheritedSize;
-  const baseClasses = cn(LABEL_BASE_CLASSES, LABEL_SIZE_CLASSES[resolvedSize]);
+  const baseClasses = cn(
+    LABEL_BASE_CLASSES,
+    LABEL_SIZE_CLASSES[resolvedSize],
+    variant === 'option' && LABEL_OPTION_CLASSES,
+  );
   return (
     <BaseField.Label
       data-size={resolvedSize}
+      data-variant={variant !== 'default' ? variant : undefined}
       className={mergeClassName(baseClasses, className)}
       {...props}
     />
